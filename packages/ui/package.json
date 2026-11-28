@@ -108,6 +108,7 @@
 		"@shikijs/themes": "3.23.0",
 		"@streamdown/code": "1.1.1",
 		"@tanstack/react-table": "catalog:",
+		"@tanstack/virtual-core": "3.17.6",
 		"@tanstack/react-virtual": "3.14.8",
 		"@tiptap/core": "^3.20.5",
 		"@tiptap/extension-collaboration": "catalog:",

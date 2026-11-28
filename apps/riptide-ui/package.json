@@ -71,6 +71,7 @@
     "@tanstack/react-router-devtools": "catalog:",
     "@tanstack/react-store": "catalog:",
     "@tanstack/react-table": "catalog:",
+    "@tanstack/virtual-core": "3.17.6",
     "@tanstack/react-virtual": "3.14.8",
     "@tanstack/router-plugin": "catalog:",
     "@tauri-apps/api": "^2",
