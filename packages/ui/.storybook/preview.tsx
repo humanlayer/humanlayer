@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 
 import { ThemeProvider } from '../src/components/theme-provider'
 import { TooltipProvider } from '../src/components/tooltip'
+import { PublishUiBridge } from '../src/effect-ui/PublishBridge'
 
 // Allow Storybook Docs to serialize BigInt values in story args
 BigInt.prototype.toJSON = function () {
@@ -87,6 +88,7 @@ const preview: Preview = {
 			return (
 				<ThemeProvider defaultTheme={theme} storageKey="storybook-theme">
 					<TooltipProvider>
+						<PublishUiBridge />
 						<div
 							className={`bg-background text-foreground font-mono ${
 								isLayoutCentered ? 'flex items-center justify-center p-8' : 'min-h-screen'
