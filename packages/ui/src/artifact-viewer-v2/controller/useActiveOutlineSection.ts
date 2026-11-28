@@ -7,10 +7,10 @@ import { selectActiveOutlineSection, type ObservedHeadingPosition } from '../toc
 
 export const ACTIVATION_LINE_PX = 80
 
-const BOTTOM_EPSILON_PX = 2
-const SCROLL_SETTLE_MS = 200
+export const BOTTOM_EPSILON_PX = 2
+export const SCROLL_SETTLE_MS = 200
 
-function bindOutlineScroll(
+export function bindOutlineScroll(
 	element: HTMLElement,
 	handleScroll: () => void,
 	scheduleMeasure: () => void,

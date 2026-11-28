@@ -9,7 +9,7 @@ export type { DiffFileTreeItem }
 
 type TreeThemeStyle = React.CSSProperties & Record<`--${string}`, string | number>
 
-const TREE_THEME_STYLE: TreeThemeStyle = {
+export const TREE_THEME_STYLE: TreeThemeStyle = {
 	'--trees-bg-override': 'transparent',
 	'--trees-bg-muted-override': 'color-mix(in srgb, var(--terminal-fg) 6%, transparent)',
 	'--trees-selected-bg-override': 'color-mix(in srgb, var(--terminal-accent) 14%, transparent)',
@@ -23,7 +23,7 @@ const TREE_THEME_STYLE: TreeThemeStyle = {
 	'--trees-font-family-override': 'inherit',
 }
 
-const TREE_FOCUSED_ROW_CSS = `
+export const TREE_FOCUSED_ROW_CSS = `
 button[data-type='item'][data-item-focused='true'] {
   background-color: var(--trees-bg-muted);
   --truncate-marker-background-overlay-color: var(--trees-bg-muted);
@@ -79,7 +79,7 @@ export function truncateFilePath(path: string, maxLength: number): string {
 	return `.../${path.slice(-(maxLength - 4))}`
 }
 
-function uniqueFilesByPath(files: readonly DiffFileTreeItem[]): DiffFileTreeItem[] {
+export function uniqueFilesByPath(files: readonly DiffFileTreeItem[]): DiffFileTreeItem[] {
 	const paths = new Set<string>()
 	return files.filter((file) => {
 		if (paths.has(file.path)) return false
@@ -146,7 +146,7 @@ export const DiffFileTree = forwardRef<DiffFileTreeHandle, DiffFileTreeProps>(fu
  * later mutation does pass directory entries, spelled with a trailing slash, so every
  * ancestor prefix is ranked too and takes the position of its earliest file.
  */
-function givenOrderComparator(paths: readonly string[]): FileTreeSortComparator {
+export function givenOrderComparator(paths: readonly string[]): FileTreeSortComparator {
 	const ranks = new Map<string, number>()
 	paths.forEach((path, index) => {
 		const segments = path.split('/')

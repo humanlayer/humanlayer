@@ -7,7 +7,7 @@ type ManageSubscriptionSectionProps = {
 	children: ReactNode
 }
 
-function statusGuidance(status: SubscriptionStatus): string {
+export function statusGuidance(status: SubscriptionStatus): string {
   switch (status) {
     case 'trialing':
       return 'Your trial is active. Open the billing portal to manage payment methods before trial end.'

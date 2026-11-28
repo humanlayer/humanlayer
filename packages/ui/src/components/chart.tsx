@@ -5,7 +5,7 @@ import * as RechartsPrimitive from "recharts"
 import { cn } from '@humanlayer/ui/lib/utils'
 
 // Format: { THEME_NAME: CSS_SELECTOR }
-const THEMES = { light: "", dark: ".dark" } as const
+export const THEMES = { light: "", dark: ".dark" } as const
 
 export type ChartConfig = {
   [k in string]: {
@@ -335,11 +335,11 @@ const ChartLegendContent = React.forwardRef<
 ChartLegendContent.displayName = "ChartLegend"
 
 // Helper to extract item config from a payload.
-function getPayloadConfigFromPayload(
-  config: ChartConfig,
+export function getPayloadConfigFromPayload<E>(
+  config: Record<string, E>,
   payload: unknown,
   key: string
-) {
+): E | undefined {
   if (typeof payload !== "object" || payload === null) {
     return undefined
   }
@@ -370,7 +370,7 @@ function getPayloadConfigFromPayload(
 
   return configLabelKey in config
     ? config[configLabelKey]
-    : config[key as keyof typeof config]
+    : config[key]
 }
 
 export {

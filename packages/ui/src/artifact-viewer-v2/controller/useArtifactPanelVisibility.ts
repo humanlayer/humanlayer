@@ -3,23 +3,23 @@ import { useCallback, useReducer, useRef } from 'react'
 import type { ArtifactTracePort } from '../trace/artifact-side-panel-trace'
 import type { ArtifactOutlinePreferencePort, ArtifactOutlinePreference, ArtifactReadingSurface } from './types'
 
-const OUTLINE_DEFAULT_CLOSED_WIDTH_PX = 500
-const COMMENT_RAIL_AUTO_COLLAPSE_WIDTH_PX = 480
+export const OUTLINE_DEFAULT_CLOSED_WIDTH_PX = 500
+export const COMMENT_RAIL_AUTO_COLLAPSE_WIDTH_PX = 480
 
-interface PanelVisibilityState {
+export interface PanelVisibilityState {
 	presentation: ArtifactReadingSurface | undefined
 	width: number | null
 	outlinePreference: ArtifactOutlinePreference
 	commentRailOpen: boolean
 }
 
-type PanelVisibilityAction =
+export type PanelVisibilityAction =
 	| { type: 'measure'; width: number; activeInteraction: boolean }
 	| { type: 'presentation'; presentation: ArtifactReadingSurface | undefined; preference?: ArtifactOutlinePreference }
 	| { type: 'set-outline-preference'; preference: ArtifactOutlinePreference }
 	| { type: 'set-comment-rail'; open: boolean }
 
-function reducePanelVisibility(state: PanelVisibilityState, action: PanelVisibilityAction): PanelVisibilityState {
+export function reducePanelVisibility(state: PanelVisibilityState, action: PanelVisibilityAction): PanelVisibilityState {
 	switch (action.type) {
 		case 'presentation':
 			return {

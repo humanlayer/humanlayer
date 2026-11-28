@@ -41,6 +41,69 @@ export interface UseArtifactSearchOptions {
 	onNavigate?: () => void
 }
 
+export function findRawMatches(
+	content: string,
+	query: string,
+	rendererKind: ArtifactRendererKind,
+): ArtifactSearchCurrentMatch[] {
+	if (rendererKind !== 'raw' || !query) return []
+	const lower = query.toLowerCase()
+	const out: ArtifactSearchCurrentMatch[] = []
+	const lines = content.split('\n')
+	for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+		const line = lines[lineIdx]!
+		const lineLower = line.toLowerCase()
+		let from = 0
+		let occurrence = 0
+		while (from <= lineLower.length) {
+			const idx = lineLower.indexOf(lower, from)
+			if (idx === -1) break
+			out.push({ line: lineIdx + 1, occurrence, charIndex: idx })
+			from = idx + Math.max(1, query.length)
+			occurrence++
+		}
+	}
+	return out
+}
+
+export function readEditorMatchCount(editor: Editor | null): number {
+	if (!editor) return 0
+	const storage = editor.storage as { artifactSearch?: { matches?: SearchMatch[] } }
+	return storage.artifactSearch?.matches?.length ?? 0
+}
+
+// Drive the rendered editor's active match + scroll. Read-only editor means
+// setTextSelection-based scrollIntoView is unreliable, so we read DOM coords directly.
+export function driveSearchIndex(
+	rendererKind: ArtifactRendererKind,
+	editor: Editor | null,
+	structuredSearch: JsonArtifactSearchHandle | null,
+	idx: number,
+) {
+	if (rendererKind === 'json-tree') {
+		structuredSearch?.setActiveIndex(idx)
+		return
+	}
+	if (rendererKind !== 'markdown') return
+	if (!editor) return
+	editor.commands.setSearchIndex(idx)
+	const storage = editor.storage as { artifactSearch?: { matches?: SearchMatch[] } }
+	const m = storage.artifactSearch?.matches?.[idx]
+	const view = editor.view
+	if (view && m) {
+		try {
+			const domAtPos = view.domAtPos(m.from)
+			const el =
+				domAtPos.node.nodeType === Node.ELEMENT_NODE
+					? (domAtPos.node as HTMLElement)
+					: domAtPos.node.parentElement
+			el?.scrollIntoView({ behavior: 'auto', block: 'nearest' })
+		} catch {
+			// Position may be invalid right after a doc change — ignore.
+		}
+	}
+}
+
 export function useArtifactSearch({
 	editorRef,
 	content,
@@ -68,36 +131,17 @@ export function useArtifactSearch({
 	queryRef.current = query
 
 	// Raw-tab match scanning (Phase 2 wires this; Phase 1 keeps the array empty in raw mode)
-	const rawMatches = useMemo<ArtifactSearchCurrentMatch[]>(() => {
-		if (rendererKind !== 'raw' || !query) return []
-		const lower = query.toLowerCase()
-		const out: ArtifactSearchCurrentMatch[] = []
-		const lines = content.split('\n')
-		for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-			const line = lines[lineIdx]!
-			const lineLower = line.toLowerCase()
-			let from = 0
-			let occurrence = 0
-			while (from <= lineLower.length) {
-				const idx = lineLower.indexOf(lower, from)
-				if (idx === -1) break
-				out.push({ line: lineIdx + 1, occurrence, charIndex: idx })
-				from = idx + Math.max(1, query.length)
-				occurrence++
-			}
-		}
-		return out
-	}, [content, query, rendererKind])
+	const rawMatches = useMemo<ArtifactSearchCurrentMatch[]>(
+		() => findRawMatches(content, query, rendererKind),
+		[content, query, rendererKind],
+	)
 
 	// Total matches per tab
 	const totalMatches = useMemo(() => {
 		if (!query) return 0
 		if (rendererKind === 'json-tree') return structuredMatchCount
 		if (rendererKind === 'markdown') {
-			const editor = editorRef.current
-			if (!editor) return 0
-			const storage = editor.storage as { artifactSearch?: { matches?: SearchMatch[] } }
-			return storage.artifactSearch?.matches?.length ?? 0
+			return readEditorMatchCount(editorRef.current)
 		}
 		return rawMatches.length
 	}, [query, rendererKind, rawMatches, editorRef, structuredMatchCount])
@@ -107,34 +151,8 @@ export function useArtifactSearch({
 		return rawMatches[currentIndex] ?? null
 	}, [rendererKind, rawMatches, currentIndex])
 
-	// Drive the rendered editor's active match + scroll. Read-only editor means
-	// setTextSelection-based scrollIntoView is unreliable, so we read DOM coords directly.
 	const driveEditorIndex = useCallback(
-		(idx: number) => {
-			if (rendererKind === 'json-tree') {
-				structuredSearchRef?.current?.setActiveIndex(idx)
-				return
-			}
-			if (rendererKind !== 'markdown') return
-			const editor = editorRef.current
-			if (!editor) return
-			editor.commands.setSearchIndex(idx)
-			const storage = editor.storage as { artifactSearch?: { matches?: SearchMatch[] } }
-			const m = storage.artifactSearch?.matches?.[idx]
-			const view = editor.view
-			if (view && m) {
-				try {
-					const domAtPos = view.domAtPos(m.from)
-					const el =
-						domAtPos.node.nodeType === Node.ELEMENT_NODE
-							? (domAtPos.node as HTMLElement)
-							: domAtPos.node.parentElement
-					el?.scrollIntoView({ behavior: 'auto', block: 'nearest' })
-				} catch {
-					// Position may be invalid right after a doc change — ignore.
-				}
-			}
-		},
+		(idx: number) => driveSearchIndex(rendererKind, editorRef.current, structuredSearchRef?.current ?? null, idx),
 		[rendererKind, editorRef, structuredSearchRef],
 	)
 

@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { ToolCallContentProps } from '../types'
 
-interface BashOutputToolInput {
+export interface BashOutputToolInput {
 	bash_id?: string
 }
 
@@ -13,7 +13,7 @@ interface ParsedBashOutput {
 	timestamp?: string
 }
 
-function parseToolResultContent(toolResultContent: string): ParsedBashOutput {
+export function parseToolResultContent(toolResultContent: string): ParsedBashOutput {
 	// Wrap in a root element since XML requires one
 	const wrapped = `<response>${toolResultContent}</response>`
 	const parser = new DOMParser()

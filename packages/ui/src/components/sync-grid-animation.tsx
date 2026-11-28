@@ -46,21 +46,21 @@ const PATH_LEN = CELL_PATH.length // 9
 const HOLD_STEPS = 4
 /** Steps to show empty grid before restarting (fill variant). */
 const EMPTY_STEPS = 2
-const FILL_CYCLE = PATH_LEN + HOLD_STEPS + EMPTY_STEPS // 15
+export const FILL_CYCLE = PATH_LEN + HOLD_STEPS + EMPTY_STEPS // 15
 
 /** Simultaneously lit cells in snake/ring mode. Baked into the keyframes. */
 const SNAKE_LENGTH = 5
 /** Extra empty steps after the snake fully drains before the next cycle starts. */
 const SNAKE_GAP_STEPS = 2
-const SNAKE_CYCLE = PATH_LEN + SNAKE_LENGTH + SNAKE_GAP_STEPS // 16
-const RING_CYCLE = RING_PATH.length // 8
+export const SNAKE_CYCLE = PATH_LEN + SNAKE_LENGTH + SNAKE_GAP_STEPS // 16
+export const RING_CYCLE = RING_PATH.length // 8
 
 /** Path position for each 3x3 cell key (row * 3 + col). */
-const PATH_INDEX_BY_CELL = Array.from({ length: 9 }, (_, key) =>
+export const PATH_INDEX_BY_CELL = Array.from({ length: 9 }, (_, key) =>
 	CELL_PATH.findIndex(([r, c]) => r * 3 + c === key),
 )
 /** Ring position for each 3x3 cell key; the center cell maps to -1. */
-const RING_INDEX_BY_CELL = Array.from({ length: 9 }, (_, key) =>
+export const RING_INDEX_BY_CELL = Array.from({ length: 9 }, (_, key) =>
 	RING_PATH.findIndex(([r, c]) => r * 3 + c === key),
 )
 
@@ -77,7 +77,7 @@ export interface SyncGridAnimationProps extends React.ComponentPropsWithoutRef<'
 	synchronized?: boolean
 }
 
-const SIZE_WIDTHS: Record<NonNullable<SyncGridAnimationProps['size']>, string> = {
+export const SIZE_WIDTHS: Record<NonNullable<SyncGridAnimationProps['size']>, string> = {
 	xs: 'w-2.5',
 	sm: 'w-4',
 	md: 'w-6',

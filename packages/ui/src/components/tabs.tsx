@@ -3,7 +3,7 @@ import * as TabsPrimitive from '@radix-ui/react-tabs'
 
 import { cn } from '@humanlayer/ui/lib/utils'
 
-type TabsVariant = 'boxed' | 'underline'
+export type TabsVariant = 'boxed' | 'underline'
 
 // Lets a caller set the variant once on <TabsList> and have every nested
 // <TabsTrigger> pick it up without repeating the prop at each call site.
@@ -15,7 +15,7 @@ function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive
   )
 }
 
-const tabsListVariants: Record<TabsVariant, string> = {
+export const tabsListVariants: Record<TabsVariant, string> = {
   boxed:
     'bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]',
   // Transparent, no box or padding, full row height with items stretched so each
@@ -41,10 +41,10 @@ function TabsList({
   )
 }
 
-const tabsTriggerBase =
+export const tabsTriggerBase =
   "uppercase tracking-wider focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring inline-flex items-center justify-center gap-1.5 text-sm font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
-const tabsTriggerVariants: Record<TabsVariant, string> = {
+export const tabsTriggerVariants: Record<TabsVariant, string> = {
   boxed:
     'border data-[state=active]:bg-background dark:data-[state=active]:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 text-foreground dark:text-muted-foreground h-[calc(100%-1px)] flex-1 rounded-md border-transparent px-2 py-1 data-[state=active]:shadow-sm',
   // No box: full height with a 2px bottom accent bar on the active tab that lands
