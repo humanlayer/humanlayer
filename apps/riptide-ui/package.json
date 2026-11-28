@@ -25,6 +25,8 @@
     "test:watch": "bun vitest"
   },
   "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@94271bbaf86296c35a92c40b19beb35766ccf4d7",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@94271bbaf86296c35a92c40b19beb35766ccf4d7",
     "@humanlayer/ai": "workspace:*",
     "@humanlayer/db": "workspace:*",
     "@humanlayer/git-attribution": "workspace:*",
@@ -107,6 +109,7 @@
     "effect": "catalog:",
     "katex": "0.17.0",
     "lowlight": "3.3.0",
+    "lucide": "0.544.0",
     "lucide-react": "^0.544.0",
     "mdast-util-from-markdown": "^2.0.3",
     "mdast-util-gfm": "^3.1.0",

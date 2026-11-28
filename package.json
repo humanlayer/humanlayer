@@ -222,5 +222,8 @@
     "prosemirror-view": "1.41.3",
     "fast-xml-parser": ">=5.3.5",
     "protobufjs": ">=7.5.5"
-	}
+  },
+  "patchedDependencies": {
+    "@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@94271bbaf86296c35a92c40b19beb35766ccf4d7": "patches/@effect%2Fui-kit@https%3A%2F%2Fpkg.pr.new%2FEffect-TS%2Fui%2F@effect%2Fui-kit@94271bbaf86296c35a92c40b19beb35766ccf4d7.patch"
+  }
 }

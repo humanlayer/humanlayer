@@ -1,0 +1,14 @@
+diff --git a/dist/Positioning.js b/dist/Positioning.js
+index f512866b76e063cce51e8d73c0ca4fc859f71f6f..901b97cdc770faa4b503a779a45d3a6edbf1f53d 100644
+--- a/dist/Positioning.js
++++ b/dist/Positioning.js
+@@ -1248,7 +1248,8 @@ export const trackPosition = (node, args, changes) => Stream.callback(queue => {
+     const bridge = current.offsetAsPadding ? Math.max(0, current.options.sideOffset) : 0;
+     const dpr = view.devicePixelRatio || 1;
+     const snap = (start, length) => (Math.round((start + length) * dpr) - Math.round(start * dpr)) / dpr;
+-    const next = new Map([["left", placed.x - (side === "right" ? bridge : 0) + "px"], ["top", placed.y - (side === "bottom" ? bridge : 0) + "px"], ["--anchor-width", snap(anchorRect.x, anchorRect.width) + "px"], ["--anchor-height", snap(anchorRect.y, anchorRect.height) + "px"], ["--available-width", placed.availableWidth + "px"], ["--available-height", placed.availableHeight + "px"], ["--transform-origin", placed.transformOrigin]]);
++    const pixel = value => Math.round(value * dpr) / dpr;
++    const next = new Map([["left", pixel(placed.x - (side === "right" ? bridge : 0)) + "px"], ["top", pixel(placed.y - (side === "bottom" ? bridge : 0)) + "px"], ["--anchor-width", snap(anchorRect.x, anchorRect.width) + "px"], ["--anchor-height", snap(anchorRect.y, anchorRect.height) + "px"], ["--available-width", placed.availableWidth + "px"], ["--available-height", placed.availableHeight + "px"], ["--transform-origin", placed.transformOrigin]]);
+     if (bridge > 0) next.set("padding-" + opposite[side], bridge + "px");
+     if (placed.arrow?.x != null) next.set(arrowX, placed.arrow.x + "px");
+     if (placed.arrow?.y != null) next.set(arrowY, placed.arrow.y + "px");

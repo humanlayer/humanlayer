@@ -1,0 +1,109 @@
+import type { View } from '@effect/ui'
+import { UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Tooltip as KitTooltip, TooltipAlign, TooltipSide } from '@effect/ui-kit/Tooltip'
+import { Schema } from 'effect'
+
+import { cn } from '../lib/utils'
+
+const SHOW_DELAY_MILLISECONDS = 500
+// Radix moves the popup away from the trigger by the arrow's height on top of `sideOffset`.
+const ARROW_SIZE = 10
+
+const TooltipMessage = UiSchema.TaggedEnum({
+  RequestedOpenTooltip: {},
+  RequestedCloseTooltip: {},
+})
+
+export const TooltipProps = Schema.Struct({
+  open: Schema.optional(Schema.Boolean),
+  disabled: Schema.optional(Schema.Boolean),
+  delayDuration: Schema.optional(Schema.Number),
+  side: Schema.optional(TooltipSide),
+  align: Schema.optional(TooltipAlign),
+  sideOffset: Schema.optional(Schema.Number),
+})
+
+// Radix's Tooltip keeps its own open state; the kit's is controlled. This owner holds it, so a consumer only draws the parts.
+export const Tooltip = Html.component({
+  name: 'UiTooltip',
+  props: TooltipProps,
+  model: Schema.Struct({ open: Schema.Boolean }),
+  message: TooltipMessage,
+}).make({
+  init: () => ({ open: false }),
+  update: {
+    RequestedOpenTooltip: ($) => $.evolve({ open: true }),
+    RequestedCloseTooltip: ($) => $.evolve({ open: false }),
+  },
+  parts: (p, model) =>
+    p.child(KitTooltip, {
+      props: {
+        open: p.props.open ?? model.open,
+        disabled: p.props.disabled,
+        delay: p.props.delayDuration ?? SHOW_DELAY_MILLISECONDS,
+        side: p.props.side ?? 'top',
+        align: p.props.align ?? 'center',
+        sideOffset: (p.props.sideOffset ?? 0) + ARROW_SIZE,
+        positionMethod: 'fixed',
+      },
+      onEmit: {
+        RequestedOpen: () => TooltipMessage.RequestedOpenTooltip(),
+        RequestedClose: () => TooltipMessage.RequestedCloseTooltip(),
+      },
+      parts: (tooltip) => tooltip,
+    }),
+})
+
+interface TooltipParts {
+  readonly open: boolean
+  readonly trigger: View.Part<'button' | 'a', []>
+  readonly positioner: View.Part<'div', []>
+  readonly popup: View.Part<'div', []>
+  readonly arrow: View.Part<'div', []>
+}
+
+// The trigger: `TooltipTrigger(tooltip, h.button)` (Radix `<TooltipTrigger asChild>` around a button).
+export const TooltipTrigger = <B extends View.PartTarget<'button' | 'a'>>(tooltip: TooltipParts, element: B) =>
+  tooltip.trigger(element).attrs({
+    'data-slot': 'tooltip-trigger',
+    'data-state': tooltip.open ? 'delayed-open' : 'closed',
+  })
+
+// The popup with shadcn's classes and arrow. Draw it as the LAST CHILD of the trigger (it is a top-layer popover, out of flow), so the tooltip adds no wrapper element:
+// `TooltipTrigger(tooltip, h.button).children('B', TooltipContent(h, tooltip, { children: ['Bold'] }))`.
+export const TooltipContent = <Msg, C extends View.Children<Msg>>(
+  h: Html.H<Msg>,
+  tooltip: TooltipParts,
+  options: {
+    readonly class?: string | undefined
+    readonly arrowClass?: string | undefined
+    readonly children: C
+  },
+) =>
+  tooltip.positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent')).children(
+    tooltip
+      .popup(
+        h.div.attrs({ 'data-slot': 'tooltip-content', 'data-state': tooltip.open ? 'delayed-open' : 'closed' }).class(
+          cn(
+            'relative bg-primary text-primary-foreground animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-fit origin-(--transform-origin) rounded-md px-3 py-1.5 text-xs text-balance',
+            options.class,
+          ),
+        ),
+      )
+      .children(
+        options.children,
+        tooltip.arrow(
+          h.div.class(
+            cn(
+              'bg-primary fill-primary z-50 size-2.5 rotate-45 rounded-[2px]',
+              'data-[side=top]:top-full data-[side=top]:translate-y-[calc(-50%_-_2px)]',
+              'data-[side=bottom]:bottom-full data-[side=bottom]:translate-y-[calc(50%_+_2px)]',
+              'data-[side=left]:left-full data-[side=left]:translate-x-[calc(-50%_-_2px)]',
+              'data-[side=right]:right-full data-[side=right]:translate-x-[calc(50%_+_2px)]',
+              options.arrowClass,
+            ),
+          ),
+        ),
+      ),
+  )

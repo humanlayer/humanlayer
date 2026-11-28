@@ -718,6 +718,34 @@
 		font-family: "IBM Plex Mono", "Consolas", "Monaco", "Courier New", monospace;
 	}
 
+	/* Popups of the @effect/ui ports are drawn in place, in the top layer, not in a body portal as Radix
+	   drew them. This puts back what they would inherit as a child of <body>. Keep it in step with body. */
+	.ui-portal {
+		color: var(--color-foreground);
+		font-family: "IBM Plex Mono", "Consolas", "Monaco", "Courier New", monospace;
+		font-size: 1rem;
+		font-style: normal;
+		font-weight: 400;
+		font-variant: normal;
+		font-stretch: normal;
+		line-height: 1.5;
+		letter-spacing: normal;
+		word-spacing: normal;
+		text-align: start;
+		text-indent: 0;
+		text-shadow: none;
+		text-transform: none;
+		text-wrap: wrap;
+		white-space: normal;
+		word-break: normal;
+		overflow-wrap: normal;
+		cursor: auto;
+		pointer-events: auto;
+		user-select: auto;
+		visibility: visible;
+		list-style: disc outside none;
+	}
+
 	/* Default ShadCN chart colors for all themes */
 	:root {
 		--chart-1: var(--terminal-color-1); /* red */

@@ -56,6 +56,9 @@
 		"test:watch": "bun vitest"
 	},
 	"dependencies": {
+		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@94271bbaf86296c35a92c40b19beb35766ccf4d7",
+		"@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@94271bbaf86296c35a92c40b19beb35766ccf4d7",
+		"effect": "catalog:",
 		"@humanlayer/ai": "workspace:*",
 		"@humanlayer/db": "workspace:*",
 		"@humanlayer/riptide-api-contract": "workspace:*",
@@ -132,6 +135,7 @@
 		"js-yaml": "^4.1.1",
 		"jsonc-parser": "^3.3.1",
 		"lowlight": "^3.3.0",
+		"lucide": "0.577.0",
 		"lucide-react": "^0.577.0",
 		"mermaid": "^11.12.2",
 		"next-themes": "^0.4.6",
