@@ -53,7 +53,7 @@ import { useMobileTaskComments } from '@/mobile/hooks/useMobileTaskComments'
 import { getSessionErrorDisplayMessage, resolveSessionErrorReason } from '@/utils/session-error-messages'
 import { getTextFromContent } from '@/utils/tiptap-content'
 
-type SessionLike = {
+export type SessionLike = {
 	id: string
 	status?: string | null
 	archived?: boolean | null
@@ -77,7 +77,7 @@ type SessionLike = {
 	model_usage?: Record<string, unknown> | string | null
 }
 
-type TaskLike = { id: string; workflow_type?: string | null; slug?: string | null }
+export type TaskLike = { id: string; workflow_type?: string | null; slug?: string | null }
 
 const VALID_MODEL_VALUES = new Set(MODEL_OPTIONS.map((option) => option.value))
 
@@ -130,7 +130,7 @@ export function getMobileSessionModelOptions(
 	}))
 }
 
-function normalizePermissionsMode(mode: string | null | undefined): PermissionsMode {
+export function normalizePermissionsMode(mode: string | null | undefined): PermissionsMode {
 	const parsed = permissionsModeSchema.safeParse(mode)
 	return parsed.success ? parsed.data : 'default'
 }

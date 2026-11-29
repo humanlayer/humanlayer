@@ -12,8 +12,8 @@ import { useUi } from '@/minimalist/lib/ui-state'
 import { useAction } from '@/minimalist/lib/use-action'
 import { useRiptideApi } from '@/orpc/client'
 
-const TASKS_PER_PROJECT = 5
-const STANDALONE_SESSIONS = 8
+export const TASKS_PER_PROJECT = 5
+export const STANDALONE_SESSIONS = 8
 
 /**
  * The sidebar's default view: each project with its latest tasks, then sessions outside any task.
@@ -143,12 +143,12 @@ function ProjectSection({
 }
 
 /** A HumanLayer project, including one whose workspace is still loading; the rest group by directory. */
-function isProject(group: ProjectGroup): boolean {
+export function isProject(group: ProjectGroup): boolean {
 	return group.projectId !== null || group.key.startsWith('workspace:')
 }
 
 /** Someone else's project, listed because it holds one of your tasks. */
-function isShared(group: ProjectGroup): boolean {
+export function isShared(group: ProjectGroup): boolean {
 	return group.projectId !== null && !group.mine
 }
 
@@ -166,9 +166,9 @@ function ProjectIcon({ project, shared, open }: { project: boolean; shared: bool
 	)
 }
 
-const COLLAPSED_KEY = 'hl-min-collapsed-projects'
+export const COLLAPSED_KEY = 'hl-min-collapsed-projects'
 
-function readCollapsed(): string[] {
+export function readCollapsed(): string[] {
 	try {
 		const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
 		return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string') : []
@@ -201,7 +201,7 @@ function useCollapsed(key: string): [boolean, () => void, () => void] {
 }
 
 /** Home, preset to this project, or to the directory its latest task ran in. */
-function newTaskSearch(group: ProjectGroup): { project?: string; dir?: string } {
+export function newTaskSearch(group: ProjectGroup): { project?: string; dir?: string } {
 	if (group.projectId) return { project: group.projectId }
 	const latest = group.tasks[0]
 	const dir = latest?.task.default_working_directory ?? latest?.latest?.working_directory

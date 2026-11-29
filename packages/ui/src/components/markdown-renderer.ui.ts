@@ -539,7 +539,7 @@ const parseHardenUrl = (url: string): URL | undefined => {
 }
 
 // rehype-harden with the wildcard prefixes, every protocol and data images allowed: `null` is a blocked URL.
-const hardenUrl = (url: string | undefined, isImage: boolean): string | null => {
+export const hardenUrl = (url: string | undefined, isImage: boolean): string | null => {
   if (url === undefined || url === '') {
     return null
   }

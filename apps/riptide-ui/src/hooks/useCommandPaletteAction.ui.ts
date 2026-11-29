@@ -1,5 +1,5 @@
 import { heldStream } from '@humanlayer/ui/effect-ui/store'
-import { Effect, Stream } from 'effect'
+import { Effect, Queue, Stream } from 'effect'
 
 import type { CommandPaletteAction } from './stores/commandPaletteStore'
 import { registerOrUpdate, unregister } from './useCommandPaletteAction'
@@ -37,3 +37,31 @@ export const updateCommandPaletteAction = (token: CommandPaletteActionToken, act
 		}
 		registerOrUpdate(token, action)
 	})
+
+// A registered action whose choice is a message to the owner: it is registered while the Subscription is declared, and
+// picking it in the palette sends what `selected` returns (nothing when it returns `undefined`). The hook's `onSelect`
+// closure read the latest render, so keep the Model out of it: read what the press needs from a store in `selected`, or
+// from the Model in `update`.
+//   enabled && Subscription.make('palette-action', commandPaletteSelectionStream({ id, label, icon, shortcut }, () => PickedAction()))
+export const commandPaletteSelectionStream = <Msg>(
+	action: Omit<CommandPaletteAction, 'onSelect' | 'enabled'>,
+	selected: () => Msg | undefined,
+): Stream.Stream<Msg> =>
+	Stream.callback<Msg>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const token = Symbol(action.id)
+				registerOrUpdate(token, {
+					...action,
+					onSelect: () => {
+						const message = selected()
+						if (message !== undefined) {
+							Queue.offerUnsafe(queue, message)
+						}
+					},
+				})
+				return () => unregister(token, action.id)
+			}),
+			(stop) => Effect.sync(stop),
+		),
+	)

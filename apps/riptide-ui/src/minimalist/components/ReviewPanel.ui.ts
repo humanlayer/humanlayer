@@ -312,7 +312,7 @@ const requestNumber = (request: PanelFocus | null): number => {
 }
 
 // The task's changed files as `useTaskDiffFiles` read them: the rows of the open stream, and the order the store asks for.
-const filesSubscriptions = <Msg>(
+export const filesSubscriptions = <Msg>(
 	input: {
 		readonly task: Task
 		readonly resource: TaskDiffResource

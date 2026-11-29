@@ -118,11 +118,11 @@ import { UsageLimitBadge } from './usage-limits/UsageLimitBadge'
 import { UsageLimitNotice } from './usage-limits/UsageLimitNotice'
 import { useUsageLimitNotice } from './usage-limits/use-usage-limit-notice'
 
-const NARROW_BREAKPOINT_PX = 1100
-const ITERATE_BUTTON_NARROW_BREAKPOINT_PX = 750
-const ITERATE_BUTTON_ICON_ONLY_BREAKPOINT_PX = 570
+export const NARROW_BREAKPOINT_PX = 1100
+export const ITERATE_BUTTON_NARROW_BREAKPOINT_PX = 750
+export const ITERATE_BUTTON_ICON_ONLY_BREAKPOINT_PX = 570
 
-function getContentMode(
+export function getContentMode(
 	hasSharedResponse: boolean,
 	isDenying: boolean,
 	isForkMode: boolean,
@@ -133,14 +133,14 @@ function getContentMode(
 	return 'shared'
 }
 
-function getResponseEditorPlaceholder(isDenying: boolean, isForkMode: boolean, isFocused: boolean): string {
+export function getResponseEditorPlaceholder(isDenying: boolean, isForkMode: boolean, isFocused: boolean): string {
 	if (isDenying) return 'Type your instructions here, then press Enter to deny with feedback...'
 	if (isForkMode) return 'Enter your message to continue the conversation...'
 	if (!isFocused) return 'ENTER to start typing...'
 	return ''
 }
 
-function getSharedResponseStatusLabel(status: SharedResponseSnapshot['status']): string {
+export function getSharedResponseStatusLabel(status: SharedResponseSnapshot['status']): string {
 	switch (status) {
 		case 'view-only':
 			return 'Shared response · view only'
@@ -225,7 +225,7 @@ const VALID_MODEL_VALUES = new Set<string>(MODEL_OPTIONS.map((o) => o.value))
  * Shorthand 'opus' always resolves to latest. Removed 1M variants for 4.7/4.8
  * (and bare opus) fold to their base picker entry; 4.6 keeps its 1M distinction.
  */
-function resolveModelSlug(
+export function resolveModelSlug(
 	modelTag: string | null | undefined,
 	provider?: ProviderOption | null,
 	models: ModelRegistry = BUNDLED_MODEL_REGISTRY,
@@ -267,7 +267,7 @@ function resolveModelSlug(
 	return 'opus'
 }
 
-function getCodelayerAuthRemediationLabel(
+export function getCodelayerAuthRemediationLabel(
 	codingAgent: ContinueSessionInputPureProps['codingAgent'],
 	errorMessage: string | null | undefined,
 ): string | null {
@@ -491,7 +491,7 @@ function useContinueResponseBinding(
 	}
 }
 
-function isContinueSubmissionDisabled(input: {
+export function isContinueSubmissionDisabled(input: {
 	canPrompt: boolean
 	sharedWritable: boolean
 	disabled: boolean

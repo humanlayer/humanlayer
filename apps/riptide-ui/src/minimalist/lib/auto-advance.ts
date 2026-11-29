@@ -12,7 +12,7 @@ import { useRiptideApi } from '@/orpc/client'
 
 type Flag = keyof TaskAutoAdvanceFlags
 
-const HAND_OFFS: Record<Flag, (prd: boolean) => string> = {
+export const HAND_OFFS: Record<Flag, (prd: boolean) => string> = {
 	autoAdvanceQuestionsToResearch: () => 'questions → research',
 	autoAdvanceResearchToDesign: (prd) => (prd ? 'research → PRD' : 'research → design'),
 	autoAdvancePlanToWorktree: () => 'plan → worktree',

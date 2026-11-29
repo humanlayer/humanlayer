@@ -102,7 +102,7 @@ export const diffFeedbackDeliveryViewOf = (input: {
 	hasRecovery: input.progress.recoveryRootIds !== null,
 })
 
-const TASK_DIFF_CAPABILITY: ArtifactDeliveryCapability = { kind: 'send', sessionId: 'task-diff-draft' }
+export const TASK_DIFF_CAPABILITY: ArtifactDeliveryCapability = { kind: 'send', sessionId: 'task-diff-draft' }
 
 const sameCapability = (left: ArtifactDeliveryCapability, right: ArtifactDeliveryCapability): boolean =>
 	JSON.stringify(left) === JSON.stringify(right)

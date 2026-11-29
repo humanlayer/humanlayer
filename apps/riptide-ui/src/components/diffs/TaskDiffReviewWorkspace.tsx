@@ -492,9 +492,9 @@ function FullscreenDiffReviewLayout({
 	)
 }
 
-type ReviewBody = 'update-required' | 'all-reviewed' | 'selection-unavailable' | 'stack'
+export type ReviewBody = 'update-required' | 'all-reviewed' | 'selection-unavailable' | 'stack'
 
-function getReviewBody(state: {
+export function getReviewBody(state: {
 	updateRequired: boolean
 	hasFiles: boolean
 	hasVisibleFiles: boolean

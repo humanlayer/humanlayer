@@ -79,6 +79,8 @@ export interface ArtifactsListPureInput<Msg> {
 	readonly class?: string | undefined
 	// Drawn at the bottom of the scrollable list, beneath the last artifact.
 	readonly footerActions?: View.Input<Msg> | undefined
+	// The footer element itself, for content that must draw its own parent (`TrashDropdown`'s popup sits beside its trigger).
+	readonly footer?: View.Input<Msg> | undefined
 	// Wraps a row's button (a context menu or popover trigger): the row is `<li>{attachMenu(artifact, button)}</li>`.
 	readonly attachMenu?: ((artifact: SessionArtifact, button: ArtifactRowButton<Msg>) => View.Input<Msg>) | undefined
 	// Artifacts segmented by read/write/edit category headers (default true) or a flat list.
@@ -211,9 +213,9 @@ const ArtifactsListBody = <Msg>(h: Html.H<Msg>, input: ArtifactsListPureInput<Ms
 					.children('No artifacts yet')
 			: null
 
-	const footer = input.footerActions
-		? h.div.class('mt-2 flex items-center justify-end').children(input.footerActions)
-		: null
+	const footer =
+		input.footer ??
+		(input.footerActions ? h.div.class('mt-2 flex items-center justify-end').children(input.footerActions) : null)
 
 	// Grouped by frontmatter document type: one section per type (research, plan, …).
 	// Each artifact keeps its own read/write category color as a secondary label.

@@ -74,7 +74,7 @@ type MarkdownNode = {
 	children?: MarkdownNode[]
 }
 
-const preserveRawNodeLineBreaks = () => (tree: MarkdownNode) => {
+export const preserveRawNodeLineBreaks = () => (tree: MarkdownNode) => {
 	const visit = (node: MarkdownNode) => {
 		if (!node.children) return
 

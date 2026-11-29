@@ -1,7 +1,8 @@
-import { ThreadDeliveryControl, type ProjectedCommentThread } from '@humanlayer/ui/artifact-viewer-v2'
+import type { ProjectedCommentThread } from '@humanlayer/ui/artifact-viewer-v2'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
 import type { ArtifactReviewDelivery } from '../ArtifactViewerV2'
-import { useThreadArtifactDelivery } from './useThreadArtifactDelivery'
+import { ArtifactThreadDelivery as ArtifactThreadDeliveryUi } from './ArtifactThreadDelivery.ui'
 
 /**
  * Wired per-thread delivery leaf, composed by the rail into every OPEN root
@@ -13,7 +14,7 @@ import { useThreadArtifactDelivery } from './useThreadArtifactDelivery'
 export function ArtifactThreadDelivery({
 	artifactId,
 	fileName,
-	delivery: { capability, resolveBatch },
+	delivery,
 	thread,
 }: {
 	artifactId: string
@@ -21,24 +22,11 @@ export function ArtifactThreadDelivery({
 	delivery: ArtifactReviewDelivery
 	thread: ProjectedCommentThread
 }) {
-	const delivery = useThreadArtifactDelivery({ artifactId, fileName, thread, capability, resolveBatch })
-
-	if (capability.kind === 'copy') {
-		return (
-			<ThreadDeliveryControl
-				capability={capability}
-				pending={delivery.pending}
-				error={delivery.error}
-				onCopy={() => void delivery.copy()}
-			/>
-		)
-	}
 	return (
-		<ThreadDeliveryControl
-			capability={capability}
-			pending={delivery.pending}
-			error={delivery.error}
-			onDeliver={() => void delivery.deliver('send')}
+		<Island
+			component={ArtifactThreadDeliveryUi}
+			props={{ artifactId, fileName, delivery, thread }}
+			islandKey={`artifact-thread-delivery-${thread.root.id}`}
 		/>
 	)
 }

@@ -35,7 +35,7 @@ const ITERABLE_PHASE_LABELS = [
 const IterablePhaseLabel = Schema.Literals(ITERABLE_PHASE_LABELS)
 const IterableSessionLabel = Schema.Struct({ name: IterablePhaseLabel })
 
-function findIterablePhaseLabel(labels: unknown): typeof IterablePhaseLabel.Type | undefined {
+export function findIterablePhaseLabel(labels: unknown): typeof IterablePhaseLabel.Type | undefined {
 	if (!Array.isArray(labels)) return undefined
 	for (const label of labels) {
 		const parsed = Option.getOrUndefined(Schema.decodeUnknownOption(IterableSessionLabel)(label))

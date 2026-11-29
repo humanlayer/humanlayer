@@ -41,7 +41,7 @@ export const Prose = memo(function Prose({ text }: { text: string }) {
 	)
 })
 
-const ORIGINS = {
+export const ORIGINS = {
 	app: [window.location.origin, import.meta.env.VITE_PUBLIC_APP_ORIGIN].filter(Boolean) as string[],
 	cloud: getCloudOrigin(),
 }
@@ -95,7 +95,7 @@ function ProseLink({ href, children }: { href?: string; children?: ReactNode }) 
 }
 
 /** A page of this app at the address anyone can open, when the build knows it. */
-function publicAppUrl(path: string) {
+export function publicAppUrl(path: string) {
 	const origin = import.meta.env.VITE_PUBLIC_APP_ORIGIN
 	return origin ? new URL(path, origin).href : undefined
 }

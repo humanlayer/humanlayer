@@ -353,6 +353,8 @@ export const LauncherV3Form = Html.component({
 	model: LauncherV3FormModel,
 	message: LauncherV3FormMessage,
 	events: LauncherV3FormEvents,
+	// The caller's top-layer dialogs (the repository sources dialog of `LauncherV3LaunchWired`); drawn after the form's own.
+	slots: ['overlays'],
 	restore: false,
 }).make({
 	init: ({ props }) => {
@@ -871,6 +873,7 @@ export const LauncherV3Form = Html.component({
 						Created: ({ project: created }) => Msg.CreatedProject({ project: created }),
 					},
 				}),
+				h.slots.overlays,
 			)
 	},
 })

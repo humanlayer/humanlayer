@@ -55,7 +55,7 @@ interface MobileArtifactThreadActionsProps {
 /** Subtle labeled thread action: icon + text on a faint accent wash, no border.
  * `min-h-8!` overrides the sheet's blanket 44px button rule so the visible pill
  * stays compact; the invisible after: overlay keeps the real tap target 44px. */
-const threadActionButtonClass =
+export const threadActionButtonClass =
 	'relative flex min-h-8! shrink-0 items-center gap-1.5 bg-accent/10 px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground active:bg-accent/20 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[""]'
 
 const MobileArtifactThreadActions: FC<MobileArtifactThreadActionsProps> = ({
@@ -822,14 +822,14 @@ function WiredMobileArtifactSheetComposition(props: MobileArtifactSheetProps) {
 	return <MobileArtifactSheet {...props} {...wiredProps} />
 }
 
-function emptyMobileProjection(): ReturnType<typeof projectMobileArtifactCommentV2Threads> {
+export function emptyMobileProjection(): ReturnType<typeof projectMobileArtifactCommentV2Threads> {
 	return {
 		projection: { threads: [], resolvedThreads: [], highlights: [], rootIds: new Set() },
 		threads: [],
 	}
 }
 
-function scrollToPlacement(editor: Editor, placement: Extract<AnchorPlacement, { status: 'resolved' }>): void {
+export function scrollToPlacement(editor: Editor, placement: Extract<AnchorPlacement, { status: 'resolved' }>): void {
 	const node = editor.view.nodeDOM(placement.from)
 	const directElement = node instanceof HTMLElement ? node : null
 	const domAtPos = directElement ? null : editor.view.domAtPos(placement.from).node
