@@ -21,10 +21,10 @@ const HYDRATION_MAX_ATTEMPTS = 10
 const HYDRATION_INITIAL_DELAY_MS = 150
 const HYDRATION_MAX_DELAY_MS = 500
 
-const isNotFoundError = (error: unknown) =>
+export const isNotFoundError = (error: unknown) =>
 	error !== null && typeof error === 'object' && 'code' in error && error.code === 'NOT_FOUND'
 
-function streamDBStatus(queryStatus: string): StreamDBStatus {
+export function streamDBStatus(queryStatus: string): StreamDBStatus {
 	switch (queryStatus) {
 		case 'pending':
 			return 'hydrating'

@@ -5,7 +5,7 @@ import { generatePrefixedTaskSlug } from '@/lib/task-slug'
 import { getTicketLookupError } from '@/lib/ticket-lookup-error'
 import { useRiptideApi } from '@/orpc/client'
 
-function isPlausibleJiraKey(key: string): boolean {
+export function isPlausibleJiraKey(key: string): boolean {
 	return /^[A-Z][A-Z0-9]+-\d+$/i.test(key)
 }
 
@@ -46,6 +46,32 @@ export function useTicketAutoFetch({
 		enabled: watchedMode === 'jira' && isPlausibleJiraKey(trimmedJiraId),
 	})
 
+	return deriveTicketAutoFetch({ watchedMode, trimmedJiraId, linearMetadata, jiraIssue })
+}
+
+type LinearMetadataResult = {
+	data: { branch?: string | null; identifier: string; title: string; url?: string | null } | undefined
+	error: unknown
+	isFetching: boolean
+}
+type JiraIssueResult = {
+	data: { summary: string; url?: string | null } | undefined
+	error: unknown
+	isFetching: boolean
+}
+
+/** Derives the form values from the two ticket queries; shared with the @effect/ui port. */
+export function deriveTicketAutoFetch({
+	watchedMode,
+	trimmedJiraId,
+	linearMetadata,
+	jiraIssue,
+}: {
+	watchedMode: string
+	trimmedJiraId: string
+	linearMetadata: LinearMetadataResult
+	jiraIssue: JiraIssueResult
+}) {
 	// Derive Linear slug from metadata
 	const linearSlug = linearMetadata.data
 		? (() => {

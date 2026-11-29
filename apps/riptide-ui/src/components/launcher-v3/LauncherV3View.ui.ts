@@ -29,7 +29,10 @@ type SectionName =
 	| 'workspace'
 
 // A section the caller leaves out (`undefined`) draws nothing, as a missing keyed child did.
-type Sections<Msg> = { readonly [K in SectionName]?: View.Children<Msg>[number] }
+// `R` is what the sections' children require, so a component that draws the page keeps them (an `any` here makes it unmountable).
+type Sections<Msg, R> = {
+	readonly [K in SectionName]?: View.Content<Msg, R> | string | false | null | undefined
+}
 
 /**
  * Provider-free Launcher V3 page layout. Callers fill its sections with drawn leaves:
@@ -39,7 +42,7 @@ type Sections<Msg> = { readonly [K in SectionName]?: View.Children<Msg>[number] 
  * responsive top spacer preserves the initial composer position while the
  * flexible bottom spacer collapses as expanded content grows downward.
  */
-export const LauncherV3View = <Msg, S extends Sections<Msg>>(h: Html.H<Msg>, sections: S) =>
+export const LauncherV3View = <Msg, R = never>(h: Html.H<Msg>, sections: Sections<Msg, R>) =>
 	h.main
 		.class('scrollbar-hide h-full w-full min-h-0 overflow-y-auto overscroll-y-contain')
 		.children(

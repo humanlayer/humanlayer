@@ -46,7 +46,7 @@ const oldSchoolCopy = (text: string) => {
   document.body.removeChild(textarea)
 }
 
-const CopyCommentText = Command.make('ui/CopyCommentText', { args: { text: Schema.String } }, ({ text }) =>
+export const CopyCommentText = Command.make('ui/CopyCommentText', { args: { text: Schema.String } }, ({ text }) =>
   Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(
     Effect.catch(() => Effect.sync(() => oldSchoolCopy(text))),
     Effect.as(Component.noop),

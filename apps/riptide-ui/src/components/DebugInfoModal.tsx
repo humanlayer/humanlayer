@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react'
 
 import { riptideApiOrigin, useRiptideApi } from '@/orpc/client'
 
-const ENV_VARS = {
+export const ENV_VARS = {
 	VITE_PUBLIC_RIPTIDE_API_ORIGIN: riptideApiOrigin,
 	VITE_PUBLIC_WORKOS_CLIENT_ID: import.meta.env.VITE_PUBLIC_WORKOS_CLIENT_ID,
 	VITE_PUBLIC_SENTRY_DSN: import.meta.env.VITE_PUBLIC_SENTRY_DSN,

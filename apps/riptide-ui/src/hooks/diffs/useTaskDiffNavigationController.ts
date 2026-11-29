@@ -33,15 +33,15 @@ import {
 import { withOmittedReasons } from './useTaskDiffComparisons'
 import type { TaskDiffDeepLinkTarget } from './useTaskDiffDeepLinkTarget'
 
-const INLINE_REVIEW_HOTKEY_SCOPES = [
+export const INLINE_REVIEW_HOTKEY_SCOPES = [
 	HOTKEY_SCOPES.SESSION_DETAIL,
 	HOTKEY_SCOPES.SESSION_DIFF_REVIEW,
 	HOTKEY_SCOPES.TASK_DETAIL,
 ]
 
-const POINTER_TAKEOVER_DISTANCE = 5
+export const POINTER_TAKEOVER_DISTANCE = 5
 
-function shouldIgnoreReviewCommand(event: KeyboardEvent): boolean {
+export function shouldIgnoreReviewCommand(event: KeyboardEvent): boolean {
 	const target = event.target
 	if (!(target instanceof Element)) return false
 	if (target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')) return true
@@ -49,7 +49,11 @@ function shouldIgnoreReviewCommand(event: KeyboardEvent): boolean {
 	return dialog !== null && !dialog.hasAttribute('data-diff-review-root')
 }
 
-function scrollToTarget(handle: CodeViewStackHandle | null, target: DiffNavigationTarget, direction?: 1 | -1): void {
+export function scrollToTarget(
+	handle: CodeViewStackHandle | null,
+	target: DiffNavigationTarget,
+	direction?: 1 | -1,
+): void {
 	if (target.kind === 'line') {
 		handle?.scrollTo(
 			{
@@ -72,7 +76,7 @@ function withReviewCommand(event: KeyboardEvent, command: () => void): void {
 	command()
 }
 
-function createDeepLinkFocusTarget(
+export function createDeepLinkFocusTarget(
 	fileId: string,
 	scrollTarget: Extract<TaskDiffDeepLinkTarget, { status: 'ready' }>['scrollTarget'],
 ): DiffNavigationTarget {

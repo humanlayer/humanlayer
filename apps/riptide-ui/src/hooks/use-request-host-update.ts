@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { useRiptideApi } from '@/orpc/client'
 
-const ONLINE_HOSTS_SYNC_QUERY_KEY = ['sync', 'onlineHosts'] as const
+export const ONLINE_HOSTS_SYNC_QUERY_KEY = ['sync', 'onlineHosts'] as const
 
 export function useRequestHostUpdate() {
 	const { client } = useRiptideApi()

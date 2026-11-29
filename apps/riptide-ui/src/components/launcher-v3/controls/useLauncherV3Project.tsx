@@ -16,7 +16,7 @@ import { useRiptideApi } from '@/orpc/client'
 
 type ReadyProjectState = Extract<LauncherProjectReadState, { status: 'ready' }>
 
-function projectReadState(
+export function projectReadState(
 	enabled: boolean,
 	data: { project: ReadyProjectState['project']; location: ReadyProjectState['location'] } | undefined,
 	error: Error | null,

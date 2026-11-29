@@ -13,19 +13,19 @@ import {
   useActiveOutlineStore,
 } from './useActiveOutlineSection'
 
-interface TrackerArgs {
+export interface TrackerArgs {
   readonly editor: Editor | null
   readonly outlineItems: OutlineItem[]
   readonly suppressions: number
 }
 
-interface OutlineTracker {
+export interface OutlineTracker {
   readonly update: (args: TrackerArgs) => void
   readonly dispose: () => void
 }
 
 // The hook's measuring, rAF batching and scroll-settle suppression for one scroll element, as plain code the mount holds.
-function trackOutlineScroll(el: HTMLElement, first: TrackerArgs): OutlineTracker {
+export function trackOutlineScroll(el: HTMLElement, first: TrackerArgs): OutlineTracker {
   let latest = first
   let raf: number | null = null
   let suppressed = false

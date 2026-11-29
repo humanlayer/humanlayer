@@ -29,7 +29,7 @@ export type ArtifactViewMode = 'rendered' | 'raw' | 'diff'
 
 // A srcdoc frame inherits the app origin, so allow-same-origin would hand
 // artifact scripts the app's storage and cookies. Keep it out of this list.
-const HTML_SRCDOC_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
+export const HTML_SRCDOC_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
 
 export interface ArtifactViewerViewOption {
 	value: ArtifactViewMode

@@ -16,20 +16,20 @@ import { formatSuggestionLabel } from './suggestion-utils'
 // ancestors because handlers go to the innermost element only.
 // `ApprovalWrapper(h, { approvalStatus, children: [content], onApprove: ClickedApprove(), onStartDeny: ClickedDeny(), ... })`.
 // A mousedown's `preventDefault` on Deny and Cancel keeps the focus where it was, as in React.
-export const ApprovalWrapper = <Msg>(
+export const ApprovalWrapper = <Msg, C extends View.Children<Msg>>(
   h: Html.H<Msg>,
   input: Omit<
     ApprovalWrapperProps,
     'children' | 'onApprove' | 'onStartDeny' | 'onCancelDeny' | 'onSubmitDeny' | 'onApproveWithSuggestions'
   > & {
-    readonly children: View.Children<Msg>
+    readonly children: C
     readonly onApprove: NoInfer<Msg>
     readonly onStartDeny: NoInfer<Msg>
     readonly onCancelDeny?: NoInfer<Msg> | undefined
     readonly onSubmitDeny?: NoInfer<Msg> | undefined
     readonly onApproveWithSuggestions?: ((applied: PermissionUpdate[]) => NoInfer<Msg>) | undefined
   },
-): View.Children<Msg> => {
+) => {
   const {
     approvalStatus,
     children,

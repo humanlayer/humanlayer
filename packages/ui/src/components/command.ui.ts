@@ -1,9 +1,9 @@
-import type { Component, View } from '@effect/ui'
-import { UiSchema } from '@effect/ui'
+import type { View } from '@effect/ui'
+import { Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Autocomplete as KitAutocomplete } from '@effect/ui-kit/Autocomplete'
 import { defaultFilter } from 'cmdk'
-import { Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { Search } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
@@ -100,6 +100,20 @@ export const commandLayout = (
   ]
 }
 
+// cmdk highlights the first item that is not disabled; the kit highlights the first one. When that one is disabled, the first enabled item announces itself to the kit as hovered, as `select.ui.ts` does.
+const HighlightFirstEnabledItem = Mount.make(
+  'HighlightFirstEnabledItem',
+  { args: { active: Schema.Boolean } },
+  (node: HTMLElement, _args, changes) =>
+    Stream.runForEach(changes, ({ active }) =>
+      Effect.sync(() => {
+        if (active) {
+          node.dispatchEvent(new MouseEvent('mouseenter'))
+        }
+      }),
+    ).pipe(Effect.as(Component.noop)),
+)
+
 const CommandModel = Schema.Struct({ search: Schema.String })
 
 // cmdk's `Command` on the kit's inline `Autocomplete` (the list is always drawn and the arrow keys move through it). Its search is the owner's unless the `search` prop is given. Scoring is cmdk's own `defaultFilter`.
@@ -187,6 +201,8 @@ export const CommandInput = <Msg>(
     readonly class?: string | undefined
     readonly placeholder?: string | undefined
     readonly disabled?: boolean | undefined
+    // The `aria-label` cmdk's `CommandInput` took through its props.
+    readonly ariaLabel?: string | undefined
     readonly onKeydown?: ((key: Html.KeyPayload) => Msg | undefined) | undefined
   },
 ) => {
@@ -200,6 +216,7 @@ export const CommandInput = <Msg>(
       }),
     )
     .attr('aria-autocomplete', 'list')
+    .attr('aria-label', input?.ariaLabel)
     .class(
       cn(
         'placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
@@ -292,6 +309,16 @@ export const CommandSeparator = <Msg>(
         .class(cn('bg-border -mx-1 h-px', input?.class))
     : undefined
 
+const startsOnDisabledItem = (command: CommandParts, value: string) => {
+  const first = command.shown[0]
+  return (
+    first !== undefined &&
+    first.disabled === true &&
+    command.highlighted === first.value &&
+    command.shown.find((item) => item.disabled !== true)?.value === value
+  )
+}
+
 export const CommandItem = <Msg, C extends View.Children<Msg>>(
   h: Html.H<Msg>,
   command: CommandParts,
@@ -311,7 +338,8 @@ export const CommandItem = <Msg, C extends View.Children<Msg>>(
             "data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground data-[selected=true]:[&_svg:not([class*='text-'])]:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
             input.class,
           ),
-        ),
+        )
+        .onMount(HighlightFirstEnabledItem({ active: startsOnDisabledItem(command, input.value) })),
       value: input.value,
     })
     // After the part, which writes its own `data-disabled` and `data-highlighted`: cmdk's classes key on `true` and `false`.

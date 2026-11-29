@@ -6,7 +6,7 @@ import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker
 import { parseGitHubIssueInput } from '@/lib/github-issue-input'
 import { useRiptideApi } from '@/orpc/client'
 
-const LAST_GITHUB_REPOSITORY_KEY = 'riptide:lastUsedGitHubRepository'
+export const LAST_GITHUB_REPOSITORY_KEY = 'riptide:lastUsedGitHubRepository'
 
 function previewErrorMessage(error: unknown): string | null {
 	if (!error || typeof error !== 'object') return error ? 'Unable to preview this GitHub issue.' : null

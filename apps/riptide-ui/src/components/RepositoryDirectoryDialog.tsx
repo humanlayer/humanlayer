@@ -26,7 +26,7 @@ import { HotkeyScopeBoundary } from '@/components/HotkeyScopeBoundary'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { validateDirectoryExists } from '@/integrations/tauri/filesystem'
 
-type RepositoryCheck = { path: string; valid: boolean; error?: string }
+export type RepositoryCheck = { path: string; valid: boolean; error?: string }
 
 export interface RepositoryDirectoryDialogProps {
 	open: boolean
@@ -39,7 +39,7 @@ export interface RepositoryDirectoryDialogProps {
 	onCancel: () => void
 }
 
-function repositoryName(path: string): string {
+export function repositoryName(path: string): string {
 	return path.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) ?? path
 }
 

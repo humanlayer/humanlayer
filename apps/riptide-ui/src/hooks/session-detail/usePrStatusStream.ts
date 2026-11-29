@@ -36,7 +36,7 @@ export interface PrStatusStreamResult {
 	staleSince: number | null
 }
 
-const NO_CHECKS: CheckRowType[] = []
+export const NO_CHECKS: CheckRowType[] = []
 const NO_HELD_CHECKS: ReadonlyMap<string, CheckRowType> = new Map()
 
 const UNAVAILABLE: PrStatusStreamResult = {
@@ -73,6 +73,16 @@ async function withTimeout(attempt: Promise<unknown>, timeoutMs: number): Promis
 	}
 }
 
+/** Preloads a StreamDB. A failed or timed out preload closes it, since a second `preload()` after `close()` never resolves. */
+export async function preloadStreamDB(stream: PrStatusStreamDB): Promise<true> {
+	await withTimeout(stream.preload(), PR_STATUS_PRELOAD_TIMEOUT_MS).catch((error: unknown) => {
+		stream.close()
+		logger.error('[pr-status] preload failed', error)
+		throw error
+	})
+	return true
+}
+
 // The stream is last-write-wins and its writes are not ordered, so the collection's value for a
 // check can go backwards. Readers fold through this instead: `mergeCheckRows` keeps the later
 // fact per check and is idempotent, so a render React discards cannot leave it wrong.
@@ -83,6 +93,20 @@ const foldChecks = (stream: PrStatusStreamDB, observed: readonly CheckRowType[])
 	const folded = mergeCheckRows(held, observed)
 	if (folded !== held) heldChecksByStream.set(stream, folded)
 	return [...folded.values()]
+}
+
+/** The pull request and the checks on its current commit, from what the two live queries read. */
+export const deriveStreamRows = (
+	stream: PrStatusStreamDB | null,
+	pullRequestRows: ReadonlyArray<unknown> | undefined,
+	checkRows: ReadonlyArray<unknown> | undefined,
+) => {
+	// SAFETY: the pull request live query selects the stream's `pullRequest` collection, whose rows are PullRequestRowType.
+	const pullRequest = (pullRequestRows?.[0] as PullRequestRowType | undefined) ?? null
+	// SAFETY: the checks live query selects the stream's `checks` collection, whose rows are CheckRowType.
+	const observed = (checkRows as CheckRowType[] | undefined) ?? NO_CHECKS
+	const checks = stream ? foldChecks(stream, observed) : NO_CHECKS
+	return { pullRequest, checks: checksOnCurrentCommit({ pullRequest, checks }) }
 }
 
 function useStreamRows(stream: PrStatusStreamDB | null, hasSynced: boolean) {
@@ -96,10 +120,7 @@ function useStreamRows(stream: PrStatusStreamDB | null, hasSynced: boolean) {
 		(q) => (hasSynced && checksCollection ? q.from({ checks: checksCollection }) : undefined),
 		[checksCollection, hasSynced],
 	)
-	const pullRequest = (pullRequestRows?.[0] as PullRequestRowType | undefined) ?? null
-	const observed = (checkRows as CheckRowType[] | undefined) ?? NO_CHECKS
-	const checks = stream ? foldChecks(stream, observed) : NO_CHECKS
-	return { pullRequest, checks: checksOnCurrentCommit({ pullRequest, checks }) }
+	return deriveStreamRows(stream, pullRequestRows, checkRows)
 }
 
 export interface UsePrStatusStreamInput {
@@ -119,6 +140,39 @@ function resolveSettledResult(input: {
 		if (!input.hasEnsureData) return UNAVAILABLE
 	}
 	return input.preloadFailed ? UNAVAILABLE : null
+}
+
+export interface PrStatusStreamStateInput {
+	ensureError: unknown
+	ensureData: { hasPullRequest: boolean; repoFullName: string; branch: string } | undefined
+	preloadFailed: boolean
+	hasSynced: boolean
+	pullRequest: PullRequestRowType | null
+	checks: CheckRowType[]
+	staleSince: number | null
+}
+
+/** What the panel shows for the ensure query, the preload and the stream's rows as they stand. */
+export function buildPrStatusResult(input: PrStatusStreamStateInput): PrStatusStreamResult {
+	const settled = resolveSettledResult({
+		ensureError: input.ensureError,
+		hasEnsureData: Boolean(input.ensureData),
+		preloadFailed: input.preloadFailed,
+	})
+	if (settled) return settled
+	if (!input.ensureData) return HYDRATING
+
+	return {
+		available: true,
+		status: input.hasSynced ? 'ready' : 'hydrating',
+		pullRequest: input.pullRequest,
+		hasPullRequest: input.ensureData.hasPullRequest,
+		checks: input.checks,
+		failingCheckCount: countFailingChecks(input.checks),
+		repoFullName: input.ensureData.repoFullName,
+		branch: input.ensureData.branch,
+		staleSince: input.staleSince,
+	}
 }
 
 export function usePrStatusStream(input: UsePrStatusStreamInput): PrStatusStreamResult {
@@ -154,12 +208,7 @@ export function usePrStatusStream(input: UsePrStatusStreamInput): PrStatusStream
 		queryKey: ['pr-status-preload', streamPath, generation],
 		queryFn: async () => {
 			if (!stream) return false
-			await withTimeout(stream.preload(), PR_STATUS_PRELOAD_TIMEOUT_MS).catch((error: unknown) => {
-				stream.close()
-				logger.error('[pr-status] preload failed', error)
-				throw error
-			})
-			return true
+			return preloadStreamDB(stream)
 		},
 		enabled: Boolean(stream),
 		retry: false,
@@ -185,23 +234,13 @@ export function usePrStatusStream(input: UsePrStatusStreamInput): PrStatusStream
 	})
 	const { pullRequest, checks } = useStreamRows(stream, hasSynced)
 
-	const settled = resolveSettledResult({
+	return buildPrStatusResult({
 		ensureError: ensureQuery.isError ? ensureQuery.error : null,
-		hasEnsureData: Boolean(ensureQuery.data),
+		ensureData: ensureQuery.data,
 		preloadFailed: preloadQuery.isError,
-	})
-	if (settled) return settled
-	if (!ensureQuery.data) return HYDRATING
-
-	return {
-		available: true,
-		status: hasSynced ? 'ready' : 'hydrating',
+		hasSynced,
 		pullRequest,
-		hasPullRequest: ensureQuery.data.hasPullRequest,
 		checks,
-		failingCheckCount: countFailingChecks(checks),
-		repoFullName: ensureQuery.data.repoFullName,
-		branch: ensureQuery.data.branch,
 		staleSince,
-	}
+	})
 }

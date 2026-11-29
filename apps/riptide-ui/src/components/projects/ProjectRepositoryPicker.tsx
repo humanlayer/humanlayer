@@ -46,7 +46,7 @@ export function ProjectRepositoryPicker(props: Parameters<typeof ActiveProjectRe
 	return <ActiveProjectRepositoryPicker {...props} />
 }
 
-function repositoryRemoteChoices(repository: DiscoveredGitRepository, identities?: ReadonlySet<string>) {
+export function repositoryRemoteChoices(repository: DiscoveredGitRepository, identities?: ReadonlySet<string>) {
 	const choices = new Map<string, { name: string; url: string }>()
 	for (const remote of repository.remotes) {
 		const identity = normalizeRepositoryIdentity(remote.url)
@@ -309,7 +309,7 @@ function DiskRepositoryResults({
 	)
 }
 
-function repositoryStatus(repository: ProjectGitHubRepository, added: boolean) {
+export function repositoryStatus(repository: ProjectGitHubRepository, added: boolean) {
 	if (repository.archived) return 'Archived'
 	if (added) return 'Added'
 	return repository.defaultBranch
@@ -470,7 +470,7 @@ function DiskRepositoryRow({
 }
 
 /** Resolve only the clicked directory; discovered children remain browseable results. */
-function directorySelection(
+export function directorySelection(
 	selectedPath: string,
 	result: Awaited<ReturnType<typeof discoverRepositoryDirectory>>,
 	identities?: ReadonlySet<string>,
@@ -488,7 +488,7 @@ function directorySelection(
 	return { ...repository, remoteUrl }
 }
 
-function localRepositoryRows(
+export function localRepositoryRows(
 	result: ReturnType<typeof useRepositoryDiscovery>['result'],
 	remoteByPath: Readonly<Record<string, string>>,
 	stagedIdentities: ReadonlySet<string>,

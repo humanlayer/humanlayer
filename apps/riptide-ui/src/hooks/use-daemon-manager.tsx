@@ -1,3 +1,4 @@
+import type { DaemonLifecycleEvent } from '@humanlayer/riptide-electron-rpc'
 import { ORPCError } from '@orpc/client'
 import { useNavigate } from '@tanstack/react-router'
 import { useAuth } from '@workos-inc/authkit-react'
@@ -22,7 +23,7 @@ export const DAEMON_LAUNCH_FAILED_TOAST_ID = 'daemon-launch-failed'
 const NATIVE_LAUNCH_CANCELLED_PREFIX = 'Daemon launch cancelled'
 const NATIVE_AUTH_FAILURE_PREFIX = 'Daemon authentication failed: '
 
-function isHandledElsewhere(error: unknown): boolean {
+export function isHandledElsewhere(error: unknown): boolean {
 	if (error instanceof ORPCError) return error.code === 'UNAUTHORIZED'
 	const message = error instanceof Error ? error.message : String(error)
 	return message.startsWith(NATIVE_LAUNCH_CANCELLED_PREFIX) || message.startsWith(NATIVE_AUTH_FAILURE_PREFIX)
@@ -33,7 +34,7 @@ function retryDaemonLaunch() {
 	useLocalDaemonLaunchStore.getState().retryLaunch()
 }
 
-function showDaemonLaunchFailedToast() {
+export function showDaemonLaunchFailedToast() {
 	toast.error('Could not start the daemon on this device', {
 		id: DAEMON_LAUNCH_FAILED_TOAST_ID,
 		duration: Infinity,
@@ -46,6 +47,49 @@ function showDaemonLaunchFailedToast() {
 			/>
 		),
 	})
+}
+
+/** The toasts for a daemon that died or failed to authenticate. Shared with the ported subscription. */
+export function handleDaemonLifecycleEvent(
+	event: DaemonLifecycleEvent,
+	navigate: (options: { to: '/auth/signin' }) => unknown,
+) {
+	logger.warn('Daemon died unexpectedly', event)
+
+	Match.value(event).pipe(
+		Match.tag('AuthenticationFailed', (event) => {
+			const toastId = `daemon-auth-failure-${Date.now()}`
+			toast.error('Daemon error', {
+				id: toastId,
+				duration: 8000,
+				description: event.message,
+				action: (
+					<CodeLayerToastButtons
+						action={{
+							label: 'Sign in',
+							onClick: () => {
+								toast.dismiss(toastId)
+								navigate({ to: '/auth/signin' })
+							},
+						}}
+						variant="error"
+						toastId={toastId}
+					/>
+				),
+			})
+		}),
+		Match.tag('UnexpectedExit', () => {
+			toast.warning('Coding agent stopped unexpectedly', {
+				description: 'Attempting to restart...',
+			})
+		}),
+		Match.tag('RestartFailed', () => {
+			toast.error('Coding agent stopped unexpectedly', {
+				description: 'Automatic restart failed. Please restart the app.',
+			})
+		}),
+		Match.orElse(() => undefined),
+	)
 }
 
 /**
@@ -79,44 +123,7 @@ export function useDaemonManager() {
 
 		let unlisten: (() => void) | null = null
 
-		void onDaemonLifecycleEvent((event) => {
-			logger.warn('Daemon died unexpectedly', event)
-
-			Match.value(event).pipe(
-				Match.tag('AuthenticationFailed', (event) => {
-					const toastId = `daemon-auth-failure-${Date.now()}`
-					toast.error('Daemon error', {
-						id: toastId,
-						duration: 8000,
-						description: event.message,
-						action: (
-							<CodeLayerToastButtons
-								action={{
-									label: 'Sign in',
-									onClick: () => {
-										toast.dismiss(toastId)
-										navigate({ to: '/auth/signin' })
-									},
-								}}
-								variant="error"
-								toastId={toastId}
-							/>
-						),
-					})
-				}),
-				Match.tag('UnexpectedExit', () => {
-					toast.warning('Coding agent stopped unexpectedly', {
-						description: 'Attempting to restart...',
-					})
-				}),
-				Match.tag('RestartFailed', () => {
-					toast.error('Coding agent stopped unexpectedly', {
-						description: 'Automatic restart failed. Please restart the app.',
-					})
-				}),
-				Match.orElse(() => undefined),
-			)
-		}).then((fn) => {
+		void onDaemonLifecycleEvent((event) => handleDaemonLifecycleEvent(event, navigate)).then((fn) => {
 			unlisten = fn
 		})
 

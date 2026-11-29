@@ -75,14 +75,14 @@ import { useArtifactPanelVisibility } from './useArtifactPanelVisibility'
  */
 
 /** Same re-arm threshold as the tables' focus-follows-mouse handler. */
-const MOUSE_MOVE_THRESHOLD_PX = 5
+export const MOUSE_MOVE_THRESHOLD_PX = 5
 
-const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '])
+export const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '])
 
 // Verdict idempotence highlights come from the SAME projection now (Decision 3);
 // no separate empty-identity projection pass is needed.
 
-interface PointerPosition {
+export interface PointerPosition {
 	x: number
 	y: number
 }
@@ -119,7 +119,7 @@ function useHotkeys(
 	useForkHotkeys(keys, deferredCallback, { ...forkOptions, enabled: true, preventDefault: false }, dependencies)
 }
 
-function isEditableTarget(target: HTMLElement): boolean {
+export function isEditableTarget(target: HTMLElement): boolean {
 	return (
 		target.isContentEditable ||
 		target.tagName === 'INPUT' ||
@@ -128,7 +128,7 @@ function isEditableTarget(target: HTMLElement): boolean {
 	)
 }
 
-function isCopyShortcut(event: KeyboardEvent): boolean {
+export function isCopyShortcut(event: KeyboardEvent): boolean {
 	return event.metaKey || event.ctrlKey
 }
 
@@ -136,7 +136,7 @@ function isCopyShortcut(event: KeyboardEvent): boolean {
  * Measure each block's top edge relative to the scroll container's client top,
  * in document order, skipping blocks without a rendered HTML element.
  */
-function buildSeedGeometries(
+export function buildSeedGeometries(
 	view: NonNullable<Editor['view']>,
 	blocks: NavigableBlock[],
 	scrollEl: HTMLElement | null,
@@ -156,7 +156,7 @@ function buildSeedGeometries(
  * Resolve the navigable block the pointer is currently over, or null when the
  * pointer is outside the document container or not over a block.
  */
-function resolveHoveredBlockId(
+export function resolveHoveredBlockId(
 	view: NonNullable<Editor['view']>,
 	blocks: NavigableBlock[],
 	scrollEl: HTMLElement | null,
@@ -179,7 +179,7 @@ function resolveHoveredBlockId(
  * the activation line. Returns the index into `blocks`, or 0 when nothing can be
  * measured.
  */
-function deriveStartingIndex(
+export function deriveStartingIndex(
 	view: NonNullable<Editor['view']>,
 	blocks: NavigableBlock[],
 	scrollEl: HTMLElement | null,
@@ -194,7 +194,7 @@ function deriveStartingIndex(
 }
 
 /** Leading caret rect for a PM range (the range start), for toolbar positioning. */
-function rangeRect(view: NonNullable<Editor['view']>, from: number): DOMRect | null {
+export function rangeRect(view: NonNullable<Editor['view']>, from: number): DOMRect | null {
 	try {
 		const start = view.coordsAtPos(from)
 		return new DOMRect(start.left, start.top, 0, start.bottom - start.top)
@@ -207,7 +207,7 @@ function rangeRect(view: NonNullable<Editor['view']>, from: number): DOMRect | n
  * Build the exact `SelectionIntent` for a keyboard range that spans complete
  * blocks. Returns null when the endpoints are not commentable text.
  */
-function buildKeyboardRangeIntent(
+export function buildKeyboardRangeIntent(
 	view: NonNullable<Editor['view']>,
 	selectedIds: string[],
 ): SelectionIntent | null {
@@ -228,7 +228,7 @@ function buildKeyboardRangeIntent(
  * The nearest element for a position. Unlike `nodeDOM` this also resolves inline
  * positions inside a text block, so a precise range comment can be scrolled in.
  */
-function elementAtPos(view: NonNullable<Editor['view']>, pos: number): HTMLElement | null {
+export function elementAtPos(view: NonNullable<Editor['view']>, pos: number): HTMLElement | null {
 	try {
 		const { node } = view.domAtPos(pos)
 		const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement
@@ -243,7 +243,7 @@ function elementAtPos(view: NonNullable<Editor['view']>, pos: number): HTMLEleme
  * mounted marker, else the surviving neighbor block. `marker` is false for the
  * fallback so callers never emphasize replacement content as the anchor.
  */
-function approximateTarget(
+export function approximateTarget(
 	view: NonNullable<Editor['view']>,
 	thread: ProjectedCommentThread,
 ): { element: HTMLElement; marker: boolean } | null {
@@ -263,7 +263,7 @@ function approximateTarget(
 }
 
 /** Remeasure the retained PM range without changing browser selection or its anchor. */
-function rangeRectFromEditor(editor: Editor | null, from: number, to: number): DOMRect | null {
+export function rangeRectFromEditor(editor: Editor | null, from: number, to: number): DOMRect | null {
 	if (!editor?.view || editor.isDestroyed) return null
 	try {
 		const start = editor.view.domAtPos(from)
