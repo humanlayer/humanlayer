@@ -18,21 +18,31 @@ export function useTaskTerminal(taskId: string) {
 	const localHostId = useLocalHostId()
 	const { showToast } = useUi()
 	const [stored, setStored] = useLocalStorage<boolean>(`terminal-open-task-${taskId}`, false)
-	const latest = sessions.filter((session) => !session.archived).at(-1) ?? sessions.at(-1) ?? null
-	const directory = latest?.working_directory || task?.default_working_directory || null
-	const blocked = blockedReason(directory, latest?.host_id, localHostId)
-	const open = stored && !blocked
+	const terminal = taskTerminalOf({ taskId, task, sessions, localHostId, stored })
+	const { blocked, open } = terminal
 	return {
-		storageKey: `task-${taskId}`,
-		directory,
-		blocked,
-		open,
+		...terminal,
 		close: () => setStored(false),
 		toggle: () => {
 			if (blocked) showToast(blocked)
 			else setStored(!open)
 		},
 	}
+}
+
+/** Where the task's shell starts, why this computer can't open it (or null), and whether it is open, given the stored flag. */
+export function taskTerminalOf(input: {
+	taskId: string
+	task: { default_working_directory?: string | null } | null
+	sessions: readonly { archived: boolean; host_id: string; working_directory: string | null }[]
+	localHostId: string | null
+	stored: boolean
+}) {
+	const { task, sessions } = input
+	const latest = sessions.filter((session) => !session.archived).at(-1) ?? sessions.at(-1) ?? null
+	const directory = latest?.working_directory || task?.default_working_directory || null
+	const blocked = blockedReason(directory, latest?.host_id, input.localHostId)
+	return { storageKey: `task-${input.taskId}`, directory, blocked, open: input.stored && !blocked }
 }
 
 /** Why this computer can't open the task's terminal, or null when it can. */

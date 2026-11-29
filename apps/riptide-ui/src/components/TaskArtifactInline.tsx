@@ -76,9 +76,9 @@ export const ArtifactImagePreview = memo(function ArtifactImagePreview({
 	)
 })
 
-const chipClassName =
+export const chipClassName =
 	'mx-0.5 inline-flex max-w-full items-center gap-1 border px-1.5 py-0.5 align-middle font-mono text-[0.875em] font-medium'
-const resolvedChipClassName = cn(
+export const resolvedChipClassName = cn(
 	chipClassName,
 	'cursor-pointer border-accent bg-accent/10 text-accent hover:bg-accent/20',
 )

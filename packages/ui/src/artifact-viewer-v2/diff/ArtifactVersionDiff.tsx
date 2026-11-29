@@ -17,7 +17,7 @@ export interface ArtifactVersionDiffProps {
 }
 
 const FILE_ID = 'artifact-version-comparison'
-const EMPTY_IDS = new Set<string>()
+export const EMPTY_IDS: ReadonlySet<string> = new Set<string>()
 const ignoreReviewedChange = () => {}
 const ignoreCollapsedChange = () => {}
 
@@ -40,6 +40,23 @@ export function getArtifactVersionDiffLineCounts(props: ArtifactVersionDiffProps
 	return fileDiff ? getDiffLineCounts(fileDiff) : { additions: 0, deletions: 0 }
 }
 
+export function artifactVersionDiffModel(props: ArtifactVersionDiffProps) {
+	const comparison = artifactComparison(props)
+	const fileDiff = getComparisonDiff(comparison)
+	const { additions, deletions } = fileDiff ? getDiffLineCounts(fileDiff) : { additions: 0, deletions: 0 }
+	const file: CodeViewStackFile = {
+		id: FILE_ID,
+		repoId: '',
+		path: `${props.sourceLabel} -> ${props.destinationLabel}`,
+		changeType: 'modified',
+		additions,
+		deletions,
+		binary: false,
+		generated: false,
+	}
+	return { files: [file], comparisons: [comparison] }
+}
+
 export function ArtifactVersionDiff({
 	sourceLabel,
 	sourceText,
@@ -48,22 +65,10 @@ export function ArtifactVersionDiff({
 	showFileHeader = true,
 }: ArtifactVersionDiffProps) {
 	const { diffStyle } = useDiffStyle()
-	const model = useMemo(() => {
-		const comparison = artifactComparison({ sourceLabel, sourceText, destinationLabel, destinationText })
-		const fileDiff = getComparisonDiff(comparison)
-		const { additions, deletions } = fileDiff ? getDiffLineCounts(fileDiff) : { additions: 0, deletions: 0 }
-		const file: CodeViewStackFile = {
-			id: FILE_ID,
-			repoId: '',
-			path: `${sourceLabel} -> ${destinationLabel}`,
-			changeType: 'modified',
-			additions,
-			deletions,
-			binary: false,
-			generated: false,
-		}
-		return { files: [file], comparisons: [comparison] }
-	}, [destinationLabel, destinationText, sourceLabel, sourceText])
+	const model = useMemo(
+		() => artifactVersionDiffModel({ sourceLabel, sourceText, destinationLabel, destinationText }),
+		[destinationLabel, destinationText, sourceLabel, sourceText],
+	)
 
 	return (
 		<div className="flex h-full min-h-0 flex-1" aria-label={`${sourceLabel} to ${destinationLabel} comparison`}>

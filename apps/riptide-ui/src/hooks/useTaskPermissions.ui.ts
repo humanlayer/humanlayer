@@ -1,10 +1,14 @@
+import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
 import { eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
 import type { TaskOrganizationAclsCollection } from '@/collections/electric/task-organization-acls'
 import type { TaskUserAclsCollection } from '@/collections/electric/task-user-acls'
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTaskUserAclsCollection } from '@/collections/query/task-user-acls'
+import { SyncBridge } from '@/effect-ui/bridge-keys'
 import { liveQueryStream } from '@/effect-ui/live-query.ui'
+import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 
 import { type AclPermissionLevel, maxPermission } from './useTaskPermissions'
 
@@ -81,3 +85,45 @@ export const taskPermissionsOf = (
 		effectivePermission,
 	}
 }
+
+const samePermissions = (left: TaskPermissions, right: TaskPermissions): boolean =>
+	left.isOwner === right.isOwner &&
+	left.canEditTask === right.canEditTask &&
+	left.canCreateSession === right.canCreateSession &&
+	left.canRead === right.canRead &&
+	left.effectivePermission === right.effectivePermission
+
+// `useTaskPermissions(task, userId, ...)` whole, over the sync context's ACL collections: the permissions now and after each
+// change. Key the Subscription on `task?.id`, `task?.resource_owner_user_id` and `userId`; with no sync context it reads as no ACLs.
+//   Subscription.make('permissions', [task.id, task.resource_owner_user_id, userId ?? null], ([id, ownerId, userId]) =>
+//     taskPermissionsStream({ id, resource_owner_user_id: ownerId }, userId ?? undefined).pipe(Stream.map(Changed)))
+export const taskPermissionsStream = (
+	task: TaskLike | undefined,
+	userId: string | undefined,
+): Stream.Stream<TaskPermissions> =>
+	bridgeStream(SyncBridge).pipe(
+		Stream.switchMap(
+			(sync): Stream.Stream<TaskPermissions> =>
+				sync === null
+					? Stream.make(taskPermissionsOf(task, userId, undefined, undefined))
+					: Stream.zipLatestWith(
+							taskOrgAclsStream(sync.taskOrganizationAclsCollection, task?.id),
+							taskUserAclsStream(sync.taskUserAclsCollection, task?.id, userId),
+							(orgAcls, userAcls) => taskPermissionsOf(task, userId, orgAcls.data, userAcls.data),
+						),
+		),
+		Stream.changesWith(samePermissions),
+	)
+
+// The same, for the signed-in user (`useBrowserAuth().user?.id`), with that id beside it. Key the Subscription on the task's
+// `id` and `resource_owner_user_id`.
+export const signedInTaskPermissionsStream = (
+	task: TaskLike | undefined,
+): Stream.Stream<{ readonly userId: string | undefined; readonly permissions: TaskPermissions }> =>
+	browserAuthStream().pipe(
+		Stream.map((auth) => auth.user?.id),
+		Stream.changes,
+		Stream.switchMap((userId) =>
+			taskPermissionsStream(task, userId).pipe(Stream.map((permissions) => ({ userId, permissions }))),
+		),
+	)

@@ -1,13 +1,12 @@
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
 
-import { AgentSettingsSection } from '@/components/settings/AgentSettingsSection'
-import { useRedirectIfSettingsSectionHidden } from '@/components/settings/settings-sections'
+import { AgentSettingsRoute as AgentSettingsRouteUi } from './agent.ui'
 
 export const Route = createFileRoute('/settings/agent')({
 	component: AgentSettingsRoute,
 })
 
 function AgentSettingsRoute() {
-	useRedirectIfSettingsSectionHidden('agent')
-	return <AgentSettingsSection />
+	return <Island component={AgentSettingsRouteUi} props={{}} />
 }

@@ -45,7 +45,9 @@ it('host delete: confirms once while the first confirm runs, and refuses to clos
 			s.send(HostDeleteDialogMessage.PressedEscapeHotkey())
 			s.send(HostDeleteDialogMessage.ClickedCancel())
 			expect(s.pending).toHaveLength(1)
-			s.resolve(ConfirmDelete, HostDeleteDialogMessage.SucceededConfirmDelete())
+			s.resolve(ConfirmDelete, HostDeleteDialogMessage.SucceededConfirmDelete()).emitted(
+				HostDeleteDialogEvents.Confirmed(),
+			)
 			expect(s.model.confirming).toBe(false)
 			s.send(HostDeleteDialogMessage.ClickedCancel()).emitted(HostDeleteDialogEvents.RequestedClose())
 		}).pipe(Effect.scoped),

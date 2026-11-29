@@ -3,8 +3,8 @@ import type { Html } from '@effect/ui/html'
 import { MarkdownRenderer } from '../../markdown-renderer.ui'
 import type { AssistantMessageContentProps } from './assistant-message-content'
 
-// `AssistantMessageContent(h, { content, isThinking })`.
-export const AssistantMessageContent = <Msg>(h: Html.H<Msg>, input: AssistantMessageContentProps) => {
+// `AssistantMessageContent(h, { content, isThinking, key? })`. `key` names the markdown child when a view draws several.
+export const AssistantMessageContent = <Msg>(h: Html.H<Msg>, input: AssistantMessageContentProps & { readonly key?: string | undefined }) => {
   const { content, isThinking } = input
   // Strip thinking tags if present
   let displayContent = content
@@ -19,5 +19,5 @@ export const AssistantMessageContent = <Msg>(h: Html.H<Msg>, input: AssistantMes
     .class(
       `text-sm [&_p]:mb-0 [&_ul]:mb-2 [&_ol]:mb-2 [&_pre]:mb-2 ${isThinking ? 'text-muted-foreground italic' : ''}`,
     )
-    .children(MarkdownRenderer(h, { props: { content: displayContent, preserveSingleLineBreaks: true } }))
+    .children(MarkdownRenderer(h, { key: input.key, props: { content: displayContent, preserveSingleLineBreaks: true } }))
 }

@@ -31,7 +31,7 @@ export const SettingsDialogDemo = Html.component({
 		if (h.props.which === 'host') {
 			return HostDeleteDialog(h, {
 				props: { open: true, displayName: 'mac-mini', isPending: pending, onConfirm: async () => {} },
-				onEmit: { RequestedClose: () => undefined },
+				onEmit: { RequestedClose: () => undefined, Confirmed: () => undefined },
 			})
 		}
 		if (h.props.which === 'daemon') {

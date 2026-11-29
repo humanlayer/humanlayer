@@ -1,8 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useDebounce } from '@uidotdev/usehooks'
 
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useIsColocated } from '@/hooks/use-colocated'
-import { fuzzySearchFiles } from '@/integrations/desktop/filesystem'
+import { type FileMatch, fuzzySearchFiles } from '@/integrations/desktop/filesystem'
 import { artifactName, isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
 import { useTaskArtifacts } from '@/minimalist/lib/data'
 
@@ -27,7 +28,31 @@ export function insertMention(
 	return { value: `${value.slice(0, at.start)}${text} ${rest.replace(/^ /, '')}`, caret: at.start + text.length + 1 }
 }
 
-const MAX = 10
+export const MAX = 10
+
+/** The task documents and file matches `@query` offers: matching documents first, then files. */
+export function mentionsOf(query: string, artifacts: readonly TaskArtifact[], found: readonly FileMatch[]): Mention[] {
+	const needle = query.toLowerCase()
+	const docs: Mention[] = artifacts
+		.filter((artifact) => artifact.task_slug && !isPromptArtifact(artifact) && !isAttachment(artifact))
+		.filter((artifact) => artifactName(artifact.file_name).toLowerCase().includes(needle))
+		.slice(0, 6)
+		.map((artifact) => ({
+			key: artifact.id,
+			label: artifactName(artifact.file_name),
+			detail: 'Task document',
+			insert: `@.humanlayer/tasks/${artifact.task_slug}/${artifact.file_name}`,
+			kind: 'doc',
+		}))
+	const files: Mention[] = (query ? found : []).map((match) => ({
+		key: match.path,
+		label: match.display_path.slice(match.display_path.lastIndexOf('/') + 1) || match.display_path,
+		detail: match.display_path,
+		insert: `@${match.path}`,
+		kind: match.is_directory ? 'dir' : 'file',
+	}))
+	return [...docs, ...files].slice(0, MAX)
+}
 
 /** What `@query` offers: matching task documents first, then files. Empty while no mention is being typed. */
 export function useMentions(query: string | null, scope: MentionScope | undefined): Mention[] {
@@ -42,24 +67,5 @@ export function useMentions(query: string | null, scope: MentionScope | undefine
 		placeholderData: keepPreviousData,
 	})
 	if (query === null) return []
-	const needle = query.toLowerCase()
-	const docs: Mention[] = artifacts
-		.filter((artifact) => artifact.task_slug && !isPromptArtifact(artifact) && !isAttachment(artifact))
-		.filter((artifact) => artifactName(artifact.file_name).toLowerCase().includes(needle))
-		.slice(0, 6)
-		.map((artifact) => ({
-			key: artifact.id,
-			label: artifactName(artifact.file_name),
-			detail: 'Task document',
-			insert: `@.humanlayer/tasks/${artifact.task_slug}/${artifact.file_name}`,
-			kind: 'doc',
-		}))
-	const found: Mention[] = (query ? (files.data ?? []) : []).map((match) => ({
-		key: match.path,
-		label: match.display_path.slice(match.display_path.lastIndexOf('/') + 1) || match.display_path,
-		detail: match.display_path,
-		insert: `@${match.path}`,
-		kind: match.is_directory ? 'dir' : 'file',
-	}))
-	return [...docs, ...found].slice(0, MAX)
+	return mentionsOf(query, artifacts, files.data ?? [])
 }

@@ -14,7 +14,7 @@ import { useTaskSetupActions } from '@/minimalist/lib/workspace-setup'
 type SetupActions = ReturnType<typeof useTaskSetupActions>
 type DirectoryEdit = { row: TaskWorkspaceSetupRow; directory: string }
 
-function initialDirectory(row: TaskWorkspaceSetupRow): string {
+export function initialDirectory(row: TaskWorkspaceSetupRow): string {
 	const spec = row.resolved_workspace_spec
 	if (!spec) return ''
 	try {
@@ -28,7 +28,7 @@ function focusDirectory(input: HTMLInputElement | null) {
 	input?.focus()
 }
 
-const STAGES: Record<TaskWorkspaceSetupRow['status'], string> = {
+export const STAGES: Record<TaskWorkspaceSetupRow['status'], string> = {
 	setup_requested: 'Waiting for the host',
 	preflight: 'Preparing repositories',
 	worktree: 'Creating worktrees',
@@ -37,7 +37,7 @@ const STAGES: Record<TaskWorkspaceSetupRow['status'], string> = {
 	done: 'Your workspace is ready',
 }
 
-const FAILURES: Record<TaskWorkspaceSetupRow['status'], string> = {
+export const FAILURES: Record<TaskWorkspaceSetupRow['status'], string> = {
 	setup_requested: 'Could not start workspace setup',
 	preflight: 'Could not prepare the repository',
 	worktree: 'Could not create the worktree',

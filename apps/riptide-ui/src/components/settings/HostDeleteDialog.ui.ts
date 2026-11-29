@@ -28,8 +28,10 @@ export const HostDeleteDialogProps = Schema.Struct({
 	onConfirm: opaque<() => Promise<void>>(),
 })
 
+// `Confirmed` is reported once `onConfirm` resolved; a rejection keeps the dialog open.
 export const HostDeleteDialogEvents = UiSchema.TaggedEnum({
 	RequestedClose: {},
+	Confirmed: {},
 })
 
 export const HostDeleteDialogMessage = UiSchema.TaggedEnum({
@@ -75,6 +77,10 @@ const confirm = HostDeleteDialogDef.update(($) =>
 
 const finished = HostDeleteDialogDef.update(($) => $.evolve({ confirming: false }))
 
+const succeeded = HostDeleteDialogDef.update(($) =>
+	$.evolve({ confirming: false }).emit(HostDeleteDialogEvents.Confirmed()),
+)
+
 export const HostDeleteDialog = HostDeleteDialogDef.make({
 	init: () => ({ confirming: false }),
 	update: {
@@ -83,7 +89,7 @@ export const HostDeleteDialog = HostDeleteDialogDef.make({
 		PressedConfirmHotkey: ($) => ($.props.isPending || $.model.confirming ? $.model : $.combine(confirm)),
 		PressedEscapeHotkey: changeOpen,
 		RequestedCloseDialog: changeOpen,
-		SucceededConfirmDelete: finished,
+		SucceededConfirmDelete: succeeded,
 		FailedConfirmDelete: finished,
 	},
 	subscriptions: ({ props }) => [

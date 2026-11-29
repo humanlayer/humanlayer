@@ -53,7 +53,7 @@ import { copyTaskDeepLink } from '@/utils/sharing-links'
 import { DirectorySearchInputWithFilesystem } from './DirectorySearchInputWithFilesystem'
 import { PermissionsDialog } from './PermissionsDialog'
 
-function getOrgMemberDisplay(member: OrgMember): { displayName: string; initials: string } {
+export function getOrgMemberDisplay(member: OrgMember): { displayName: string; initials: string } {
 	const displayName =
 		[member.firstName, member.lastName].filter((part) => part !== undefined && part !== '').join(' ') ||
 		member.email
@@ -165,7 +165,7 @@ export interface TaskSummaryPureProps {
 	onProceedToNextStep: () => void
 }
 
-function workflowTypeLabel(workflowType: string): string {
+export function workflowTypeLabel(workflowType: string): string {
 	switch (workflowType) {
 		case 'rpi':
 			return 'RPI'

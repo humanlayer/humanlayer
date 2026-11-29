@@ -50,7 +50,7 @@ import { AxisSelector, type Workflow, type WorkspaceTiming } from './shared'
 
 // --- Workspace timing options helper ---
 
-function getWorkspaceTimingOptions(
+export function getWorkspaceTimingOptions(
 	isRemoteHost: boolean,
 	workflow: Workflow,
 	workspaceNowExecutionMode: 'daemon' | 'form',
@@ -86,12 +86,12 @@ function getWorkspaceTimingOptions(
 
 // --- RepoSelectionList component ---
 
-const PRIMARY_REPO_TOOLTIP =
+export const PRIMARY_REPO_TOOLTIP =
 	'Sessions launch in the primary repo by default. Claude settings and MCP configuration follow the launch repo; skills and instruction files load from every repo in the workspace.'
 
 // The list caps at ~4-5 visible rows (max-h-96) and scrolls internally; the
 // filter input only appears once there are enough repos to overflow that cap.
-const REPO_SEARCH_MIN_REPO_COUNT = 6
+export const REPO_SEARCH_MIN_REPO_COUNT = 6
 
 interface RepoSelectionListProps {
 	repos: EffectiveRepoEntry[]
@@ -290,7 +290,7 @@ export interface WorkspaceSetupSectionProps {
 
 const WORKSPACE_CONFIG_FALLBACK_WARNING = 'Worktree configuration is required to use "Now".'
 
-function getWorkspaceConfigWarningMessage(
+export function getWorkspaceConfigWarningMessage(
 	workspaceNowIneligibleReason?: string,
 	effectiveWorkspaceConfig?: EffectiveWorkspaceConfig | null,
 	directory?: string,

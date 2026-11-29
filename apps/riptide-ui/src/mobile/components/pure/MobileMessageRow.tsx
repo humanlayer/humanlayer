@@ -88,7 +88,7 @@ export interface MobileMessageRowProps {
 	onToggleExpand: () => void
 }
 
-function deriveCollapsedPreview(event: ConversationEvent): string {
+export function deriveCollapsedPreview(event: ConversationEvent): string {
 	if (event.eventType === 'tool_call') {
 		const normalized = event.toolName?.toLowerCase().replace(/_/g, '')
 		const input = parseToolInput<Record<string, unknown>>(event.toolInputJson)
@@ -158,7 +158,7 @@ function deriveCollapsedPreview(event: ConversationEvent): string {
  * Returns `null` for message events (user / assistant / thinking) — their
  * collapsed preview is just the content, no label.
  */
-function deriveCollapsedLabel(event: ConversationEvent): string | null {
+export function deriveCollapsedLabel(event: ConversationEvent): string | null {
 	if (event.eventType !== 'tool_call') return null
 	return getMobileToolDisplayLabel(event)
 }

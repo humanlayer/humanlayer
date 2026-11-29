@@ -22,6 +22,8 @@ export const TooltipProps = Schema.Struct({
   side: Schema.optional(TooltipSide),
   align: Schema.optional(TooltipAlign),
   sideOffset: Schema.optional(Schema.Number),
+  // Radix keeps no padding from the viewport edge; the kit keeps 5px unless told otherwise.
+  collisionPadding: Schema.optional(Schema.Number),
 })
 
 // Radix's Tooltip keeps its own open state; the kit's is controlled. This owner holds it, so a consumer only draws the parts.
@@ -45,6 +47,7 @@ export const Tooltip = Html.component({
         side: p.props.side ?? 'top',
         align: p.props.align ?? 'center',
         sideOffset: (p.props.sideOffset ?? 0) + ARROW_SIZE,
+        collisionPadding: p.props.collisionPadding,
         positionMethod: 'fixed',
         // Radix never moves a tooltip to the other axis: a popup too tall for both sides stays on the requested one.
         collisionAvoidance: { fallbackAxisSide: 'none' },

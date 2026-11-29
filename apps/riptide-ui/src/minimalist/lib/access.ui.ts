@@ -6,7 +6,7 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { formatMultiplayerPromptingCountdown, isMultiplayerPromptingActive } from '@/hooks/useMultiplayerPromptingNow'
 import type { OrgMember } from '@/hooks/useOrgMembers'
 import { sessionPermissionsOf } from '@/hooks/useSessionPermissions.ui'
-import type { TaskPermissions } from '@/hooks/useTaskPermissions.ui'
+import { signedInTaskPermissionsStream, type TaskPermissions } from '@/hooks/useTaskPermissions.ui'
 
 import { memberName } from './access'
 
@@ -138,3 +138,23 @@ export const memberNameIn =
 	(membersMap: ReadonlyMap<string, OrgMember>) =>
 	(userId: string | null | undefined): string =>
 		memberName(userId ? membersMap.get(userId) : undefined)
+
+/**
+ * `useSessionAccess(session).canManageSession` as a Stream. Only the creator manages a session, so it needs the user, the
+ * task's ACLs and three fields of the session, and neither the clock nor the organization's setting. Key the Subscription on
+ * `[session.task_id ?? null, session.resource_owner_user_id, session.created_by]`.
+ */
+export const canManageSessionStream = (
+	taskId: string | null,
+	resourceOwnerUserId: string,
+	createdBy: string,
+): Stream.Stream<boolean> => {
+	const session = { task_id: taskId, resource_owner_user_id: resourceOwnerUserId, created_by: createdBy }
+	return signedInTaskPermissionsStream(sessionTaskOf(session)).pipe(
+		Stream.map(
+			({ userId, permissions }) =>
+				sessionPermissionsOf(session, userId, permissions.effectivePermission, true, 0).canManageSession,
+		),
+		Stream.changes,
+	)
+}

@@ -26,7 +26,7 @@ export interface LauncherAgentControlWiredProps {
 	disabled?: boolean
 }
 
-function launcherAgentOptions(
+export function launcherAgentOptions(
 	useFoldCodingAgent: boolean,
 	models: ModelRegistry,
 ): readonly LauncherAgentProviderOption[] {

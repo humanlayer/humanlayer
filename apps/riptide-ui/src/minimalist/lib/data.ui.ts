@@ -15,13 +15,18 @@ import { pathnameStream, pathParamStream, searchParamStream } from '@/effect-ui/
 import { resolveAgentSlashCommands } from '@/hooks/live-queries/use-agent-slash-commands.ui'
 import { recentDirectoriesOf, recentDirectoriesStream } from '@/hooks/live-queries/useRecentDirectories.ui'
 import { taskArtifactsStream } from '@/hooks/live-queries/useTaskArtifacts.ui'
+import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
+import { localHostIdStream } from '@/hooks/use-colocated.ui'
 import type { HostClock } from '@/minimalist/lib/host-clock'
+import { hostClockStream } from '@/minimalist/lib/host-clock.ui'
 import type { WorkspaceStatus } from '@/minimalist/lib/workspace-setup'
 import { projectsV2ListQuery } from '@/queries/projects-v2'
 
 import {
 	type CheckedHost,
 	type HostRow,
+	type HostView,
+	hostViewsOf,
 	openTaskIdOf,
 	orderTaskSessions,
 	recentSourceDirectories,
@@ -269,6 +274,30 @@ export const resumeCheckStream = (resumedAt: number): Stream.Stream<Map<string, 
 	apiQueryStream((api) => resumeCheckOptions(api.client, resumedAt)).pipe(
 		Stream.map((query) => query.data),
 		Stream.changesWith((left, right) => Object.is(left, right)),
+	)
+
+// `useHosts()` whole: `{ hosts, isReady }` from the host rows, the signed-in user, the local host id, the clock and the
+// API's resume check, combined as the hook combined them. The clock ticks, so the views are rebuilt every 15 s as they were.
+//   Subscription.make('hosts', hostViewsStream().pipe(Stream.map((read) => Message.ChangedHosts({ read }))))
+export const hostViewsStream = (): Stream.Stream<{ readonly hosts: HostView[]; readonly isReady: boolean }> =>
+	Stream.zipLatestAll(
+		onlineHostsStream(),
+		browserAuthStream().pipe(
+			Stream.map((auth) => auth.user?.id),
+			Stream.changes,
+		),
+		localHostIdStream(),
+		hostClockStream(),
+		hostClockStream().pipe(
+			Stream.map((clock) => clock.resumedAt),
+			Stream.changes,
+			Stream.switchMap(resumeCheckStream),
+		),
+	).pipe(
+		Stream.map(([read, userId, localHostId, clock, checked]) => ({
+			hosts: hostViewsOf(read.data ?? [], userId, clock, checked, localHostId),
+			isReady: read.isReady,
+		})),
 	)
 
 // -- Directories, artifacts, commands ----------------------------------------------------------------------------------

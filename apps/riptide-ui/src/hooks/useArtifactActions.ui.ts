@@ -32,7 +32,7 @@ export const hasArtifactFileActions = (target: ArtifactFileTarget): boolean =>
 	!!target.localFilePath && !!target.workingDirectory
 
 // What `useCopyToClipboard` does: `navigator.clipboard`, then a hidden textarea when that is missing or rejects.
-const copyToClipboard = async (text: string): Promise<void> => {
+export const copyToClipboard = async (text: string): Promise<void> => {
 	try {
 		if (navigator.clipboard?.writeText === undefined) {
 			throw new Error('writeText not supported')

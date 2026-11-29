@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
  * By combining these into a single state object, we can make atomic updates
  * and avoid circular dependencies in the useEffect.
  */
-interface ExpansionState {
+export interface ExpansionState {
 	/** Currently expanded agent IDs */
 	expanded: Set<string>
 	/** Saved expansion state from before auto-expanding for approvals (null if not in auto-expand mode) */

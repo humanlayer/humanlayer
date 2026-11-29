@@ -1,3 +1,4 @@
+import type { OnlineHost } from '@humanlayer/db/tables/online-hosts'
 import { usageLimitsForAgent } from '@humanlayer/schemas/zod/host/usage-limits'
 import { eq, useLiveQuery } from '@tanstack/react-db'
 import { useNavigate } from '@tanstack/react-router'
@@ -8,7 +9,11 @@ import { useController, useWatch } from 'react-hook-form'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { buildNavigationDeepLink } from '@/domains/deep-links/handler'
-import { isLocalDaemonStarting, useLocalDaemonLaunchStore } from '@/hooks/stores/localDaemonLaunchStore'
+import {
+	isLocalDaemonStarting,
+	type LocalDaemonLaunchPhase,
+	useLocalDaemonLaunchStore,
+} from '@/hooks/stores/localDaemonLaunchStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useCodingAgentSetupGuard } from '@/hooks/use-coding-agent-setup-guard'
 import { useIsColocated } from '@/hooks/use-colocated'
@@ -26,6 +31,75 @@ import { LauncherHostControl, type LauncherHostControlState, type LauncherHostOp
 export interface LauncherHostControlWiredProps {
 	control: Control<LauncherV3FormValues>
 	disabled?: boolean
+}
+
+export type LauncherHostRow = Pick<
+	OnlineHost,
+	| 'host_id'
+	| 'host_name'
+	| 'last_seen'
+	| 'status'
+	| 'update_state'
+	| 'machine'
+	| 'stats'
+	| 'coding_agent_usage_limits'
+	| 'capabilities'
+>
+
+/** The hosts the control offers: the online hosts of the user with their state, pressure and the least pressured marked. */
+export function launcherHostOptionsOf({
+	rows,
+	aliases,
+	agent,
+	localHostId,
+	localPhase,
+	nowMs,
+	hostStatsEnabled,
+}: {
+	rows: readonly LauncherHostRow[]
+	aliases: ReadonlyArray<{ hostId: string; displayName: string }> | undefined
+	agent: LauncherV3FormValues['agent']
+	localHostId: string | null
+	localPhase: LocalDaemonLaunchPhase
+	nowMs: number
+	hostStatsEnabled: boolean
+}): LauncherHostOption[] {
+	const options: LauncherHostOption[] = rows.flatMap((host) =>
+		host.host_id && !isAttachedSessionsOnly(host)
+			? [
+					{
+						id: host.host_id,
+						label:
+							aliases?.find((alias) => alias.hostId === host.host_id)?.displayName ??
+							host.host_name ??
+							host.host_id.substring(0, 6),
+						isLocal: host.host_id === localHostId,
+						usageLimits: usageLimitsForAgent(agent, host.coding_agent_usage_limits),
+						state: deriveHostState({ host, isLocal: host.host_id === localHostId, localPhase, nowMs }),
+						registered: true,
+						recommended: false,
+						pressure: hostStatsEnabled ? getHostPressure(host.stats, host.machine, nowMs) : null,
+					},
+				]
+			: [],
+	)
+	if (localHostId && isLocalDaemonStarting(localPhase) && !rows.some((host) => host.host_id === localHostId)) {
+		options.push({
+			id: localHostId,
+			label: 'This device',
+			isLocal: true,
+			state: 'starting',
+			registered: false,
+		})
+	}
+	const measured = options.filter((option) => option.state === 'online' && option.pressure)
+	const leastPressured =
+		measured.length > 1
+			? measured.reduce((best, option) =>
+					(option.pressure?.memPct ?? 100) < (best.pressure?.memPct ?? 100) ? option : best,
+				)
+			: undefined
+	return sortHostsByState(options.map((option) => ({ ...option, recommended: option.id === leastPressured?.id })))
 }
 
 export function LauncherHostControlWired({ control, disabled }: LauncherHostControlWiredProps) {
@@ -64,45 +138,19 @@ export function LauncherHostControlWired({ control, disabled }: LauncherHostCont
 	const nowMs = useHostStatsClock()
 	const hostStatsEnabled = useSettingsStore((state) => state.hostStatsEnabled)
 	const localPhase = useLocalDaemonLaunchStore((state) => state.phase)
-	const hosts = useMemo(() => {
-		const rows = hostsQuery.data ?? []
-		const options: LauncherHostOption[] = rows.flatMap((host) =>
-			host.host_id && !isAttachedSessionsOnly(host)
-				? [
-						{
-							id: host.host_id,
-							label:
-								aliases?.find((alias) => alias.hostId === host.host_id)?.displayName ??
-								host.host_name ??
-								host.host_id.substring(0, 6),
-							isLocal: host.host_id === localHostId,
-							usageLimits: usageLimitsForAgent(agent, host.coding_agent_usage_limits),
-							state: deriveHostState({ host, isLocal: host.host_id === localHostId, localPhase, nowMs }),
-							registered: true,
-							recommended: false,
-							pressure: hostStatsEnabled ? getHostPressure(host.stats, host.machine, nowMs) : null,
-						},
-					]
-				: [],
-		)
-		if (localHostId && isLocalDaemonStarting(localPhase) && !rows.some((host) => host.host_id === localHostId)) {
-			options.push({
-				id: localHostId,
-				label: 'This device',
-				isLocal: true,
-				state: 'starting',
-				registered: false,
-			})
-		}
-		const measured = options.filter((option) => option.state === 'online' && option.pressure)
-		const leastPressured =
-			measured.length > 1
-				? measured.reduce((best, option) =>
-						(option.pressure?.memPct ?? 100) < (best.pressure?.memPct ?? 100) ? option : best,
-					)
-				: undefined
-		return sortHostsByState(options.map((option) => ({ ...option, recommended: option.id === leastPressured?.id })))
-	}, [agent, aliases, hostStatsEnabled, hostsQuery.data, localHostId, localPhase, nowMs])
+	const hosts = useMemo(
+		() =>
+			launcherHostOptionsOf({
+				rows: hostsQuery.data ?? [],
+				aliases,
+				agent,
+				localHostId,
+				localPhase,
+				nowMs,
+				hostStatsEnabled,
+			}),
+		[agent, aliases, hostStatsEnabled, hostsQuery.data, localHostId, localPhase, nowMs],
+	)
 
 	let state: LauncherHostControlState
 	if (!hostsQuery.isReady) state = { status: 'loading' }

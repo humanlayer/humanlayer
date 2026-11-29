@@ -2,7 +2,7 @@ import { useUi } from '@/minimalist/lib/ui-state'
 import { useAction } from '@/minimalist/lib/use-action'
 import { useRiptideApi } from '@/orpc/client'
 
-type ArchiveTarget = { kind: 'task' | 'session'; id: string }
+export type ArchiveTarget = { kind: 'task' | 'session'; id: string }
 
 /**
  * Archive or restore a task or session, with an Undo toast either way. Archiving a task leaves its
