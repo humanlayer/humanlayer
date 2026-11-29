@@ -1,8 +1,7 @@
-import { cn } from '@humanlayer/ui/lib/utils'
 import type { FC } from 'react'
-import { ConversationEventRow } from './conversation-event-row'
-import { AgentGroupEventRow, type AgentEventGroup } from './agent-group-event-row'
-import type { ConversationEvent } from './types'
+import { Island } from '../../effect-ui/Island'
+import { ConversationStream as ConversationStreamUi } from './conversation-stream.ui'
+import type { AgentEventGroup, ConversationEvent } from './types'
 
 export interface ConversationStreamProps {
 	events: ConversationEvent[]
@@ -46,90 +45,69 @@ export interface ConversationStreamProps {
 
 export const ConversationStream: FC<ConversationStreamProps> = ({
 	events,
-	agentGroups = new Map(),
-	toolResultsByKey = {},
+	agentGroups,
+	toolResultsByKey,
 	workingDir,
 	focusedEventId,
 	onFocusChange,
 	shouldIgnoreMouseEvent,
-	expandedAgents = new Set(),
+	expandedAgents,
 	onToggleAgentGroup,
 	onRequestModal,
 	onOpenFile,
 	onApprove,
-	onDeny,
 	onStartDeny,
 	onCancelDeny,
 	onSubmitDeny,
 	approvingApprovalId,
 	denyingApprovalId,
-	hasDenyFeedback = false,
+	hasDenyFeedback,
 	onCopy,
 	className,
-}) => {
-	// Filter out tool results (they're matched inline) and get root events
-	const hasSubAgents = agentGroups.size > 0
-	const rootEvents = hasSubAgents
-		? events.filter((e) => !e.parentToolUseId && e.eventType !== 'tool_result')
-		: events.filter((e) => e.eventType !== 'tool_result')
-
-	return (
-		<div className={cn('flex flex-col overflow-y-auto', className)} data-conversation-container>
-			{rootEvents.map((event, index) => {
-				const agentGroup = event.toolId ? agentGroups.get(event.toolId) : undefined
-
-				if (agentGroup) {
-					return (
-						<AgentGroupEventRow
-							key={event.id}
-							group={agentGroup}
-							isExpanded={expandedAgents.has(event.toolId!)}
-							onToggle={() => onToggleAgentGroup?.(event.toolId!)}
-							toolResultsByKey={toolResultsByKey}
-							isFocused={focusedEventId === event.id}
-							focusedEventId={focusedEventId}
-							workingDir={workingDir}
-							onFocusChange={onFocusChange}
-							shouldIgnoreMouseEvent={shouldIgnoreMouseEvent}
-							onRequestModal={onRequestModal}
-							onOpenFile={onOpenFile}
-							onApprove={onApprove}
-							onDeny={onDeny}
-							onStartDeny={onStartDeny}
-							onCancelDeny={onCancelDeny}
-							onSubmitDeny={onSubmitDeny}
-							approvingApprovalId={approvingApprovalId}
-							denyingApprovalId={denyingApprovalId}
-							hasDenyFeedback={hasDenyFeedback}
-							onCopy={onCopy}
-						/>
-					)
-				}
-
-				return (
-					<ConversationEventRow
-						key={event.id}
-						event={event}
-						toolResult={event.toolId ? toolResultsByKey[event.toolId] : undefined}
-						isFocused={focusedEventId === event.id}
-						isLast={index === rootEvents.length - 1}
-						workingDir={workingDir}
-						onFocusChange={onFocusChange}
-						shouldIgnoreMouseEvent={shouldIgnoreMouseEvent}
-						onRequestModal={onRequestModal}
-						onOpenFile={onOpenFile}
-						onApprove={onApprove}
-						onDeny={onDeny}
-						onStartDeny={onStartDeny}
-						onCancelDeny={onCancelDeny}
-						onSubmitDeny={onSubmitDeny}
-						isApproving={approvingApprovalId === event.approvalId}
-						isDenying={denyingApprovalId === event.approvalId}
-						hasDenyFeedback={hasDenyFeedback}
-						onCopy={onCopy}
-					/>
-				)
-			})}
-		</div>
-	)
-}
+}) => (
+	<Island
+		component={ConversationStreamUi}
+		props={{
+			events,
+			agentGroups,
+			toolResultsByKey,
+			workingDir,
+			focusedEventId,
+			shouldIgnoreMouseEvent,
+			expandedAgents,
+			canRequestModal: onRequestModal !== undefined,
+			canOpenFile: onOpenFile !== undefined,
+			canApprove: !!(onApprove && onStartDeny),
+			canCancelDeny: onCancelDeny !== undefined,
+			canSubmitDeny: onSubmitDeny !== undefined,
+			canCopy: onCopy !== undefined,
+			approvingApprovalId,
+			denyingApprovalId,
+			hasDenyFeedback,
+			className,
+		}}
+		onEmit={(event) => {
+			if (event._tag === 'EnteredPointer') {
+				onFocusChange?.(event.eventId, 'mouse')
+			} else if (event._tag === 'LeftPointer') {
+				onFocusChange?.(null, 'mouse')
+			} else if (event._tag === 'RequestedToggleAgentGroup') {
+				onToggleAgentGroup?.(event.agentId)
+			} else if (event._tag === 'RequestedModal') {
+				onRequestModal?.(event.toolCall, event.toolResult)
+			} else if (event._tag === 'RequestedOpenFile') {
+				onOpenFile?.(event.filePath)
+			} else if (event._tag === 'RequestedApprove') {
+				onApprove?.(event.approvalId)
+			} else if (event._tag === 'RequestedStartDeny') {
+				onStartDeny?.(event.approvalId)
+			} else if (event._tag === 'RequestedCancelDeny') {
+				onCancelDeny?.()
+			} else if (event._tag === 'RequestedSubmitDeny') {
+				onSubmitDeny?.()
+			} else if (event._tag === 'RequestedCopy') {
+				onCopy?.(event.content)
+			}
+		}}
+	/>
+)

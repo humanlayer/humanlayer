@@ -10,7 +10,7 @@ import { getArtifactCloudUrl } from '@/utils/artifact-links'
 
 import { useLocalTaskArtifactDirectory } from './useLocalTaskArtifactDirectory'
 
-function joinPath(basePath: string, relativePath: string): string {
+export function joinPath(basePath: string, relativePath: string): string {
 	return `${basePath.replace(/\/+$/, '')}/${relativePath.replace(/^\/+/, '')}`
 }
 

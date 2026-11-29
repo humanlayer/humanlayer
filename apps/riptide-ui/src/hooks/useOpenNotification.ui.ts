@@ -24,6 +24,22 @@ const currentSessionOnTask = (taskId: string): string | undefined => {
 	return sessionId && session?.task_id === taskId ? sessionId : undefined
 }
 
+// The tab a row opens in when the horizontal tabs are available (`h.reads.tabs?.isAvailable`): send it to the provider as
+// `RequestedOpenNotificationDestination({ destination })` and run `openNotification(row, () => Effect.void)` for the rest.
+// `undefined` for the destinations that never opened in a tab.
+export const horizontalTabDestinationOf = (row: NotificationRow): HorizontalTabNotificationDestination | undefined => {
+	const destination = row.destination
+	switch (destination.kind) {
+		case 'session':
+			return createSessionNotificationDestination(destination.sessionId)
+		case 'workspace-setup':
+			return createWorkspaceSetupNotificationDestination(destination.taskId)
+		case 'artifact-comment':
+		case 'diff-comment':
+			return undefined
+	}
+}
+
 // `useOpenNotification()` as a Command body: `openNotification(row)` marks the row opened, closes the inbox and the
 // arrival toast, then goes to the row's destination. A session or workspace-setup destination goes through
 // `openDestination`: pass one that sends `RequestedOpenNotificationDestination` to the horizontal tabs when they are

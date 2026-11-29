@@ -94,26 +94,73 @@ export function useTaskTree(archived = false, scope: TaskTreeScope = 'mine') {
 	const failedWorkspaceTasks = new Set(
 		workspaceTasks.filter((_, index) => workspaceQueries[index]?.isError).map((task) => task.id),
 	)
-	// A project task waiting on its workspace may be waiting on a setup that failed.
-	const settingUp = [
+	const setupFailed = useFailedSetups(settingUpTaskIds(sessionsQuery.data ?? []))
+	return buildTaskTree({
+		tasks: tasksQuery.data ?? [],
+		sessions: sessionsQuery.data ?? [],
+		projects: projects.data,
+		archivedProjects: archivedProjects.data?.projects,
+		projectByTask,
+		failedWorkspaceTasks,
+		setupFailed,
+		userId: user?.id,
+		archived,
+		scope,
+		isReady: tasksQuery.isReady && sessionsQuery.isReady && !projects.isPending,
+	})
+}
+
+type ProjectRow = NonNullable<ReturnType<typeof useProjects>['data']>[number]
+
+/** A project task waiting on its workspace may be waiting on a setup that failed. */
+export function settingUpTaskIds(sessions: readonly Session[]): string[] {
+	return [
 		...new Set(
-			(sessionsQuery.data ?? []).flatMap((session) =>
+			sessions.flatMap((session) =>
 				session.status === 'waiting_for_workspace' && session.task_id && !session.archived
 					? [session.task_id]
 					: [],
 			),
 		),
 	]
-	const setupFailed = useFailedSetups(settingUp)
+}
 
+export type TaskTreeInputs = {
+	tasks: readonly Task[]
+	sessions: readonly Session[]
+	projects: readonly ProjectRow[] | undefined
+	archivedProjects: readonly ProjectRow[] | undefined
+	projectByTask: ReadonlyMap<string, string | undefined>
+	failedWorkspaceTasks: ReadonlySet<string>
+	setupFailed: ReadonlySet<string>
+	userId: string | undefined
+	archived: boolean
+	scope: TaskTreeScope
+	isReady: boolean
+}
+
+/** The tree `useTaskTree` returns, from what it read. Exported so the ported tree builds the same one. */
+export function buildTaskTree({
+	tasks,
+	sessions,
+	projects: projectRows,
+	archivedProjects,
+	projectByTask,
+	failedWorkspaceTasks,
+	setupFailed,
+	userId,
+	archived,
+	scope,
+	isReady,
+}: TaskTreeInputs) {
 	const byTask = new Map<string, Session[]>()
 	const standalone: Session[] = []
-	for (const session of sessionsQuery.data ?? []) {
+	for (const session of sessions) {
 		if (!session.task_id) {
 			if (
 				session.status !== 'draft' &&
 				session.archived === archived &&
-				(scope === 'everyone' || session.resource_owner_user_id === user?.id)
+				(scope === 'everyone' || session.resource_owner_user_id === userId)
 			)
 				standalone.push(session)
 			continue
@@ -122,19 +169,19 @@ export function useTaskTree(archived = false, scope: TaskTreeScope = 'mine') {
 		list.push(session)
 		byTask.set(session.task_id, list)
 	}
-	const allProjects = (projects.data ?? []).concat(archivedProjects.data?.projects ?? [])
+	const allProjects = (projectRows ?? []).concat(archivedProjects ?? [])
 	const projectNames = new Map(allProjects.map((project) => [project.id, project.name]))
 	const projectDetails = new Map(allProjects.map((project) => [project.id, projectDetail(project)]))
 	const ownProjects = new Set(
-		allProjects.filter((project) => project.resourceOwnerUserId === user?.id).map((project) => project.id),
+		allProjects.filter((project) => project.resourceOwnerUserId === userId).map((project) => project.id),
 	)
 	const treeScope: TaskScope = {
 		mode: scope === 'mine' ? 'mine' : 'everything',
 		selectedUserIds: [],
-		currentUserId: user?.id ?? null,
+		currentUserId: userId ?? null,
 	}
 	const groups = new Map<string, ProjectGroup>()
-	for (const task of tasksQuery.data ?? []) {
+	for (const task of tasks) {
 		const history = byTask.get(task.id) ?? []
 		if (
 			!matchesTaskScope(
@@ -182,7 +229,7 @@ export function useTaskTree(archived = false, scope: TaskTreeScope = 'mine') {
 		group.tasks.push(row)
 		groups.set(key, group)
 	}
-	for (const project of archived ? [] : (projects.data ?? [])) {
+	for (const project of archived ? [] : (projectRows ?? [])) {
 		if (!groups.has(project.id))
 			groups.set(project.id, {
 				key: project.id,
@@ -203,7 +250,7 @@ export function useTaskTree(archived = false, scope: TaskTreeScope = 'mine') {
 		recent: sortedGroups.flatMap((group) => group.tasks).sort((a, b) => b.lastActivity - a.lastActivity),
 		standalone: standalone.sort((a, b) => sessionActivity(b) - sessionActivity(a)),
 		// Groups come from projects too, so an empty tree means nothing until they load.
-		isReady: tasksQuery.isReady && sessionsQuery.isReady && !projects.isPending,
+		isReady,
 	}
 }
 
@@ -259,6 +306,11 @@ export function useProjects() {
 	})
 }
 
+/** A task's sessions, oldest first. */
+export function orderTaskSessions(sessions: Iterable<Session>): Session[] {
+	return Array.from(sessions).sort((a, b) => toMs(a.created_at) - toMs(b.created_at) || a.id.localeCompare(b.id))
+}
+
 export function useTask(taskId: string | null | undefined) {
 	const { tasksCollection: tasks, sessionsCollection: sessions } = useSync()
 	const taskQuery = useLiveQuery(
@@ -269,13 +321,7 @@ export function useTask(taskId: string | null | undefined) {
 		(q) => (taskId ? q.from({ sessions }).where(({ sessions }) => eq(sessions.task_id, taskId)) : undefined),
 		[sessions, taskId],
 	)
-	const ordered = useMemo(
-		() =>
-			Array.from(sessionsQuery.data ?? []).sort(
-				(a, b) => toMs(a.created_at) - toMs(b.created_at) || a.id.localeCompare(b.id),
-			),
-		[sessionsQuery.data],
-	)
+	const ordered = useMemo(() => orderTaskSessions(sessionsQuery.data ?? []), [sessionsQuery.data])
 	return { task: taskQuery.data?.[0] ?? null, sessions: ordered, isReady: taskQuery.isReady && sessionsQuery.isReady }
 }
 
@@ -294,7 +340,17 @@ export function useOpenTaskId(): string | undefined {
 	const session = useSession(params.taskId ? null : (params.sessionId ?? null))
 	const search = useSearch({ strict: false }) as { task?: string }
 	const pathname = useLocation({ select: (location) => location.pathname })
-	return params.taskId ?? session?.task_id ?? (pathname === '/' ? search.task : undefined)
+	return openTaskIdOf({ taskId: params.taskId, sessionTaskId: session?.task_id, pathname, searchTask: search.task })
+}
+
+/** The task on screen, from the address and the open session's task. */
+export function openTaskIdOf(input: {
+	taskId: string | undefined
+	sessionTaskId: string | null | undefined
+	pathname: string
+	searchTask: string | undefined
+}): string | undefined {
+	return input.taskId ?? input.sessionTaskId ?? (input.pathname === '/' ? input.searchTask : undefined)
 }
 
 export function useSessionThread(sessionId: string) {
@@ -328,12 +384,34 @@ export function useSessionThread(sessionId: string) {
 				),
 		[queuedMessages, sessionId],
 	)
-	return {
+	return sessionThreadOf({
 		session: sessionQuery.data?.[0] ?? null,
 		events: eventsQuery.data ?? [],
-		pendingApprovals: Array.from(approvalsQuery.data ?? []).sort((a, b) => toMs(a.created_at) - toMs(b.created_at)),
-		queued: Array.from(queuedQuery.data ?? []).sort((a, b) => toMs(a.created_at) - toMs(b.created_at)),
+		approvals: approvalsQuery.data ?? [],
+		queued: queuedQuery.data ?? [],
 		isReady: sessionQuery.isReady && eventsQuery.isReady,
+	})
+}
+
+/** What `useSessionThread` returns, from the rows it read; pending approvals and queued messages oldest first. */
+export function sessionThreadOf<
+	Event,
+	Approval extends { created_at: Parameters<typeof toMs>[0] },
+	Queued extends { created_at: Parameters<typeof toMs>[0] },
+	S,
+>(input: {
+	session: S | null
+	events: Event[]
+	approvals: Iterable<Approval>
+	queued: Iterable<Queued>
+	isReady: boolean
+}) {
+	return {
+		session: input.session,
+		events: input.events,
+		pendingApprovals: Array.from(input.approvals).sort((a, b) => toMs(a.created_at) - toMs(b.created_at)),
+		queued: Array.from(input.queued).sort((a, b) => toMs(a.created_at) - toMs(b.created_at)),
+		isReady: input.isReady,
 	}
 }
 
@@ -380,14 +458,24 @@ export function useHosts(): { hosts: HostView[]; isReady: boolean } {
 	const checked = useResumeCheck(clock.resumedAt)
 	const query = useLiveQuery((q) => q.from({ hosts }), [hosts])
 	const list = useMemo(
-		() =>
-			(query.data ?? [])
-				.filter((host) => host.user_id === user?.id)
-				.map((host) => toHostView(host, clock, checked, localHostId))
-				.sort(compareHosts),
+		() => hostViewsOf(query.data ?? [], user?.id, clock, checked, localHostId),
 		[query.data, user?.id, localHostId, clock, checked],
 	)
 	return { hosts: list, isReady: query.isReady }
+}
+
+/** The user's own hosts as views, online first. */
+export function hostViewsOf(
+	rows: readonly HostRow[],
+	userId: string | undefined,
+	clock: HostClock,
+	checked: Map<string, CheckedHost> | undefined,
+	localHostId: string | null | undefined,
+): HostView[] {
+	return rows
+		.filter((host) => host.user_id === userId)
+		.map((host) => toHostView(host, clock, checked, localHostId))
+		.sort(compareHosts)
 }
 
 /** A readable daemon registration by host id and session creator. Launch lists stay own-only. */
@@ -413,7 +501,7 @@ export function useHost(
 	return { host: toHostView(host, clock, checked, localHostId), isReady: query.isReady }
 }
 
-type CheckedHost = { status: HostRow['status']; lastSeen: number }
+export type CheckedHost = { status: HostRow['status']; lastSeen: number }
 
 /**
  * After a wake, synced rows can take a while to catch up. For a minute, ask the API directly too,
@@ -421,7 +509,13 @@ type CheckedHost = { status: HostRow['status']; lastSeen: number }
  */
 function useResumeCheck(resumedAt: number): Map<string, CheckedHost> | undefined {
 	const { client } = useRiptideApi()
-	const { data } = useQuery({
+	const { data } = useQuery(resumeCheckOptions(client, resumedAt))
+	return data
+}
+
+/** The query `useResumeCheck` runs; exported so the ported hosts read it the same way. */
+export function resumeCheckOptions(client: ReturnType<typeof useRiptideApi>['client'], resumedAt: number) {
+	return {
 		queryKey: ['minimalist-host-resume-check', resumedAt],
 		queryFn: async () => {
 			const { rows } = await client.sync.v2.onlineHosts({})
@@ -434,15 +528,14 @@ function useResumeCheck(resumedAt: number): Map<string, CheckedHost> | undefined
 		},
 		enabled: resumedAt > 0,
 		refetchInterval: () => (Date.now() - resumedAt < RESUME_CHECK_MS ? RESUME_CHECK_EVERY_MS : false),
-		retry: false,
-	})
-	return data
+		retry: false as const,
+	}
 }
 
 const RESUME_CHECK_MS = 60_000
 const RESUME_CHECK_EVERY_MS = 5_000
 
-function toHostView(
+export function toHostView(
 	host: HostRow,
 	clock: HostClock,
 	checked: Map<string, CheckedHost> | undefined,
@@ -525,6 +618,11 @@ export function useSlashCommands({
 		fallbackCommands: continuingSession ? RESPONSE_SLASH_COMMANDS : LAUNCHER_FALLBACK_SLASH_COMMANDS,
 		omitStartOfMessageOnly: !continuingSession,
 	})
+	return withSlashCommandKinds(commands)
+}
+
+/** Marks each command as a skill or a command, and restores a bundled alias's canonical insert text. */
+export function withSlashCommandKinds(commands: SharedSlashCommand[]): SlashCommand[] {
 	return commands.map((command) => ({
 		...command,
 		// Discovery reports names without alias metadata. Keep the bundled alias's canonical target.
@@ -557,6 +655,12 @@ export function useRecentArtifacts(): { artifacts: RecentArtifact[]; isReady: bo
 				.limit(300),
 		[artifactsMetadataCollection],
 	)
-	const artifacts = (data ?? []).flatMap((row) => (row.task_id ? [{ ...row, task_id: row.task_id }] : []))
-	return { artifacts, isReady }
+	return { artifacts: withTaskArtifacts(data ?? []), isReady }
+}
+
+/** The artifact rows that belong to a task. */
+export function withTaskArtifacts<Row extends { task_id: string | null }>(
+	rows: readonly Row[],
+): Array<Row & { task_id: string }> {
+	return rows.flatMap((row) => (row.task_id ? [{ ...row, task_id: row.task_id }] : []))
 }

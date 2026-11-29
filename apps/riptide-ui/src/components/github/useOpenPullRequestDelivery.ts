@@ -17,13 +17,13 @@ export interface OpenPullRequestDelivery {
 	readonly open: (instructions: string | null) => void
 }
 
-const MESSAGES = {
+export const MESSAGES = {
 	sent: 'The agent has been asked to open a draft pull request.',
 	queued: 'Agent is currently working. The request to open a draft pull request has been queued.',
 	copied: 'Prompt copied. Paste it into a session to open the pull request.',
 } as const
 
-const COPIED = 'copied' as const
+export const COPIED = 'copied' as const
 
 /**
  * The "Open a draft PR" behind a branch with none: the same delivery the failing-check sends use,

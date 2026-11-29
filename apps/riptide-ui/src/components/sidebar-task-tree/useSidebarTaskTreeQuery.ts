@@ -36,7 +36,7 @@ export type SidebarSessionRow = {
 }
 
 const _EMPTY_TASK_ROWS: SidebarTaskRow[] = []
-const EMPTY_SESSION_ROWS: SidebarSessionRow[] = []
+export const EMPTY_SESSION_ROWS: SidebarSessionRow[] = []
 
 export type SidebarTaskTreeQueryResult = {
 	tasks: SidebarTask[]
@@ -114,11 +114,11 @@ export function useSidebarTaskTreeQuery(): SidebarTaskTreeQueryResult {
 	}
 }
 
-function isActiveSidebarSessionRow(row: SidebarSessionRow): boolean {
+export function isActiveSidebarSessionRow(row: SidebarSessionRow): boolean {
 	return row.sessionStatus !== 'draft'
 }
 
-function toSidebarTaskRow(task: TaskWithActivity): SidebarTaskRow {
+export function toSidebarTaskRow(task: TaskWithActivity): SidebarTaskRow {
 	return {
 		taskId: task.id,
 		taskName: task.name,

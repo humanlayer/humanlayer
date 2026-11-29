@@ -12,7 +12,7 @@ export const UpdateCliPopover = <Msg>(
 	input: {
 		readonly message: string
 		readonly onOpenDaemonSettings: Msg
-		readonly parent: Html.H<Msg>['div']
+		readonly parent: ReturnType<Html.H<Msg>['div']['class']>
 		readonly key?: string | undefined
 	},
 ) =>

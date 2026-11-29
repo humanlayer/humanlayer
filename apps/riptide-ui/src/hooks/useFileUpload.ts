@@ -6,10 +6,10 @@ import { toast } from 'sonner'
 import { useTaskArtifacts } from '@/hooks/live-queries/useTaskArtifacts'
 import { getResponseEditorContentPort, insertIntoCurrentResponseEditor } from '@/hooks/use-response-editor-content-port'
 import { createUniqueUploadFileNames } from '@/lib/unique-upload-file-names'
-import { useRiptideApi } from '@/orpc/client'
+import { type RiptideApiClient, useRiptideApi } from '@/orpc/client'
 
-const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
-const TEXT_EXTENSIONS = /\.(md|mdx|txt)$/i
+export const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
+export const TEXT_EXTENSIONS = /\.(md|mdx|txt)$/i
 
 async function computeSha256(file: File): Promise<string> {
 	const buffer = await file.arrayBuffer()
@@ -18,7 +18,7 @@ async function computeSha256(file: File): Promise<string> {
 	return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-interface UseFileUploadOptions {
+export interface UseFileUploadOptions {
 	taskId: string
 	taskSlug: string
 	/**
@@ -70,6 +70,50 @@ export function insertCompletedAttachment(candidate: CompletedAttachment) {
 	return insertIntoCurrentResponseEditor(attachmentContent(candidate))
 }
 
+/** Sends one file to the task: text files through the postgres artifact pipeline, the rest to S3 and then a row. */
+export async function uploadFileToTask(client: RiptideApiClient, taskId: string, uploadedFile: File): Promise<void> {
+	if (TEXT_EXTENSIONS.test(uploadedFile.name)) {
+		// Route text files through the postgres artifact pipeline instead of S3
+		const text = await uploadedFile.text()
+		await client.uploads.upsertText({
+			taskId,
+			fileName: uploadedFile.name,
+			content: text,
+		})
+	} else {
+		const contentHash = await computeSha256(uploadedFile)
+
+		// Step 1: Get presigned URL (no DB write)
+		const { uploadUrl } = await client.uploads.getPresignedUrl({
+			taskId,
+			fileName: uploadedFile.name,
+			contentType: uploadedFile.type || 'application/octet-stream',
+		})
+
+		// Step 2: Upload directly to S3
+		const response = await fetch(uploadUrl, {
+			method: 'PUT',
+			body: uploadedFile,
+			headers: {
+				'Content-Type': uploadedFile.type || 'application/octet-stream',
+			},
+		})
+
+		if (!response.ok) {
+			throw new Error(`S3 upload failed: ${response.status} ${response.statusText}`)
+		}
+
+		// Step 3: Create artifact row (S3 object already exists)
+		await client.uploads.create({
+			taskId,
+			fileName: uploadedFile.name,
+			contentType: uploadedFile.type || 'application/octet-stream',
+			contentHash,
+			fileSizeBytes: uploadedFile.size,
+		})
+	}
+}
+
 export function useFileUpload({ taskId, taskSlug, editorRef, onUploaded }: UseFileUploadOptions) {
 	const { client } = useRiptideApi()
 	const taskArtifacts = useTaskArtifacts(taskId)
@@ -101,46 +145,7 @@ export function useFileUpload({ taskId, taskSlug, editorRef, onUploaded }: UseFi
 			setPendingUploadCount((c) => c + 1)
 
 			try {
-				if (TEXT_EXTENSIONS.test(uploadedFile.name)) {
-					// Route text files through the postgres artifact pipeline instead of S3
-					const text = await uploadedFile.text()
-					await client.uploads.upsertText({
-						taskId,
-						fileName: uploadedFile.name,
-						content: text,
-					})
-				} else {
-					const contentHash = await computeSha256(uploadedFile)
-
-					// Step 1: Get presigned URL (no DB write)
-					const { uploadUrl } = await client.uploads.getPresignedUrl({
-						taskId,
-						fileName: uploadedFile.name,
-						contentType: uploadedFile.type || 'application/octet-stream',
-					})
-
-					// Step 2: Upload directly to S3
-					const response = await fetch(uploadUrl, {
-						method: 'PUT',
-						body: uploadedFile,
-						headers: {
-							'Content-Type': uploadedFile.type || 'application/octet-stream',
-						},
-					})
-
-					if (!response.ok) {
-						throw new Error(`S3 upload failed: ${response.status} ${response.statusText}`)
-					}
-
-					// Step 3: Create artifact row (S3 object already exists)
-					await client.uploads.create({
-						taskId,
-						fileName: uploadedFile.name,
-						contentType: uploadedFile.type || 'application/octet-stream',
-						contentHash,
-						fileSizeBytes: uploadedFile.size,
-					})
-				}
+				await uploadFileToTask(client, taskId, uploadedFile)
 
 				const mentionId = `@.humanlayer/tasks/${taskSlug}/${uploadedFile.name}`
 

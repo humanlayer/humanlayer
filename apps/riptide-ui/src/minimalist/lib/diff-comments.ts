@@ -41,13 +41,21 @@ export function useDiffThreads(
 ): { threads: DiffThread[]; loading: boolean } {
 	const comments = useTaskDiffComments(taskId)
 	const threads = useMemo(
-		() =>
-			projectDiffComments({ comments: comments.rows, files, comparisons }).threads.filter(
-				(thread) => !thread.root.is_resolved && !thread.root.is_deleted,
-			),
+		() => openDiffThreads(comments.rows, files, comparisons),
 		[comments.rows, files, comparisons],
 	)
 	return { threads, loading: comments.isLoading }
+}
+
+/** The open threads of a task's comments, placed on the diff as it is now. */
+export function openDiffThreads(
+	comments: readonly ProjectableDiffComment[],
+	files: readonly ProjectableDiffFile[],
+	comparisons: readonly DiffReviewComparison[],
+): DiffThread[] {
+	return projectDiffComments({ comments, files, comparisons }).threads.filter(
+		(thread) => !thread.root.is_resolved && !thread.root.is_deleted,
+	)
 }
 
 /** The thread a comment belongs to, by the root's ID or a reply's, as links name either. */
@@ -109,6 +117,87 @@ export function authorPerson(comment: ProjectableDiffComment): CommentPerson {
 	return { name, src: comment.author?.profilePictureUrl, agent: comment.created_by_agent }
 }
 
+type DiffCommentActions = ReturnType<typeof createDiffCommentActions>
+
+/** What a write did: whether it saved, and the toast to show when it did not. */
+export type DiffWriteOutcome = { saved: boolean; toast: string | null }
+
+const written: DiffWriteOutcome = { saved: true, toast: null }
+
+const failed = (toast: string): DiffWriteOutcome => ({ saved: false, toast })
+
+/** Saves one line comment. Optimistic; the outcome says whether it persisted. */
+export async function addDiffComment(
+	actions: DiffCommentActions,
+	task: Pick<Task, 'id' | 'resource_owner_user_id'>,
+	identity: { dbOrganizationId: string | undefined; userId: string | undefined },
+	target: LineTarget,
+	text: string,
+): Promise<DiffWriteOutcome> {
+	const { dbOrganizationId, userId } = identity
+	if (!dbOrganizationId || !userId || !target.file.versionId) {
+		return failed('Could not add the comment. The diff for this file is still loading.')
+	}
+	const point = { side: target.side, line: target.line }
+	const diff = getComparisonDiff(target.comparison)
+	try {
+		await actions.create({
+			id: uuidv7(),
+			taskId: task.id,
+			contentText: text,
+			anchor: {
+				v: 1,
+				repoId: target.file.repoId,
+				path: target.file.path,
+				// The anchor's names predate whole file versions: patchHash is the right side's version.
+				patchHash: target.file.versionId,
+				sourceVersionId: target.comparison.sourceVersionId,
+				// The line as you saw it, for the agent; the file may change before it reads the comment.
+				selectedDiff: diff ? buildDiffCommentSelectedDiff(diff, { start: point, end: point }) : undefined,
+				start: point,
+				end: point,
+			},
+			organizationId: dbOrganizationId,
+			createdByUserId: userId,
+			resourceOwnerUserId: task.resource_owner_user_id,
+		}).isPersisted.promise
+		return written
+	} catch {
+		return failed('Could not add the comment. Your text is kept; open the line again to retry.')
+	}
+}
+
+export async function removeDiffComment(actions: DiffCommentActions, commentId: string): Promise<DiffWriteOutcome> {
+	try {
+		await actions.remove({ commentId }).isPersisted.promise
+		return written
+	} catch {
+		return failed('Could not delete the comment. Try again.')
+	}
+}
+
+// The server records who resolved it; the user ID only fills in the optimistic row.
+export async function resolveDiffComments(
+	actions: DiffCommentActions,
+	task: Pick<Task, 'id'>,
+	userId: string | undefined,
+	rootCommentIds: readonly string[],
+): Promise<DiffWriteOutcome> {
+	if (rootCommentIds.length === 0) {
+		return written
+	}
+	try {
+		await actions.resolveBatch({
+			taskId: task.id,
+			rootCommentIds: [...rootCommentIds],
+			resolvedByUserId: userId ?? '',
+		}).isPersisted.promise
+		return written
+	} catch {
+		return failed('Could not resolve the comments. They are still open. Try again.')
+	}
+}
+
 /** Add, delete and resolve diff comments. Saves optimistically; only failures speak up. */
 export function useDiffCommentWrites(task: Pick<Task, 'id' | 'resource_owner_user_id'>) {
 	const { client } = useRiptideApi()
@@ -122,63 +211,21 @@ export function useDiffCommentWrites(task: Pick<Task, 'id' | 'resource_owner_use
 		{ diffComments: client.diffComments },
 		confirmTx.diffComments,
 	)
+	const speak = ({ saved, toast }: DiffWriteOutcome): boolean => {
+		if (toast) showToast(toast)
+		return saved
+	}
 
 	/** Resolves to whether the comment saved. */
-	const add = async (target: LineTarget, text: string): Promise<boolean> => {
-		if (!dbOrganizationId || !userId || !target.file.versionId) {
-			showToast('Could not add the comment. The diff for this file is still loading.')
-			return false
-		}
-		const point = { side: target.side, line: target.line }
-		const diff = getComparisonDiff(target.comparison)
-		try {
-			await actions.create({
-				id: uuidv7(),
-				taskId: task.id,
-				contentText: text,
-				anchor: {
-					v: 1,
-					repoId: target.file.repoId,
-					path: target.file.path,
-					// The anchor's names predate whole file versions: patchHash is the right side's version.
-					patchHash: target.file.versionId,
-					sourceVersionId: target.comparison.sourceVersionId,
-					// The line as you saw it, for the agent; the file may change before it reads the comment.
-					selectedDiff: diff ? buildDiffCommentSelectedDiff(diff, { start: point, end: point }) : undefined,
-					start: point,
-					end: point,
-				},
-				organizationId: dbOrganizationId,
-				createdByUserId: userId,
-				resourceOwnerUserId: task.resource_owner_user_id,
-			}).isPersisted.promise
-			return true
-		} catch {
-			showToast('Could not add the comment. Your text is kept; open the line again to retry.')
-			return false
-		}
-	}
+	const add = async (target: LineTarget, text: string): Promise<boolean> =>
+		speak(await addDiffComment(actions, task, { dbOrganizationId, userId }, target, text))
 
 	const remove = async (commentId: string) => {
-		try {
-			await actions.remove({ commentId }).isPersisted.promise
-		} catch {
-			showToast('Could not delete the comment. Try again.')
-		}
+		speak(await removeDiffComment(actions, commentId))
 	}
 
-	// The server records who resolved it; the user ID only fills in the optimistic row.
 	const resolve = async (rootCommentIds: readonly string[]) => {
-		if (rootCommentIds.length === 0) return
-		try {
-			await actions.resolveBatch({
-				taskId: task.id,
-				rootCommentIds: [...rootCommentIds],
-				resolvedByUserId: userId ?? '',
-			}).isPersisted.promise
-		} catch {
-			showToast('Could not resolve the comments. They are still open. Try again.')
-		}
+		speak(await resolveDiffComments(actions, task, userId, rootCommentIds))
 	}
 
 	return { add, remove, resolve, userId }

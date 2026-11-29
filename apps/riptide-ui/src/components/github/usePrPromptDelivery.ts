@@ -22,13 +22,13 @@ export interface PrPromptDelivery {
 	readonly sendChecks: (selection: CheckSelection) => void
 }
 
-const MESSAGES = {
+export const MESSAGES = {
 	sent: 'The failing checks have been sent to the agent.',
 	queued: 'Agent is currently working. The failing checks have been queued.',
 	copied: 'Prompt copied. Paste it into a session to fix the checks.',
 } as const
 
-const selectFailing = (checks: readonly CheckRowType[], selection: CheckSelection): CheckRowType[] => {
+export const selectFailing = (checks: readonly CheckRowType[], selection: CheckSelection): CheckRowType[] => {
 	const failing = groupChecks(checks).failed
 	if (selection === null) return failing
 	const wanted = new Set(selection)

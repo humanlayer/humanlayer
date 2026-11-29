@@ -32,19 +32,19 @@ import { DiffCommentFileSection } from './diff-comment-file-section'
 import { DiffCommentThread } from './diff-comment-thread'
 import { DiffLoadingSkeleton } from './diff-loading-skeleton'
 
-const KEYBOARD_FOCUS_SCROLL_INSET_RATIO = 0.22
+export const KEYBOARD_FOCUS_SCROLL_INSET_RATIO = 0.22
 
 // Pierre compares options key-by-key with `!==` and force-rerenders every
 // visible file when a key fails, so values passed into `options` must keep a
 // stable identity across renders that do not change them.
 // paddingTop offsets the sticky-header container, leaving a persistent gap
 // between the header bar above the stack and the first file block.
-const CODE_VIEW_LAYOUT = { paddingTop: 12, paddingBottom: 0, gap: 16 }
+export const CODE_VIEW_LAYOUT = { paddingTop: 12, paddingBottom: 0, gap: 16 }
 
 // Pierre measures wrapped lines and annotations, but not custom header, padding,
 // or border heights. Keep those fixed sizes in sync with the shadow-root CSS or
 // its sticky virtual stack can extend past the maximum scroll position.
-const CODE_VIEW_ITEM_METRICS = {
+export const CODE_VIEW_ITEM_METRICS = {
 	lineHeight: 22,
 	diffHeaderHeight: 41, // 40px toolbar (including its bottom border) + 1px top border
 	// Pierre includes paddingTop even when collapsed. Keep the first code row
@@ -58,7 +58,7 @@ const CODE_VIEW_ITEM_METRICS = {
 // [data-diffs-header] followed by its [data-diff] code — so borders go on that
 // pair (joined into one box) rather than :host, which would wrap the whole
 // stack. Also taller lines, restored code padding, and upright (non-italic) type.
-const REVIEW_STACK_UNSAFE_CSS = `${diffLayoutUnsafeCSS}
+export const REVIEW_STACK_UNSAFE_CSS = `${diffLayoutUnsafeCSS}
 	:host {
 		--diffs-line-height: ${CODE_VIEW_ITEM_METRICS.lineHeight}px;
 		--diffs-bg: var(--terminal-bg);
@@ -188,8 +188,8 @@ export interface CodeViewStackHandle {
 	dismissCommentComposer: () => boolean
 }
 
-function getDirectionalLineScrollTarget(
-	handle: CodeViewHandle<DiffReviewAnnotationMetadata>,
+export function getDirectionalLineScrollTarget(
+	handle: Pick<CodeViewHandle<DiffReviewAnnotationMetadata>, 'getInstance'>,
 	target: Extract<CodeViewScrollTarget, { type: 'line' }>,
 	direction: 1 | -1,
 	inset: number,
@@ -215,7 +215,7 @@ function getDirectionalLineScrollTarget(
 	return { ...target, align: 'start', offset: inset }
 }
 
-function getFocusedCommentRootId(
+export function getFocusedCommentRootId(
 	comments: ProjectedDiffComments | undefined,
 	selection: { id: string; range: SelectedLineRange } | null,
 ): string | undefined {
@@ -232,7 +232,7 @@ function getFocusedCommentRootId(
 	return findFirstOverlappingDiffThread(comments.threads, selection)?.root.id
 }
 
-function toSelectedLines(
+export function toSelectedLines(
 	focusedTarget: DiffNavigationTarget | null | undefined,
 	keyboardRange: DiffKeyboardRange | null | undefined,
 ): { id: string; range: SelectedLineRange } | null {

@@ -20,24 +20,41 @@ import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 import { useWorkspacePreferencesStore } from '@/hooks/stores/workspacePreferencesStore'
 import { useEffectiveHost } from '@/hooks/use-effective-host'
 import { readWorkspaceConfig } from '@/integrations/desktop/workspace-config'
-import { buildDirectoryPreferenceKey } from '@/lib/task-workspace-preferences'
+import { buildDirectoryPreferenceKey, type RepoExclusions } from '@/lib/task-workspace-preferences'
 import { isElectron, isTauri } from '@/lib/utils'
 import { readWorkspaceConfigLoadState, type WorkspaceConfigLoadState } from '@/lib/workspace-config'
 
-const WORKSPACE_CONFIG_QUERY_KEY = 'workspace-config-load-state'
+export const WORKSPACE_CONFIG_QUERY_KEY = 'workspace-config-load-state'
 
 /** Stable reference for the pending state, so consumers don't see a new object each render. */
-const LOADING_STATE: WorkspaceConfigLoadState = { status: 'loading' }
+export const LOADING_STATE: WorkspaceConfigLoadState = { status: 'loading' }
 
 /** Stable React Query key for a directory's workspace config load state. */
 export function workspaceConfigQueryKey(directory: string) {
 	return [WORKSPACE_CONFIG_QUERY_KEY, directory] as const
 }
 
-function sameRepoLocalPaths(left: string[], right: string[]): boolean {
+export function sameRepoLocalPaths(left: string[], right: string[]): boolean {
 	if (left.length !== right.length) return false
 	const leftSet = new Set(left)
 	return right.every((path) => leftSet.has(path))
+}
+
+/** The load of one directory's workspace config: the query function of `useWorkspaceConfigLoadState`. */
+export async function loadWorkspaceConfigState(directory: string): Promise<WorkspaceConfigLoadState> {
+	if (!directory || (!isTauri() && !isElectron())) {
+		return { status: 'missing' }
+	}
+	try {
+		return await readWorkspaceConfigLoadState(directory, readWorkspaceConfig)
+	} catch (err) {
+		console.error('[useWorkspaceConfigLoadState] Failed to load workspace config:', err)
+		return {
+			status: 'error',
+			file: 'workspace.json',
+			message: err instanceof Error ? err.message : 'Failed to load workspace config',
+		}
+	}
 }
 
 /**
@@ -51,21 +68,7 @@ function sameRepoLocalPaths(left: string[], right: string[]): boolean {
 export function useWorkspaceConfigLoadState(directory: string): WorkspaceConfigLoadState {
 	const query = useQuery({
 		queryKey: workspaceConfigQueryKey(directory),
-		queryFn: async (): Promise<WorkspaceConfigLoadState> => {
-			if (!directory || (!isTauri() && !isElectron())) {
-				return { status: 'missing' }
-			}
-			try {
-				return await readWorkspaceConfigLoadState(directory, readWorkspaceConfig)
-			} catch (err) {
-				console.error('[useWorkspaceConfigLoadState] Failed to load workspace config:', err)
-				return {
-					status: 'error',
-					file: 'workspace.json',
-					message: err instanceof Error ? err.message : 'Failed to load workspace config',
-				}
-			}
-		},
+		queryFn: (): Promise<WorkspaceConfigLoadState> => loadWorkspaceConfigState(directory),
 	})
 
 	return query.data ?? LOADING_STATE
@@ -75,6 +78,26 @@ export function useWorkspaceConfigLoadState(directory: string): WorkspaceConfigL
 export function useInvalidateWorkspaceConfig(): () => Promise<void> {
 	const queryClient = useQueryClient()
 	return () => queryClient.invalidateQueries({ queryKey: [WORKSPACE_CONFIG_QUERY_KEY] })
+}
+
+export function repoLocalPathsOf(loadState: WorkspaceConfigLoadState): string[] {
+	return loadState.status === 'ready' ? loadState.config.repos.map((repo) => repo.localPath) : []
+}
+
+/** The exclusions to apply: the stored ones, only while they were saved for exactly this config's repos. */
+export function excludedLocalPathsOf(
+	loadState: WorkspaceConfigLoadState,
+	storedExclusions: RepoExclusions | undefined,
+	repoLocalPaths: string[],
+): Set<string> {
+	if (
+		loadState.status === 'ready' &&
+		storedExclusions &&
+		sameRepoLocalPaths(storedExclusions.repoLocalPaths, repoLocalPaths)
+	) {
+		return new Set(storedExclusions.excludedLocalPaths.filter((path) => repoLocalPaths.includes(path)))
+	}
+	return new Set<string>()
 }
 
 /**
@@ -91,21 +114,12 @@ export function useWorkspaceRepoSelection(loadState: WorkspaceConfigLoadState, d
 	)
 	const setDirectoryAxisPreferences = useWorkspacePreferencesStore((s) => s.setDirectoryAxisPreferences)
 
-	const repoLocalPaths = useMemo(
-		() => (loadState.status === 'ready' ? loadState.config.repos.map((repo) => repo.localPath) : []),
-		[loadState],
-	)
+	const repoLocalPaths = useMemo(() => repoLocalPathsOf(loadState), [loadState])
 
-	const excludedLocalPaths = useMemo(() => {
-		if (
-			loadState.status === 'ready' &&
-			storedExclusions &&
-			sameRepoLocalPaths(storedExclusions.repoLocalPaths, repoLocalPaths)
-		) {
-			return new Set(storedExclusions.excludedLocalPaths.filter((path) => repoLocalPaths.includes(path)))
-		}
-		return new Set<string>()
-	}, [loadState.status, storedExclusions, repoLocalPaths])
+	const excludedLocalPaths = useMemo(
+		() => excludedLocalPathsOf(loadState, storedExclusions, repoLocalPaths),
+		[loadState.status, storedExclusions, repoLocalPaths],
+	)
 
 	const persistExclusions = (next: Set<string>) => {
 		if (loadState.status !== 'ready' || !hostId || !directory) return

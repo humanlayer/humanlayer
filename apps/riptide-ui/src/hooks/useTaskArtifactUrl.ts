@@ -7,7 +7,7 @@ import { useTaskIdFromRouteParams } from '@/hooks/useTaskIdFromRouteParams'
 import { getTaskArtifactScope, type TaskArtifactReference } from '@/lib/task-artifact-path'
 import { useRiptideApi } from '@/orpc/client'
 
-function normalizeWhitespace(str: string): string {
+export function normalizeWhitespace(str: string): string {
 	// macOS screenshot filenames use U+202F (narrow no-break space) instead of regular space.
 	return str.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
 }

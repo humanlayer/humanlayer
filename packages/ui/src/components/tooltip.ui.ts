@@ -100,6 +100,12 @@ export const TooltipDivTrigger = <B extends View.PartTarget<'div'>>(tooltip: Too
 export const TooltipLabelTrigger = <B extends View.PartTarget<'label'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
   retag(tooltip.trigger(retag(element, 'button')), 'label').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
+// `TooltipSvgTrigger(tooltip, Icon(h, 'Zap', Zap))`: the same retagging for an `<svg>` trigger (Radix `asChild` around a lucide icon).
+// An svg cannot hold the popup: draw `TooltipContent(...)` as its sibling, in the one element that holds both.
+// SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
+export const TooltipSvgTrigger = <B extends View.PartTarget<'svg'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
+  retag(tooltip.trigger(retag(element, 'button')), 'svg').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+
 // The popup with shadcn's classes and arrow. Draw it as the LAST CHILD of the trigger (it is a top-layer popover, out of flow), so the tooltip adds no wrapper element:
 // `TooltipTrigger(tooltip, h.button).children('B', TooltipContent(h, tooltip, { children: ['Bold'] }))`.
 export const TooltipContent = <Msg, C extends View.Children<Msg>>(

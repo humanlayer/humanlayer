@@ -13,7 +13,7 @@ export const EditorSelector = <Msg>(
 	h: Html.H<Msg>,
 	input: {
 		readonly key?: string | undefined
-		readonly parent: Html.H<Msg>['div']
+		readonly parent: ReturnType<Html.H<Msg>['div']['class']>
 		readonly value: EditorType
 		readonly onValueChange: (value: EditorType) => NoInfer<Msg> | undefined
 	},

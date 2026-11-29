@@ -44,7 +44,7 @@ type SaveMultiplayerPromptingMutationVariables = {
 	duration: MultiplayerPromptingDuration
 }
 
-function reportMultiplayerPromptingMutationError(
+export function reportMultiplayerPromptingMutationError(
 	error: unknown,
 	message: string,
 	errorType: string,

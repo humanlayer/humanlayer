@@ -28,12 +28,12 @@ import { LauncherV3Status } from '../LauncherV3View'
 import { LauncherRecentDrafts } from './LauncherRecentDrafts'
 import type { LauncherV3DraftController } from './useLauncherV3DraftController'
 
-const RECOVERY_DEBOUNCE_MS = 350
-const UNTITLED_DRAFT_NAME = 'Untitled Draft'
-const UPLOAD_BOUND_DRAFT_IDENTITY_ERROR =
+export const RECOVERY_DEBOUNCE_MS = 350
+export const UNTITLED_DRAFT_NAME = 'Untitled Draft'
+export const UPLOAD_BOUND_DRAFT_IDENTITY_ERROR =
 	'Could not save this draft because its attachment identity is no longer available.'
 
-function createNavigationDecisionLatch() {
+export function createNavigationDecisionLatch() {
 	let pending: Promise<boolean> | null = null
 	return {
 		run(decide: () => Promise<boolean>): Promise<boolean> {
@@ -48,12 +48,12 @@ function createNavigationDecisionLatch() {
 	}
 }
 
-type DraftRow = ReturnType<typeof useDraftTasks>[number] & {
+export type DraftRow = ReturnType<typeof useDraftTasks>[number] & {
 	slug?: string | null
 	default_working_directory?: string | null
 }
 
-function displayText(draft: DraftRow): string {
+export function displayText(draft: DraftRow): string {
 	const name = draft.name.trim()
 	if (name && name !== UNTITLED_DRAFT_NAME) {
 		return name

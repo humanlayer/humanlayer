@@ -16,8 +16,8 @@ import type {
 	NotificationRow as Row,
 } from '@/lib/notifications/notification-row'
 
-const ARRIVAL_TOAST_DURATION_MS = 6_000
-const SOUNDED_KINDS = new Set<NotificationKind>([
+export const ARRIVAL_TOAST_DURATION_MS = 6_000
+export const SOUNDED_KINDS = new Set<NotificationKind>([
 	'approval',
 	'prompt_invite',
 	'artifact_comment',
@@ -25,7 +25,7 @@ const SOUNDED_KINDS = new Set<NotificationKind>([
 	'diff_comment',
 ])
 
-const playArrivalSound = createCommentNotificationSoundPlayer()
+export const playArrivalSound = createCommentNotificationSoundPlayer()
 
 export interface NotificationArrival {
 	id: number
@@ -102,7 +102,7 @@ function useArrivalToast(): (arrivals: Row[]) => void {
 	}
 }
 
-function isViewingDestination(destination: NotificationDestination, location: ParsedLocation): boolean {
+export function isViewingDestination(destination: NotificationDestination, location: ParsedLocation): boolean {
 	const search = location.search as Record<string, unknown>
 	switch (destination.kind) {
 		case 'session':

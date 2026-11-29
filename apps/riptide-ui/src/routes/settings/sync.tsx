@@ -1,11 +1,12 @@
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
 
-import { SyncSettingsSection } from '@/components/settings/SyncSettingsSection'
+import { SyncSettingsRoute as SyncSettingsRouteUi } from './sync.ui'
 
 export const Route = createFileRoute('/settings/sync')({
 	component: SyncSettingsRoute,
 })
 
 function SyncSettingsRoute() {
-	return <SyncSettingsSection />
+	return <Island component={SyncSettingsRouteUi} props={{}} />
 }

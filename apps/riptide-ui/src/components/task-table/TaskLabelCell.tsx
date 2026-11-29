@@ -1,7 +1,7 @@
-import { SessionLabelBadge } from '@humanlayer/ui/components/session-label-badge'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import type { FC } from 'react'
 
-import { useTaskMostProgressedLabel } from '@/hooks/live-queries/useTaskMostProgressedLabel'
+import { TaskLabelCell as TaskLabelCellUi } from './TaskLabelCell.ui'
 
 export interface TaskLabelCellProps {
 	taskId: string
@@ -11,12 +11,6 @@ export interface TaskLabelCellProps {
  * Renders the most progressed RPI label for a task.
  * Returns empty cell if task has no labeled sessions.
  */
-export const TaskLabelCell: FC<TaskLabelCellProps> = ({ taskId }) => {
-	const { label } = useTaskMostProgressedLabel(taskId)
-
-	if (!label) {
-		return null
-	}
-
-	return <SessionLabelBadge label={label} />
-}
+export const TaskLabelCell: FC<TaskLabelCellProps> = ({ taskId }) => (
+	<Island component={TaskLabelCellUi} props={{ taskId }} />
+)

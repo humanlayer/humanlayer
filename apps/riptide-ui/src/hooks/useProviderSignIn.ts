@@ -7,7 +7,7 @@ import type {
 } from '@/components/provider-sign-in/ProviderSignInCard'
 import { type ProviderLoginRow, useProviderLogin } from '@/hooks/useProviderLogin'
 
-function toProviderSignInRequest(
+export function toProviderSignInRequest(
 	row: ProviderLoginRow | undefined,
 	host: ProviderSignInHost,
 ): ProviderSignInRequest | null {

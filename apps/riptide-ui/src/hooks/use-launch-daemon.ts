@@ -62,7 +62,7 @@ const DEFAULT_DEPENDENCIES: LaunchDaemonDependencies = {
 }
 
 const HOST_ONLINE_SUCCESS_LINE = 'Host reported online. Daemon launch complete.'
-const HOST_ONLINE_TIMEOUT_SECONDS = 60
+export const HOST_ONLINE_TIMEOUT_SECONDS = 60
 const HOST_ONLINE_TIMEOUT_LINE = `Host did not report online within ${HOST_ONLINE_TIMEOUT_SECONDS} seconds.`
 const HOST_ONLINE_TIMEOUT_MESSAGE = `Could not start the daemon. This host did not come online within ${HOST_ONLINE_TIMEOUT_SECONDS} seconds. Relaunch the daemon to try again.`
 const LOCAL_DAEMON_DISABLED_MESSAGE =

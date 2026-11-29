@@ -19,7 +19,7 @@ export interface ArtifactFeedbackDeliveryState {
 	resolveSentComments: () => Promise<ArtifactDeliveryResult>
 }
 
-const MESSAGES = {
+export const MESSAGES = {
 	sent: 'Your comments have been sent to the agent.',
 	queued: 'Agent is currently working. Your comments have been queued.',
 } as const

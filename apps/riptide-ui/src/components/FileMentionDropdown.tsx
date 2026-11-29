@@ -12,8 +12,8 @@ import { type FileMatch, fuzzySearchFiles, isPathLikeQuery, searchPathQuery } fr
 // list is enough. A listing has no such order: it is directories first, then
 // alphabetical. A short list there would show only directories in a folder that
 // holds many, hiding every file behind a cut the user cannot rank around.
-const FUZZY_RESULT_LIMIT = 20
-const PATH_RESULT_LIMIT = 100
+export const FUZZY_RESULT_LIMIT = 20
+export const PATH_RESULT_LIMIT = 100
 
 interface FileMentionDropdownProps {
 	query: string

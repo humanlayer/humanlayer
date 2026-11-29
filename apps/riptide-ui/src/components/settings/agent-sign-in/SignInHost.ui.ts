@@ -8,7 +8,12 @@ import { STATUS_TONE_CLASS, type SignInStatusTone } from './SignInHost'
 export const SignInHost = <Msg>(h: Html.H<Msg>, input: { readonly dimmed?: boolean | undefined } = {}) =>
 	h.section.class(cn('grid gap-0.5', input.dimmed === true && 'opacity-60'))
 
-export const SignInHostHeader = <Msg, C extends View.Children<Msg> = readonly []>(
+// `trailing` draws the right-hand div itself, for a child (a popover) that must sit inside it: it gets that div's builder and returns the node that replaces it.
+export const SignInHostHeader = <
+	Msg,
+	C extends View.Children<Msg> = readonly [],
+	T extends View.Children<Msg> = readonly [],
+>(
 	h: Html.H<Msg>,
 	input: {
 		readonly name: string
@@ -16,8 +21,10 @@ export const SignInHostHeader = <Msg, C extends View.Children<Msg> = readonly []
 		readonly online: boolean
 		readonly isThisComputer?: boolean | undefined
 		readonly children?: C | undefined
+		readonly trailing?: ((parent: ReturnType<Html.H<Msg>['div']['class']>) => T) | undefined
 	},
 ) => {
+	const trailingParent = h.div.class('ml-auto flex items-center gap-3 text-xs text-muted-foreground')
 	const isThisComputer = input.isThisComputer === true
 	return h.div
 		.class(
@@ -40,7 +47,7 @@ export const SignInHostHeader = <Msg, C extends View.Children<Msg> = readonly []
 						.children('This computer')
 				: null,
 			input.shortId ? h.span.class('font-mono text-xs text-muted-foreground').children(input.shortId) : null,
-			h.div.class('ml-auto flex items-center gap-3 text-xs text-muted-foreground').children(input.children),
+			input.trailing === undefined ? trailingParent.children(input.children) : input.trailing(trailingParent),
 		)
 }
 

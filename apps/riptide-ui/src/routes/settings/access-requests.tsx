@@ -1,13 +1,10 @@
-import { createFileRoute, Navigate } from '@tanstack/react-router'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
+import { createFileRoute } from '@tanstack/react-router'
 
-import { AccessRequestsSettings } from '@/components/administration/AccessRequestsSettings'
-import { useBrowserAuth } from '@/hooks/use-browser-auth'
+import { AccessRequestsRoute as AccessRequestsRouteUi } from './access-requests.ui'
 
 export const Route = createFileRoute('/settings/access-requests')({ component: AccessRequestsRoute })
 
 function AccessRequestsRoute() {
-	const { isLoading, organizationId, roles } = useBrowserAuth()
-	if (isLoading) return null
-	if (!organizationId || !roles?.includes('admin')) return <Navigate to="/settings/general" replace />
-	return <AccessRequestsSettings key={organizationId} />
+	return <Island component={AccessRequestsRouteUi} props={{}} />
 }
