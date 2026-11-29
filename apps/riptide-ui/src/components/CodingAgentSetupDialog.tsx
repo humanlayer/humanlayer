@@ -24,7 +24,7 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useInAppSignInProvider } from '@/hooks/useInAppSignIn'
 import type { CodingAgentSetupVariant } from '@/lib/coding-agent-setup'
 
-function getHostInstruction(
+export function getHostInstruction(
 	signInProvider: CodingAgentSetupVariant['signInProvider'],
 	host: { name: string; isColocated: boolean },
 ): string {

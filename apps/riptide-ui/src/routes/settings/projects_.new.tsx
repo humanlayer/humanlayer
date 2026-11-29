@@ -1,7 +1,8 @@
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
 import z from 'zod/v4'
 
-import { ProjectCreatePage } from '@/components/projects/ProjectCreatePage'
+import { ProjectCreateRoute as ProjectCreateRouteUi } from './projects_.new.ui'
 
 const projectCreateSearchSchema = z.object({ onboarding: z.boolean().optional() })
 
@@ -12,5 +13,5 @@ export const Route = createFileRoute('/settings/projects_/new')({
 
 function ProjectCreateRoute() {
 	const { onboarding } = Route.useSearch()
-	return <ProjectCreatePage onboarding={onboarding} />
+	return <Island component={ProjectCreateRouteUi} props={{ onboarding }} />
 }

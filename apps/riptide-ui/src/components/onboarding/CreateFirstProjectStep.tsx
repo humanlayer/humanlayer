@@ -6,18 +6,22 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from '@humanlayer/ui/components/dropdown-menu'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Archive, Check, FolderGit2, MoreHorizontal, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { CreateProjectDialog } from '@/components/launcher-v3/CreateProjectDialog'
 import { ProjectArchiveConfirmDialog } from '@/components/projects/ProjectArchiveConfirmDialog'
-import { ProjectExplanation } from '@/components/projects/ProjectExplanation'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useRiptideApi } from '@/orpc/client'
 import { invalidateProjectsV2, projectsV2ListQuery } from '@/queries/projects-v2'
+
+import {
+	CreateFirstProjectStep as CreateFirstProjectStepUi,
+	CreateFirstProjectStepEvents,
+} from './CreateFirstProjectStep.ui'
 
 export interface ProjectOnboardingState {
 	readonly enabled: boolean
@@ -181,36 +185,17 @@ export function CreateFirstProjectStep({
 	readonly selectedProjectId?: string | null
 	readonly onSelectProject?: (projectId: string | null) => void
 }) {
-	const [createProjectOpen, setCreateProjectOpen] = useState(false)
-
-	if (state.loading) return <p>Checking available projects…</p>
-
-	if (state.hasUsableProject) {
-		return (
-			<div className="space-y-3">
-				<OnboardingProjectPicker
-					projects={state.projects}
-					selectedProjectId={selectedProjectId}
-					onSelectProject={onSelectProject}
-				/>
-			</div>
-		)
-	}
-
 	return (
-		<div className="space-y-3">
-			<ProjectExplanation />
-			<div className="flex flex-wrap gap-2">
-				<Button onClick={() => setCreateProjectOpen(true)}>Create a project</Button>
-				<Button variant="ghost" onClick={onCreateTask}>
-					Use a directory instead
-				</Button>
-			</div>
-			<CreateProjectDialog
-				open={createProjectOpen}
-				onOpenChange={setCreateProjectOpen}
-				onCreated={onProjectCreated ?? (() => {})}
-			/>
-		</div>
+		<Island
+			component={CreateFirstProjectStepUi}
+			props={{ state, selectedProjectId }}
+			onEmit={(event) =>
+				CreateFirstProjectStepEvents.match(event, {
+					RequestedCreateTask: () => onCreateTask(),
+					ProjectCreated: ({ project }) => onProjectCreated?.(project),
+					RequestedSelectProject: ({ projectId }) => onSelectProject(projectId),
+				})
+			}
+		/>
 	)
 }

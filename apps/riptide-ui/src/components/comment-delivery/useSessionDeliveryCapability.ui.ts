@@ -20,7 +20,7 @@ export const sessionRowStream = (sessionId: string | undefined): Stream.Stream<S
 		Stream.map((read) => (read.data?.[0] as Session | undefined) ?? null),
 	)
 
-const sameCapability = (left: ArtifactDeliveryCapability, right: ArtifactDeliveryCapability): boolean =>
+export const sameCapability = (left: ArtifactDeliveryCapability, right: ArtifactDeliveryCapability): boolean =>
 	left.kind === right.kind && (left.kind === 'copy' || (right.kind !== 'copy' && left.sessionId === right.sessionId))
 
 // `useSessionDeliveryCapability({ sessionId })` as a Stream of the capability (schema: `opaque<ArtifactDeliveryCapability>()`).

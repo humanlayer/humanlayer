@@ -83,6 +83,15 @@ const installUpdateOptions = {
 	},
 }
 
+// `startUpdate()` as an Effect that fails when the install does: nothing without an update or while an install is in flight.
+export const startUpdateInstall = (hasUpdate: boolean): Effect.Effect<void, Error> =>
+	Effect.suspend(() => {
+		if (!hasUpdate || readQueryClient().isMutating({ mutationKey: UPDATE_INSTALL_MUTATION_KEY }) > 0) {
+			return Effect.void
+		}
+		return mutate(installUpdateOptions, undefined)
+	})
+
 class CheckForUpdateError extends Data.TaggedError('CheckForUpdateError')<{ readonly cause: unknown }> {}
 
 // `checkNow`: a manual check works with auto-update off, but never interrupts an install or cancels a check in flight.

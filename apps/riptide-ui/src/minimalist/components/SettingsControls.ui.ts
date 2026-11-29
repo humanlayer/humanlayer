@@ -57,7 +57,7 @@ export const Toggle = <Msg>(
 		.on('click', () => input.onChange(!input.checked))
 
 // `selectWithArrows` on the row's keydown: it needs the row element and a conditional preventDefault, which a handler cannot give.
-const RovingKeys = Mount.makeStream('RovingKeys', {}, (node: HTMLElement) =>
+export const RovingKeys = Mount.makeStream('RovingKeys', {}, (node: HTMLElement) =>
 	Stream.callback<never>(() =>
 		Effect.acquireRelease(
 			Effect.sync(() => {

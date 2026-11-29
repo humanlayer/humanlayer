@@ -178,11 +178,11 @@ export function useMobileTaskComments(taskId: string | null | undefined): Mobile
 	}
 }
 
-function compareComments(a: ArtifactComment, b: ArtifactComment): number {
+export function compareComments(a: ArtifactComment, b: ArtifactComment): number {
 	return Number(a.created_at - b.created_at) || a.id.localeCompare(b.id)
 }
 
-function mobileThreadRootId(row: ArtifactComment, byId: ReadonlyMap<string, ArtifactComment>): string | null {
+export function mobileThreadRootId(row: ArtifactComment, byId: ReadonlyMap<string, ArtifactComment>): string | null {
 	let current = row
 	const seen = new Set([row.id])
 	while (current.reply_to_comment_id) {

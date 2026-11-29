@@ -40,24 +40,24 @@ import { plural } from '@/minimalist/lib/format'
 import { useAskAgent } from '@/minimalist/lib/send'
 import { type PanelFocus, scrollOnce } from '@/minimalist/lib/thread-panel'
 
-const MARK: Record<TaskDiffFileRowType['changeType'], string> = {
+export const MARK: Record<TaskDiffFileRowType['changeType'], string> = {
 	modified: 'M',
 	added: 'A',
 	deleted: 'D',
 	renamed: 'R',
 }
 /** Past this many files, each one starts folded so the panel reads as a list. */
-const SCOPES: Array<{ value: 'task' | 'session'; label: string }> = [
+export const SCOPES: Array<{ value: 'task' | 'session'; label: string }> = [
 	{ value: 'task', label: 'Whole task' },
 	{ value: 'session', label: 'This session' },
 ]
 /** What each file's diff starts from, shared with the standard review. */
-const COMPARISONS: Array<{ value: DiffComparison; label: string }> = [
+export const COMPARISONS: Array<{ value: DiffComparison; label: string }> = [
 	{ value: 'since-last-review', label: 'Since last review' },
 	{ value: 'since-task-start', label: 'Since task start' },
 ]
 
-const FOLD_AFTER = 8
+export const FOLD_AFTER = 8
 
 /** The task's total change as +N −M; opens Review. Hidden until there is a change. */
 /** Lines added and removed across the task's changed files, or null before any file changes. Reads the TaskDiffScope. */
@@ -357,7 +357,7 @@ export function ReviewPanel({
  * The file a request names: a diff file ID from a link, or a path from the
  * transcript, which is absolute where diff rows are relative to the repository.
  */
-function findTarget(files: readonly TaskDiffFileRowType[], name: string | undefined) {
+export function findTarget(files: readonly TaskDiffFileRowType[], name: string | undefined) {
 	if (!name) return undefined
 	return files.find((file) => name === file.id || name === file.path || name.endsWith(`/${file.path}`))
 }
@@ -433,12 +433,12 @@ function ReviewFile({
 }
 
 /** What sits under a diff line: a saved thread, or a comment you are writing. */
-type LineNote = { kind: 'thread'; thread: DiffThread } | { kind: 'draft'; point: DiffLinePoint }
+export type LineNote = { kind: 'thread'; thread: DiffThread } | { kind: 'draft'; point: DiffLinePoint }
 
 /** GitHub's palettes, matching the code colors in documents. */
-const PATCH_THEME = { light: 'github-light', dark: 'github-dark' } as const
+export const PATCH_THEME = { light: 'github-light', dark: 'github-dark' } as const
 /** Pierre draws in its own shadow root; this trims its chrome to the panel's. */
-const PATCH_CSS = `
+export const PATCH_CSS = `
 	:host {
 		--diffs-gap-block: 0px;
 		--diffs-gap-fallback: 0px;
@@ -655,7 +655,7 @@ function DiffLineComposer({
 }
 
 /** Why a file shows a note in place of its lines, if it does. */
-function patchNote(
+export function patchNote(
 	file: TaskDiffFileRowType,
 	comparison: DiffReviewComparison | undefined,
 	omitted: boolean,

@@ -20,7 +20,7 @@ import { isSyntheticSkillPromptMessage, mapSyntheticSkillPromptsToToolResults } 
  * Minimal row shape for events coming from Electric SQL / TanStack DB useLiveQuery.
  * Only includes fields accessed by the event transform and derived state.
  */
-interface EventRow {
+export interface EventRow {
 	id: string
 	session_id: string
 	event_type: string
@@ -37,7 +37,7 @@ interface EventRow {
 	user_id?: string | null
 }
 
-interface ApprovalRow {
+export interface ApprovalRow {
 	id: string
 	tool_use_id: string | null
 	status: string

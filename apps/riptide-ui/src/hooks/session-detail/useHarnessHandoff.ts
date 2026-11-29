@@ -9,7 +9,7 @@ import { useSessionDetail } from '@/components/session-detail/session-detail-con
 import { useSessionActions } from '@/hooks/useSessionActions'
 import { handoffBlockedReason, handoffTarget, handoffTitle, type HandoffTarget } from '@/lib/harness-handoff'
 
-function agentDisplayName(agent: string): string {
+export function agentDisplayName(agent: string): string {
 	return AGENT_LABELS[agent as HandoffTarget] ?? agent
 }
 

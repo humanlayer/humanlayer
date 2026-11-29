@@ -18,7 +18,7 @@ export class SessionShutdownError extends Error {
 	}
 }
 
-function waitForInterruptSettlement(
+export function waitForInterruptSettlement(
 	sessionsCollection: SyncContextValue['sessionsCollection'],
 	sessionIds: string[],
 ): Promise<void> {

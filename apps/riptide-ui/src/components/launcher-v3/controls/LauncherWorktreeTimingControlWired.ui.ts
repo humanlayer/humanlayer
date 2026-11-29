@@ -298,11 +298,12 @@ export const LauncherWorktreeTimingControl = Html.component({
 export const LauncherWorktreeTimingControlWired = <Msg>(
 	h: Html.H<Msg>,
 	input: {
+		readonly key?: string | undefined
 		readonly timing: WorktreeTiming
 		readonly workspace: LauncherV3Workspace
 		readonly disabled?: boolean | undefined
 		readonly onChangeTiming: (timing: WorktreeTiming) => Msg
-		readonly onBlurTiming: Msg
+		readonly onBlurTiming?: Msg | undefined
 	},
 ) => {
 	const { workspace } = input
@@ -315,6 +316,7 @@ export const LauncherWorktreeTimingControlWired = <Msg>(
 		workspace.readState.status === 'ready' &&
 		workspace.readState.snapshot.source === 'implicit-default'
 	return LauncherWorktreeTimingControl(h, {
+		key: input.key,
 		props: {
 			value: worktreeOptionsDisabled ? 'never' : input.timing,
 			repositoryCount,

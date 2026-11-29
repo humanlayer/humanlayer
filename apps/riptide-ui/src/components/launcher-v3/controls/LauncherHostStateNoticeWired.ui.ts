@@ -23,7 +23,7 @@ import {
 type HostAlias = { readonly hostId: string; readonly displayName: string }
 
 // The hook returned null until its query was ready: this is what the Model holds before the first read arrives.
-const PENDING_HOST_READ: LauncherSelectedHostRead = {
+export const PENDING_HOST_READ: LauncherSelectedHostRead = {
 	...noLiveQueryRead(),
 	status: 'loading',
 	isLoading: true,
