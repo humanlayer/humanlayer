@@ -53,7 +53,7 @@ import { useCommentAuthor, useDocComments } from '@/minimalist/lib/use-doc-comme
 import { useRiptideApi } from '@/orpc/client'
 
 /** Where you were in each document, so leaving for another tab and coming back keeps your place. */
-const readingAt = new Map<string, number>()
+export const readingAt = new Map<string, number>()
 
 /**
  * A ref for the document that returns to where you were, once its text is there. A link that
@@ -90,10 +90,10 @@ function usePicked(disabled: boolean) {
  * A comment being written: the block it will sit under, what it anchors to, and the words you picked.
  * It is kept in sessionStorage with its text, so the box opens again after a reload or a route change.
  */
-type Draft = { block: number; anchor: AnchorV2; quote: string | null }
+export type Draft = { block: number; anchor: AnchorV2; quote: string | null }
 
 /** Text you selected, and where its Comment button floats in the document. */
-type Picked = { selection: DocSelection; x: number; y: number }
+export type Picked = { selection: DocSelection; x: number; y: number }
 
 /** One artifact: an image or web page the agent saved, or a document you can comment on. Children end its header row. */
 export function ArtifactView(props: {
@@ -662,7 +662,7 @@ function ChangeSteps({ count, onDone }: { count: number; onDone: () => void }) {
 }
 
 /** "Changes since v3 · 2 added, 1 reworded", or why there is nothing to show yet. */
-function changesSummary(versionNumber: number, changes: DocChanges | null, failed: boolean): string {
+export function changesSummary(versionNumber: number, changes: DocChanges | null, failed: boolean): string {
 	const since = `Changes since v${versionNumber}`
 	if (failed) return `${since} could not load`
 	if (!changes) return `${since}…`
@@ -685,7 +685,7 @@ function mergeRefs(...refs: Array<(element: HTMLDivElement | null) => (() => voi
 	}
 }
 
-function jumpTo(scope: string, index: number) {
+export function jumpTo(scope: string, index: number) {
 	document.getElementById(`${scope}-${index}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
 

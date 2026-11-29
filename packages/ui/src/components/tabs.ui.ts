@@ -24,7 +24,14 @@ export const TabsProps = Schema.Struct({
   // React carried this on `<TabsList variant>` through a context; here it is set once on the owner.
   variant: Schema.optional(Schema.Literals(['boxed', 'underline'])),
   // The kit needs every tab up front, in the order the list shows them: one entry per `TabsTrigger`.
-  tabs: Schema.Array(Schema.Struct({ value: Schema.String, disabled: Schema.optional(Schema.Boolean) })),
+  // `keepMounted` is Radix's `forceMount` on that tab's content: the panel stays drawn (and `hidden`) while the tab is not active.
+  tabs: Schema.Array(
+    Schema.Struct({
+      value: Schema.String,
+      disabled: Schema.optional(Schema.Boolean),
+      keepMounted: Schema.optional(Schema.Boolean),
+    }),
+  ),
 })
 
 // Radix's Tabs keeps its own value when `value` is not given; the kit's is controlled. This owner holds it.

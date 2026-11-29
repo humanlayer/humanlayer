@@ -41,6 +41,9 @@ export const SuggestionsProps = Schema.Struct({
 	mentionScope: Schema.optional(MentionScopeSchema),
 	// Keys the composer handles itself (send, stop). The list passes them on as `PressedKey` instead of swallowing them.
 	takesKey: Schema.optional(opaque<(key: KeyPress) => boolean>()),
+	// The caret offset of a field that is not a textarea (a rich-text editor reports its own): given, it replaces what
+	// the textarea part reports, and the row the arrows are on starts over whenever `value` changes.
+	caret: Schema.optional(Schema.NullOr(Schema.Number)),
 })
 export type SuggestionsProps = typeof SuggestionsProps.Type
 
@@ -78,6 +81,7 @@ const WaitForFrame = Command.make(
 type ModelOf = {
 	readonly active: number
 	readonly caret: number | null
+	readonly seenValue: string
 	readonly dismissedAt: number | null
 	readonly files: readonly FileMatch[]
 	readonly artifacts: readonly TaskArtifact[]
@@ -88,10 +92,9 @@ const derive = (props: SuggestionsProps, model: ModelOf) => {
 	const slashQuery = /^\/(\S*)$/.exec(props.value)?.[1]?.toLowerCase()
 	const commandMatches =
 		slashQuery === undefined ? [] : matchSlashCommands(props.commands, slashQuery, { atStartOfMessage: true })
+	const caret = props.caret === undefined ? model.caret : props.caret
 	const typed =
-		props.mentionScope && commandMatches.length === 0 && model.caret !== null
-			? mentionAt(props.value, model.caret)
-			: null
+		props.mentionScope && commandMatches.length === 0 && caret !== null ? mentionAt(props.value, caret) : null
 	const mention = typed && typed.start !== model.dismissedAt ? typed : null
 	const mentions = mention ? mentionsOf(mention.query, model.artifacts, model.files) : []
 	const items: Suggestion[] =
@@ -102,15 +105,17 @@ const derive = (props: SuggestionsProps, model: ModelOf) => {
 					command: command as SlashCommand,
 				}))
 			: mentions.map((option) => ({ kind: 'mention', mention: option }))
-	const selected = Math.min(model.active, Math.max(0, items.length - 1))
+	// A field that reports no caret of its own (`props.caret` given) starts the list over when its text changes.
+	const active = props.caret !== undefined && props.value !== model.seenValue ? 0 : model.active
+	const selected = Math.min(active, Math.max(0, items.length - 1))
 	return { items, selected, mention, label: commandMatches.length > 0 ? 'Commands' : 'Mentions' }
 }
 
 type Derived = ReturnType<typeof derive>
 
 // Whether the list takes this key: arrows move, Tab or Enter picks, Esc hides mentions until the next `@`.
-const listTakes = (derived: Derived, press: KeyPress): boolean => {
-	if (derived.items.length === 0 || press.composing) {
+export const suggestionListTakesKey = (list: { count: number; mention: boolean }, press: KeyPress): boolean => {
+	if (list.count === 0 || press.composing) {
 		return false
 	}
 	if (press.key === 'ArrowDown' || press.key === 'ArrowUp') {
@@ -119,8 +124,11 @@ const listTakes = (derived: Derived, press: KeyPress): boolean => {
 	if (press.key === 'Tab' || (press.key === 'Enter' && !press.shift)) {
 		return true
 	}
-	return press.key === 'Escape' && derived.mention !== null
+	return press.key === 'Escape' && list.mention
 }
+
+const listTakes = (derived: Derived, press: KeyPress): boolean =>
+	suggestionListTakesKey({ count: derived.items.length, mention: derived.mention !== null }, press)
 
 // What choosing a row does to the text: the new text, and for a mention where the caret goes. Null text: a row with
 // nothing to insert (a mention that is no longer being typed).
@@ -232,7 +240,10 @@ export const Suggestions = Html.component({
 				}
 				if (press.key === 'ArrowDown' || press.key === 'ArrowUp') {
 					const step = press.key === 'ArrowDown' ? 1 : -1
-					return $.evolve({ active: (derived.selected + step + derived.items.length) % derived.items.length })
+					return $.evolve({
+						active: (derived.selected + step + derived.items.length) % derived.items.length,
+						seenValue: $.props.caret === undefined ? $.model.seenValue : $.props.value,
+					})
 				}
 				if (press.key === 'Escape') {
 					return $.evolve({ dismissedAt: derived.mention?.start ?? null })
@@ -298,6 +309,19 @@ export const Suggestions = Html.component({
 						{ preventDefault: true },
 					),
 			),
+			// For a field that is no textarea (give `props.caret`): the keys the list takes, heard on the element around it.
+			field: p.part('div', (b) =>
+				b.on(
+					'keydown',
+					({ key, shift, ctrl, alt, meta, composing }) => {
+						const press = { key, shift, ctrl, alt, meta, composing }
+						return listTakes(derived, press) || p.props.takesKey?.(press) === true
+							? SuggestionsMessage.PressedListKey(press)
+							: undefined
+					},
+					{ preventDefault: true },
+				),
+			),
 			list: p.part('div', (b) =>
 				b
 					.attrs({ id: listId, role: 'listbox', 'aria-label': label })
@@ -323,6 +347,7 @@ export interface SuggestionsParts {
 	readonly active: number
 	readonly label: string
 	readonly textarea: View.Part<'textarea', []>
+	readonly field: View.Part<'div', []>
 	readonly list: View.Part<'div', []>
 	readonly option: View.Part<'button', [index: number]>
 }

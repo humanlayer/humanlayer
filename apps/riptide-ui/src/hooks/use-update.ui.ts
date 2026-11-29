@@ -20,7 +20,7 @@ import {
 	UPDATE_INSTALL_MUTATION_KEY,
 } from './use-update'
 
-const UpdateProviderMessage = UiSchema.TaggedEnum({
+export const UpdateProviderMessage = UiSchema.TaggedEnum({
 	ChangedAutoUpdateEnabled: { enabled: Schema.Boolean },
 	ChangedUpdateCheck: {
 		update: opaque<AvailableUpdate | null>(),

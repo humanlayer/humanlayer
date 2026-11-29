@@ -10,7 +10,7 @@ import { type CodingAgent, probeCodingAgent } from '@/integrations/desktop/diagn
 
 const CodingAgentSchema = Schema.Literals(['claude', 'codex'])
 
-const AgentProbesMessage = UiSchema.TaggedEnum({
+export const AgentProbesMessage = UiSchema.TaggedEnum({
 	StartedProbes: {},
 	ChangedConnections: { connections: opaque<readonly AgentConnection[]>() },
 	ChangedChecking: { agent: CodingAgentSchema, checking: Schema.Boolean },
@@ -89,6 +89,9 @@ export const AgentProbes = Html.component({
 	model: AgentProbesModel,
 	message: AgentProbesMessage,
 	events: AgentProbesEvents,
+	// A component drawn in the closure (a panel's event is no part click) checks an agent with
+	// `$.send(AgentProbes, AgentProbesMessage.RequestedCheck({ agent, path }))`.
+	shares: { value: () => ({}), receives: ['RequestedCheck'] },
 }).make({
 	init: () => ({
 		connections: useAgentConnectionsStore.getState().agentConnections,

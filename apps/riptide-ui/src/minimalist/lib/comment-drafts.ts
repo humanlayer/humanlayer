@@ -8,7 +8,7 @@ import { useState } from 'react'
  * diff lines have a comment half written.
  */
 
-function read(key: string): string | null {
+export function read(key: string): string | null {
 	try {
 		return sessionStorage.getItem(key)
 	} catch {
@@ -16,7 +16,7 @@ function read(key: string): string | null {
 	}
 }
 
-function write(key: string, value: string | null) {
+export function write(key: string, value: string | null) {
 	try {
 		if (value === null) sessionStorage.removeItem(key)
 		else sessionStorage.setItem(key, value)

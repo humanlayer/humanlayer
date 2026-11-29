@@ -24,7 +24,7 @@ interface WiredMobileSessionComposerProps extends MobileSessionControlsArgs {
 	children: (state: WiredMobileSessionComposerRenderState) => ReactNode
 }
 
-function getStatusTone(status?: string | null): MobileInputStatusTone {
+export function getStatusTone(status?: string | null): MobileInputStatusTone {
 	switch (status) {
 		case 'launching':
 		case 'resuming':

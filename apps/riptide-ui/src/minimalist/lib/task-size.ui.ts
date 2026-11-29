@@ -66,3 +66,22 @@ export const smallTaskAutoAdvanceStream = (): Stream.Stream<boolean> =>
 // The setter `useSmallTaskAutoAdvance()` returned, for a Command body.
 export const setSmallTaskAutoAdvance = (autoAdvance: boolean): Effect.Effect<void> =>
 	Effect.sync(() => writeLocalStorage(AUTO_ADVANCE_KEY, autoAdvance))
+
+const storedNow = <A>(key: string, initial: A): A => {
+	const raw = readRaw(key)
+	if (raw === null) {
+		return initial
+	}
+	try {
+		// SAFETY: the key only ever holds what writeLocalStorage wrote for this type.
+		return JSON.parse(raw) as A
+	} catch {
+		return initial
+	}
+}
+
+// The value `useTaskSize()` returned on its first render, for a Model's `init`.
+export const taskSizeNow = (): TaskSize => storedNow<TaskSize>(SIZE_KEY, 'unknown')
+
+// The value `useSmallTaskAutoAdvance()` returned on its first render, for a Model's `init`.
+export const smallTaskAutoAdvanceNow = (): boolean => storedNow<boolean>(AUTO_ADVANCE_KEY, true)

@@ -472,7 +472,7 @@ export function NewTask({
  * directory task uses the directory you chose on that host; without one, it keeps its own
  * directory only when that host has used it recently, and otherwise has none until you choose.
  */
-function resolveSessionDirectory(state: {
+export function resolveSessionDirectory(state: {
 	taskDirectory: string | null
 	moved: boolean
 	directoryTask: boolean

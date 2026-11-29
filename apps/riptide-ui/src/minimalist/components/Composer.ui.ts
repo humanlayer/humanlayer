@@ -173,7 +173,7 @@ const canSendOf = (props: ComposerProps): boolean =>
 	props.submitDisabled !== true &&
 	!attachmentsBlocked(props.attachments?.files ?? [])
 
-type Press = {
+export type Press = {
 	readonly key: string
 	readonly shift: boolean
 	readonly ctrl: boolean
@@ -182,7 +182,7 @@ type Press = {
 }
 
 // The send key's action for this press: the React `enterAction` over the fields the list reports.
-const enterActionOf = (press: Press, sendKey: SendMessageKeybinding, canInterrupt: boolean) =>
+export const enterActionOf = (press: Press, sendKey: SendMessageKeybinding, canInterrupt: boolean) =>
 	enterAction(
 		{
 			key: press.key,

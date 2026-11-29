@@ -5,8 +5,11 @@ import { openExternalUrl } from '@/integrations/desktop/external-url'
 import { Dialog } from './Dialog'
 import { Prose } from './Prose'
 
+/** The part of `useSafeUpdate`'s value the lines read; the port's `safeUpdateView` has the same fields. */
+export type SafeUpdateLines = Omit<ReturnType<typeof useSafeUpdate>, 'confirm' | 'force'>
+
 /** What the update is about to do, or why it can't. Errors go to the dialog's error line instead. */
-function statusLine(state: ReturnType<typeof useSafeUpdate>, isDownloading: boolean): string | null {
+export function statusLine(state: SafeUpdateLines, isDownloading: boolean): string | null {
 	if (isDownloading) return 'Downloading and installing…'
 	if (state.isInterruptingSessions) return 'Stopping active sessions…'
 	if (state.shutdownError || state.installError || state.isError) return null
@@ -17,7 +20,7 @@ function statusLine(state: ReturnType<typeof useSafeUpdate>, isDownloading: bool
 	return 'HumanLayer restarts after it updates.'
 }
 
-function errorLine(state: ReturnType<typeof useSafeUpdate>): string | null {
+export function errorLine(state: SafeUpdateLines): string | null {
 	if (state.shutdownError)
 		return 'Could not stop active sessions, so the update did not start. Try again, or force the update to stop them anyway.'
 	if (state.installError) return 'Could not install the update. Try again later.'
@@ -25,7 +28,7 @@ function errorLine(state: ReturnType<typeof useSafeUpdate>): string | null {
 	return null
 }
 
-function confirmLabel(state: ReturnType<typeof useSafeUpdate>, isDownloading: boolean): string {
+export function confirmLabel(state: SafeUpdateLines, isDownloading: boolean): string {
 	if (isDownloading) return 'Installing…'
 	if (state.isInterruptingSessions) return 'Stopping sessions…'
 	if (state.affectedSessionCount > 0) return 'Stop sessions and update'
