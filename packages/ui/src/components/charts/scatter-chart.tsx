@@ -43,7 +43,7 @@ export interface ScatterTrendLine {
   label?: string
 }
 
-type TrendSegment = readonly [{ x: number; y: number }, { x: number; y: number }]
+export type TrendSegment = readonly [{ x: number; y: number }, { x: number; y: number }]
 
 /**
  * Computes the two segments needed to render a trend line fit (y = slope * x
@@ -59,7 +59,7 @@ type TrendSegment = readonly [{ x: number; y: number }, { x: number; y: number }
  *   it the label would anchor to the overshot (clipped-away) endpoints and
  *   float outside the visible chart.
  */
-function computeTrendSegments(
+export function computeTrendSegments(
   trendLine: ScatterTrendLine,
   data: ScatterDataPoint[]
 ): { line: TrendSegment; labelAnchor: TrendSegment } | null {
@@ -180,16 +180,16 @@ interface ScatterChartProps {
   style?: React.CSSProperties
 }
 
-const MAX_POINT_LABELS = 16
+export const MAX_POINT_LABELS = 16
 
-const pointKey = (point: ScatterDataPoint) => point.id ?? point.label
+export const pointKey = (point: ScatterDataPoint) => point.id ?? point.label
 
 /**
  * Custom recharts shape for edge markers: a triangle pointing past the edge
  * it crossed (up at the top of the domain, down at the bottom), with its body
  * inside the plot so pinning at the exact domain edge stays fully visible.
  */
-const EDGE_TRIANGLE_HALF = 6
+export const EDGE_TRIANGLE_HALF = 6
 
 function EdgeTriangle(props: unknown) {
   const { cx, cy, fill, payload, clampedTo } = props as {
@@ -210,36 +210,36 @@ function EdgeTriangle(props: unknown) {
   return <path d={d} fill={fill} stroke="var(--color-card)" strokeWidth={1} />
 }
 
-const POINT_LABEL_FONT_SIZE = 11
+export const POINT_LABEL_FONT_SIZE = 11
 /** Mono glyph advance at 11px, rounded up — measurement, not styling. */
-const POINT_LABEL_CHAR_WIDTH = 6.8
-const POINT_LABEL_MAX_CHARS = 18
+export const POINT_LABEL_CHAR_WIDTH = 6.8
+export const POINT_LABEL_MAX_CHARS = 18
 /** Gap between a label's text box and the dot edge / a neighbouring label. */
-const POINT_LABEL_GAP = 4
+export const POINT_LABEL_GAP = 4
 /** Descent allowance under the baseline at 11px. */
-const POINT_LABEL_DESCENT = 3
+export const POINT_LABEL_DESCENT = 3
 /**
  * Below this plot width even a few point names cannot be kept apart, so
  * labels are skipped entirely and the tooltip carries identity — a label that
  * cannot be placed is dropped, not smeared over its neighbours. ~two
  * truncated mono labels side by side.
  */
-const POINT_LABEL_MIN_PLOT_WIDTH = 300
+export const POINT_LABEL_MIN_PLOT_WIDTH = 300
 /** recharts' fixed symbol area (px²) when no ZAxis rides the chart. */
-const DEFAULT_SYMBOL_AREA = 64
+export const DEFAULT_SYMBOL_AREA = 64
 
-interface LabelRect {
+export interface LabelRect {
   left: number
   right: number
   top: number
   bottom: number
 }
 
-const rectsIntersect = (a: LabelRect, b: LabelRect) =>
+export const rectsIntersect = (a: LabelRect, b: LabelRect) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
 /** Candidate slots per label, in preference order: near rows first. */
-const POINT_LABEL_SLOTS: ReadonlyArray<{ above: boolean; row: number }> = [
+export const POINT_LABEL_SLOTS: ReadonlyArray<{ above: boolean; row: number }> = [
   { above: true, row: 0 },
   { above: false, row: 0 },
   { above: true, row: 1 },

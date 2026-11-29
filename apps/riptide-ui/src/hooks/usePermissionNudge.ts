@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react'
 
 import { useBypassNudgeStore } from '@/hooks/stores/bypassNudgeStore'
 
-const NUDGE_THRESHOLD = 5
+export const NUDGE_THRESHOLD = 5
 
 export function usePermissionNudge({
 	sessionId,

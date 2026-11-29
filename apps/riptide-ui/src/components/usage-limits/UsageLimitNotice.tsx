@@ -69,7 +69,7 @@ export function UsageLimitNotice({ limits, hostName, parked, onDismiss, classNam
 	)
 }
 
-const dismissToneClass = {
+export const dismissToneClass = {
 	warning: 'text-[var(--terminal-warning)] hover:text-[var(--terminal-warning)]',
 	error: 'text-[var(--terminal-error)] hover:text-[var(--terminal-error)]',
 } as const

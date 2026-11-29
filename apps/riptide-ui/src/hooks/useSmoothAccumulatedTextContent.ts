@@ -3,28 +3,33 @@ import { useEffect, useRef, useState } from 'react'
 
 import type { RiptideStreamDB } from '@/collections/stream'
 
-const FRAME_MS = 33
+export const FRAME_MS = 33
 // Commit cadence for revealing buffered text. Each tick is one React commit (markdown
 // re-render + resize + pin-to-bottom scroll + a full WebKit composite), so this is the
 // main knob for streaming render cost. ~15Hz still reads as continuous typing.
-const REVEAL_TICK_MS = 66
-const DEFAULT_CHARS_PER_SECOND = 180
-const MIN_CHARS_PER_SECOND = 55
-const MAX_CHARS_PER_SECOND = 280
-const FAST_FORWARD_THRESHOLD = 1200
-const FAST_FORWARD_CHARS_PER_SECOND = 900
-const TARGET_BUFFER_MS = 900
-const MIN_TARGET_BUFFER_CHARS = 40
-const MAX_TARGET_BUFFER_CHARS = 220
-const MIN_STARVATION_MULTIPLIER = 0.45
-const STARVATION_RECOVERY_PER_FRAME = 0.006
-const HISTORICAL_INSTANT_APPEND_AGE_MS = 5000
+export const REVEAL_TICK_MS = 66
+export const DEFAULT_CHARS_PER_SECOND = 180
+export const MIN_CHARS_PER_SECOND = 55
+export const MAX_CHARS_PER_SECOND = 280
+export const FAST_FORWARD_THRESHOLD = 1200
+export const FAST_FORWARD_CHARS_PER_SECOND = 900
+export const TARGET_BUFFER_MS = 900
+export const MIN_TARGET_BUFFER_CHARS = 40
+export const MAX_TARGET_BUFFER_CHARS = 220
+export const MIN_STARVATION_MULTIPLIER = 0.45
+export const STARVATION_RECOVERY_PER_FRAME = 0.006
+export const HISTORICAL_INSTANT_APPEND_AGE_MS = 5000
 
-type QueuedDelta = Pick<TextDelta | ThinkingDelta, 'delta_seq' | 'content' | 'conversation_event_id' | 'timestamp'>
+export type QueuedDelta = Pick<
+	TextDelta | ThinkingDelta,
+	'delta_seq' | 'content' | 'conversation_event_id' | 'timestamp'
+>
 type PendingDelta = Pick<QueuedDelta, 'content' | 'timestamp'>
-type DeltaCollection = RiptideStreamDB['collections']['textDeltas'] | RiptideStreamDB['collections']['thinkingDeltas']
+export type DeltaCollection =
+	| RiptideStreamDB['collections']['textDeltas']
+	| RiptideStreamDB['collections']['thinkingDeltas']
 
-function bufferFullnessMultiplier(bufferFullness: number): number {
+export function bufferFullnessMultiplier(bufferFullness: number): number {
 	if (bufferFullness < 0.35) return 0.5
 	if (bufferFullness < 0.75) return 0.72
 	if (bufferFullness > 1.5) return 1.25

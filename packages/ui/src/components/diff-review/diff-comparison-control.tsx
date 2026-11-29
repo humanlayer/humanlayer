@@ -17,12 +17,12 @@ import {
  */
 export type DiffComparison = 'since-last-review' | 'since-task-start'
 
-const COMPARISON_LABELS: Record<DiffComparison, string> = {
+export const COMPARISON_LABELS: Record<DiffComparison, string> = {
 	'since-last-review': 'Since last review',
 	'since-task-start': 'Since task start',
 }
 
-const COMPARISON_OPTIONS: readonly { value: DiffComparison; label: string; description: string }[] = [
+export const COMPARISON_OPTIONS: readonly { value: DiffComparison; label: string; description: string }[] = [
 	{
 		value: 'since-last-review',
 		label: COMPARISON_LABELS['since-last-review'],

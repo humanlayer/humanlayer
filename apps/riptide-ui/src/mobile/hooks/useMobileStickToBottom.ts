@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react'
 
-const AT_BOTTOM_THRESHOLD_PX = 80
+export const AT_BOTTOM_THRESHOLD_PX = 80
 
 /**
  * Lightweight stick-to-bottom for the mobile message list.

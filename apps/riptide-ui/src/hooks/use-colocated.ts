@@ -51,7 +51,7 @@ export function resetLocalHostIdForTesting() {
 	processHostIdState = UNRESOLVED_STATE
 }
 
-function subscribeToProcessHostId(listener: () => void) {
+export function subscribeToProcessHostId(listener: () => void) {
 	processHostIdListeners.add(listener)
 	if (isDesktop() && (processHostIdState === UNRESOLVED_STATE || processHostIdState === FAILED_STATE)) {
 		requestProcessHostId()
@@ -61,7 +61,7 @@ function subscribeToProcessHostId(listener: () => void) {
 	}
 }
 
-function readProcessHostId(): LocalHostIdState {
+export function readProcessHostId(): LocalHostIdState {
 	return isDesktop() ? processHostIdState : BROWSER_STATE
 }
 

@@ -48,7 +48,7 @@ function onVisibilityChange() {
 	else lastCheck = Date.now()
 }
 
-function subscribe(listener: () => void) {
+export function subscribe(listener: () => void) {
 	listeners.add(listener)
 	if (listeners.size === 1) {
 		lastCheck = Date.now()
@@ -62,6 +62,10 @@ function subscribe(listener: () => void) {
 		clearInterval(timer)
 		document.removeEventListener('visibilitychange', onVisibilityChange)
 	}
+}
+
+export function readHostClock(): HostClock {
+	return clock
 }
 
 /**

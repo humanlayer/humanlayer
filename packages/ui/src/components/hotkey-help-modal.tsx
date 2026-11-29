@@ -42,7 +42,7 @@ export type HotkeyHelpModalProps = {
   onEscapeKeyDown?: (event: KeyboardEvent) => void
 }
 
-const KEYCAP_SIZES = {
+export const KEYCAP_SIZES = {
   sm: 'min-w-6 px-1.5 py-1 text-[10px]!',
   md: 'min-w-7 px-2 py-1.5 text-xs!',
 } as const

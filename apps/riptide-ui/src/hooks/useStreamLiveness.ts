@@ -33,17 +33,17 @@ export interface StreamLiveness {
 	staleSince: number | null
 }
 
-interface StreamWatch {
+export interface StreamWatch {
 	subscribe: (onChange: () => void) => () => void
 	getStaleSince: () => number | null
 }
 
-const IDLE_WATCH: StreamWatch = { subscribe: () => () => {}, getStaleSince: () => null }
+export const IDLE_WATCH: StreamWatch = { subscribe: () => () => {}, getStaleSince: () => null }
 const getNoStaleSince = () => null
 
 // When a stream is deleted or its server restarts, the `StreamDB` consumer dies silently:
 // `preload()` has already resolved and the 404 reaches only `console`.
-function createStreamWatch(
+export function createStreamWatch(
 	db: WatchableStream,
 	getAccessToken: () => Promise<string | null>,
 	onStreamLost: () => void,

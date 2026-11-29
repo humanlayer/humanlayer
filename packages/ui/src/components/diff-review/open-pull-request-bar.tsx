@@ -5,7 +5,7 @@ import { Button } from '../button'
 
 export type OpenPullRequestDeliveryKind = 'send' | 'queue' | 'copy'
 
-const LABELS: Record<OpenPullRequestDeliveryKind, string> = {
+export const LABELS: Record<OpenPullRequestDeliveryKind, string> = {
 	send: 'Open a draft PR',
 	queue: 'Queue: open a draft PR',
 	copy: 'Copy the prompt',

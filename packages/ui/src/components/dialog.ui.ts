@@ -1,7 +1,7 @@
 import type { View } from '@effect/ui'
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Dialog as KitDialog, DialogModal } from '@effect/ui-kit/Dialog'
+import { Dialog as KitDialog, DialogDismissReason, DialogModal } from '@effect/ui-kit/Dialog'
 import { Schema } from 'effect'
 import { X } from 'lucide'
 
@@ -10,7 +10,7 @@ import { cn } from '../lib/utils'
 
 const DialogMessage = UiSchema.TaggedEnum({
   RequestedOpenDialog: {},
-  RequestedCloseDialog: {},
+  RequestedCloseDialog: { reason: DialogDismissReason },
 })
 
 export const DialogProps = Schema.Struct({
@@ -21,7 +21,8 @@ export const DialogProps = Schema.Struct({
 
 export const DialogEvents = UiSchema.TaggedEnum({
   RequestedOpen: {},
-  RequestedClose: {},
+  // The kit's reason (escape-key, outside-press, close-press...) lets a consumer refuse some closes, as Radix's onEscapeKeyDown / onPointerDownOutside did.
+  RequestedClose: { reason: DialogDismissReason },
 })
 
 // Radix's Dialog keeps its own open state when uncontrolled; the kit's is controlled. This owner holds it; a defined `open` prop wins and the owner only emits the request.
@@ -39,17 +40,17 @@ export const Dialog = Html.component({
       $.props.open === undefined
         ? $.evolve({ open: true }).emit(DialogEvents.RequestedOpen())
         : $.emit(DialogEvents.RequestedOpen()),
-    RequestedCloseDialog: ($) =>
+    RequestedCloseDialog: ($, { reason }) =>
       $.props.open === undefined
-        ? $.evolve({ open: false }).emit(DialogEvents.RequestedClose())
-        : $.emit(DialogEvents.RequestedClose()),
+        ? $.evolve({ open: false }).emit(DialogEvents.RequestedClose({ reason }))
+        : $.emit(DialogEvents.RequestedClose({ reason })),
   },
   parts: (p, model) =>
     p.child(KitDialog, {
       props: { open: p.props.open ?? model.open, modal: p.props.modal, forceRenderBackdrop: true },
       onEmit: {
         RequestedOpen: () => DialogMessage.RequestedOpenDialog(),
-        RequestedClose: () => DialogMessage.RequestedCloseDialog(),
+        RequestedClose: ({ reason }) => DialogMessage.RequestedCloseDialog({ reason }),
         Settled: () => undefined,
       },
       parts: (dialog) => dialog,
@@ -70,11 +71,17 @@ export interface DialogParts {
 const stateOf = (dialog: DialogParts) => (dialog.open ? 'open' : 'closed')
 
 // The trigger: `DialogTrigger(dialog, Button(h, {...}))` (Radix `<DialogTrigger asChild>`).
-export const DialogTrigger = <B extends View.PartTarget<'button'>>(dialog: DialogParts, element: B) =>
+export const DialogTrigger = <B extends View.PartTarget<'button'>>(
+  dialog: DialogParts,
+  element: B,
+): ReturnType<B['attr']> =>
   dialog.trigger(element).attrs({ 'data-slot': 'dialog-trigger', 'data-state': stateOf(dialog) })
 
 // `DialogClose(dialog, Button(h, {...}))` (Radix `<DialogClose asChild>`).
-export const DialogClose = <B extends View.PartTarget<'button'>>(dialog: DialogParts, element: B) =>
+export const DialogClose = <B extends View.PartTarget<'button'>>(
+  dialog: DialogParts,
+  element: B,
+): ReturnType<B['attr']> =>
   dialog.close(element).attrs({ 'data-slot': 'dialog-close' })
 
 export const DialogOverlay = <Msg>(h: Html.H<Msg>, dialog: DialogParts, input?: { readonly class?: string | undefined }) =>
@@ -87,6 +94,12 @@ export const DialogOverlay = <Msg>(h: Html.H<Msg>, dialog: DialogParts, input?: 
     ),
   )
 
+// SAFETY: a builder's `style` returns the same builder type; typing the result `B` keeps the popup's requirement `never` (the constraint alone widened it to `any`).
+const withStyle = <B extends { readonly style: (style: Html.Style) => unknown }>(
+  element: B,
+  style: Html.Style | undefined,
+): B => (style === undefined ? element : (element.style(style) as B))
+
 // The top-layer `<dialog>` with overlay and content, drawn in place; it is `undefined` while the dialog is closed, so it adds no node.
 export const DialogContent = <Msg, C extends View.Children<Msg>>(
   h: Html.H<Msg>,
@@ -95,6 +108,8 @@ export const DialogContent = <Msg, C extends View.Children<Msg>>(
     readonly class?: string | undefined
     readonly overlayClass?: string | undefined
     readonly showCloseButton?: boolean | undefined
+    // Radix's `style` prop on `<DialogContent>`.
+    readonly style?: Html.Style | undefined
     readonly children: C
   },
 ) =>
@@ -102,12 +117,12 @@ export const DialogContent = <Msg, C extends View.Children<Msg>>(
     DialogOverlay(h, dialog, { class: input.overlayClass }),
     dialog
       .popup(
-        h.div.attrs({ 'data-slot': 'dialog-content', 'data-state': stateOf(dialog) }).class(
+        withStyle(h.div.attrs({ 'data-slot': 'dialog-content', 'data-state': stateOf(dialog) }).class(
           cn(
             'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg focus-visible:outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
             input.class,
           ),
-        ),
+        ), input.style),
       )
       .children(
         input.children,
@@ -139,3 +154,23 @@ export const DialogDescription = <Msg>(
   dialog: DialogParts,
   input?: { readonly class?: string | undefined },
 ) => dialog.description(h.p.attrs({ 'data-slot': 'dialog-description' }).class(cn('text-muted-foreground text-sm', input?.class)))
+
+// The kit's description part checks the builder's tag (`p`): a `div` is given the `p` tag for the part and gets its own back, as `tooltip.ui.ts` does for a `span`.
+const withTag = <B extends object>(builder: B, tag: string): B =>
+  Object.assign(Object.create(Object.getPrototypeOf(builder)), builder, { tag })
+
+const divDescription = (part: unknown) => part as View.Part<'div', []>
+
+// Radix `<DialogDescription asChild><div>...</div></DialogDescription>`: the description's id and aria-describedby on a `div`, so it can hold block content.
+// SAFETY: the kit's part only writes an id and records it for aria-describedby, which any element takes; its `p` typing is the intended use, not a runtime requirement beyond the tag check.
+export const DialogDescriptionDiv = <Msg>(
+  h: Html.H<Msg>,
+  dialog: DialogParts,
+  input?: { readonly class?: string | undefined },
+) =>
+  withTag(
+    divDescription(dialog.description)(
+      withTag(h.div.attrs({ 'data-slot': 'dialog-description' }).class(cn('text-muted-foreground text-sm', input?.class)), 'p'),
+    ),
+    'div',
+  )

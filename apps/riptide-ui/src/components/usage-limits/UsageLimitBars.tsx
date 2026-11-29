@@ -92,13 +92,13 @@ export function UsageLimitBars({ limits, size = 'md', className }: UsageLimitBar
 }
 
 // Usage is only observed on SDK events, so a window past its reset still carries its old percent.
-function describeWindow(window: UsageLimitWindow): { percent: string; detail: string } {
+export function describeWindow(window: UsageLimitWindow): { percent: string; detail: string } {
 	const reset = formatUsageReset(window.resets_at)
 	if (usageWindowHasReset(window)) return { percent: 'reset', detail: reset ? `at ${reset}` : '' }
 	return { percent: formatUsagePercent(window.used_percent), detail: reset ? `resets ${reset}` : '' }
 }
 
-function shortLabel(id: string): string {
+export function shortLabel(id: string): string {
 	switch (id) {
 		case 'five_hour':
 			return '5h'

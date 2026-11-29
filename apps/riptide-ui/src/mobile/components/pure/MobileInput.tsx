@@ -116,7 +116,7 @@ export interface MobileInputProps {
 const EMPTY_CONTROLS: MobileInputControl[] = []
 const EMPTY_ATTACHMENTS: MobileInputAttachment[] = []
 
-const statusRailClasses: Record<MobileInputStatusTone, string> = {
+export const statusRailClasses: Record<MobileInputStatusTone, string> = {
 	default: 'border-border',
 	accent: 'border-[var(--terminal-accent)]',
 	success: 'border-[var(--terminal-success)]',
@@ -125,7 +125,7 @@ const statusRailClasses: Record<MobileInputStatusTone, string> = {
 	muted: 'border-muted-foreground/50',
 }
 
-const statusToneClasses: Record<MobileInputStatusTone, string> = {
+export const statusToneClasses: Record<MobileInputStatusTone, string> = {
 	default: 'text-foreground/80',
 	accent: 'text-[var(--terminal-accent)]',
 	success: 'text-[var(--terminal-success)]',
@@ -134,7 +134,7 @@ const statusToneClasses: Record<MobileInputStatusTone, string> = {
 	muted: 'text-muted-foreground',
 }
 
-const activeControlToneClasses: Record<MobileInputControlTone, string> = {
+export const activeControlToneClasses: Record<MobileInputControlTone, string> = {
 	neutral: 'border-border bg-muted/70 text-foreground',
 	accent: 'border-[var(--terminal-accent)]/35 bg-[var(--terminal-accent)]/10 text-[var(--terminal-accent)]',
 	success: 'border-[var(--terminal-success)]/35 bg-[var(--terminal-success)]/10 text-[var(--terminal-success)]',
@@ -142,22 +142,26 @@ const activeControlToneClasses: Record<MobileInputControlTone, string> = {
 	error: 'border-[var(--terminal-error)]/35 bg-[var(--terminal-error)]/10 text-[var(--terminal-error)]',
 }
 
-const errorButtonClasses =
+export const errorButtonClasses =
 	'border-[var(--terminal-error)]/35 bg-[var(--terminal-error)]/10 text-[var(--terminal-error)] hover:bg-[var(--terminal-error)]/15'
-const warningButtonClasses =
+export const warningButtonClasses =
 	'border-[var(--terminal-warning)]/35 bg-[var(--terminal-warning)]/10 text-[var(--terminal-warning)] hover:bg-[var(--terminal-warning)]/15'
-const accentButtonClasses =
+export const accentButtonClasses =
 	'border-[var(--terminal-accent)]/35 bg-[var(--terminal-accent)]/10 text-[var(--terminal-accent)] hover:bg-[var(--terminal-accent)]/15'
-const disabledButtonClasses = 'border-border bg-muted/50 text-muted-foreground hover:bg-muted/50'
+export const disabledButtonClasses = 'border-border bg-muted/50 text-muted-foreground hover:bg-muted/50'
 
-function getSubmitButtonClasses(canSubmit: boolean, denyMode: boolean, submitMode: MobileInputSubmitMode): string {
+export function getSubmitButtonClasses(
+	canSubmit: boolean,
+	denyMode: boolean,
+	submitMode: MobileInputSubmitMode,
+): string {
 	if (!canSubmit) return disabledButtonClasses
 	if (denyMode) return errorButtonClasses
 	if (submitMode === 'queue') return warningButtonClasses
 	return accentButtonClasses
 }
 
-function getSubmitLabel(denyMode: boolean, submitMode: MobileInputSubmitMode): string {
+export function getSubmitLabel(denyMode: boolean, submitMode: MobileInputSubmitMode): string {
 	if (denyMode) return 'Deny with feedback'
 	if (submitMode === 'queue') return 'Queue message'
 	return 'Send message'

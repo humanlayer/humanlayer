@@ -35,7 +35,7 @@ export interface LauncherProgressProps {
 	onReset: () => void
 }
 
-const statusLabels: Record<LauncherProgressOperationStatus, string> = {
+export const statusLabels: Record<LauncherProgressOperationStatus, string> = {
 	pending: 'Pending',
 	running: 'In progress',
 	success: 'Complete',

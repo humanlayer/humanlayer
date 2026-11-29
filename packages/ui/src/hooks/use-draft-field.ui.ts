@@ -7,7 +7,7 @@ const dispatchStorageEvent = (key: string, newValue: string | null) => {
   window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
 }
 
-const readDraft = (key: string): string => {
+export const readDraft = (key: string): string => {
   const raw = window.sessionStorage.getItem(key)
   const parsed: unknown = raw ? JSON.parse(raw) : ''
   return typeof parsed === 'string' ? parsed : ''

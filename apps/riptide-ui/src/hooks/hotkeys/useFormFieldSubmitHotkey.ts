@@ -1,7 +1,7 @@
 import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
 import type { DependencyList } from 'react'
 
-function isFormField(element: Element | null): boolean {
+export function isFormField(element: Element | null): boolean {
 	return (
 		element instanceof HTMLInputElement ||
 		element instanceof HTMLTextAreaElement ||

@@ -70,6 +70,26 @@ export const TooltipTrigger = <B extends View.PartTarget<'button' | 'a'>>(toolti
     'data-state': tooltip.open ? 'delayed-open' : 'closed',
   })
 
+// The kit's trigger part takes only `<button>` and `<a>`; the part checks the builder's tag.
+// A `<span>` is retagged for the part and back, so a span trigger (Radix `asChild` around a span) gets the same handlers and attributes.
+const retag = <Tag extends string>(builder: object, tag: Tag): View.PartTarget<Tag> =>
+  Object.assign(Object.create(Object.getPrototypeOf(builder)), builder, { tag })
+
+// `TooltipSpanTrigger(tooltip, h.span.attrs({ role: 'status', tabindex: '0' })).children(..., TooltipContent(...))`.
+// SAFETY: the part only reads and writes attributes and handlers, which any element builder has; the tag is restored on the result.
+export const TooltipSpanTrigger = <B extends View.PartTarget<'span'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
+  retag(tooltip.trigger(retag(element, 'button')), 'span').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+
+// `TooltipTimeTrigger(tooltip, h.time.attr('datetime', iso))`: the same retagging for a `<time>` trigger.
+// SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
+export const TooltipTimeTrigger = <B extends View.PartTarget<'time'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
+  retag(tooltip.trigger(retag(element, 'button')), 'time').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+
+// `TooltipDivTrigger(tooltip, h.div).children(..., TooltipContent(...))`: the same retagging for a `<div>` trigger (Radix `asChild` around a div).
+// SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
+export const TooltipDivTrigger = <B extends View.PartTarget<'div'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
+  retag(tooltip.trigger(retag(element, 'button')), 'div').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+
 // The popup with shadcn's classes and arrow. Draw it as the LAST CHILD of the trigger (it is a top-layer popover, out of flow), so the tooltip adds no wrapper element:
 // `TooltipTrigger(tooltip, h.button).children('B', TooltipContent(h, tooltip, { children: ['Bold'] }))`.
 export const TooltipContent = <Msg, C extends View.Children<Msg>>(

@@ -1,7 +1,13 @@
 import type { Component, View } from '@effect/ui'
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu as KitMenu, MenuItem, type MenuTriggerOptions } from '@effect/ui-kit/Menu'
+import {
+  Menu as KitMenu,
+  MenuChangeReason,
+  MenuInteraction,
+  MenuItem,
+  type MenuTriggerOptions,
+} from '@effect/ui-kit/Menu'
 import { PositionerFields } from '@effect/ui-kit/Positioning'
 import { Schema } from 'effect'
 import { Check, ChevronRight, Circle } from 'lucide'
@@ -34,6 +40,11 @@ export const DropdownMenuProps = Schema.Struct({
   loop: Schema.optional(Schema.Boolean),
   // Only for a submenu: the value of the parent's item that opens it.
   parentItem: Schema.optional(Schema.String),
+  // For a trigger drawn outside the owner's view (the kit's `MenuTrigger`): the popup's `id`, the trigger's `id`, and how the trigger opened the menu.
+  id: Schema.optional(Schema.String),
+  triggerId: Schema.optional(Schema.NullOr(Schema.String)),
+  openMethod: Schema.optional(MenuInteraction),
+  openReason: Schema.optional(MenuChangeReason),
 })
 
 const DropdownMenuModel = Schema.Struct({ open: Schema.Boolean })
@@ -59,6 +70,10 @@ export const DropdownMenu = Html.component({
         items: p.props.items,
         modal: p.props.modal ?? false,
         loopFocus: p.props.loop ?? false,
+        id: p.props.id,
+        triggerId: p.props.triggerId,
+        openMethod: p.props.openMethod,
+        openReason: p.props.openReason,
         side: p.props.side,
         align: p.props.align,
         sideOffset: p.props.sideOffset ?? DEFAULT_SIDE_OFFSET,
@@ -139,7 +154,7 @@ export const DropdownMenuTrigger = <B extends View.PartTarget<'button'>>(
   menu: DropdownMenuParts,
   element: B,
   options?: MenuTriggerOptions,
-) =>
+): ReturnType<B['attr']> =>
   menu.trigger({ ...options, element }).attrs({
     'data-slot': 'dropdown-menu-trigger',
     'data-state': stateOf(menu),
@@ -151,6 +166,8 @@ export const DropdownMenuContent = <Msg, C extends View.Children<Msg>>(
   menu: DropdownMenuParts,
   options: {
     readonly class?: string | undefined
+    // Radix passes any prop on to the content element: `aria-label` is the one a consumer sets.
+    readonly ariaLabel?: string | undefined
     readonly children: C
   },
 ) =>
@@ -162,6 +179,7 @@ export const DropdownMenuContent = <Msg, C extends View.Children<Msg>>(
             'data-slot': 'dropdown-menu-content',
             'data-state': stateOf(menu),
             'data-orientation': 'vertical',
+            'aria-label': options.ariaLabel,
           })
           .class(
             cn(

@@ -54,7 +54,7 @@ export function SignInAgentRow({ name, children }: { name: string; children: Rea
 
 export type SignInStatusTone = 'ready' | 'failed' | 'active' | 'idle'
 
-const STATUS_TONE_CLASS: Record<SignInStatusTone, string> = {
+export const STATUS_TONE_CLASS: Record<SignInStatusTone, string> = {
 	ready: 'text-[var(--terminal-success)]',
 	failed: 'text-destructive',
 	active: 'text-accent',

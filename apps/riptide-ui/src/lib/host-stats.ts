@@ -10,7 +10,7 @@ const STATS_FRESH_FOR_MS = 60_000
 const DISK_LOW_FREE_BYTES = 20 * BYTES_PER_GB
 const DISK_CRITICAL_FREE_BYTES = 5 * BYTES_PER_GB
 const HISTORY_LIMIT = 20
-const CLOCK_TICK_MS = 15_000
+export const CLOCK_TICK_MS = 15_000
 const HOST_STATS_CLOCK_QUERY_KEY = ['host-stats-clock'] as const
 
 const gigabytes = new Intl.NumberFormat(undefined, {

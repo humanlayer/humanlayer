@@ -40,6 +40,78 @@ export interface UseDraftSaveActionsParams {
 
 export type DraftSaveAction = 'auto-save' | 'prompt' | 'none'
 
+export function draftSaveActionFor(values: NewTaskFormV2Input, draftId: string | undefined): DraftSaveAction {
+	const hasName = values.name.trim() !== ''
+	const hasTicketDescription = values.ticketDescription?.trim() !== ''
+	const hasTicketId = values.ticketId?.trim() !== ''
+
+	const hasContent = hasName || hasTicketDescription || hasTicketId
+
+	if (draftId && hasContent) {
+		return 'auto-save'
+	}
+
+	if (hasContent) {
+		return 'prompt'
+	}
+
+	return 'none'
+}
+
+export function saveDraft({
+	values,
+	draftId,
+	displaySlug,
+	taskActions,
+	userId,
+	dbOrganizationId,
+	githubRepository,
+}: Pick<
+	UseDraftSaveActionsParams,
+	'draftId' | 'displaySlug' | 'taskActions' | 'userId' | 'dbOrganizationId' | 'githubRepository'
+> & { values: NewTaskFormV2Input }): void {
+	const slug = displaySlug || generateTaskSlug(values.name)
+	const ticketId = getDraftTicketId(values)
+	const ticketProvider = getDraftTicketProvider(values)
+	const githubRepositoryIdentity =
+		values.issueSource === 'github' && githubRepository
+			? {
+					githubConnectionId: githubRepository.connectionId,
+					ticketRepositoryId: githubRepository.repositoryId,
+					ticketRepositoryFullName: githubRepository.fullName,
+				}
+			: { githubConnectionId: null, ticketRepositoryId: null, ticketRepositoryFullName: null }
+
+	if (draftId) {
+		taskActions.updateTaskDraft({
+			taskId: draftId,
+			name: values.name,
+			slug: slug || undefined,
+			defaultWorkingDirectory: values.directory || undefined,
+			ticketId,
+			ticketDescription: values.ticketDescription || undefined,
+			ticketProvider,
+			...githubRepositoryIdentity,
+		})
+		toast.success('Task draft saved')
+	} else {
+		const newDraftId = uuidv7()
+		taskActions.createTaskDraft({
+			id: newDraftId,
+			userId: userId ?? '',
+			dbOrganizationId: dbOrganizationId ?? '',
+			name: values.name || 'Untitled Draft',
+			slug: slug || undefined,
+			defaultWorkingDirectory: values.directory || undefined,
+			ticketId,
+			ticketDescription: values.ticketDescription || undefined,
+			ticketProvider,
+			...githubRepositoryIdentity,
+		})
+		toast.success('Task draft saved')
+	}
+}
+
 export function useDraftSaveActions({
 	form,
 	draftId,
@@ -56,71 +128,27 @@ export function useDraftSaveActions({
 	 * 'prompt' if new draft with content (show dialog),
 	 * 'none' if form is empty.
 	 */
-	const shouldPromptToSaveDraft = useCallback((): DraftSaveAction => {
-		const values = form.getValues()
-		const hasName = values.name.trim() !== ''
-		const hasTicketDescription = values.ticketDescription?.trim() !== ''
-		const hasTicketId = values.ticketId?.trim() !== ''
-
-		const hasContent = hasName || hasTicketDescription || hasTicketId
-
-		if (draftId && hasContent) {
-			return 'auto-save'
-		}
-
-		if (hasContent) {
-			return 'prompt'
-		}
-
-		return 'none'
-	}, [form, draftId])
+	const shouldPromptToSaveDraft = useCallback(
+		(): DraftSaveAction => draftSaveActionFor(form.getValues(), draftId),
+		[form, draftId],
+	)
 
 	/**
 	 * Save the current form as a draft (create new or update existing).
 	 */
-	const handleSaveDraft = useCallback(async () => {
-		const values = form.getValues()
-		const slug = displaySlug || generateTaskSlug(values.name)
-		const ticketId = getDraftTicketId(values)
-		const ticketProvider = getDraftTicketProvider(values)
-		const githubRepositoryIdentity =
-			values.issueSource === 'github' && githubRepository
-				? {
-						githubConnectionId: githubRepository.connectionId,
-						ticketRepositoryId: githubRepository.repositoryId,
-						ticketRepositoryFullName: githubRepository.fullName,
-					}
-				: { githubConnectionId: null, ticketRepositoryId: null, ticketRepositoryFullName: null }
-
-		if (draftId) {
-			taskActions.updateTaskDraft({
-				taskId: draftId,
-				name: values.name,
-				slug: slug || undefined,
-				defaultWorkingDirectory: values.directory || undefined,
-				ticketId,
-				ticketDescription: values.ticketDescription || undefined,
-				ticketProvider,
-				...githubRepositoryIdentity,
-			})
-			toast.success('Task draft saved')
-		} else {
-			const newDraftId = uuidv7()
-			taskActions.createTaskDraft({
-				id: newDraftId,
-				userId: userId ?? '',
-				dbOrganizationId: dbOrganizationId ?? '',
-				name: values.name || 'Untitled Draft',
-				slug: slug || undefined,
-				defaultWorkingDirectory: values.directory || undefined,
-				ticketId,
-				ticketDescription: values.ticketDescription || undefined,
-				ticketProvider,
-				...githubRepositoryIdentity,
-			})
-			toast.success('Task draft saved')
-		}
-	}, [form, draftId, displaySlug, taskActions, userId, dbOrganizationId, githubRepository])
+	const handleSaveDraft = useCallback(
+		async () =>
+			saveDraft({
+				values: form.getValues(),
+				draftId,
+				displaySlug,
+				taskActions,
+				userId,
+				dbOrganizationId,
+				githubRepository,
+			}),
+		[form, draftId, displaySlug, taskActions, userId, dbOrganizationId, githubRepository],
+	)
 
 	/**
 	 * Handle the discard action from SaveDraftDialog - just navigate back without saving.

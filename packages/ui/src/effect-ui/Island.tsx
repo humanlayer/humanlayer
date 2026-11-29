@@ -1,7 +1,7 @@
 import type { Component, Renderer } from '@effect/ui'
 import { BrowserHost, type Html } from '@effect/ui/html'
 import { Effect, Exit, Fiber, Scope } from 'effect'
-import { useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 
 interface IslandInput<Name extends string, Props, Model, Msg, Events, Loaders> {
   readonly component: Component.Members<Name, Props, Model, Msg, Events, never, Html.Elements, Loaders>
@@ -17,8 +17,11 @@ export function Island<Name extends string, Props, Model, Msg, Events, Loaders>(
   component,
   props,
   onEmit,
-  islandKey,
+  islandKey: givenKey,
 }: IslandInput<Name, Props, Model, Msg, Events, Loaders>) {
+  // The root's path prefixes element ids, so two roots without a key would share ids and anchor popups to each other.
+  const generatedKey = useId()
+  const islandKey = givenKey ?? generatedKey
   const host = useRef<HTMLDivElement>(null)
   const root = useRef<Renderer.Root<Model, Msg, Props>>(undefined)
   const latestProps = useRef(props)

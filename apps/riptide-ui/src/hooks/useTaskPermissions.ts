@@ -6,7 +6,7 @@ import type { TaskUserAclsCollection } from '@/collections/electric/task-user-ac
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTaskUserAclsCollection } from '@/collections/query/task-user-acls'
 
-type AclPermissionLevel = 'read' | 'edit' | 'comment'
+export type AclPermissionLevel = 'read' | 'edit' | 'comment'
 
 const PERMISSION_RANK: Record<AclPermissionLevel, number> = {
 	read: 1,
@@ -14,7 +14,7 @@ const PERMISSION_RANK: Record<AclPermissionLevel, number> = {
 	edit: 3,
 }
 
-function maxPermission(a: AclPermissionLevel | null, b: AclPermissionLevel | null): AclPermissionLevel | null {
+export function maxPermission(a: AclPermissionLevel | null, b: AclPermissionLevel | null): AclPermissionLevel | null {
 	if (!a) return b
 	if (!b) return a
 	return PERMISSION_RANK[a] >= PERMISSION_RANK[b] ? a : b

@@ -1,10 +1,13 @@
 import { Button } from '@humanlayer/ui/components/button'
 import { DropdownMenuItem } from '@humanlayer/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@humanlayer/ui/components/tooltip'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { cn } from '@humanlayer/ui/lib/utils'
 
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import type { ArtifactViewerMode } from '@/lib/artifact-viewer-mode'
+
+import { ArtifactViewerVersionToggle as ArtifactViewerVersionToggleUi } from './ArtifactViewerVersionToggle.ui'
 
 export interface ArtifactViewerVersionToggleProps {
 	artifactId: string
@@ -66,6 +69,11 @@ export function ArtifactViewerVersionMenuItem({ action }: { action: ArtifactView
 }
 
 export function ArtifactViewerVersionToggle({ artifactId, mode, className }: ArtifactViewerVersionToggleProps) {
-	const action = useArtifactViewerVersionAction(artifactId, mode)
-	return action ? <ArtifactViewerVersionButton action={action} className={className} /> : null
+	return (
+		<Island
+			component={ArtifactViewerVersionToggleUi}
+			props={{ artifactId, canSwitchVersion: mode.canSwitchVersion, class: className }}
+			islandKey={artifactId}
+		/>
+	)
 }

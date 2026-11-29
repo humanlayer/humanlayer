@@ -23,6 +23,8 @@
 		"./lib/*": "./src/lib/*.ts",
 		"./lib/ansi-parser": "./src/lib/ansi-parser.tsx",
 		"./artifact-viewer-v2": "./src/artifact-viewer-v2/index.ts",
+		"./administration/*.ui": "./src/administration/*.ui.ts",
+		"./administration/members/*.ui": "./src/administration/members/*.ui.ts",
 		"./administration/*": "./src/administration/*.tsx",
 		"./administration/member": "./src/administration/member.ts",
 		"./administration/members/*": "./src/administration/members/*.tsx",

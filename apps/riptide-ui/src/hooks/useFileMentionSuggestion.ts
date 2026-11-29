@@ -3,7 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 
 import type { FileMentionDropdownRef } from '@/components/FileMentionDropdown'
 
-interface FileMentionSuggestionProps {
+export interface FileMentionSuggestionProps {
 	query: string
 	clientRect: (() => DOMRect | null) | null
 	command: (item: { id: string; label: string; isDirectory: boolean; isArtifact: boolean }) => void
@@ -14,7 +14,7 @@ interface FileMentionSuggestionProps {
 
 const VIEWPORT_MARGIN = 16
 
-function computePosition(rect: DOMRect) {
+export function computePosition(rect: DOMRect) {
 	const spaceBelow = window.innerHeight - rect.bottom
 	const direction: 'up' | 'down' = spaceBelow < 200 ? 'up' : 'down'
 	const top = direction === 'up' ? rect.top - 4 : rect.bottom + 4
@@ -30,6 +30,30 @@ function computePosition(rect: DOMRect) {
 		horizontal === 'left' ? window.innerWidth - rect.left - VIEWPORT_MARGIN : rect.right - VIEWPORT_MARGIN
 
 	return { top, left, right, direction, horizontal, maxWidth }
+}
+
+export function insertFileMention({ editor, range, props }: FileMentionSuggestionProps) {
+	editor
+		.chain()
+		.focus()
+		.deleteRange(range)
+		.insertContent([
+			{
+				type: 'file-mention',
+				attrs: {
+					id: props.id,
+					label: props.label,
+					isDirectory: props.isDirectory ?? false,
+					isArtifact: props.isArtifact ?? false,
+				},
+			},
+			{ type: 'text', text: ' ' },
+		])
+		.run()
+}
+
+export function continueFileMentionQuery(props: FileMentionSuggestionProps, text: string) {
+	props.editor.chain().focus().insertContentAt(props.range, `@${text}`).run()
 }
 
 export function useFileMentionSuggestion(enabled: boolean) {
@@ -81,25 +105,7 @@ export function useFileMentionSuggestion(enabled: boolean) {
 					return fileMentionDropdownRef.current?.onKeyDown({ event }) ?? false
 				},
 			}),
-			command: ({ editor, range, props }: FileMentionSuggestionProps) => {
-				editor
-					.chain()
-					.focus()
-					.deleteRange(range)
-					.insertContent([
-						{
-							type: 'file-mention',
-							attrs: {
-								id: props.id,
-								label: props.label,
-								isDirectory: props.isDirectory ?? false,
-								isArtifact: props.isArtifact ?? false,
-							},
-						},
-						{ type: 'text', text: ' ' },
-					])
-					.run()
-			},
+			command: insertFileMention,
 		}
 	}, [enabled])
 
@@ -120,7 +126,7 @@ export function useFileMentionSuggestion(enabled: boolean) {
 	const continueQuery = useCallback((text: string) => {
 		const props = fileMentionSuggestionPropsRef.current
 		if (!props) return
-		props.editor.chain().focus().insertContentAt(props.range, `@${text}`).run()
+		continueFileMentionQuery(props, text)
 	}, [])
 
 	return {

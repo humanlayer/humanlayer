@@ -20,7 +20,7 @@ export interface GitHubConnectPromptProps {
 	onAction: () => void
 }
 
-interface GitHubConnectCopy {
+export interface GitHubConnectCopy {
 	readonly title: string
 	/** Used in place of `title` once more than one repository is named. */
 	readonly titlePlural?: string
@@ -32,7 +32,7 @@ interface GitHubConnectCopy {
 	readonly settingsLink: boolean
 }
 
-const COPY: Record<GitHubConnectReason, GitHubConnectCopy> = {
+export const COPY: Record<GitHubConnectReason, GitHubConnectCopy> = {
 	not_connected: {
 		title: 'Connect GitHub to create and manage pull requests',
 		admin: 'Installs the HumanLayer GitHub App. Opens in your browser.',

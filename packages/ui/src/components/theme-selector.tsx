@@ -34,7 +34,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@humanlayer/ui/componen
 import { useTheme, type Theme } from './theme-provider'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { KeyboardShortcut } from './keyboard-shortcut'
-import { vscodeThemes } from '@humanlayer/ui/vscode-themes.generated'
+import { vscodeThemes } from '../vscode-themes/generated/vscode-themes.generated'
 
 const manualThemes: { value: Theme; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { value: 'solarized-dark', label: 'Solarized Dark', icon: Moon },

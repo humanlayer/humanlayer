@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger'
 import { openExternal } from '@/lib/url-opener'
 import { isElectron, isTauri } from '@/lib/utils'
 
-type BrowserAuthSignInOptions = {
+export type BrowserAuthSignInOptions = {
 	context?: string
 	organizationId?: string
 }

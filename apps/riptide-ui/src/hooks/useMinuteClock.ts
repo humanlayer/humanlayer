@@ -2,10 +2,10 @@ import { useSyncExternalStore } from 'react'
 
 const MINUTE_MS = 60_000
 const listeners = new Set<() => void>()
-let currentTime = Date.now()
+export let currentTime = Date.now()
 let timer: ReturnType<typeof setInterval> | undefined
 
-function subscribe(listener: () => void): () => void {
+export function subscribe(listener: () => void): () => void {
 	listeners.add(listener)
 	if (listeners.size === 1) {
 		currentTime = Date.now()

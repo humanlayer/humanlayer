@@ -8,17 +8,17 @@ export interface GuestArtifactIdentity {
 	guestEmail?: string
 }
 
-function fingerprint(value: string): string {
+export function fingerprint(value: string): string {
 	let hash = 5381
 	for (const character of value) hash = (hash * 33) ^ character.charCodeAt(0)
 	return (hash >>> 0).toString(36)
 }
 
-function storageKey(artifactId: string, shareKey: string) {
+export function storageKey(artifactId: string, shareKey: string) {
 	return `humanlayer:shared-artifact-commenter:${artifactId}:${fingerprint(shareKey)}`
 }
 
-function readStoredIdentity(key: string): GuestArtifactIdentity | null {
+export function readStoredIdentity(key: string): GuestArtifactIdentity | null {
 	try {
 		const raw = localStorage.getItem(key)
 		return raw ? (JSON.parse(raw) as GuestArtifactIdentity) : null
@@ -27,7 +27,7 @@ function readStoredIdentity(key: string): GuestArtifactIdentity | null {
 	}
 }
 
-type AccountUser = { id: string; email: string; firstName?: string | null; lastName?: string | null }
+export type AccountUser = { id: string; email: string; firstName?: string | null; lastName?: string | null }
 
 /**
  * Public comments are always stored as guest comments. A signed-in viewer comments as a guest

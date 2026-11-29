@@ -52,7 +52,7 @@ export function setGitPrefs(patch: Partial<GitPrefs>) {
 	for (const listener of listeners) listener()
 }
 
-function subscribe(listener: () => void) {
+export function subscribe(listener: () => void) {
 	listeners.add(listener)
 	const onStorage = (event: StorageEvent) => {
 		if (event.key === KEY) listener()

@@ -5,7 +5,7 @@ type SubscriptionStatusBadgeProps = {
   status: SubscriptionStatus
 }
 
-const STATUS_VARIANTS: Record<SubscriptionStatus, 'default' | 'secondary' | 'destructive' | 'outline'> = {
+export const STATUS_VARIANTS: Record<SubscriptionStatus, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   trialing: 'secondary',
   active: 'default',
   past_due: 'destructive',
@@ -15,7 +15,7 @@ const STATUS_VARIANTS: Record<SubscriptionStatus, 'default' | 'secondary' | 'des
   none: 'outline',
 }
 
-const STATUS_LABELS: Record<SubscriptionStatus, string> = {
+export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
   trialing: 'Trialing',
   active: 'Active',
   past_due: 'Past Due',

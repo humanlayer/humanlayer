@@ -10,7 +10,7 @@ import { buildConfig } from '@/lib/config'
 import { logger } from '@/lib/logger'
 import { isDesktop } from '@/lib/utils'
 
-type AvailableUpdate = {
+export type AvailableUpdate = {
 	version: string
 	body: string
 	currentVersion: string
@@ -19,7 +19,7 @@ type AvailableUpdate = {
 	changelogUrl: string | null
 }
 
-function mapUpdateInfoToAvailableUpdate(info: UpdateInfo): AvailableUpdate {
+export function mapUpdateInfoToAvailableUpdate(info: UpdateInfo): AvailableUpdate {
 	return {
 		version: info.version,
 		body: info.notes,
@@ -45,9 +45,9 @@ interface UpdateContextValue {
 
 const UpdateContext = createContext<UpdateContextValue | null>(null)
 
-const UPDATE_CHECK_QUERY_KEY = ['desktop-update-check'] as const
-const UPDATE_INSTALL_MUTATION_KEY = ['desktop-update-install'] as const
-const CHECK_INTERVAL_MS = 5 * 60_000
+export const UPDATE_CHECK_QUERY_KEY = ['desktop-update-check'] as const
+export const UPDATE_INSTALL_MUTATION_KEY = ['desktop-update-install'] as const
+export const CHECK_INTERVAL_MS = 5 * 60_000
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
 	const [updateModalOpen, setUpdateModalOpen] = useState(false)

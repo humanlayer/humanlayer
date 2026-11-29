@@ -32,10 +32,10 @@ export function minimalistLayoutOverride(search: Record<string, unknown>): boole
 	return undefined
 }
 
-const TAB_OVERRIDE_KEY = 'hl-minimal-ui'
+export const TAB_OVERRIDE_KEY = 'hl-minimal-ui'
 
 /** The override lasts for the browser tab, so in-app navigation that drops the query keeps the same interface. */
-function tabOverride(search: Record<string, unknown>): boolean | undefined {
+export function tabOverride(search: Record<string, unknown>): boolean | undefined {
 	const fromUrl = minimalistLayoutOverride(search)
 	try {
 		if (fromUrl !== undefined) {

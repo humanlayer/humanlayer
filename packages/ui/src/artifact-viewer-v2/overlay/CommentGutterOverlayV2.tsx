@@ -1,9 +1,7 @@
 import type { Editor } from '@tiptap/react'
-import { useMemo, useRef, useState } from 'react'
 
-import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage } from '../../components/avatar'
-import { useMountEffect } from '../../hooks/use-mount-effect'
-import { measureRangeExtent } from './range-extent'
+import { Island } from '../../effect-ui/Island'
+import { CommentGutterOverlayV2 as CommentGutterOverlayV2Ui } from './CommentGutterOverlayV2.ui'
 
 export interface CommentGutterParticipantV2 {
 	name: string
@@ -42,15 +40,6 @@ export interface CommentGutterOverlayV2Props {
 	onItemClick: (info: CommentGutterItemInfoV2) => void
 }
 
-function getInitials(name: string): string {
-	return name
-		.split(' ')
-		.map((word) => word[0])
-		.join('')
-		.toUpperCase()
-		.slice(0, 2)
-}
-
 /**
  * Basic whole-block comment gutter for Artifact Viewer V2: participant
  * avatars (+N) pinned beside each commented block, with hover/click callbacks
@@ -64,101 +53,34 @@ function getInitials(name: string): string {
  * editor-transaction listener — the only external-system lifecycle here.
  */
 export function CommentGutterOverlayV2({ editor, items, onItemHover, onItemClick }: CommentGutterOverlayV2Props) {
-	const overlayRef = useRef<HTMLDivElement | null>(null)
-	const [layoutTick, setLayoutTick] = useState(0)
-	const latestRef = useRef({ editor })
-	latestRef.current = { editor }
-
-	useMountEffect(() => {
-		let raf = 0
-		const bump = () => {
-			cancelAnimationFrame(raf)
-			raf = requestAnimationFrame(() => setLayoutTick((tick) => tick + 1))
-		}
-		// React node views (code blocks) mount asynchronously; re-measure after
-		// two frames to catch late layout, mirroring the V1 overlay.
-		const deferred = requestAnimationFrame(() => requestAnimationFrame(bump))
-		const editorAtMount = latestRef.current.editor
-		editorAtMount?.on('transaction', bump)
-		// The overlay spans the document layer, so any content/viewport layout
-		// change resizes it — this also covers an editor that finished mounting
-		// after this effect ran.
-		const observer = new ResizeObserver(bump)
-		if (overlayRef.current) observer.observe(overlayRef.current)
-		return () => {
-			cancelAnimationFrame(raf)
-			cancelAnimationFrame(deferred)
-			editorAtMount?.off('transaction', bump)
-			observer.disconnect()
-		}
-	})
-
-	const positioned = useMemo(() => {
-		// layoutTick invalidates measurements after layout-affecting events.
-		void layoutTick
-		const view = editor?.view
-		const overlayEl = overlayRef.current
-		if (!view || !overlayEl) return []
-		const overlayTop = overlayEl.getBoundingClientRect().top
-		const result: Array<CommentGutterItemV2 & { top: number }> = []
-		for (const item of items) {
-			try {
-				// A precise-range item centers on its range's vertical midpoint (so the
-				// avatar lines up with its rail); a whole-block item centers on the block.
-				if (item.anchorFrom != null && item.anchorTo != null) {
-					const extent = measureRangeExtent(view, item.anchorFrom, item.anchorTo)
-					if (extent) {
-						result.push({ ...item, top: (extent.top + extent.bottom) / 2 - overlayTop })
-						continue
-					}
-				}
-				const dom = view.nodeDOM(item.blockPos)
-				if (!(dom instanceof HTMLElement)) continue
-				const rect = dom.getBoundingClientRect()
-				result.push({ ...item, top: rect.top - overlayTop + rect.height / 2 })
-			} catch {
-				// Position may be stale while the document changes.
-			}
-		}
-		return result
-	}, [editor, items, layoutTick])
-
 	return (
-		<div ref={overlayRef} className="artifact-viewer-v2-comment-gutter" aria-hidden={positioned.length === 0}>
-			{positioned.map((item) => (
-				<div
-					key={item.rootCommentIds.join(',')}
-					className="artifact-viewer-v2-comment-gutter-item"
-					style={{ top: item.top }}
-					onMouseEnter={(event) =>
+		<Island
+			component={CommentGutterOverlayV2Ui}
+			props={{ editor, items }}
+			onEmit={(event) => {
+				switch (event._tag) {
+					case 'HoveredItem':
 						onItemHover({
-							blockPos: item.blockPos,
-							rootCommentIds: item.rootCommentIds,
-							rect: event.currentTarget.getBoundingClientRect(),
+							blockPos: event.blockPos,
+							rootCommentIds: [...event.rootCommentIds],
+							rect: toDomRect(event.rect),
 						})
-					}
-					onMouseLeave={() => onItemHover(null)}
-					onClick={(event) =>
+						return
+					case 'UnhoveredItem':
+						onItemHover(null)
+						return
+					case 'ClickedItem':
 						onItemClick({
-							blockPos: item.blockPos,
-							rootCommentIds: item.rootCommentIds,
-							rect: event.currentTarget.getBoundingClientRect(),
+							blockPos: event.blockPos,
+							rootCommentIds: [...event.rootCommentIds],
+							rect: toDomRect(event.rect),
 						})
-					}
-				>
-					<AvatarGroup className="*:data-[slot=avatar]:ring-0">
-						{item.participants.slice(0, 3).map((participant) => (
-							<Avatar key={participant.name} className="size-5">
-								<AvatarImage src={participant.avatarUrl} alt={participant.name} />
-								<AvatarFallback className="text-[9px]">{getInitials(participant.name)}</AvatarFallback>
-							</Avatar>
-						))}
-						{item.participants.length > 3 && (
-							<AvatarGroupCount className="size-5 text-[9px]">+{item.participants.length - 3}</AvatarGroupCount>
-						)}
-					</AvatarGroup>
-				</div>
-			))}
-		</div>
+				}
+			}}
+		/>
 	)
+}
+
+function toDomRect(rect: { x: number; y: number; width: number; height: number }): DOMRect {
+	return new DOMRect(rect.x, rect.y, rect.width, rect.height)
 }

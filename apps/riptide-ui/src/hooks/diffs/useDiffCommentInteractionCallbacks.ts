@@ -22,11 +22,11 @@ export interface DiffCommentInteractionCallbacks {
 	}) => Promise<void>
 }
 
-function payloadSummary(input: unknown): string {
+export function payloadSummary(input: unknown): string {
 	return JSON.stringify(input, null, 2)
 }
 
-function isRejected(contentText: string): boolean {
+export function isRejected(contentText: string): boolean {
 	return contentText.trimStart().toLowerCase().startsWith('[reject]')
 }
 

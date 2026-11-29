@@ -70,11 +70,11 @@ export interface SheetParts {
 const stateOf = (sheet: SheetParts) => (sheet.open ? 'open' : 'closed')
 
 // The trigger: `SheetTrigger(sheet, Button(h, {...}))` (Radix `<SheetTrigger asChild>`).
-export const SheetTrigger = <B extends View.PartTarget<'button'>>(sheet: SheetParts, element: B) =>
+export const SheetTrigger = <B extends View.PartTarget<'button'>>(sheet: SheetParts, element: B): ReturnType<B['attr']> =>
   sheet.trigger(element).attrs({ 'data-slot': 'sheet-trigger', 'data-state': stateOf(sheet) })
 
 // `SheetClose(sheet, Button(h, {...}))` (Radix `<SheetClose asChild>`).
-export const SheetClose = <B extends View.PartTarget<'button'>>(sheet: SheetParts, element: B) =>
+export const SheetClose = <B extends View.PartTarget<'button'>>(sheet: SheetParts, element: B): ReturnType<B['attr']> =>
   sheet.close(element).attrs({ 'data-slot': 'sheet-close' })
 
 export const SheetOverlay = <Msg>(h: Html.H<Msg>, sheet: SheetParts) =>
@@ -93,6 +93,9 @@ export const SheetContent = <Msg, C extends View.Children<Msg>>(
   input: {
     readonly class?: string | undefined
     readonly side?: 'top' | 'right' | 'bottom' | 'left' | undefined
+    // Radix's `{...props}` on the content: attributes and inline style land on the content element and win over its own.
+    readonly attrs?: { readonly [name: string]: string | undefined } | undefined
+    readonly style?: Html.Style | undefined
     readonly children: C
   },
 ) => {
@@ -114,7 +117,7 @@ export const SheetContent = <Msg, C extends View.Children<Msg>>(
               'data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t',
             input.class,
           ),
-        ),
+        ).attrs(input.attrs ?? {}).style(input.style ?? {}),
       )
       .children(
         input.children,

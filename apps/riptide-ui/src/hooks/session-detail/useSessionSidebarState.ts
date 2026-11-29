@@ -9,7 +9,7 @@ export interface SessionSidebarState {
 	currentArtifactId: string | null
 }
 
-const DEFAULT_SESSION_SIDEBAR_STATE: SessionSidebarState = {
+export const DEFAULT_SESSION_SIDEBAR_STATE: SessionSidebarState = {
 	currentTab: 'minimap',
 	currentArtifactId: null,
 }

@@ -1,11 +1,7 @@
 import type { SelectedLineRange } from '@pierre/diffs'
-import { useState } from 'react'
 
-import { useDraftField } from '../../hooks/use-draft-field'
-import { selectedLineRangeToAnchorPoints } from '../../lib/diff-review/diff-comment-anchor'
-import { draftSessionStorageKeys } from '../../lib/draft-session-storage-keys'
-import { Button } from '../button'
-import { KeyboardShortcut } from '../keyboard-shortcut'
+import { Island } from '../../effect-ui/Island'
+import { DiffCommentComposer as DiffCommentComposerUi } from './diff-comment-composer.ui'
 
 export interface DiffCommentComposerSubmission {
 	readonly taskId: string
@@ -37,13 +33,6 @@ export interface DiffCommentComposerProps {
 	readonly onDismiss: () => void
 }
 
-function contentJson(contentText: string): string {
-	return JSON.stringify({
-		type: 'doc',
-		content: [{ type: 'paragraph', content: [{ type: 'text', text: contentText }] }],
-	})
-}
-
 export function DiffCommentComposer({
 	taskId,
 	repoId,
@@ -55,71 +44,11 @@ export function DiffCommentComposer({
 	onSubmit,
 	onDismiss,
 }: DiffCommentComposerProps) {
-	const { start, end } = selectedLineRangeToAnchorPoints(range)
-	const draft = useDraftField(draftSessionStorageKeys.diffCommentRoot({ taskId, repoId, path, start, end }))
-	const [pending, setPending] = useState(false)
-
-	const submit = async () => {
-		const text = draft.value.trim()
-		if (!text || pending) return
-		setPending(true)
-		const accepted = await onSubmit({
-			taskId,
-			contentText: text,
-			contentJson: contentJson(text),
-			anchor: {
-				v: 1,
-				repoId,
-				path,
-				patchHash,
-				sourceVersionId,
-				selectedDiff,
-				start,
-				end,
-			},
-		})
-		setPending(false)
-		if (!accepted) return
-		draft.clear()
-		onDismiss()
-	}
-
 	return (
-		<section className="mx-2 my-2 border border-[var(--terminal-warning)]/60 bg-card p-3" aria-label="Comment editor">
-			<textarea
-				autoFocus
-				value={draft.value}
-				onChange={(event) => draft.setValue(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key === 'Escape') {
-						event.preventDefault()
-						event.stopPropagation()
-						onDismiss()
-					} else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-						event.preventDefault()
-						void submit()
-					}
-				}}
-				placeholder="Add a comment"
-				className="min-h-20 w-full resize-y border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-ring"
-			/>
-			<div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-				{draft.value.trim() ? <span className="mr-auto text-xs italic text-muted-foreground">draft saved</span> : <span className="mr-auto" />}
-				<Button
-					type="button"
-					variant="secondary"
-					size="sm"
-					onClick={() => {
-						draft.clear()
-						onDismiss()
-					}}
-				>
-					Discard <KeyboardShortcut size="xs">Escape</KeyboardShortcut>
-				</Button>
-				<Button type="button" size="sm" disabled={pending || !draft.value.trim()} onClick={() => void submit()}>
-					{pending ? 'Commenting...' : 'Comment'} <KeyboardShortcut size="xs">⌘+ENTER</KeyboardShortcut>
-				</Button>
-			</div>
-		</section>
+		<Island
+			component={DiffCommentComposerUi}
+			props={{ taskId, repoId, path, patchHash, sourceVersionId, selectedDiff, range, onSubmit }}
+			onEmit={() => onDismiss()}
+		/>
 	)
 }

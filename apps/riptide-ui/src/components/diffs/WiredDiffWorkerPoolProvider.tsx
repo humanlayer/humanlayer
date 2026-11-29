@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger'
 // Two workers keep highlighting off the main thread without paying for
 // Pierre's default pool of eight; each dev-mode worker fetches the whole
 // unbundled module graph, which is expensive in the WKWebView.
-const POOL_OPTIONS = { workerFactory: () => new DiffsHighlighterWorker(), poolSize: 2 }
+export const POOL_OPTIONS = { workerFactory: () => new DiffsHighlighterWorker(), poolSize: 2 }
 
 /**
  * Runs Pierre's Shiki highlighting in a shared worker pool instead of the main

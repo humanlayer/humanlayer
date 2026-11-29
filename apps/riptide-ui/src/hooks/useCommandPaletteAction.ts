@@ -18,7 +18,7 @@ function syncActiveRegistration(id: string) {
 	else store.unregisterAction(id)
 }
 
-function registerOrUpdate(token: symbol, action: CommandPaletteAction) {
+export function registerOrUpdate(token: symbol, action: CommandPaletteAction) {
 	const registrations = registrationsById.get(action.id) ?? []
 	const existingIndex = registrations.findIndex((registration) => registration.token === token)
 	const registration = { token, action }
@@ -30,7 +30,7 @@ function registerOrUpdate(token: symbol, action: CommandPaletteAction) {
 	syncActiveRegistration(action.id)
 }
 
-function unregister(token: symbol, id: string) {
+export function unregister(token: symbol, id: string) {
 	const registrations = registrationsById.get(id)
 	if (!registrations) return
 

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
 
-type NetworkStatus = 'online' | 'offline'
+export type NetworkStatus = 'online' | 'offline'
 
-function subscribe(callback: () => void) {
+export function subscribe(callback: () => void) {
 	window.addEventListener('online', callback)
 	window.addEventListener('offline', callback)
 	return () => {
@@ -11,7 +11,7 @@ function subscribe(callback: () => void) {
 	}
 }
 
-function getSnapshot(): NetworkStatus {
+export function getSnapshot(): NetworkStatus {
 	return window.navigator.onLine ? 'online' : 'offline'
 }
 

@@ -21,7 +21,7 @@ export function editableHasDomFocus(doc: Document = document): boolean {
 	return isEditableElement(deepestActiveElement(doc))
 }
 
-function subscribeToEditableFocus(onStoreChange: () => void): () => void {
+export function subscribeToEditableFocus(onStoreChange: () => void): () => void {
 	document.addEventListener('focusin', onStoreChange, true)
 	document.addEventListener('focusout', onStoreChange, true)
 	return () => {

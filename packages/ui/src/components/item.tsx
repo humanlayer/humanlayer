@@ -30,7 +30,7 @@ function ItemSeparator({
   )
 }
 
-const itemVariants = cva(
+export const itemVariants = cva(
   "group/item flex items-center border text-sm rounded-none font-mono font-medium uppercase tracking-wider transition-colors flex-wrap outline-none focus-visible:ring-[3px] cursor-pointer disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
@@ -81,7 +81,7 @@ function Item({
   )
 }
 
-const itemMediaVariants = cva(
+export const itemMediaVariants = cva(
   "flex shrink-0 items-center justify-center gap-2 group-has-[[data-slot=item-description]]/item:self-start [&_svg]:pointer-events-none group-has-[[data-slot=item-description]]/item:translate-y-0.5",
   {
     variants: {

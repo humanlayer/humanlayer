@@ -9,7 +9,7 @@ type WorkflowSelectorAssignment = {
 	presentation: WorkflowSelectorPresentation
 }
 
-let latestAssignment: WorkflowSelectorAssignment | undefined
+export let latestAssignment: WorkflowSelectorAssignment | undefined
 let subscribedUserId: string | undefined
 const listeners = new Set<() => void>()
 
@@ -24,7 +24,7 @@ function clearPresentation(userId: string): void {
 	for (const listener of listeners) listener()
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribe(listener: () => void): () => void {
 	listeners.add(listener)
 	return () => listeners.delete(listener)
 }

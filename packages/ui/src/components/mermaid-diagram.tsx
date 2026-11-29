@@ -30,7 +30,7 @@ let cachedThemeAttr: string | null = null
  * Uses theme: 'base' with themeVariables to override all colors.
  * ref: https://mermaid.js.org/config/theming.html#theme-variables-reference-table
  */
-function getThemeVariables(): Record<string, string> {
+export function getThemeVariables(): Record<string, string> {
 	const themeAttr = document.documentElement.getAttribute('data-theme') ?? ''
 	if (cachedThemeVariables && cachedThemeAttr === themeAttr) {
 		return cachedThemeVariables
@@ -80,7 +80,7 @@ function getThemeVariables(): Record<string, string> {
  * Post-render fix: directly set fill/stroke on SVG elements that mermaid renders
  * with light/white backgrounds. Using DOM attributes beats mermaid's scoped CSS.
  */
-function fixDarkModeContrast(svgEl: SVGElement) {
+export function fixDarkModeContrast(svgEl: SVGElement) {
 	const vars = getThemeVariables()
 	const bg = vars.secondaryColor
 	const bgAlt = vars.primaryColor
@@ -177,8 +177,8 @@ let renderCounter = 0
 // component remounts every time a virtualized row scrolls back into view or the user
 // revisits a session — the cached innerHTML replays the final DOM state for free.
 // Insertion-ordered Map doubles as an eviction queue.
-const renderedSvgCache = new Map<string, string>()
-const RENDERED_SVG_CACHE_MAX = 100
+export const renderedSvgCache = new Map<string, string>()
+export const RENDERED_SVG_CACHE_MAX = 100
 
 export const MermaidDiagram: FC<MermaidDiagramProps> = ({
 	code,

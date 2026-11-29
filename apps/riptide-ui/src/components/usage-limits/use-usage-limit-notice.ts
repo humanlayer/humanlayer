@@ -20,14 +20,19 @@ const PARKED_WITHOUT_WINDOW = { id: 'parked', resetsAt: null }
 const DISMISSAL_RETENTION_MS = 86_400_000
 
 /** Dismissed windows mapped to when the entry may be dropped: a day past the window's reset. */
-type DismissedUsageWindows = Record<string, number>
+export type DismissedUsageWindows = Record<string, number>
 
-function withDismissal(dismissed: DismissedUsageWindows, windowKey: string, resetsAt: number | null, now: number) {
+export function withDismissal(
+	dismissed: DismissedUsageWindows,
+	windowKey: string,
+	resetsAt: number | null,
+	now: number,
+) {
 	const unexpired = Object.fromEntries(Object.entries(dismissed).filter(([, expiresAt]) => expiresAt > now))
 	return { ...unexpired, [windowKey]: Math.max(resetsAt ?? now, now) + DISMISSAL_RETENTION_MS }
 }
 
-function noticeWindow(
+export function noticeWindow(
 	limits: ClaudeUsageLimits | null,
 	isParked: boolean,
 	now: number = Date.now(),

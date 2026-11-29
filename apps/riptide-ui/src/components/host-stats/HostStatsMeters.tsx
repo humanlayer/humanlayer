@@ -3,13 +3,13 @@ import { AlertTriangle } from 'lucide-react'
 
 import type { PressureLevel } from '@/lib/host-stats'
 
-const LEVEL_FILL: Record<PressureLevel, string> = {
+export const LEVEL_FILL: Record<PressureLevel, string> = {
 	ok: 'bg-[var(--terminal-success)]',
 	warn: 'bg-[var(--terminal-warning)]',
 	crit: 'bg-[var(--terminal-error)]',
 }
 
-const LEVEL_TEXT: Record<PressureLevel, string> = {
+export const LEVEL_TEXT: Record<PressureLevel, string> = {
 	ok: 'text-foreground',
 	warn: 'text-[var(--terminal-warning)]',
 	crit: 'text-[var(--terminal-error)]',
