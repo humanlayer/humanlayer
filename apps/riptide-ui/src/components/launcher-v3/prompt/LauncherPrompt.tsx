@@ -12,7 +12,7 @@ import type { LauncherV3FormValues } from '@/modules/launcher-v3/launcher-v3-for
 
 import { LAUNCHER_FALLBACK_SLASH_COMMANDS } from './launcher-slash-commands'
 
-const NOOP_FILE_MENTION_SUGGESTION = {
+export const NOOP_FILE_MENTION_SUGGESTION = {
 	render: () => ({
 		onStart: () => {},
 		onUpdate: () => {},

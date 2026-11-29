@@ -56,11 +56,12 @@ const valueOf = (repository: GitHubRepositoryOption) => `${repository.connection
 const GitHubRepositoryPickerOwner = Html.component({
 	name: 'GitHubRepositoryPickerOwner',
 	props: GitHubRepositoryPickerProps,
-	model: Schema.Struct({ open: Schema.Boolean, search: Schema.String }),
+	model: Schema.Struct({ open: Schema.Boolean, search: Schema.String, triggerId: Schema.String }),
 	message: GitHubRepositoryPickerMessage,
 	events: GitHubRepositoryPickerEvents,
 }).make({
-	init: () => ({ open: false, search: '' }),
+	// The kit places the popup against a trigger by id: without an explicit one it can land at the top-left corner.
+	init: () => ({ open: false, search: '', triggerId: `github-repository-picker-${crypto.randomUUID()}` }),
 	update: {
 		ChangedOpenPopover: ($, { open }) => $.evolve({ open, search: '' }),
 		UpdatedSearch: ($, { search }) => $.evolve({ search }),
@@ -74,7 +75,7 @@ const GitHubRepositoryPickerOwner = Html.component({
 	},
 	parts: (p, model) =>
 		p.child(Popover, {
-			props: { open: model.open, align: 'start', sideOffset: 4 },
+			props: { open: model.open, align: 'start', sideOffset: 4, triggerId: model.triggerId },
 			onEmit: { ChangedOpen: ({ open }) => GitHubRepositoryPickerMessage.ChangedOpenPopover({ open }) },
 			parts: (popover) =>
 				p.child(Command, {
@@ -92,7 +93,7 @@ const GitHubRepositoryPickerOwner = Html.component({
 						Picked: ({ value }) => GitHubRepositoryPickerMessage.PickedCommandItem({ value }),
 						Highlighted: () => undefined,
 					},
-					parts: (command) => ({ popover, command }),
+					parts: (command) => ({ popover, command, triggerId: model.triggerId }),
 				}),
 		}),
 })
@@ -106,6 +107,8 @@ export const GitHubRepositoryPicker = <Msg>(
 	input: {
 		readonly key?: string | undefined
 		readonly parent: Html.H<Msg>['div']
+		// Attributes of the parent element (a Radix wrapper's `role`, `aria-label`), which a bare `h.div` cannot carry.
+		readonly parentAttrs?: Readonly<Record<string, string>> | undefined
 		readonly repositories: ReadonlyArray<GitHubRepositoryOption>
 		readonly selectedRepositoryId: string | null
 		readonly onSelect: (repository: GitHubRepositoryOption) => Msg | undefined
@@ -122,8 +125,8 @@ export const GitHubRepositoryPicker = <Msg>(
 		key: input.key,
 		props: { repositories, selectedRepositoryId },
 		onEmit: { Selected: ({ repository }) => input.onSelect(repository) },
-		view: ({ popover, command }) =>
-			input.parent.children(
+		view: ({ popover, command, triggerId }) =>
+			input.parent.attrs(input.parentAttrs ?? {}).children(
 				PopoverContent(h, popover, {
 					class: 'w-auto min-w-[var(--anchor-width)] max-w-[var(--available-width)] p-0 md:min-w-[32rem]',
 					children: [
@@ -201,6 +204,7 @@ export const GitHubRepositoryPicker = <Msg>(
 							!selectedRepository && 'text-muted-foreground',
 						),
 					}).attrs({
+						id: triggerId,
 						role: 'combobox',
 						'aria-label': input.ariaLabel ?? DEFAULT_ARIA_LABEL,
 						'aria-expanded': String(popover.open),

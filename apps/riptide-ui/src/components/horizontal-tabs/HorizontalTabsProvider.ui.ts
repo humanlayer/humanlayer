@@ -22,7 +22,7 @@ import {
 
 const HorizontalTab = Schema.Struct({ id: Schema.String, href: Schema.String })
 
-const HorizontalTabsProviderMessage = UiSchema.TaggedEnum({
+export const HorizontalTabsProviderMessage = UiSchema.TaggedEnum({
 	ChangedTabs: { tabs: Schema.Array(HorizontalTab) },
 	ChangedSelectedTabId: { selectedTabId: Schema.NullOr(Schema.String) },
 	ChangedHasHydrated: { hasHydrated: Schema.Boolean },

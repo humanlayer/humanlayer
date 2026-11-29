@@ -37,6 +37,8 @@ export const PopoverProps = Schema.Struct({
   collisionPadding: Schema.optional(Schema.Number),
   // The id of the element the popup is placed against instead of the trigger (a `PopoverAnchor`).
   anchor: Schema.optional(Schema.String),
+  // The `id` the trigger carries: the popup is placed against it from the first frame, also when opened without a press (a hotkey).
+  triggerId: Schema.optional(Schema.String),
   // Reasons whose close is refused: what Radix's `preventDefault()` in `onEscapeKeyDown`, `onInteractOutside` and `onFocusOutside` did.
   preventClose: Schema.optional(Schema.Array(PopoverDismissReason)),
 })
@@ -79,6 +81,7 @@ export const Popover = Html.component({
         collisionAvoidance: p.props.avoidCollisions === false ? NO_COLLISION_AVOIDANCE : undefined,
         collisionPadding: p.props.collisionPadding,
         anchor: p.props.anchor,
+        triggerId: p.props.triggerId,
         positionMethod: 'fixed',
       },
       onEmit: {
@@ -119,9 +122,29 @@ export const PopoverTrigger = <B extends View.PartTarget<'button'>>(
     .attr('data-slot', 'popover-trigger')
     .attr('data-state', popover.open ? 'open' : 'closed')
 
+// The kit's trigger part takes only a `<button>`; a `<span>` (Radix `asChild` around a Badge) is retagged for the part and back, as `tooltip.ui.ts` does.
+// SAFETY: the part only reads and writes attributes and handlers, which any element builder has; the tag is restored on the result.
+export const PopoverSpanTrigger = <B extends View.PartTarget<'span'>>(
+  popover: PopoverParts,
+  element: B,
+  options?: { readonly disabled?: boolean | undefined },
+): B => {
+  const retag = (builder: object, tag: string) =>
+    Object.assign(Object.create(Object.getPrototypeOf(builder)), builder, { tag })
+  const triggered = popover.trigger({
+    element: retag(element, 'button') as View.PartTarget<'button'>,
+    disabled: options?.disabled,
+  })
+  return (retag(triggered, 'span') as B)
+    .attr('data-slot', 'popover-trigger')
+    .attr('data-state', popover.open ? 'open' : 'closed')
+}
+
 // The anchor: `PopoverAnchor(h.div, id)`, with the same `id` as the owner's `anchor` prop.
-export const PopoverAnchor = <B extends View.PartTarget<'div' | 'input'>>(element: B, id: string) =>
-  element.attr('id', id).attr('data-slot', 'popover-anchor')
+// Typed as `B`: `ReturnType<B['attr']>` has `R = any`, which makes a component that draws it unmountable.
+// SAFETY: `attr` returns `element` itself with the attributes added.
+export const PopoverAnchor = <B extends View.PartTarget<'div' | 'input'>>(element: B, id: string): B =>
+  element.attr('id', id).attr('data-slot', 'popover-anchor') as B
 
 // The content with shadcn's classes, drawn immediately BEFORE the trigger in the trigger's parent (it is a top-layer popover, and returns nothing while closed):
 // `h.div(PopoverContent(h, popover, { children: [...] }), PopoverTrigger(popover, h.button).children('Open'))`.

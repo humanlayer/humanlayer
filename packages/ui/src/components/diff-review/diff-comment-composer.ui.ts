@@ -93,7 +93,7 @@ const SubmitDiffComment = Command.make(
 )
 
 // One mount does what the textarea needs from its node (an element takes one): focus on mount (React's `autoFocus`), and Escape caught in the capture phase before any bubbling-phase hotkey listener, as `stopPropagation` did.
-const ControlDiffCommentTextarea = Mount.makeStream(
+export const ControlDiffCommentTextarea = Mount.makeStream(
   'ControlDiffCommentTextarea',
   {},
   (node: HTMLTextAreaElement) =>

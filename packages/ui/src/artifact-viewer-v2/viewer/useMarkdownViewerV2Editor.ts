@@ -25,7 +25,7 @@ import { KeyboardFocusExtension } from './KeyboardFocusExtension'
 import { extractRenderedSelection } from './rendered-range'
 import { buildSelectionIntent, type SelectionResult } from './selection'
 
-const lowlight = createLowlight(all)
+export const lowlight = createLowlight(all)
 
 export interface UseMarkdownViewerV2EditorOptions {
 	content: string
@@ -35,7 +35,7 @@ export interface UseMarkdownViewerV2EditorOptions {
 export type SelectionInputSource = 'mouse' | 'keyboard'
 export type SelectionResultHandler = (result: SelectionResult, editor: Editor, source: SelectionInputSource) => void
 
-function selectionRectFallback(editor: Editor, from: number, to: number): DOMRect | null {
+export function selectionRectFallback(editor: Editor, from: number, to: number): DOMRect | null {
 	try {
 		const fromCoords = editor.view.coordsAtPos(from)
 		const toCoords = editor.view.coordsAtPos(to)

@@ -56,11 +56,12 @@ const triggerLabelOf = (selectedCount: number, placeholder: string) => {
 export const UserMultiSelect = Html.component({
   name: 'UserMultiSelect',
   props: UserMultiSelectProps,
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: Schema.Struct({ open: Schema.Boolean, triggerId: Schema.String }),
   message: UserMultiSelectMessage,
   events: UserMultiSelectEvents,
 }).make({
-  init: () => ({ open: false }),
+  // The kit places the popup against a trigger by id: without an explicit one it can land at the top-left corner.
+  init: () => ({ open: false, triggerId: `user-multi-select-${crypto.randomUUID()}` }),
   update: {
     ChangedPopoverOpen: ($, { open }) => $.evolve({ open }),
     PickedUser: ($, { id }) => {
@@ -88,7 +89,7 @@ export const UserMultiSelect = Html.component({
     const usersById = new Map(users.map((user) => [user.id, user]))
 
     return Popover(h, {
-      props: { open: model.open, align: 'start', sideOffset: 4 },
+      props: { open: model.open, align: 'start', sideOffset: 4, triggerId: model.triggerId },
       onEmit: { ChangedOpen: ({ open }) => UserMultiSelectMessage.ChangedPopoverOpen({ open }) },
       view: (popover) =>
         h.div.class('contents').children(
@@ -188,7 +189,7 @@ export const UserMultiSelect = Html.component({
               ),
             }).disabled(disabled || users.length === 0),
           )
-            .attrs({ role: 'combobox', 'aria-expanded': String(model.open) })
+            .attrs({ id: model.triggerId, role: 'combobox', 'aria-expanded': String(model.open) })
             .children(
               h.div
                 .class('flex items-center gap-2')

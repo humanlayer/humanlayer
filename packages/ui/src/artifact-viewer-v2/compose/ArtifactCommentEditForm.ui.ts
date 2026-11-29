@@ -34,6 +34,9 @@ export const ArtifactCommentEditFormEvents = UiSchema.TaggedEnum({
   RequestedStartEditing: {},
   // Cancel, Escape, or an edit that was saved.
   RequestedCancel: {},
+  // The submit started, and how it ended: `saved` is false when the callback rejected or answered false. The owner keeps the pending and error state.
+  StartedSubmit: {},
+  FinishedSubmit: { saved: Schema.Boolean },
 })
 
 const ArtifactCommentEditFormMessage = UiSchema.TaggedEnum({
@@ -117,7 +120,7 @@ export const ArtifactCommentEditForm = Html.component({
           submission: { commentId: $.props.commentId, contentText, contentJson: $.props.contentJson },
           onSubmit: $.props.onSubmit,
         }),
-      ),
+      ).emit(ArtifactCommentEditFormEvents.StartedSubmit()),
     CancelledEditor: ($) =>
       $.props.pending
         ? $.model
@@ -132,8 +135,11 @@ export const ArtifactCommentEditForm = Html.component({
       saved
         ? $.evolve({ value: contentText })
             .run(ClearEditDraft.make({ key: draftSessionStorageKeys.edit($.props.commentId) }))
-            .emit(ArtifactCommentEditFormEvents.RequestedCancel())
-        : $.model,
+            .emit(
+              ArtifactCommentEditFormEvents.FinishedSubmit({ saved: true }),
+              ArtifactCommentEditFormEvents.RequestedCancel(),
+            )
+        : $.emit(ArtifactCommentEditFormEvents.FinishedSubmit({ saved: false })),
   },
   subscriptions: ({ props }) => [
     Subscription.make('stored-draft', [draftSessionStorageKeys.edit(props.commentId)], ([key]) =>

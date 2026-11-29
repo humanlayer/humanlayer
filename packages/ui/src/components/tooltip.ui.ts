@@ -66,7 +66,10 @@ interface TooltipParts {
 }
 
 // The trigger: `TooltipTrigger(tooltip, h.button)` (Radix `<TooltipTrigger asChild>` around a button).
-export const TooltipTrigger = <B extends View.PartTarget<'button' | 'a'>>(tooltip: TooltipParts, element: B) =>
+export const TooltipTrigger = <B extends View.PartTarget<'button' | 'a'>>(
+  tooltip: TooltipParts,
+  element: B,
+): ReturnType<B['attr']> =>
   tooltip.trigger(element).attrs({
     'data-slot': 'tooltip-trigger',
     'data-state': tooltip.open ? 'delayed-open' : 'closed',

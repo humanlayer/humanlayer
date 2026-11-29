@@ -1,4 +1,4 @@
-import { UiSchema, type View } from '@effect/ui'
+import { UiSchema } from '@effect/ui'
 import { MenuItem } from '@effect/ui-kit/Menu'
 import { Html, HtmlFiles } from '@effect/ui/html'
 import { Button } from '@humanlayer/ui/components/button.ui'
@@ -52,7 +52,6 @@ const LauncherAttachmentControlMessage = UiSchema.TaggedEnum({
 	PickedAddContextItem: { value: Schema.String },
 	ChoseFiles: { files: Schema.Array(Schema.instanceOf(File)) },
 })
-type ControlMessage = typeof LauncherAttachmentControlMessage.Type
 
 const providerOf = (value: string) => PROVIDER_OPTIONS.find((provider) => provider.value === value)?.value
 
@@ -157,8 +156,7 @@ export const LauncherAttachmentControl = Html.component({
 			props: { items },
 			onEmit: { Picked: ({ value }) => LauncherAttachmentControlMessage.PickedAddContextItem({ value }) },
 			view: ({ menu, tooltip }) => {
-				// TooltipTrigger's return type is `any`, which would make this view's requirements `any`.
-				const trigger: View.Node<ControlMessage> = TooltipTrigger(
+				const trigger = TooltipTrigger(
 					tooltip,
 					DropdownMenuTrigger(
 						menu,

@@ -44,6 +44,14 @@ export async function discoverRepositoryDirectory(
 	}
 }
 
+export const REPOSITORY_DISCOVERY_DEBOUNCE_MS = 300
+export const REPOSITORY_DISCOVERY_STALE_TIME_MS = 30_000
+
+export const repositoryDiscoveryQueryKey = (trimmed: string) => [
+	'project-repository-discovery',
+	trimmed.replace(/\/+$/, '') || '/',
+]
+
 /**
  * Debounced typed-path → validation → Git discovery, following the
  * RepositoryDirectoryDialog query pattern: the queryKey change discards
@@ -54,13 +62,13 @@ export function useRepositoryDiscovery(
 	directory: string,
 	discover: (directory: string) => Promise<ReadonlyArray<DiscoveredGitRepository>> = discoverGitRepositories,
 ) {
-	const debouncedDirectory = useDebounce(directory, 300)
+	const debouncedDirectory = useDebounce(directory, REPOSITORY_DISCOVERY_DEBOUNCE_MS)
 	const trimmed = debouncedDirectory.trim()
 
 	const query = useQuery({
-		queryKey: ['project-repository-discovery', trimmed.replace(/\/+$/, '') || '/'],
+		queryKey: repositoryDiscoveryQueryKey(trimmed),
 		queryFn: () => discoverRepositoryDirectory(trimmed, discover),
-		staleTime: 30_000,
+		staleTime: REPOSITORY_DISCOVERY_STALE_TIME_MS,
 		retry: false,
 		enabled: trimmed.length > 0,
 	})

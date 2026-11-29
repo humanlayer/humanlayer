@@ -365,7 +365,7 @@ interface CommentEditFormProps {
 	onSubmit: (trimmed: string) => void
 }
 
-function CommentEditForm({ commentId, initialText, isReply, onCancel, onSubmit }: CommentEditFormProps) {
+export function CommentEditForm({ commentId, initialText, isReply, onCancel, onSubmit }: CommentEditFormProps) {
 	// Per-comment sessionStorage draft so an in-progress edit survives navigation/reload.
 	// Seed from the saved draft if present, otherwise the existing comment text.
 	// Cleared only on submit or explicit Cancel/Discard.

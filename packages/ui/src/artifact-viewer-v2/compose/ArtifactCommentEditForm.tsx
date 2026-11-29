@@ -49,7 +49,7 @@ export function ArtifactCommentEditForm({
 			onEmit={(event) => {
 				if (event._tag === 'RequestedStartEditing') {
 					onStartEditing()
-				} else {
+				} else if (event._tag === 'RequestedCancel') {
 					onCancel()
 				}
 			}}

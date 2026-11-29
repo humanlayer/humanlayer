@@ -95,12 +95,12 @@ export interface ArtifactCommentThreadProps {
 	children?: ReactNode
 }
 
-const KIND_CHIP: Record<Exclude<CommentKind, 'comment'>, { label: string; className: string }> = {
+export const KIND_CHIP: Record<Exclude<CommentKind, 'comment'>, { label: string; className: string }> = {
 	deletion: { label: 'Delete', className: 'artifact-viewer-v2-comment-thread-kind-deletion' },
 	approval: { label: 'Approve', className: 'artifact-viewer-v2-comment-thread-kind-approval' },
 }
 
-function getInitials(name: string): string {
+export function getInitials(name: string): string {
 	return name
 		.split(' ')
 		.map((word) => word[0])

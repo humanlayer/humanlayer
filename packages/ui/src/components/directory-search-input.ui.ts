@@ -14,9 +14,13 @@ const DirectoryInput = Html.ref('DirectorySearchInput.input', 'input')
 
 // Radix left focus in the input when the popup opened (`onOpenAutoFocus` was prevented); the top-layer `<dialog>` takes it.
 // The document hears the move first, in the capture phase, and hides it from the input's blur handler (which would close the popup); two frames on, once the kit has settled its own focus hand-off, focus goes back.
-const KeepFocusInInput = Mount.makeStream('KeepFocusInInput', {}, (node: HTMLInputElement) =>
+// `focusFirst` also focuses the input as the mount starts (React's `ref` callback did `el.focus()`), for an input that appears when editing starts.
+export const holdFocusInInput = (node: HTMLInputElement, focusFirst = false): Stream.Stream<never> =>
   Stream.callback<never>(
     Effect.fnUntraced(function* () {
+      if (focusFirst) {
+        node.focus()
+      }
       const ownerDocument = node.ownerDocument
       const onLeave = (event: FocusEvent) => {
         const next = event.relatedTarget
@@ -46,8 +50,9 @@ const KeepFocusInInput = Mount.makeStream('KeepFocusInInput', {}, (node: HTMLInp
           }),
       )
     }),
-  ),
-)
+  )
+
+const KeepFocusInInput = Mount.makeStream('KeepFocusInInput', {}, (node: HTMLInputElement) => holdFocusInInput(node))
 
 const RECENT_LIMIT = 10
 // How long the dropdown stays after the input loses focus, so a press on an item still lands.

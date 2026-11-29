@@ -179,26 +179,42 @@ export const CommandRoot = <Msg>(h: Html.H<Msg>, command: CommandParts, input?: 
       h.label.attrs({ 'cmdk-label': '', for: command.inputId }).style(SR_ONLY).children(command.label ?? ''),
     )
 
-export const CommandInput = <Msg>(h: Html.H<Msg>, command: CommandParts, input?: { readonly class?: string | undefined; readonly placeholder?: string | undefined }) =>
-  h.div.attrs({ 'data-slot': 'command-input-wrapper' }).class('flex h-9 items-center gap-2 border-b px-3').children(
-    Icon(h, 'SearchIcon', Search, { class: 'size-4 shrink-0 opacity-50' }),
-    command
-      .input(
-        h.input.attrs({
-          'data-slot': 'command-input',
-          'cmdk-input': '',
-          type: 'text',
-          placeholder: input?.placeholder,
-        }),
-      )
-      .attr('aria-autocomplete', 'list')
-      .class(
-        cn(
-          'placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
-          input?.class,
-        ),
+// `disabled` is cmdk's `CommandInput` `disabled`; `onKeydown` its `onKeyDown`: a message cancels the key's default.
+export const CommandInput = <Msg>(
+  h: Html.H<Msg>,
+  command: CommandParts,
+  input?: {
+    readonly class?: string | undefined
+    readonly placeholder?: string | undefined
+    readonly disabled?: boolean | undefined
+    readonly onKeydown?: ((key: Html.KeyPayload) => Msg | undefined) | undefined
+  },
+) => {
+  const field = command
+    .input(
+      h.input.attrs({
+        'data-slot': 'command-input',
+        'cmdk-input': '',
+        type: 'text',
+        placeholder: input?.placeholder,
+      }),
+    )
+    .attr('aria-autocomplete', 'list')
+    .class(
+      cn(
+        'placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
+        input?.class,
       ),
-  )
+    )
+    .disabled(input?.disabled ?? false)
+  return h.div
+    .attrs({ 'data-slot': 'command-input-wrapper' })
+    .class('flex h-9 items-center gap-2 border-b px-3')
+    .children(
+      Icon(h, 'SearchIcon', Search, { class: 'size-4 shrink-0 opacity-50' }),
+      input?.onKeydown === undefined ? field : field.on('keydown', input.onKeydown, { preventDefault: true }),
+    )
+}
 
 export const CommandList = <Msg, C extends View.Children<Msg>>(
   h: Html.H<Msg>,

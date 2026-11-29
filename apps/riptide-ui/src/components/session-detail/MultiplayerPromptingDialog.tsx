@@ -18,7 +18,7 @@ import { useAppHotkeys } from '@/hooks/hotkeys/useAppHotkeys'
 import type { MultiplayerPromptingDuration } from '@/hooks/stores/settingsStore'
 import type { OrgMember } from '@/hooks/useOrgMembers'
 
-const DURATIONS: Array<{ value: MultiplayerPromptingDuration; label: string }> = [
+export const DURATIONS: Array<{ value: MultiplayerPromptingDuration; label: string }> = [
 	{ value: '15m', label: '15m' },
 	{ value: '30m', label: '30m' },
 	{ value: '1h', label: '1h' },
@@ -39,7 +39,7 @@ export interface MultiplayerPromptingDialogProps {
 	onEnd: () => void
 }
 
-function initials(member: OrgMember) {
+export function initials(member: OrgMember) {
 	return `${member.firstName?.[0] ?? ''}${member.lastName?.[0] ?? ''}` || member.email[0]?.toUpperCase() || '?'
 }
 

@@ -18,6 +18,7 @@
 		"./components/billing/banners/*.ui": "./src/components/billing/banners/*.ui.ts",
 		"./components/conversation-stream/*.ui": "./src/components/conversation-stream/*.ui.ts",
 		"./components/json-artifact/*.ui": "./src/components/json-artifact/*.ui.ts",
+		"./components/notifications/*.ui": "./src/components/notifications/*.ui.ts",
 		"./markdown-viewer/*.ui": "./src/markdown-viewer/*.ui.ts",
 		"./artifact-viewer-v2/*.ui": "./src/artifact-viewer-v2/*.ui.ts",
 		"./lib/*": "./src/lib/*.ts",

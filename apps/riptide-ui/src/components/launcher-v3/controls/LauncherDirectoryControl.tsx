@@ -45,7 +45,7 @@ export interface LauncherDirectoryControlProps {
 	onCreateProject?: () => void
 }
 
-function splitDirectoryDisplay(path: string): { prefix: string; basename: string } {
+export function splitDirectoryDisplay(path: string): { prefix: string; basename: string } {
 	const trimmed = path.trim().replace(/[\\/]+$/, '')
 	if (!trimmed) return { prefix: '', basename: '' }
 	const separator = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
@@ -53,7 +53,7 @@ function splitDirectoryDisplay(path: string): { prefix: string; basename: string
 	return { prefix: trimmed.slice(0, separator + 1), basename: trimmed.slice(separator + 1) }
 }
 
-const PALETTE_ITEM_STYLES = [
+export const PALETTE_ITEM_STYLES = [
 	'[&_[data-slot=command-item]]:rounded-none',
 	'[&_[data-slot=command-item]]:border-l-2',
 	'[&_[data-slot=command-item]]:border-l-transparent',
@@ -63,39 +63,68 @@ const PALETTE_ITEM_STYLES = [
 	"[&_[data-slot=command-item][data-selected=true]_svg:not([class*='text-'])]:text-muted-foreground",
 ].join(' ')
 
-interface FilesystemPreviewItem {
+export interface FilesystemPreviewItem {
 	name: string
 	path: string
+}
+
+export function filterProjects(
+	projects: readonly LauncherDirectoryProjectOption[],
+	searchValue: string,
+): readonly LauncherDirectoryProjectOption[] {
+	if (projects.length === 0) return projects
+	if (!searchValue.trim()) return projects
+	if (searchValue.startsWith('/') || searchValue.startsWith('~') || searchValue.startsWith('.')) return projects
+	const results = fuzzySearch(
+		projects.map((p) => ({ ...p })),
+		searchValue,
+		{ keys: ['name'], threshold: 0.3 },
+	)
+	return results.map((r) => r.item)
+}
+
+export function filterRecents(recentDirectories: readonly string[], searchValue: string): readonly string[] {
+	if (recentDirectories.length === 0) return recentDirectories
+	if (!searchValue.trim()) return recentDirectories
+	const results = fuzzySearch(
+		recentDirectories.map((path) => ({ path })),
+		searchValue,
+		{ keys: ['path'], threshold: 0.3 },
+	)
+	return results.map((r) => r.item.path)
+}
+
+export function previewFilesystemDirectories(
+	enabled: boolean,
+	directories: readonly { name: string; path: string }[],
+	searchValue: string,
+): readonly FilesystemPreviewItem[] {
+	if (!enabled || !searchValue || directories.length === 0) return []
+
+	const lastSlashIdx = searchValue.lastIndexOf('/')
+	const searchTerm = lastSlashIdx === -1 ? searchValue : searchValue.substring(lastSlashIdx + 1)
+
+	if (searchTerm) {
+		const results = fuzzySearch(
+			directories.map((d) => ({ name: d.name, path: d.path })),
+			searchTerm,
+			{ keys: ['name'], threshold: 0.01, minMatchCharLength: 1 },
+		)
+		return results.slice(0, 10).map((r) => ({ name: r.item.name, path: r.item.path }))
+	}
+
+	return directories.slice(0, 10).map((d) => ({ name: d.name, path: d.path }))
 }
 
 function useFilteredProjects(
 	projects: readonly LauncherDirectoryProjectOption[],
 	searchValue: string,
 ): readonly LauncherDirectoryProjectOption[] {
-	return useMemo(() => {
-		if (projects.length === 0) return projects
-		if (!searchValue.trim()) return projects
-		if (searchValue.startsWith('/') || searchValue.startsWith('~') || searchValue.startsWith('.')) return projects
-		const results = fuzzySearch(
-			projects.map((p) => ({ ...p })),
-			searchValue,
-			{ keys: ['name'], threshold: 0.3 },
-		)
-		return results.map((r) => r.item)
-	}, [projects, searchValue])
+	return useMemo(() => filterProjects(projects, searchValue), [projects, searchValue])
 }
 
 function useFilteredRecents(recentDirectories: readonly string[], searchValue: string): readonly string[] {
-	return useMemo(() => {
-		if (recentDirectories.length === 0) return recentDirectories
-		if (!searchValue.trim()) return recentDirectories
-		const results = fuzzySearch(
-			recentDirectories.map((path) => ({ path })),
-			searchValue,
-			{ keys: ['path'], threshold: 0.3 },
-		)
-		return results.map((r) => r.item.path)
-	}, [recentDirectories, searchValue])
+	return useMemo(() => filterRecents(recentDirectories, searchValue), [recentDirectories, searchValue])
 }
 
 function useFilesystemPreview(
@@ -115,23 +144,10 @@ function useFilesystemPreview(
 		}
 	}, [enabled, searchValue, browse])
 
-	const preview = useMemo<readonly FilesystemPreviewItem[]>(() => {
-		if (!enabled || !searchValue || directories.length === 0) return []
-
-		const lastSlashIdx = searchValue.lastIndexOf('/')
-		const searchTerm = lastSlashIdx === -1 ? searchValue : searchValue.substring(lastSlashIdx + 1)
-
-		if (searchTerm) {
-			const results = fuzzySearch(
-				directories.map((d) => ({ name: d.name, path: d.path })),
-				searchTerm,
-				{ keys: ['name'], threshold: 0.01, minMatchCharLength: 1 },
-			)
-			return results.slice(0, 10).map((r) => ({ name: r.item.name, path: r.item.path }))
-		}
-
-		return directories.slice(0, 10).map((d) => ({ name: d.name, path: d.path }))
-	}, [enabled, directories, searchValue])
+	const preview = useMemo<readonly FilesystemPreviewItem[]>(
+		() => previewFilesystemDirectories(enabled, directories, searchValue),
+		[enabled, directories, searchValue],
+	)
 
 	return { preview, firstPath: preview[0]?.path ?? null }
 }

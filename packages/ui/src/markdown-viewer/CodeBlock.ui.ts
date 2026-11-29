@@ -33,6 +33,7 @@ const WaitCopiedReset = Command.make('ui/WaitCodeBlockCopiedReset', {}, () =>
   Effect.sleep(COPIED_RESET_DELAY).pipe(Effect.as(CodeCopyButtonMessage.ElapsedCopiedReset())),
 )
 
+// The tooltip draws in place, inside `.tiptap`, so its `p` takes that stylesheet's margin and line height unless the classes above win.
 // The copy button with local state, so a copy does not render the block again. The click's `stopPropagation()` is not reproduced: the kit's handlers cannot stop it.
 export const CodeCopyButton = Html.component({
   name: 'CodeCopyButton',
@@ -66,7 +67,7 @@ export const CodeCopyButton = Html.component({
           model.copied
             ? Icon(h, 'Check', Check, { class: 'h-3 w-3 text-success' })
             : Icon(h, 'Copy', Copy, { class: 'h-3 w-3' }),
-          TooltipContent(h, tooltip, { children: [h.p.children('Copy code')] }),
+          TooltipContent(h, tooltip, { children: [h.p.class('mb-0! leading-[inherit]!').children('Copy code')] }),
         ),
     }),
 })

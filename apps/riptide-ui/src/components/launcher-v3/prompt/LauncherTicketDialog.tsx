@@ -21,7 +21,7 @@ import type { LauncherV3TicketProvider } from '@/modules/launcher-v3/launcher-v3
 
 import { TICKET_PROVIDER_LABELS } from './launcher-attachment-types'
 
-const PROVIDER_PLACEHOLDERS: Readonly<Record<LauncherV3TicketProvider, string>> = {
+export const PROVIDER_PLACEHOLDERS: Readonly<Record<LauncherV3TicketProvider, string>> = {
 	linear: 'ENG-123 or https://linear.app/acme/issue/ENG-123/title',
 	jira: 'PROJ-123',
 	github: 'Issue number or GitHub issue URL',

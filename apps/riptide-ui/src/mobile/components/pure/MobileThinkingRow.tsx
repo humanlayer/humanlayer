@@ -4,7 +4,7 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { ChevronDown } from 'lucide-react'
 import type { FC } from 'react'
 
-function getThinkingText(event: ConversationEvent): string {
+export function getThinkingText(event: ConversationEvent): string {
 	const content = event.content ?? ''
 	if (content.startsWith('<thinking>')) {
 		const end = content.indexOf('</thinking>')
