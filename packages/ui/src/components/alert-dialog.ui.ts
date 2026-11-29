@@ -16,6 +16,8 @@ const AlertDialogMessage = UiSchema.TaggedEnum({
 export const AlertDialogProps = Schema.Struct({
   open: Schema.optional(Schema.Boolean),
   defaultOpen: Schema.optional(Schema.Boolean),
+  // `false` leaves focus where it is when the dialog opens, as Radix did when a consumer's Content had no Cancel to focus.
+  initialFocus: Schema.optional(Schema.Boolean),
 })
 
 export const AlertDialogEvents = UiSchema.TaggedEnum({
@@ -52,6 +54,7 @@ export const AlertDialog = Html.component({
         disablePointerDismissal: true,
         topLayer: true,
         forceRenderBackdrop: true,
+        initialFocus: p.props.initialFocus,
       },
       onEmit: {
         RequestedOpen: () => AlertDialogMessage.RequestedOpenAlertDialog(),
@@ -85,10 +88,17 @@ export const AlertDialogOverlay = <Msg>(
   )
 
 // The top-layer `<dialog>` with overlay and content, drawn in place; it is `undefined` while closed, so it adds no node. `portalContainer` is dropped: the top layer needs no container.
+type DivElement<Msg> = Html.Element<Msg, never, Html.EventsOf<'div'>, HTMLDivElement, 'div'>
+
+// `popup` receives the content element before it is drawn: chain what Radix's `onKeyDown` and the like put on it (`popup: (element) => element.on('keydown', ...)`).
 export const AlertDialogContent = <Msg, C extends View.Children<Msg>>(
   h: Html.H<Msg>,
   alertDialog: AlertDialogParts,
-  input: { readonly class?: string | undefined; readonly children: C },
+  input: {
+    readonly class?: string | undefined
+    readonly children: C
+    readonly popup?: ((element: DivElement<Msg>) => DivElement<Msg>) | undefined
+  },
 ) =>
   alertDialog
     .portal(h.dialog.class('ui-portal overflow-visible border-0 bg-transparent'))
@@ -96,10 +106,12 @@ export const AlertDialogContent = <Msg, C extends View.Children<Msg>>(
       AlertDialogOverlay(h, alertDialog),
       alertDialog
         .popup(
-          h.div.attrs({ 'data-slot': 'alert-dialog-content', 'data-state': stateOf(alertDialog), role: 'alertdialog' }).class(
-            cn(
-              'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg',
-              input.class,
+          (input.popup ?? ((element: DivElement<Msg>) => element))(
+            h.div.attrs({ 'data-slot': 'alert-dialog-content', 'data-state': stateOf(alertDialog), role: 'alertdialog' }).class(
+              cn(
+                'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg',
+                input.class,
+              ),
             ),
           ),
         )

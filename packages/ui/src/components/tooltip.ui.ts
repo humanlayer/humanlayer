@@ -90,6 +90,11 @@ export const TooltipTimeTrigger = <B extends View.PartTarget<'time'>>(tooltip: T
 export const TooltipDivTrigger = <B extends View.PartTarget<'div'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
   retag(tooltip.trigger(retag(element, 'button')), 'div').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
+// `TooltipLabelTrigger(tooltip, h.label.class('flex')).children(..., TooltipContent(...))`: the same retagging for a `<label>` trigger (Radix `asChild` around a label).
+// SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
+export const TooltipLabelTrigger = <B extends View.PartTarget<'label'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
+  retag(tooltip.trigger(retag(element, 'button')), 'label').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+
 // The popup with shadcn's classes and arrow. Draw it as the LAST CHILD of the trigger (it is a top-layer popover, out of flow), so the tooltip adds no wrapper element:
 // `TooltipTrigger(tooltip, h.button).children('B', TooltipContent(h, tooltip, { children: ['Bold'] }))`.
 export const TooltipContent = <Msg, C extends View.Children<Msg>>(

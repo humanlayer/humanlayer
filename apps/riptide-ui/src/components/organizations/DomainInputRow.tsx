@@ -1,5 +1,7 @@
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@humanlayer/ui/components/input-group'
-import { Trash2 } from 'lucide-react'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
+import { useState } from 'react'
+
+import { DomainInputRow as DomainInputRowUi, DomainInputRowEvents } from './DomainInputRow.ui'
 
 interface DomainInputRowProps {
 	value: string
@@ -10,28 +12,18 @@ interface DomainInputRowProps {
 }
 
 export function DomainInputRow({ value, onChange, onRemove, disabled, error }: DomainInputRowProps) {
+	// The island owns the text from here on; the caller keys the row by the form field's id.
+	const [initialValue] = useState(value)
 	return (
-		<InputGroup>
-			<InputGroupInput
-				value={value}
-				onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
-				placeholder="example.com"
-				disabled={disabled}
-				aria-invalid={!!error}
-			/>
-			<InputGroupAddon align="inline-end">
-				<InputGroupButton
-					type="button"
-					variant="ghost"
-					size="icon-xs"
-					onClick={onRemove}
-					disabled={disabled}
-					aria-label="Remove domain"
-					className="text-destructive hover:bg-destructive hover:text-background"
-				>
-					<Trash2 className="size-4" />
-				</InputGroupButton>
-			</InputGroupAddon>
-		</InputGroup>
+		<Island
+			component={DomainInputRowUi}
+			props={{ initialValue, disabled, error }}
+			onEmit={(event) =>
+				DomainInputRowEvents.match(event, {
+					ChangedValue: ({ value: next }) => onChange(next),
+					RequestedRemove: () => onRemove(),
+				})
+			}
+		/>
 	)
 }

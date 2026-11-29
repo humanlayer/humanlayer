@@ -15,7 +15,7 @@ import { useRef, useState } from 'react'
 
 import type { OrgMember } from '@/hooks/useOrgMembers'
 
-function getUserInitials(firstName?: string, lastName?: string, email?: string): string {
+export function getUserInitials(firstName?: string, lastName?: string, email?: string): string {
 	if (firstName || lastName) {
 		return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase()
 	}

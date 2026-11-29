@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipDivTrigger } from './tooltip.ui'
 const STOPPED_KEYS = ['Enter', ' ', 'ArrowDown', 'ArrowUp']
 
 // React's `onKeyDown` + `stopPropagation` kept these keys from the trigger's ancestors. The kit's handlers cannot stop propagation, so the mount does it on the Island host, after the kit's delegated handler has run.
-const StopTriggerKeyPropagation = Mount.makeStream(
+export const StopTriggerKeyPropagation = Mount.makeStream(
   'StopTriggerKeyPropagation',
   { args: {} },
   (node: HTMLElement) =>

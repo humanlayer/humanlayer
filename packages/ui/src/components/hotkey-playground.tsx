@@ -332,8 +332,8 @@ export function playgroundActionForKeyEvent(event: {
 
 // --- Presentation -----------------------------------------------------------
 
-const NAV_ROW_GHOST_WIDTHS = ['w-16', 'w-20', 'w-14', 'w-24', 'w-16'] as const
-const MESSAGE_GHOST_LINES: readonly (readonly string[])[] = [
+export const NAV_ROW_GHOST_WIDTHS = ['w-16', 'w-20', 'w-14', 'w-24', 'w-16'] as const
+export const MESSAGE_GHOST_LINES: readonly (readonly string[])[] = [
   ['w-3/4', 'w-1/2'],
   ['w-full', 'w-5/6', 'w-2/3'],
   ['w-2/3'],
@@ -343,7 +343,7 @@ const MESSAGE_GHOST_LINES: readonly (readonly string[])[] = [
   ['w-full', 'w-2/3'],
   ['w-3/4', 'w-5/6', 'w-1/2'],
 ]
-const ARTIFACT_GHOST_WIDTHS = [
+export const ARTIFACT_GHOST_WIDTHS = [
   'w-1/2',
   'w-full',
   'w-11/12',
@@ -389,8 +389,8 @@ function PlaygroundHint({ tokens }: { tokens: readonly PlaygroundHintToken[] }) 
 }
 
 // Which action lights which control, and the sequence that re-fires the flash.
-type ControlLight = { active: PlaygroundActionType | null; seq: number }
-const KEY_PRESS_FLASH = 'animate-hotkey-key-press'
+export type ControlLight = { active: PlaygroundActionType | null; seq: number }
+export const KEY_PRESS_FLASH = 'animate-hotkey-key-press'
 
 /** A single D-pad key: the letter next to the arrow it stands in for. */
 function DpadKey({ letter, arrow, on, light }: { letter: string; arrow: string; on: PlaygroundActionType; light: ControlLight }) {
@@ -451,8 +451,8 @@ function PressKeycap({ label, on, light }: { label: string; on: PlaygroundAction
   )
 }
 
-const STUB_FRAME = 'flex h-14 items-center gap-1 rounded-sm border border-border/60 bg-background p-1'
-const STUB_PANE = 'flex h-full items-center justify-center rounded-xs bg-accent/10'
+export const STUB_FRAME = 'flex h-14 items-center gap-1 rounded-sm border border-border/60 bg-background p-1'
+export const STUB_PANE = 'flex h-full items-center justify-center rounded-xs bg-accent/10'
 
 /** The three panes with the shifted key that jumps focus to each side. */
 function FocusStub({ light }: { light: ControlLight }) {

@@ -5,7 +5,7 @@ import { setWindowAppearance } from '@/integrations/desktop/theme'
 
 import { useUi } from './ui-state'
 
-function subscribeScheme(onChange: () => void) {
+export function subscribeScheme(onChange: () => void) {
 	const media = matchMedia('(prefers-color-scheme: dark)')
 	media.addEventListener('change', onChange)
 	return () => media.removeEventListener('change', onChange)

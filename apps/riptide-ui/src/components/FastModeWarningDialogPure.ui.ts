@@ -33,7 +33,7 @@ export const FastModeWarningDialogPure = <Msg>(
 ) =>
 	Dialog(h, {
 		key: input.key,
-		props: { open: input.open },
+		props: { open: input.open, finalFocus: false },
 		onEmit: {
 			RequestedOpen: () => undefined,
 			// onPointerDownOutside preventDefault: a press outside leaves the dialog open.

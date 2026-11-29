@@ -1,6 +1,6 @@
-import { WifiOff } from 'lucide-react'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
-import { useNetworkStatus } from '@/hooks/useNetworkStatus'
+import { NetworkOfflineBanner as NetworkOfflineBannerUi } from './NetworkOfflineBanner.ui'
 
 /**
  * Persistent banner displayed when the browser is offline.
@@ -8,19 +8,5 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus'
  * connection, so we surface this prominently above the app content.
  */
 export function NetworkOfflineBanner() {
-	const networkStatus = useNetworkStatus()
-
-	if (networkStatus !== 'offline') {
-		return null
-	}
-
-	return (
-		<div
-			role="alert"
-			className="flex items-center gap-2 px-4 py-2 bg-destructive/10 border-b border-destructive/20 text-destructive text-sm"
-		>
-			<WifiOff className="h-4 w-4 shrink-0" />
-			<span>Network offline: sync is unavailable and will resume when your connection is online.</span>
-		</div>
-	)
+	return <Island component={NetworkOfflineBannerUi} props={{}} />
 }

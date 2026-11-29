@@ -1,19 +1,9 @@
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import type { FC } from 'react'
 
-import { openCloudUrl } from '@/lib/url-opener'
-import { getOrgSettingsUrl } from '@/utils/artifact-links'
-
-import { GitHubRepositoriesWithoutAppNote } from './GitHubRepositoriesWithoutAppNote'
+import { WiredGitHubRepositoriesWithoutAppNote as WiredGitHubRepositoriesWithoutAppNoteUi } from './WiredGitHubRepositoriesWithoutAppNote.ui'
 
 export const WiredGitHubRepositoriesWithoutAppNote: FC<{ repositories: readonly string[]; isAdmin: boolean }> = ({
 	repositories,
 	isAdmin,
-}) => {
-	return (
-		<GitHubRepositoriesWithoutAppNote
-			repositories={repositories}
-			isAdmin={isAdmin}
-			onOpenSettings={() => openCloudUrl(getOrgSettingsUrl())}
-		/>
-	)
-}
+}) => <Island component={WiredGitHubRepositoriesWithoutAppNoteUi} props={{ repositories, isAdmin }} />

@@ -23,7 +23,7 @@ export interface ResetReviewDialogProps {
 	returnFocusRef?: RefObject<HTMLElement | null>
 }
 
-function isMac(): boolean {
+export function isMac(): boolean {
 	return typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 }
 

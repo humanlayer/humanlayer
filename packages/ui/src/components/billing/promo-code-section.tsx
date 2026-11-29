@@ -24,7 +24,7 @@ function formatCurrencyAmount(amountOff: number, currency: string | null): strin
 	}).format(amountOff / 100)
 }
 
-function formatDuration(duration: string | null): string {
+export function formatDuration(duration: string | null): string {
 	switch (duration) {
 		case 'forever':
 			return 'applies forever'
@@ -37,7 +37,7 @@ function formatDuration(duration: string | null): string {
 	}
 }
 
-function formatDiscountValue(discount: BillingDiscount): string {
+export function formatDiscountValue(discount: BillingDiscount): string {
 	if (discount.percentOff != null) {
 		return `${discount.percentOff}% off`
 	}

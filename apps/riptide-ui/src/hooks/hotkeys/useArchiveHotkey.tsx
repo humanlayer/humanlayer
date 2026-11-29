@@ -38,7 +38,7 @@ function showArchiveSwitchedToast(): void {
  * to plain `e`. Raised by the guarded plain-`e` fallback while `mod+e` is
  * the selected Archive binding.
  */
-function showArchiveAdoptionToast(): void {
+export function showArchiveAdoptionToast(): void {
 	const modLabel = formatShortcut(resolveKeybindingDisplay('mod+e'))
 	toast.info(
 		<DismissableToastTitle

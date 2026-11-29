@@ -1,9 +1,7 @@
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
-import { useCallback, useState } from 'react'
 
-import { CommentEditor } from '../../components/comment-editor'
-import { useDraftField } from '../../hooks/use-draft-field'
-import { draftSessionStorageKeys } from '../../lib/draft-session-storage-keys'
+import { Island } from '../../effect-ui/Island'
+import { ArtifactCommentEditForm as ArtifactCommentEditFormUi } from './ArtifactCommentEditForm.ui'
 
 export interface ArtifactCommentEditFormProps {
 	commentId: string
@@ -44,53 +42,18 @@ export function ArtifactCommentEditForm({
 	onCancel,
 	onSubmit,
 }: ArtifactCommentEditFormProps) {
-	const draft = useDraftField(draftSessionStorageKeys.edit(commentId))
-	const [value, setValue] = useState(draft.value || initialText)
-
-	const handleChange = useCallback(
-		(next: string) => {
-			setValue(next)
-			draft.setValue(next)
-		},
-		[draft],
-	)
-
-	const handleCancel = useCallback(() => {
-		if (pending) return
-		draft.clear()
-		setValue(initialText)
-		onCancel()
-	}, [draft, initialText, onCancel, pending])
-
-	const handleSubmit = useCallback(
-		async (contentText: string) => {
-			const saved = await onSubmit({ commentId, contentText, contentJson })
-			if (saved) {
-				draft.clear()
-				setValue(contentText)
-				onCancel()
-			}
-		},
-		[commentId, contentJson, draft, onCancel, onSubmit],
-	)
-
-	if (!editing) {
-		if (draft.value.trim() === '') return null
-		return <ArtifactCommentEditDraftMark onEdit={onStartEditing} />
-	}
-
 	return (
-		<div className="contents" data-artifact-comment-editing="true">
-			<CommentEditor
-				value={value}
-				onChange={handleChange}
-				onSubmit={(contentText) => void handleSubmit(contentText)}
-				onCancel={handleCancel}
-				autoFocus
-				variant="inline-edit"
-				disabled={pending}
-				error={error}
-			/>
-		</div>
+		<Island
+			component={ArtifactCommentEditFormUi}
+			props={{ commentId, initialText, contentJson, editing, pending, error, onSubmit }}
+			onEmit={(event) => {
+				if (event._tag === 'RequestedStartEditing') {
+					onStartEditing()
+				} else {
+					onCancel()
+				}
+			}}
+			islandKey={`comment-edit-form:${commentId}`}
+		/>
 	)
 }

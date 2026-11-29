@@ -81,7 +81,7 @@ function scrollCommentTarget(
 	else if (targetRect.top < viewportTop) alignTop(targetRect)
 }
 
-function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
+export function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
 	if (!container) return
 	const targets = getCommentNavigationTargets(container)
 	if (targets.length === 0) return
@@ -98,7 +98,7 @@ function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
 	}
 }
 
-function focusThreadRelative(container: HTMLElement | null, direction: 1 | -1): void {
+export function focusThreadRelative(container: HTMLElement | null, direction: 1 | -1): void {
 	if (!container) return
 	const roots = [...container.querySelectorAll<HTMLElement>(THREAD_SELECTOR)].flatMap((thread) => {
 		const root = thread.querySelector<HTMLElement>(COMMENT_SELECTOR)

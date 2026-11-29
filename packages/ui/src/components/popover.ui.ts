@@ -107,10 +107,17 @@ interface PopoverParts {
 }
 
 // The trigger: `PopoverTrigger(popover, h.button)` (Radix `<PopoverTrigger asChild>` around a button).
-export const PopoverTrigger = <B extends View.PartTarget<'button'>>(popover: PopoverParts, element: B) =>
-  popover
-    .trigger({ element })
-    .attrs({ 'data-slot': 'popover-trigger', 'data-state': popover.open ? 'open' : 'closed' })
+// The kit's trigger owns `disabled`: pass it in `options`, not on the builder.
+// The part returns its builder with attributes applied, and `ReturnType<B['attr']>` types that as `R = any`, which makes a component that draws it unmountable: the result is typed as `B`.
+// SAFETY: the part returns `element` itself, with attributes and handlers added.
+export const PopoverTrigger = <B extends View.PartTarget<'button'>>(
+  popover: PopoverParts,
+  element: B,
+  options?: { readonly disabled?: boolean | undefined },
+): B =>
+  (popover.trigger({ element, disabled: options?.disabled }) as B)
+    .attr('data-slot', 'popover-trigger')
+    .attr('data-state', popover.open ? 'open' : 'closed')
 
 // The anchor: `PopoverAnchor(h.div, id)`, with the same `id` as the owner's `anchor` prop.
 export const PopoverAnchor = <B extends View.PartTarget<'div' | 'input'>>(element: B, id: string) =>

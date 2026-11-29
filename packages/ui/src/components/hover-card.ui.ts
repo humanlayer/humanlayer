@@ -93,6 +93,23 @@ export const HoverCardTrigger = <B extends View.PartTarget<'a'>>(hoverCard: Hove
     .trigger({ element, delay: hoverCard.openDelay, closeDelay: hoverCard.closeDelay })
     .attrs({ 'data-slot': 'hover-card-trigger', 'data-state': hoverCard.open ? 'open' : 'closed' })
 
+// What the kit's trigger part needs of a builder: a `<button>` is retagged for it and back, so a Button trigger (Radix `asChild` around a Button) gets the same handlers and attributes.
+const retag = <Tag extends string>(builder: object, tag: Tag): View.PartTarget<Tag> =>
+  Object.assign(Object.create(Object.getPrototypeOf(builder)), builder, { tag })
+
+// `HoverCardButtonTrigger(hoverCard, Button(h, {...}))`: Radix `<HoverCardTrigger asChild><Button/></HoverCardTrigger>`.
+// SAFETY: the part only reads and writes attributes and handlers, which any element builder has; the tag is restored on the result.
+export const HoverCardButtonTrigger = <B extends View.PartTarget<'button'>>(
+  hoverCard: HoverCardParts,
+  element: B,
+): ReturnType<B['attr']> =>
+  retag(
+    hoverCard.trigger({ element: retag(element, 'a'), delay: hoverCard.openDelay, closeDelay: hoverCard.closeDelay }),
+    'button',
+  )
+    .attr('data-slot', 'hover-card-trigger')
+    .attr('data-state', hoverCard.open ? 'open' : 'closed')
+
 // The content with shadcn's classes, drawn immediately BEFORE the trigger in the trigger's parent (it is a top-layer popover, and returns nothing while closed):
 // `h.div(HoverCardContent(h, hoverCard, { children: [...] }), HoverCardTrigger(hoverCard, h.a).children('@user'))`.
 export const HoverCardContent = <Msg, C extends View.Children<Msg>>(
@@ -100,24 +117,24 @@ export const HoverCardContent = <Msg, C extends View.Children<Msg>>(
   hoverCard: HoverCardParts,
   options: {
     readonly class?: string | undefined
+    // `<HoverCardContent id>`: written after the part, so it wins over the id the kit generates.
+    readonly id?: string | undefined
     readonly children: C
   },
-) =>
-  hoverCard
+) => {
+  const popup = hoverCard.popup(
+    h.div.attrs({ 'data-slot': 'hover-card-content', 'data-state': hoverCard.open ? 'open' : 'closed' }).class(
+      cn(
+        'z-50 w-64 origin-(--transform-origin) rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-hidden data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+        options.class,
+      ),
+    ),
+  )
+  return hoverCard
     .portal(h.div)
     ?.children(
       hoverCard
         .positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent'))
-        .children(
-          hoverCard
-            .popup(
-              h.div.attrs({ 'data-slot': 'hover-card-content', 'data-state': hoverCard.open ? 'open' : 'closed' }).class(
-                cn(
-                  'z-50 w-64 origin-(--transform-origin) rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-hidden data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
-                  options.class,
-                ),
-              ),
-            )
-            .children(options.children),
-        ),
+        .children((options.id === undefined ? popup : popup.attr('id', options.id)).children(options.children)),
     )
+}

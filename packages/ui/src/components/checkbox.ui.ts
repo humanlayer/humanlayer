@@ -27,6 +27,7 @@ export const Checkbox = <Msg>(
     readonly ariaLabel?: string | undefined
     readonly ariaDescribedby?: string | undefined
     readonly ariaInvalid?: boolean | undefined
+    readonly ariaHidden?: boolean | undefined
     readonly onCheckedChange?: ((checked: boolean) => NoInfer<Msg> | undefined) | undefined
     readonly onBlur?: (() => NoInfer<Msg> | undefined) | undefined
   },
@@ -56,6 +57,7 @@ export const Checkbox = <Msg>(
             'aria-label': input.ariaLabel,
             'aria-describedby': input.ariaDescribedby,
             'aria-invalid': input.ariaInvalid === undefined ? undefined : String(input.ariaInvalid),
+            'aria-hidden': input.ariaHidden === true ? 'true' : undefined,
           })
           .class(
             cn(

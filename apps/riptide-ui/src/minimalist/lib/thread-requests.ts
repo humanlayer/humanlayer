@@ -6,7 +6,7 @@ import { matchShortcut } from '@/minimalist/lib/shortcuts'
 /** What the palette can ask of the open thread. The thread owns the dialogs; others only ask. */
 export type ThreadRequest = { kind: 'fork' } | { kind: 'handoff'; model: string }
 
-const THREAD_REQUEST = 'minimalist:thread-request'
+export const THREAD_REQUEST = 'minimalist:thread-request'
 
 export function requestThread(request: ThreadRequest) {
 	window.dispatchEvent(new CustomEvent<ThreadRequest>(THREAD_REQUEST, { detail: request }))

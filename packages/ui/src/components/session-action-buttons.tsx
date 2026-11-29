@@ -8,7 +8,7 @@ import { ForkButton } from './action-buttons/fork-button'
 import type { PermissionsMode, PermissionsModeNoBypass } from '../constants/permission-modes'
 
 // Session statuses that indicate an "active" session requiring confirmation to archive
-const ACTIVE_SESSION_STATUSES = [
+export const ACTIVE_SESSION_STATUSES = [
   'running',
   'needs_approval',
   'launching',

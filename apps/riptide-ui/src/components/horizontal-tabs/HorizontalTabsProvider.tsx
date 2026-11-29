@@ -25,7 +25,7 @@ export type HorizontalTabsContextValue = {
 	openIncomingDestination: (href: string) => void
 }
 
-const unavailableHorizontalTabs: HorizontalTabsContextValue = {
+export const unavailableHorizontalTabs: HorizontalTabsContextValue = {
 	isAvailable: false,
 	tabs: [],
 	selectedTabId: null,
@@ -44,7 +44,7 @@ export function useHorizontalTabs(): HorizontalTabsContextValue {
 	return use(HorizontalTabsContext)
 }
 
-function hasAuthorizationCallbackParams(href: string): boolean {
+export function hasAuthorizationCallbackParams(href: string): boolean {
 	const search = href.slice(href.indexOf('?') + 1).split('#', 1)[0]
 	if (!search || search === href) return false
 
@@ -52,7 +52,7 @@ function hasAuthorizationCallbackParams(href: string): boolean {
 	return params.has('code') || params.has('state') || params.has('error')
 }
 
-function isAuthenticationRoute(href: string): boolean {
+export function isAuthenticationRoute(href: string): boolean {
 	return /^\/auth(?:[/?#]|$)/.test(href)
 }
 
@@ -67,7 +67,7 @@ function updateHorizontalTabFromHistory(tabId: string, href: string): void {
 	})
 }
 
-function synchronizeHorizontalTabHistoryLocation(
+export function synchronizeHorizontalTabHistoryLocation(
 	location: { href: string; state: HistoryState },
 	history: RouterHistory,
 ): void {

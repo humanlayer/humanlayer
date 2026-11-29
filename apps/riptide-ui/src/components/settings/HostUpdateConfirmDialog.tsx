@@ -1,20 +1,9 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
-import { Button } from '@humanlayer/ui/components/button'
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from '@humanlayer/ui/components/dialog'
-import { KeyboardShortcut } from '@humanlayer/ui/components/keyboard-shortcut'
-import { AlertTriangle } from 'lucide-react'
-import { useCallback } from 'react'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
-import { HotkeyScopeBoundary } from '@/components/HotkeyScopeBoundary'
-import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { formatRunningSessions } from '@/lib/host-stats'
+import {
+	HostUpdateConfirmDialog as HostUpdateConfirmDialogUi,
+	HostUpdateConfirmDialogEvents,
+} from './HostUpdateConfirmDialog.ui'
 
 type HostUpdateConfirmDialogProps = {
 	open: boolean
@@ -33,78 +22,16 @@ export function HostUpdateConfirmDialog({
 	onOpenChange,
 	onConfirm,
 }: HostUpdateConfirmDialogProps) {
-	const close = useCallback(() => onOpenChange(false), [onOpenChange])
-	const confirm = useCallback(() => {
-		onOpenChange(false)
-		onConfirm()
-	}, [onConfirm, onOpenChange])
-
-	useHotkeys(
-		'mod+enter',
-		(event) => {
-			event.preventDefault()
-			event.stopPropagation()
-			confirm()
-		},
-		{ enabled: open, enableOnFormTags: true, scopes: [HOTKEY_SCOPES.HOST_UPDATE_CONFIRM_DIALOG] },
-		[open, confirm],
-	)
-
-	useHotkeys(
-		'escape',
-		(event) => {
-			event.preventDefault()
-			event.stopPropagation()
-			close()
-		},
-		{ enabled: open, enableOnFormTags: true, scopes: [HOTKEY_SCOPES.HOST_UPDATE_CONFIRM_DIALOG] },
-		[open, close],
-	)
-
 	return (
-		<HotkeyScopeBoundary
-			scope={HOTKEY_SCOPES.HOST_UPDATE_CONFIRM_DIALOG}
-			isActive={open}
-			rootScopeDisabled={true}
-			componentName="HostUpdateConfirmDialog"
-		>
-			<Dialog open={open} onOpenChange={onOpenChange}>
-				<DialogContent
-					onEscapeKeyDown={(event) => event.preventDefault()}
-					onPointerDownOutside={(event) => event.preventDefault()}
-				>
-					<DialogHeader>
-						<DialogTitle className="flex items-center gap-2 text-destructive">
-							<AlertTriangle className="size-4" />
-							Update daemon?
-						</DialogTitle>
-						<DialogDescription>
-							The daemon restarts to install {targetDaemonVersion}.
-							{activeSessionCount > 0 &&
-								` This stops ${formatRunningSessions(activeSessionCount)} on this host.`}
-						</DialogDescription>
-						{oldSelfUpdater && (
-							<DialogDescription>
-								If the host still shows offline, restart the daemon manually.
-							</DialogDescription>
-						)}
-					</DialogHeader>
-					<DialogFooter>
-						<Button variant="secondary" onClick={close}>
-							Cancel
-							<KeyboardShortcut size="xs" className="ml-1">
-								Esc
-							</KeyboardShortcut>
-						</Button>
-						<Button variant="destructive" onClick={confirm}>
-							Update
-							<KeyboardShortcut size="xs" className="ml-1">
-								{navigator.platform.toLowerCase().includes('mac') ? '⌘+Enter' : 'Ctrl+Enter'}
-							</KeyboardShortcut>
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-		</HotkeyScopeBoundary>
+		<Island
+			component={HostUpdateConfirmDialogUi}
+			props={{ open, targetDaemonVersion, activeSessionCount, oldSelfUpdater }}
+			onEmit={(event) =>
+				HostUpdateConfirmDialogEvents.match(event, {
+					RequestedClose: () => onOpenChange(false),
+					Confirmed: () => onConfirm(),
+				})
+			}
+		/>
 	)
 }

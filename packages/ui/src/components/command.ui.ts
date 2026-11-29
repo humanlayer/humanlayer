@@ -216,12 +216,13 @@ export const CommandList = <Msg, C extends View.Children<Msg>>(
 export const CommandEmpty = <Msg, C extends View.Children<Msg>>(
   h: Html.H<Msg>,
   command: CommandParts,
-  input: { readonly children: C },
+  input: { readonly class?: string | undefined; readonly children: C },
 ) =>
   command.shown.length === 0
     ? h.div
         .attrs({ 'data-slot': 'command-empty', 'cmdk-empty': '', role: 'presentation' })
-        .class('py-6 text-center text-sm')
+        // The React `className` replaced these classes (the props spread came after them).
+        .class(input.class ?? 'py-6 text-center text-sm')
         .children(input.children)
     : undefined
 

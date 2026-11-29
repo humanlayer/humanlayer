@@ -75,7 +75,7 @@ interface MarkdownRendererProps {
 }
 
 /** Parse frontmatter from markdown content */
-function parseFrontmatter(content: string): { data: Record<string, unknown>; body: string } {
+export function parseFrontmatter(content: string): { data: Record<string, unknown>; body: string } {
     const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/)
     if (!match) return { data: {}, body: content }
 
@@ -125,7 +125,7 @@ FrontmatterBlock.displayName = 'FrontmatterBlock'
 
 /** navigator.clipboard can reject silently in WKWebView; fall back to the legacy
  * textarea + execCommand path so copy works in the native app too. */
-async function copyTextToClipboard(text: string): Promise<void> {
+export async function copyTextToClipboard(text: string): Promise<void> {
     try {
         await navigator.clipboard.writeText(text)
         return
@@ -248,7 +248,7 @@ const streamdownRehypePlugins = [
 	defaultRehypePlugins.harden,
 ] as StreamdownProps['rehypePlugins']
 
-function markdownUrlTransform(url: string): string {
+export function markdownUrlTransform(url: string): string {
 	if (url.startsWith('tauri://localhost/')) return url
 	return reactMarkdownDefaultUrlTransform(url)
 }

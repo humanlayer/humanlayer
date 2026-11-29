@@ -29,7 +29,7 @@ function BillingTile({ label, children, accent }: { label: string; children: Rea
   )
 }
 
-function rolloutDisplayStateLabel(state: BillingRolloutDisplayState): string {
+export function rolloutDisplayStateLabel(state: BillingRolloutDisplayState): string {
   switch (state) {
     case 'not_linked':
       return 'Not Linked'
@@ -40,7 +40,7 @@ function rolloutDisplayStateLabel(state: BillingRolloutDisplayState): string {
   }
 }
 
-function rolloutDisplayStateBadgeVariant(
+export function rolloutDisplayStateBadgeVariant(
   state: BillingRolloutDisplayState,
 ): 'default' | 'secondary' | 'outline' {
   switch (state) {
@@ -53,7 +53,7 @@ function rolloutDisplayStateBadgeVariant(
   }
 }
 
-function tierLabel(tier: BillingTier): string {
+export function tierLabel(tier: BillingTier): string {
   if (tier === 'starter') {
     return 'Starter'
   }
@@ -69,7 +69,7 @@ function tierLabel(tier: BillingTier): string {
   return 'Unknown'
 }
 
-function timestampToDate(value?: number | null): string {
+export function timestampToDate(value?: number | null): string {
   if (!value) {
     return '—'
   }
@@ -77,7 +77,7 @@ function timestampToDate(value?: number | null): string {
   return new Date(value * 1000).toLocaleDateString()
 }
 
-function timestampToRawPeriodEnd(value?: number | null): string {
+export function timestampToRawPeriodEnd(value?: number | null): string {
   if (!value) {
     return '—'
   }
@@ -85,7 +85,7 @@ function timestampToRawPeriodEnd(value?: number | null): string {
   return String(value)
 }
 
-function timestampToDatetime(value?: number | null): string {
+export function timestampToDatetime(value?: number | null): string {
   if (!value) {
     return '—'
   }
@@ -93,7 +93,7 @@ function timestampToDatetime(value?: number | null): string {
   return new Date(value).toLocaleString()
 }
 
-function discountLabel(discount?: BillingDiscount | null): string {
+export function discountLabel(discount?: BillingDiscount | null): string {
   if (!discount) {
     return 'No discount'
   }
@@ -112,7 +112,7 @@ function discountLabel(discount?: BillingDiscount | null): string {
   return 'Discount applied'
 }
 
-function discountDetail(discount?: BillingDiscount | null): string | null {
+export function discountDetail(discount?: BillingDiscount | null): string | null {
   if (!discount) {
     return null
   }

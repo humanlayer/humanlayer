@@ -81,6 +81,8 @@ const ControlCommentEditorTextarea = Mount.makeStream(
                 // A restored draft should continue where it left off, not at the start.
                 const length = node.value.length
                 node.setSelectionRange(length, length)
+                // React's effect left a long draft showing from its start.
+                node.scrollTop = 0
               }
             }
           }),

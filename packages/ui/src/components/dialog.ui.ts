@@ -17,6 +17,8 @@ export const DialogProps = Schema.Struct({
   open: Schema.optional(Schema.Boolean),
   defaultOpen: Schema.optional(Schema.Boolean),
   modal: Schema.optional(DialogModal),
+  // `false` leaves focus where it is on close: Radix with no `DialogTrigger` had nothing to return it to.
+  finalFocus: Schema.optional(Schema.Boolean),
 })
 
 export const DialogEvents = UiSchema.TaggedEnum({
@@ -47,7 +49,7 @@ export const Dialog = Html.component({
   },
   parts: (p, model) =>
     p.child(KitDialog, {
-      props: { open: p.props.open ?? model.open, modal: p.props.modal, forceRenderBackdrop: true },
+      props: { open: p.props.open ?? model.open, modal: p.props.modal, finalFocus: p.props.finalFocus, forceRenderBackdrop: true },
       onEmit: {
         RequestedOpen: () => DialogMessage.RequestedOpenDialog(),
         RequestedClose: ({ reason }) => DialogMessage.RequestedCloseDialog({ reason }),

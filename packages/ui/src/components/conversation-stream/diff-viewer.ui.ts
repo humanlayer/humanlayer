@@ -10,10 +10,10 @@ import { DiffStyleProvider, diffStyleOf } from '../diff-style-provider.ui'
 import type { Theme } from '../theme-provider'
 import { diffLayoutUnsafeCSS, diffThemeStyleOverrides } from './diff-style-overrides'
 
-const shikiThemeOf = (bridged: { readonly theme: Theme } | undefined): string =>
+export const shikiThemeOf = (bridged: { readonly theme: Theme } | undefined): string =>
   (bridged === undefined ? undefined : themeToShiki[bridged.theme]) ?? 'github-dark'
 
-const themeStyle = Object.entries(diffThemeStyleOverrides)
+export const themeStyle = Object.entries(diffThemeStyleOverrides)
   .map(([name, value]) => `${name}: ${String(value)}`)
   .join('; ')
 

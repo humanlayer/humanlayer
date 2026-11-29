@@ -39,19 +39,19 @@ export interface LauncherV3LaunchAdapterDependencies extends LaunchExecutionDepe
 	}
 }
 
-interface AdapterState {
+export interface AdapterState {
 	steps: readonly LauncherProgressOperation[]
 	recovery: LauncherProgressRecovery | null
 }
 
-type RecoveryAction = 'retry' | 'skip' | 'reset'
+export type RecoveryAction = 'retry' | 'skip' | 'reset'
 
 interface PendingRecoveryAction {
 	allowed: ReadonlySet<RecoveryAction>
 	resolve(action: RecoveryAction): void
 }
 
-interface ActiveAttempt {
+export interface ActiveAttempt {
 	command: LauncherV3Command
 	ids: {
 		taskId: string
@@ -70,7 +70,7 @@ const STEP_DEFINITIONS = [
 	{ id: 'confirming-sync', name: 'Confirm task and session sync' },
 ] as const
 
-const IDLE_STATE: AdapterState = { steps: [], recovery: null }
+export const IDLE_STATE: AdapterState = { steps: [], recovery: null }
 
 function stepsWithStatuses(
 	buildingRequest: LauncherProgressOperationStatus,
@@ -85,7 +85,7 @@ function stepsWithStatuses(
 	]
 }
 
-function stateForOperation(operation: LauncherV3Operation): AdapterState {
+export function stateForOperation(operation: LauncherV3Operation): AdapterState {
 	switch (operation.phase) {
 		case 'building-request':
 			return { steps: stepsWithStatuses('running', 'pending', 'pending'), recovery: null }
@@ -98,7 +98,7 @@ function stateForOperation(operation: LauncherV3Operation): AdapterState {
 	}
 }
 
-function definiteFailureState(operation: LauncherV3Operation | null, error: unknown): AdapterState {
+export function definiteFailureState(operation: LauncherV3Operation | null, error: unknown): AdapterState {
 	const failureIndex = operation?.phase === 'creating-task' ? 1 : operation?.phase === 'confirming-sync' ? 2 : 0
 	const statuses: [
 		LauncherProgressOperationStatus,
@@ -116,7 +116,10 @@ function definiteFailureState(operation: LauncherV3Operation | null, error: unkn
 	}
 }
 
-function waitForRecoveryAction(attempt: ActiveAttempt, allowed: readonly RecoveryAction[]): Promise<RecoveryAction> {
+export function waitForRecoveryAction(
+	attempt: ActiveAttempt,
+	allowed: readonly RecoveryAction[],
+): Promise<RecoveryAction> {
 	return new Promise((resolve) => {
 		attempt.pendingAction = { allowed: new Set(allowed), resolve }
 	})

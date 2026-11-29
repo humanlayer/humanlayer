@@ -1,5 +1,6 @@
-import { useMountEffect } from '@/hooks/useMountEffect'
-import { cleanupWindowStateListeners, initWindowStateListeners } from '@/integrations/tauri/window'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
+
+import { WindowStateHandler as WindowStateHandlerUi } from './WindowStateHandler.ui'
 
 /**
  * Self-contained component that handles window state persistence.
@@ -7,13 +8,5 @@ import { cleanupWindowStateListeners, initWindowStateListeners } from '@/integra
  * Window restoration is handled in Rust during app setup.
  */
 export function WindowStateHandler() {
-	useMountEffect(() => {
-		void initWindowStateListeners()
-
-		return () => {
-			cleanupWindowStateListeners()
-		}
-	})
-
-	return null
+	return <Island component={WindowStateHandlerUi} props={{}} />
 }

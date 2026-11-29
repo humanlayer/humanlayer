@@ -30,7 +30,21 @@ export type DirectoryWorktree =
 	  }
 	| { kind: 'unavailable'; reason: string | null }
 
-type Snapshot = { readState: LauncherWorkspaceReadState; isInsideGitRepository: boolean | undefined }
+export type Snapshot = { readState: LauncherWorkspaceReadState; isInsideGitRepository: boolean | undefined }
+
+/** The directory's workspace configuration as the desktop app reads it; the query function of `useDirectoryWorktree`. */
+export async function readDirectorySnapshot(path: string): Promise<Snapshot> {
+	const [repo, local] = await Promise.all([readWorkspaceConfig(path, 'repo'), readWorkspaceConfig(path, 'local')])
+	return {
+		readState: resolveWorkspaceReadState({
+			directory: path,
+			repoContent: repo.content,
+			localContent: local.content,
+			selectedRepository: repo.selectedRepository,
+		}),
+		isInsideGitRepository: repo.isInsideGitRepository,
+	}
+}
 
 /**
  * Reads the directory's workspace configuration from the desktop app. Only a colocated host
@@ -43,22 +57,7 @@ export function useDirectoryWorktree(directory: string | null, hostId: string | 
 	const enabled = Boolean(directory) && isColocated && isDesktop()
 	const query = useQuery({
 		queryKey: ['minimalist-directory-worktree', directory],
-		queryFn: async (): Promise<Snapshot> => {
-			const path = directory ?? ''
-			const [repo, local] = await Promise.all([
-				readWorkspaceConfig(path, 'repo'),
-				readWorkspaceConfig(path, 'local'),
-			])
-			return {
-				readState: resolveWorkspaceReadState({
-					directory: path,
-					repoContent: repo.content,
-					localContent: local.content,
-					selectedRepository: repo.selectedRepository,
-				}),
-				isInsideGitRepository: repo.isInsideGitRepository,
-			}
-		},
+		queryFn: () => readDirectorySnapshot(directory ?? ''),
 		enabled,
 	})
 	if (!enabled || !directory) return { kind: 'unavailable', reason: null }
@@ -119,7 +118,7 @@ const IN_PLACE_KEY = 'hl-min-in-place-directories'
 const inPlaceListeners = new Set<() => void>()
 let inPlaceCache: { raw: string | null; directories: readonly string[] } = { raw: null, directories: [] }
 
-function readInPlaceDirectories(): readonly string[] {
+export function readInPlaceDirectories(): readonly string[] {
 	let raw: string | null = null
 	try {
 		raw = localStorage.getItem(IN_PLACE_KEY)
@@ -138,7 +137,7 @@ function readInPlaceDirectories(): readonly string[] {
 	return directories
 }
 
-function subscribeInPlace(listener: () => void) {
+export function subscribeInPlace(listener: () => void) {
 	inPlaceListeners.add(listener)
 	const onStorage = (event: StorageEvent) => {
 		if (event.key === IN_PLACE_KEY) listener()
@@ -150,6 +149,20 @@ function subscribeInPlace(listener: () => void) {
 	}
 }
 
+/** Chooses, for one directory, whether to edit it in place; every `useEditInPlace` reader follows. */
+export function setEditInPlace(directory: string, next: boolean) {
+	const rest = readInPlaceDirectories().filter((entry) => entry !== directory)
+	const updated = next ? [directory, ...rest].slice(0, 100) : rest
+	const raw = JSON.stringify(updated)
+	inPlaceCache = { raw, directories: updated }
+	try {
+		localStorage.setItem(IN_PLACE_KEY, raw)
+	} catch {
+		// Storage is blocked; the choice lasts until reload.
+	}
+	for (const listener of inPlaceListeners) listener()
+}
+
 /**
  * Whether you chose to edit this directory in place rather than in worktrees. The choice is kept
  * per directory on this device, so a checkout you always edit directly stays that way.
@@ -159,16 +172,7 @@ export function useEditInPlace(directory: string | null): [boolean, (inPlace: bo
 	const inPlace = directory !== null && directories.includes(directory)
 	const setInPlace = (next: boolean) => {
 		if (directory === null) return
-		const rest = readInPlaceDirectories().filter((entry) => entry !== directory)
-		const updated = next ? [directory, ...rest].slice(0, 100) : rest
-		const raw = JSON.stringify(updated)
-		inPlaceCache = { raw, directories: updated }
-		try {
-			localStorage.setItem(IN_PLACE_KEY, raw)
-		} catch {
-			// Storage is blocked; the choice lasts until reload.
-		}
-		for (const listener of inPlaceListeners) listener()
+		setEditInPlace(directory, next)
 	}
 	return [inPlace, setInPlace]
 }

@@ -1,9 +1,9 @@
-import { KeyboardShortcut } from '@humanlayer/ui/components/keyboard-shortcut'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { toast } from 'sonner'
 
-import { CodeLayerToastButtons } from '@/components/CodeLayerToastButtons'
-import { DismissableToastTitle } from '@/components/DismissableToastTitle'
 import { type UndoActionType, useUndoStore } from '@/hooks/stores/undoStore'
+
+import { UndoToastAction, UndoToastTitle } from './undoToast.ui'
 
 interface ShowUndoToastOptions {
 	type: UndoActionType
@@ -18,13 +18,14 @@ export function showUndoToast({ type, entityId, title, description, onUndo }: Sh
 	const toastId = undoId
 
 	const titleElement = (
-		<DismissableToastTitle
-			title={title}
-			description={description}
-			onDismiss={() => {
+		<Island
+			component={UndoToastTitle}
+			props={{ title, description }}
+			onEmit={() => {
 				toast.dismiss(toastId)
 				useUndoStore.getState().removeUndo(undoId)
 			}}
+			islandKey={`undo-toast-title:${toastId}`}
 		/>
 	)
 
@@ -32,27 +33,20 @@ export function showUndoToast({ type, entityId, title, description, onUndo }: Sh
 		id: toastId,
 		duration: 5000,
 		action: (
-			<CodeLayerToastButtons
-				action={{
-					label: (
-						<span className="flex items-center gap-1">
-							Undo
-							<KeyboardShortcut size="xs">Z</KeyboardShortcut>
-						</span>
-					),
-					onClick: () => {
-						// Click handler is a fallback — the flash effect in UndoNotificationHandler
-						// handles the primary path. This handles direct button clicks without flash.
-						const entry = useUndoStore.getState().undoStack.find((e) => e.undoId === undoId)
-						if (entry) {
-							void entry.onUndo()
-							toast.dismiss(toastId)
-							useUndoStore.getState().removeUndo(undoId)
-						}
-					},
+			<Island
+				component={UndoToastAction}
+				props={{ toastId }}
+				onEmit={() => {
+					// Click handler is a fallback — the flash effect in UndoNotificationHandler
+					// handles the primary path. This handles direct button clicks without flash.
+					const entry = useUndoStore.getState().undoStack.find((e) => e.undoId === undoId)
+					if (entry) {
+						void entry.onUndo()
+						toast.dismiss(toastId)
+						useUndoStore.getState().removeUndo(undoId)
+					}
 				}}
-				variant="default"
-				toastId={toastId}
+				islandKey={`undo-toast-action:${toastId}`}
 			/>
 		),
 	})

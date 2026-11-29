@@ -1,20 +1,15 @@
-import { type ToastT, toast, useSonner } from 'sonner'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
-import { useMountEffect } from '@/hooks/useMountEffect'
-import { toForwardedToast } from '@/minimalist/lib/sonner-toasts'
+import { SonnerToastBridge as SonnerToastBridgeUi } from '@/minimalist/components/SonnerToastBridge.ui'
 import { useUi } from '@/minimalist/lib/ui-state'
 
 export function SonnerToastBridge() {
-	const { toasts } = useSonner()
-	return toasts.map((sonnerToast) => <ForwardSonnerToast key={sonnerToast.id} sonnerToast={sonnerToast} />)
-}
-
-function ForwardSonnerToast({ sonnerToast }: { sonnerToast: ToastT }) {
 	const { showToast } = useUi()
-	useMountEffect(() => {
-		const forwarded = toForwardedToast(sonnerToast)
-		if (forwarded) showToast(forwarded.text, forwarded.action)
-		toast.dismiss(sonnerToast.id)
-	})
-	return null
+	return (
+		<Island
+			component={SonnerToastBridgeUi}
+			props={{}}
+			onEmit={(event) => showToast(event.text, event.action ?? undefined)}
+		/>
+	)
 }

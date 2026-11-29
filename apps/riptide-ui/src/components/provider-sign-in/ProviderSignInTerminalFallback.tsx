@@ -3,7 +3,7 @@ import { CLAUDE_SIGN_IN_VARIANT, CODING_AGENT_SETUP_VARIANTS } from '@/lib/codin
 import type { ProviderSignInProvider } from './ProviderSignInCard'
 import { SetupCommandList } from './SetupCommandList'
 
-const TERMINAL_COMMANDS: Record<ProviderSignInProvider, readonly string[]> = {
+export const TERMINAL_COMMANDS: Record<ProviderSignInProvider, readonly string[]> = {
 	claude: CLAUDE_SIGN_IN_VARIANT.setupCommands,
 	codex: CODING_AGENT_SETUP_VARIANTS['codelayer:codex'].setupCommands,
 }

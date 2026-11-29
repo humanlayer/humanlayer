@@ -32,7 +32,7 @@ function sanitizeUnifiedDiffPath(filePath: string): string {
 	return filePath.replace(/\n/g, ' ')
 }
 
-function generateUnifiedDiffForAdd(filePath: string, content: string): string {
+export function generateUnifiedDiffForAdd(filePath: string, content: string): string {
 	const lines = content.split('\n')
 	// Remove trailing empty line if content ends with newline
 	if (lines.length > 0 && lines[lines.length - 1] === '') {
@@ -60,7 +60,7 @@ function generateUnifiedDiffForAdd(filePath: string, content: string): string {
  *   -old line
  *   +new line
  */
-function generateUnifiedDiffForUpdate(filePath: string, hunks: ParsedApplyPatchHunk[]): string {
+export function generateUnifiedDiffForUpdate(filePath: string, hunks: ParsedApplyPatchHunk[]): string {
 	const diffPath = sanitizeUnifiedDiffPath(filePath)
 	const header = `diff --git a/${diffPath} b/${diffPath}
 --- a/${diffPath}

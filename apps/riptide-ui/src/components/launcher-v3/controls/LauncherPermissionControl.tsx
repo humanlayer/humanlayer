@@ -1,5 +1,11 @@
-import { BypassButton, PermissionModeButton } from '@humanlayer/ui/components/action-buttons'
-import type { PermissionsMode, PermissionsModeNoBypass } from '@humanlayer/ui/constants/permission-modes'
+import type { PermissionsMode } from '@humanlayer/ui/constants/permission-modes'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
+import { useId } from 'react'
+
+import {
+	LauncherPermissionControl as LauncherPermissionControlUi,
+	LauncherPermissionControlEvents,
+} from './LauncherPermissionControl.ui'
 
 export type LauncherPermissionUnavailableReasons = Partial<Readonly<Record<PermissionsMode, string>>>
 
@@ -23,24 +29,18 @@ export function LauncherPermissionControl({
 	onSelectPermissionsMode,
 	onBlur,
 }: LauncherPermissionControlProps) {
-	// A constrained agent (e.g. CodeLayer requires bypass) marks every other
-	// mode unavailable; both buttons lock with that reason.
-	const constraintReason = unavailableReasons.default ?? unavailableReasons.auto ?? unavailableReasons.accept_edits
-
+	// The mode menu's trigger is found by id, so two controls on a page need distinct ones, as Radix's generated ids were.
+	const idPrefix = useId()
 	return (
-		<div className="flex items-center gap-1 text-foreground" onBlur={onBlur}>
-			<BypassButton
-				enabled={permissionsMode === 'bypass'}
-				disabled={disabled || constraintReason !== undefined}
-				disabledTooltip={constraintReason}
-				onToggle={() => onSelectPermissionsMode(permissionsMode === 'bypass' ? 'default' : 'bypass')}
-			/>
-			<PermissionModeButton
-				value={permissionsMode}
-				onValueChange={(mode: PermissionsModeNoBypass) => onSelectPermissionsMode(mode)}
-				disabled={disabled || constraintReason !== undefined}
-				disabledTooltip={constraintReason}
-			/>
-		</div>
+		<Island
+			component={LauncherPermissionControlUi}
+			props={{ permissionsMode, unavailableReasons, disabled, idPrefix }}
+			onEmit={(event) =>
+				LauncherPermissionControlEvents.match(event, {
+					Picked: (e) => onSelectPermissionsMode(e.mode),
+					Blurred: () => onBlur(),
+				})
+			}
+		/>
 	)
 }

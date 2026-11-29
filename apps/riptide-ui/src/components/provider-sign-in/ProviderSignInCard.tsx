@@ -44,12 +44,12 @@ export interface ProviderSignInCardProps {
 	children?: ReactNode
 }
 
-const PROVIDER_SIGN_IN_LABELS: Record<ProviderSignInProvider, { name: string; signIn: string }> = {
+export const PROVIDER_SIGN_IN_LABELS: Record<ProviderSignInProvider, { name: string; signIn: string }> = {
 	claude: { name: 'Claude Code', signIn: 'Sign in to Claude' },
 	codex: { name: 'Codex', signIn: 'Sign in to ChatGPT' },
 }
 
-const STATUS_TONES: Record<ProviderLoginStatus | 'idle', { badge: string; panel: string }> = {
+export const STATUS_TONES: Record<ProviderLoginStatus | 'idle', { badge: string; panel: string }> = {
 	idle: { badge: 'text-muted-foreground', panel: 'border-border' },
 	requested: { badge: 'text-accent', panel: 'border-accent' },
 	awaiting_approval: { badge: 'text-accent', panel: 'border-accent' },
@@ -63,7 +63,7 @@ const STATUS_TONES: Record<ProviderLoginStatus | 'idle', { badge: string; panel:
 
 type SignInButtonSize = 'sm' | 'xs'
 
-const ICON_SIZE: Record<SignInButtonSize, string> = { sm: 'size-3.5', xs: 'size-3' }
+export const ICON_SIZE: Record<SignInButtonSize, string> = { sm: 'size-3.5', xs: 'size-3' }
 
 function CopyButton({ value, label, size }: { value: string; label: string; size: SignInButtonSize }) {
 	return (

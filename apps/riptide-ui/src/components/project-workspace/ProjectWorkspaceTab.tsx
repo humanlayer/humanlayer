@@ -10,11 +10,11 @@ import type { WorkspaceOwnerDisplay } from '@/components/workspace-owner-display
 
 import { projectWorkspaceRepositoryKey } from './project-workspace-repository-key'
 
-type WorkspaceStatus = RiptideApiOutputs['projectWorkspaces']['getStatus']
+export type WorkspaceStatus = RiptideApiOutputs['projectWorkspaces']['getStatus']
 type Materialization = WorkspaceStatus['materializations'][number]
-type Repository = Materialization['repositories'][number]
-type SetupStage = Repository['status']['status']
-type DisplayState = 'success' | 'running' | 'queued' | 'failed' | 'skipped' | 'warning'
+export type Repository = Materialization['repositories'][number]
+export type SetupStage = Repository['status']['status']
+export type DisplayState = 'success' | 'running' | 'queued' | 'failed' | 'skipped' | 'warning'
 
 const setupStages: SetupStage[] = [
 	'setup_requested',
@@ -29,7 +29,7 @@ const setupStages: SetupStage[] = [
 	'done',
 ]
 
-const stageLabels: Record<SetupStage, string> = {
+export const stageLabels: Record<SetupStage, string> = {
 	setup_requested: 'Queued',
 	checking_source: 'Check source',
 	cloning_source: 'Clone source',
@@ -42,7 +42,7 @@ const stageLabels: Record<SetupStage, string> = {
 	done: 'Ready',
 }
 
-const stateStyles: Record<DisplayState, string> = {
+export const stateStyles: Record<DisplayState, string> = {
 	success: 'text-[var(--terminal-success)]',
 	running: 'text-[var(--terminal-success)]',
 	queued: 'text-muted-foreground',
@@ -51,7 +51,7 @@ const stateStyles: Record<DisplayState, string> = {
 	warning: 'text-[var(--terminal-warning)]',
 }
 
-const stateLabels: Record<DisplayState, string> = {
+export const stateLabels: Record<DisplayState, string> = {
 	success: 'Success',
 	running: 'Running',
 	queued: 'Queued',
@@ -70,9 +70,9 @@ interface SetupOperation {
 	readonly warning?: boolean
 }
 
-const withTrailingSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)
+export const withTrailingSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)
 
-function repositoryDisplayName(repositoryIdentity: string): string {
+export function repositoryDisplayName(repositoryIdentity: string): string {
 	const parts = repositoryIdentity.replace(/^\/+|\/+$/g, '').split('/')
 	return parts.length > 2 ? parts.slice(1).join('/') : parts.join('/')
 }
@@ -162,7 +162,10 @@ function repositoryOperations(repository: Repository): readonly SetupOperation[]
 	return operations
 }
 
-function operationState(repository: Repository, operation: SetupOperation): DisplayState {
+export function operationState(
+	repository: Repository,
+	operation: Pick<SetupOperation, 'stages' | 'completionStage' | 'skippableStage' | 'warning'>,
+): DisplayState {
 	const setup = repository.status
 	if (operation.skippableStage && setup.acceptedSkips.some((skip) => skip.stage === operation.skippableStage)) {
 		return 'skipped'

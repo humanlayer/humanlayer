@@ -70,7 +70,7 @@ export interface StatusBarProps {
   fastModeCapability?: { supported: boolean }
 }
 
-const STATUS_STYLES: Record<SessionStatus, string> = {
+export const STATUS_STYLES: Record<SessionStatus, string> = {
   draft: 'text-muted-foreground',
   running: 'text-[var(--terminal-warning)]',
   ready_for_input: 'text-[var(--terminal-success)]',
@@ -78,7 +78,7 @@ const STATUS_STYLES: Record<SessionStatus, string> = {
   interrupted: 'text-[var(--terminal-warning)]',
 }
 
-const STATUS_LABELS: Record<SessionStatus, string> = {
+export const STATUS_LABELS: Record<SessionStatus, string> = {
   draft: 'DRAFT',
   running: 'RUNNING',
   ready_for_input: 'READY',

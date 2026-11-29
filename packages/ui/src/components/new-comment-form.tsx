@@ -1,8 +1,5 @@
-import { useRef } from 'react'
-import { useDraftField } from '../hooks/use-draft-field'
-import { useMountEffect } from '../hooks/use-mount-effect'
-import { draftSessionStorageKeys } from '../lib/draft-session-storage-keys'
-import { CommentEditor } from './comment-editor'
+import { Island } from '../effect-ui/Island'
+import { clearNewCommentDraft, NewCommentForm as NewCommentFormUi } from './new-comment-form.ui'
 
 export interface PendingCommentAnchor {
 	commentedUponBlockText: string
@@ -27,61 +24,25 @@ export function NewCommentForm({
 	onCancelHighlight,
 	currentUserDisplayName,
 }: NewCommentFormProps) {
-	const containerRef = useRef<HTMLDivElement>(null)
-	// Per-artifact sessionStorage draft. The reactive hook is keyed by artifactId, so a
-	// reused form instance (the viewers aren't keyed by artifactId) automatically tracks the
-	// current artifact's draft instead of sticking to the one it mounted with.
-	const draft = useDraftField(draftSessionStorageKeys.newComment(artifactId))
-
-	useMountEffect(() => {
-		const el = containerRef.current
-		if (!el) return
-		const handler = (e: WheelEvent) => {
-			e.preventDefault()
-			e.stopPropagation()
-			const textarea = el.querySelector('textarea')
-			if (textarea) {
-				textarea.scrollTop += e.deltaY
-			}
-		}
-		el.addEventListener('wheel', handler, { passive: false })
-		return () => el.removeEventListener('wheel', handler)
-	})
-
-	const handleSubmit = (contentText: string, contentJson: string) => {
-		const accepted = onSubmit(contentText, contentJson, pendingCommentAnchor)
-		if (accepted === false) return
-		draft.clear()
-		onCancelHighlight?.()
-	}
-
 	return (
-		<div
-			ref={containerRef}
-			className="rounded-md border overflow-hidden bg-card"
-			onKeyDown={(e) => {
-				if (e.key === 'Escape' && pendingCommentAnchor) {
-					e.stopPropagation()
-					e.preventDefault()
-					// Soft close — keep the draft.
-					onCancelHighlight?.()
-				}
+		<Island
+			component={NewCommentFormUi}
+			props={{
+				artifactId,
+				pendingCommentAnchor,
+				canCancelHighlight: onCancelHighlight !== undefined,
+				currentUserDisplayName,
 			}}
-		>
-			<CommentEditor
-				value={draft.value}
-				onChange={draft.setValue}
-				onSubmit={handleSubmit}
-				placeholder={pendingCommentAnchor ? 'Add comment...' : 'Leave a comment...'}
-				autoFocus={!!pendingCommentAnchor}
-				onCancel={onCancelHighlight}
-				onDiscard={() => {
-					draft.clear()
+			onEmit={(event) => {
+				if (event._tag === 'CancelledHighlight') {
 					onCancelHighlight?.()
-				}}
-				showDiscard={!!onCancelHighlight}
-				currentUserDisplayName={currentUserDisplayName}
-			/>
-		</div>
+					return
+				}
+				const accepted = onSubmit(event.contentText, event.contentJson, event.anchor)
+				if (accepted === false) return
+				clearNewCommentDraft(artifactId)
+				onCancelHighlight?.()
+			}}
+		/>
 	)
 }

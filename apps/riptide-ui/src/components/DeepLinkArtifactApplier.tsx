@@ -1,10 +1,10 @@
-import { useNavigate } from '@tanstack/react-router'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
-import { useMountEffect } from '@/hooks/useMountEffect'
+import { DeepLinkArtifactApplier as DeepLinkArtifactApplierUi } from './DeepLinkArtifactApplier.ui'
 
 // Mounted with `key={artifactId:commentId:fullscreen}` so changing the deep-link
-// target in the URL remounts this and runs onApply once. Returns null — it exists
-// purely to host the mount effect. After applying, it consumes the one-shot
+// target in the URL remounts this and runs onApply once. Renders nothing — it exists
+// purely to host the mount-time apply. After applying, it consumes the one-shot
 // fullscreen flag while leaving the settled artifact selection in the URL.
 export function DeepLinkArtifactApplier({
 	artifactId,
@@ -17,15 +17,11 @@ export function DeepLinkArtifactApplier({
 	fullscreen?: boolean
 	onApply: (artifactId: string, commentId: string | undefined, fullscreen?: boolean) => void
 }) {
-	const navigate = useNavigate()
-	useMountEffect(() => {
-		onApply(artifactId, commentId, fullscreen)
-		void navigate({
-			to: '.',
-			search: ((previous: Record<string, unknown>) => ({ ...previous, fullscreen: undefined })) as never,
-			replace: true,
-			resetScroll: false,
-		})
-	})
-	return null
+	return (
+		<Island
+			component={DeepLinkArtifactApplierUi}
+			props={{ artifactId, commentId, fullscreen }}
+			onEmit={(event) => onApply(event.artifactId, event.commentId, event.fullscreen)}
+		/>
+	)
 }

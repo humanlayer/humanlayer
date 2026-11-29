@@ -84,16 +84,22 @@ vi.mock('@pierre/diffs/react', () => ({
 		</div>
 	),
 }))
-vi.mock('@pierre/trees/react', () => ({
-	useFileTree: (options: unknown) => ({ model: options }),
-	FileTree: ({ model }: { model: { paths: string[]; onSelectionChange: (paths: string[]) => void } }) => (
-		<div>
-			{model.paths.map((path) => (
-				<button key={path} type="button" onClick={() => model.onSelectionChange([path])}>
-					{path}
+// The tree is a ported component in an Island, which jsdom does not draw synchronously; this stands in for it.
+vi.mock('@/minimalist/components/ChangedFileTree', () => ({
+	ChangedFileTree: ({
+		files: shown,
+		onSelect,
+	}: {
+		files: ReadonlyArray<{ id: string; path: string }>
+		onSelect: (fileId: string) => void
+	}) => (
+		<nav aria-label="Changed files">
+			{shown.map((file) => (
+				<button key={file.id} type="button" onClick={() => onSelect(file.id)}>
+					{file.path}
 				</button>
 			))}
-		</div>
+		</nav>
 	),
 }))
 vi.mock('@/minimalist/lib/color-scheme', () => ({ useMinimalistDark: () => false }))

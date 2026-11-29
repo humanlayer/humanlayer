@@ -56,7 +56,7 @@ export type RichTextEditorBinding =
 
 export type RichTextEditorProps = RichTextEditorBinding & RichTextEditorOptions
 
-interface RichTextEditorOptions {
+export interface RichTextEditorOptions {
   ariaLabel?: string
   placeholder?: string
   disabled?: boolean
@@ -91,7 +91,7 @@ interface RichTextEditorOptions {
   autoFocus?: 'start' | 'end'
 }
 
-const SlashCommandSchema: z.ZodType<SlashCommand> = z.object({
+export const SlashCommandSchema: z.ZodType<SlashCommand> = z.object({
   name: z.string(),
   source: z.enum(['local', 'global', 'bundled']),
   description: z.string().optional(),
@@ -103,7 +103,7 @@ const SLASH_MENU_MIN_WIDTH = 450
 const SLASH_MENU_MAX_WIDTH = 960
 const SLASH_MENU_VIEWPORT_MARGIN = 16
 
-function getSlashMenuHorizontalStyle(triggerLeft: number, viewportWidth: number): CSSProperties {
+export function getSlashMenuHorizontalStyle(triggerLeft: number, viewportWidth: number): CSSProperties {
   const viewportWidthWithinMargins = Math.max(0, viewportWidth - SLASH_MENU_VIEWPORT_MARGIN * 2)
   const anchor = Math.min(
     Math.max(triggerLeft, SLASH_MENU_VIEWPORT_MARGIN),

@@ -10,7 +10,7 @@ import { groupArtifactsByDocumentType } from '@/utils/artifact-document-type'
 import { getArtifactIconNode } from '@/utils/artifact-icon'
 import type { ArtifactCategory, SessionArtifact } from '@/utils/sidebar-transforms'
 
-const categoryConfig: Record<
+export const categoryConfig: Record<
 	ArtifactCategory,
 	{
 		label: string
@@ -60,7 +60,7 @@ const categoryConfig: Record<
 	},
 }
 
-function getArtifactDisplayPath(path: string): string {
+export function getArtifactDisplayPath(path: string): string {
 	const normalizedPath = path.replace(/^\.\//, '')
 	const taskPathMatch = normalizedPath.match(/(?:^|\/)\.humanlayer\/tasks\/[^/]+\/(.+)$/)
 	return taskPathMatch?.[1] ?? normalizedPath
