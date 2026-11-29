@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import type { ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef } from '@tanstack/table-core'
 import { Schema } from 'effect'
 import { ArrowUpDown, Plus, Trash2 } from 'lucide'
 

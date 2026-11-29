@@ -1,5 +1,5 @@
 import { Html } from '@effect/ui/html'
-import type { ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef } from '@tanstack/table-core'
 import { Schema } from 'effect'
 
 import { AccessRequestQueue } from '../../administration/AccessRequestQueue.ui'

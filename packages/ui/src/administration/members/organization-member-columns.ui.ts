@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import type { MenuItem } from '@effect/ui-kit/Menu'
-import type { ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef } from '@tanstack/table-core'
 import { ArrowUpDown, Ellipsis } from 'lucide'
 
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '../../components/avatar.ui'

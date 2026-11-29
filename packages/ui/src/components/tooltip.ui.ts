@@ -46,6 +46,8 @@ export const Tooltip = Html.component({
         align: p.props.align ?? 'center',
         sideOffset: (p.props.sideOffset ?? 0) + ARROW_SIZE,
         positionMethod: 'fixed',
+        // Radix never moves a tooltip to the other axis: a popup too tall for both sides stays on the requested one.
+        collisionAvoidance: { fallbackAxisSide: 'none' },
       },
       onEmit: {
         RequestedOpen: () => TooltipMessage.RequestedOpenTooltip(),

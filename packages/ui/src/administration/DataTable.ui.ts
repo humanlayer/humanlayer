@@ -9,7 +9,7 @@ import {
   getSortedRowModel,
   type OnChangeFn,
   type SortingState,
-} from '@tanstack/react-table'
+} from '@tanstack/table-core'
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/table.ui'
 
