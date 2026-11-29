@@ -22,7 +22,7 @@ import type { LauncherTicketIntegrationState } from './launcher-attachment-types
 import { LauncherAttachmentControl } from './LauncherAttachmentControl'
 import { LauncherTicketDialog } from './LauncherTicketDialog'
 
-const PROVIDER_SHORTCUTS = {
+export const PROVIDER_SHORTCUTS = {
 	linear: hotkeysCatalog.launcherV3.shortcuts.attachLinear,
 	github: hotkeysCatalog.launcherV3.shortcuts.attachGitHub,
 	jira: hotkeysCatalog.launcherV3.shortcuts.attachJira,
@@ -51,7 +51,7 @@ export interface LauncherAttachmentControlWiredProps {
 	disabled?: boolean
 }
 
-function settingsIntegrationState({
+export function settingsIntegrationState({
 	provider,
 	enabled,
 	needsReauth,

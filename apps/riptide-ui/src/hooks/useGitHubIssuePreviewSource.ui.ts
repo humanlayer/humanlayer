@@ -123,7 +123,9 @@ export const rememberRepositoryKey = (repositoryKey: string) =>
 export const repositoryKeyOf = (repository: GitHubRepositoryOption): string =>
 	`${repository.connectionId}:${repository.repositoryId}`
 
-export const usableGitHubConnections = (connections: GitHubConnectionsResult): ReadonlyArray<GitHubConnection> =>
+export const usableGitHubConnections = (
+	connections: Pick<GitHubConnectionsResult, 'data'>,
+): ReadonlyArray<GitHubConnection> =>
 	connections.data?.connections.filter(
 		(connection) =>
 			connection.status === 'active' && !connection.needsReauth && connection.capabilities.previewIssue,
@@ -276,9 +278,10 @@ function githubDisabledReason({
 // The rest of the hook's result: what the form shows, from the raw results and the input as the user typed it.
 export const githubIssuePreviewSummary = (input: {
 	readonly issueInput: string
-	readonly connections: GitHubConnectionsResult
-	readonly repositoryResults: ReadonlyArray<GitHubRepositoriesResult>
-	readonly preview: GitHubIssuePreviewResult
+	// What the hook read before a query had answered is these fields alone: a component may stand in for a result it has not got yet.
+	readonly connections: Pick<GitHubConnectionsResult, 'data' | 'isLoading'>
+	readonly repositoryResults: ReadonlyArray<Pick<GitHubRepositoriesResult, 'isLoading'>>
+	readonly preview: Pick<GitHubIssuePreviewResult, 'data' | 'isFetching' | 'error'>
 	readonly usableConnections: ReadonlyArray<GitHubConnection>
 	readonly selectableRepositories: ReadonlyArray<GitHubRepositoryOption>
 }) => {

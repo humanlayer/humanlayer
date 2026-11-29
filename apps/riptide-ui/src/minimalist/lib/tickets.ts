@@ -36,7 +36,7 @@ export function useIssueSourceConnected(provider: TicketProvider): boolean {
 	return github.data ? github.data.connections.length > 0 : true
 }
 
-type Preview = { ticket: Ticket | null; error: string | null; loading: boolean }
+export type Preview = { ticket: Ticket | null; error: string | null; loading: boolean }
 
 /** A Jira key from `ABC-123` or a `…/browse/ABC-123` link. */
 export function parseJiraKey(input: string): string | null {
@@ -112,7 +112,7 @@ export function useGitHubTicketPreview({
 	}
 }
 
-function githubTicket(
+export function githubTicket(
 	issue: { issueNumber: number; title: string; url: string; repository: { fullName: string } },
 	repository: NonNullable<Ticket['githubRepository']>,
 ): Ticket {

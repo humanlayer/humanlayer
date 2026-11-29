@@ -1,6 +1,6 @@
 import type { HotkeysScopeContextType } from '@humanlayer/react-hotkeys-hook'
 import { bridgeKey } from '@humanlayer/ui/effect-ui/bridge'
-import type { QueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/query-core'
 import type { RegisteredRouter } from '@tanstack/react-router'
 import type { useAuth } from '@workos-inc/authkit-react'
 

@@ -1,6 +1,24 @@
+import type { InitialQueryBuilder } from '@tanstack/db'
 import { and, eq, useLiveQuery } from '@tanstack/react-db'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { type SyncContextValue, useSync } from '@/components/providers/SyncProvider'
+
+export const taskLastUsedHostQuery = (
+	q: InitialQueryBuilder,
+	{ sessionsCollection }: SyncContextValue,
+	taskId: string | null,
+	userId: string | null | undefined,
+) => {
+	if (!taskId || !userId) return undefined
+	return q
+		.from({ sessions: sessionsCollection })
+		.where(({ sessions }) => and(eq(sessions.task_id, taskId), eq(sessions.created_by, userId)))
+		.orderBy(({ sessions }) => sessions.last_activity_at, 'desc')
+		.limit(1)
+		.select(({ sessions }) => ({
+			host_id: sessions.host_id,
+		}))
+}
 
 /**
  * Finds the current user's most recently active session host for one task.
@@ -8,19 +26,10 @@ import { useSync } from '@/components/providers/SyncProvider'
  * not change each other's launch defaults.
  */
 export function useTaskLastUsedHost(taskId: string | null, userId: string | null | undefined) {
-	const { sessionsCollection } = useSync()
+	const sync = useSync()
+	const { sessionsCollection } = sync
 	const sessions = useLiveQuery(
-		(q) => {
-			if (!taskId || !userId) return undefined
-			return q
-				.from({ sessions: sessionsCollection })
-				.where(({ sessions }) => and(eq(sessions.task_id, taskId), eq(sessions.created_by, userId)))
-				.orderBy(({ sessions }) => sessions.last_activity_at, 'desc')
-				.limit(1)
-				.select(({ sessions }) => ({
-					host_id: sessions.host_id,
-				}))
-		},
+		(q) => taskLastUsedHostQuery(q, sync, taskId, userId),
 		[sessionsCollection, taskId, userId],
 	)
 

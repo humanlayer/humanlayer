@@ -15,7 +15,11 @@ import { ProjectRepositoryPicker } from './ProjectRepositoryPicker'
 
 type Project = RiptideApiOutputs['projects']['v2']['list']['projects'][number]
 
-function repositoryPathLabel(identity: string, paths: Record<string, string>, initialPaths: Record<string, string>) {
+export function repositoryPathLabel(
+	identity: string,
+	paths: Record<string, string>,
+	initialPaths: Record<string, string>,
+) {
 	if (paths[identity]) return `Selected: ${paths[identity]}`
 	if (initialPaths[identity]) return `Remembered: ${initialPaths[identity]}`
 	return 'No folder selected'

@@ -11,7 +11,7 @@ import { latestProviderLogins } from '@/services/coding-agent-auth'
 
 export type { ProviderLoginRow } from '@/services/coding-agent-auth'
 
-function hostReadiness(
+export function hostReadiness(
 	host: (DaemonCapabilityFields & { status: 'online' | 'offline' }) | undefined,
 ): ProviderSignInHost {
 	if (!host || host.status !== 'online') return { state: 'offline' }

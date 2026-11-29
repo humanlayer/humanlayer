@@ -1,5 +1,10 @@
 import { createTaskActions } from '@/actions/tasks'
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
+import {
+	type SyncContextValue,
+	type SyncInternalContextValue,
+	useSync,
+	useSyncInternal,
+} from '@/components/providers/SyncProvider'
 import { useRiptideApi } from '@/orpc/client'
 
 /**
@@ -7,10 +12,19 @@ import { useRiptideApi } from '@/orpc/client'
  * Provides actions like updateTaskName, archiveTask, etc.
  */
 export function useTaskActions() {
-	const { tasksCollection, sessionsCollection, taskOrganizationAclsCollection } = useSync()
-	const { confirmTx } = useSyncInternal()
+	const sync = useSync()
+	const syncInternal = useSyncInternal()
 	const { client } = useRiptideApi()
 
+	return buildTaskActions(sync, syncInternal, client)
+}
+
+/** The hook's body over plain values, for code that reads them from the bridges instead of React contexts. */
+export function buildTaskActions(
+	{ tasksCollection, sessionsCollection, taskOrganizationAclsCollection }: SyncContextValue,
+	{ confirmTx }: SyncInternalContextValue,
+	client: ReturnType<typeof useRiptideApi>['client'],
+) {
 	return createTaskActions(
 		tasksCollection,
 		sessionsCollection,

@@ -32,7 +32,7 @@ export interface TaskWithActivity {
 /** The three fields `assignColumn` reads. Structurally a `KanbanSessionInput`. */
 type WorkflowSessionInput = Pick<KanbanSessionInput, 'archived' | 'labels' | 'last_activity_at'>
 
-interface UseTasksByRecencyOptions {
+export interface UseTasksByRecencyOptions {
 	/** Maximum number of tasks to return. If undefined, returns all tasks. */
 	limit?: number
 	/** Filter by archived status. Defaults to false (non-archived). */

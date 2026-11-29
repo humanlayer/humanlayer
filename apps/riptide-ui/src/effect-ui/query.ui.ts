@@ -8,7 +8,7 @@ import {
 	QueryObserver,
 	type QueryObserverOptions,
 	type QueryObserverResult,
-} from '@tanstack/react-query'
+} from '@tanstack/query-core'
 import { Effect, Stream } from 'effect'
 
 import { ApiBridge, QueryClientBridge } from './bridge-keys'

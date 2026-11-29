@@ -18,13 +18,13 @@ import { useRiptideApi } from '@/orpc/client'
 // Keep in sync with `SYSTEM_SLASH_COMMANDS`, which marks the same built-ins.
 const START_OF_MESSAGE_ONLY_COMMANDS = new Set(['compact', 'clear'])
 
-const DISCOVERY_REQUEST_DEBOUNCE_MS = 500
+export const DISCOVERY_REQUEST_DEBOUNCE_MS = 500
 
 function sourceForScope(scope: AgentCommandScope | undefined): SlashCommand['source'] {
 	return scope === 'user' ? 'global' : 'local'
 }
 
-function toSlashCommand(command: AgentCommand): SlashCommand {
+export function toSlashCommand(command: AgentCommand): SlashCommand {
 	const name = command.name.replace(/^\//, '')
 	const slashCommand: SlashCommand = { name: `/${name}`, source: sourceForScope(command.scope) }
 	if (command.description) slashCommand.description = command.description
@@ -32,7 +32,7 @@ function toSlashCommand(command: AgentCommand): SlashCommand {
 	return slashCommand
 }
 
-function skillToSlashCommand(skill: AgentSkill): SlashCommand {
+export function skillToSlashCommand(skill: AgentSkill): SlashCommand {
 	const slashCommand: SlashCommand = {
 		name: `/${skill.name.replace(/^\//, '')}`,
 		source: sourceForScope(skill.scope),
@@ -41,7 +41,7 @@ function skillToSlashCommand(skill: AgentSkill): SlashCommand {
 	return slashCommand
 }
 
-function firstByName(...groups: SlashCommand[][]): SlashCommand[] {
+export function firstByName(...groups: SlashCommand[][]): SlashCommand[] {
 	const byName = new Map<string, SlashCommand>()
 	for (const group of groups) {
 		for (const command of group) {

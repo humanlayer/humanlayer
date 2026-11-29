@@ -454,3 +454,60 @@ export const DiffCommentThread = DiffCommentThreadDef.make({
       .children(...comments, actions, replyEditor)
   },
 })
+
+// What a parent that draws threads passes where React spread `DiffCommentThreadInteractionProps`: `onX` callbacks that answered with a boolean stay callbacks, the others become message makers.
+export interface DiffCommentThreadInteractions<Msg> {
+  readonly taskId?: string | undefined
+  readonly currentUserId?: string | undefined
+  readonly deliveryMode?: DeliveryMode | undefined
+  readonly deliveryCapability?: ArtifactDeliveryCapability | undefined
+  readonly onReply?: ReplyHandler | undefined
+  readonly onEdit?: EditHandler | undefined
+  readonly replyRequest?: { readonly rootId: string; readonly requestId: number } | undefined
+  readonly showReplyShortcut?: boolean | undefined
+  readonly onDelete?: ((input: { commentId: string }) => Msg) | undefined
+  readonly onCopyLink?: ((input: { rootCommentId: string }) => Msg) | undefined
+  readonly onResolve?: ((input: { commentId: string; isResolved: boolean }) => Msg) | undefined
+  readonly onDeliver?: ((input: { rootCommentId: string; mode: DeliveryMode }) => Msg) | undefined
+  readonly onDeliveryModeChange?: ((mode: DeliveryMode) => Msg) | undefined
+}
+
+// `DiffCommentThreadWith(h, { key: thread.root.id, thread, class?, interactions })`: the thread of React's `<DiffCommentThread thread {...interactions} />`.
+export const DiffCommentThreadWith = <Msg>(
+  h: Html.H<Msg>,
+  input: {
+    readonly key: string
+    readonly thread: ProjectedDiffThread
+    readonly class?: string | undefined
+    readonly interactions: DiffCommentThreadInteractions<Msg>
+  },
+) => {
+  const { interactions } = input
+  return DiffCommentThread(h, {
+    key: input.key,
+    props: {
+      thread: input.thread,
+      class: input.class,
+      taskId: interactions.taskId,
+      currentUserId: interactions.currentUserId,
+      deliveryMode: interactions.deliveryMode,
+      deliveryCapability: interactions.deliveryCapability,
+      canChangeDeliveryMode: interactions.onDeliveryModeChange !== undefined,
+      onReply: interactions.onReply,
+      onEdit: interactions.onEdit,
+      canDelete: interactions.onDelete !== undefined,
+      canCopyLink: interactions.onCopyLink !== undefined,
+      canResolve: interactions.onResolve !== undefined,
+      canDeliver: interactions.onDeliver !== undefined,
+      replyRequest: interactions.replyRequest,
+      showReplyShortcut: interactions.showReplyShortcut,
+    },
+    onEmit: {
+      RequestedCopyLink: ({ rootCommentId }) => interactions.onCopyLink?.({ rootCommentId }),
+      RequestedDelete: ({ commentId }) => interactions.onDelete?.({ commentId }),
+      RequestedResolve: ({ commentId, isResolved }) => interactions.onResolve?.({ commentId, isResolved }),
+      RequestedDeliver: ({ rootCommentId, mode }) => interactions.onDeliver?.({ rootCommentId, mode }),
+      RequestedDeliveryModeChange: ({ mode }) => interactions.onDeliveryModeChange?.(mode),
+    },
+  })
+}

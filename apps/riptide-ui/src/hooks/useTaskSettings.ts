@@ -8,7 +8,7 @@ import type { QueryTasksCollection } from '@/collections/query/tasks'
 import { useSyncInternal } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
-interface TaskLike {
+export interface TaskLike {
 	id: string
 	organization_id: string
 	resource_owner_user_id?: string | null

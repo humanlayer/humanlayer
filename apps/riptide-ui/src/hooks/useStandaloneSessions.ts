@@ -85,7 +85,7 @@ export function useStandaloneSessions(options: UseStandaloneSessionsOptions): Us
 	return { sessions, isReady }
 }
 
-function toSidebarSessionStatus(status: string | null | undefined): SidebarSession['status'] {
+export function toSidebarSessionStatus(status: string | null | undefined): SidebarSession['status'] {
 	switch (status) {
 		case 'ready_for_launch':
 		case 'launching':
@@ -105,7 +105,7 @@ function toSidebarSessionStatus(status: string | null | undefined): SidebarSessi
 	}
 }
 
-function formatRelativeDate(value: bigint | null | undefined): string | undefined {
+export function formatRelativeDate(value: bigint | null | undefined): string | undefined {
 	if (!value) return undefined
 	const timestamp = Number(value)
 	if (!Number.isFinite(timestamp)) return undefined

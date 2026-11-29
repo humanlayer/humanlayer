@@ -37,7 +37,7 @@ import { toTableSession } from '@/utils/session-transforms'
 // Every palette row gets the focus treatment used by the session table: a soft tint and a 2px
 // accent bar on the left, instead of cmdk's default full-contrast flip. These are scoped to the
 // dialog so the comboboxes that share CommandItem keep the default styling.
-const PALETTE_ITEM_STYLES = [
+export const PALETTE_ITEM_STYLES = [
 	'[&_[data-slot=command-item]]:rounded-none',
 	'[&_[data-slot=command-item]]:border-l-2',
 	'[&_[data-slot=command-item]]:border-l-transparent',
@@ -55,19 +55,19 @@ const SettingsIcon = NAVIGATION_PAGE_METADATA.settings.Icon
 const ArchivedTasksIcon = NAVIGATION_PAGE_METADATA.archivedTasks.Icon
 const ArchivedSessionsIcon = NAVIGATION_PAGE_METADATA.archivedSessions.Icon
 
-function buildTaskCommandValue(task: { id: string }) {
+export function buildTaskCommandValue(task: { id: string }) {
 	return task.id
 }
 
-function buildTaskCommandKeywords(task: { name: string | null | undefined }) {
+export function buildTaskCommandKeywords(task: { name: string | null | undefined }) {
 	return [task.name ?? '']
 }
 
-function buildSessionCommandValue(session: { id: string }) {
+export function buildSessionCommandValue(session: { id: string }) {
 	return session.id
 }
 
-function buildSessionCommandKeywords(session: {
+export function buildSessionCommandKeywords(session: {
 	title?: string
 	summary?: string
 	taskName?: string

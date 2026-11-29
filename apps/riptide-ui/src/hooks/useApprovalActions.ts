@@ -8,7 +8,7 @@ import { useRiptideApi } from '@/orpc/client'
 // Approval resolution can be initiated by several independently mounted surfaces
 // (row controls, hotkeys, desktop composer, and mobile). Keep the guard at module
 // scope so those hook instances cannot resolve the same approval concurrently.
-const resolvingApprovalIds = new Set<string>()
+export const resolvingApprovalIds = new Set<string>()
 
 /** Shared approval mutation core. Surface-specific state and UX stay with callers. */
 export function useApprovalActions() {

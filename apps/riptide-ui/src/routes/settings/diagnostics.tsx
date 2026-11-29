@@ -1,11 +1,12 @@
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
 
-import { DiagnosticsSettingsSection } from '@/components/settings/DiagnosticsSettingsSection'
+import { DiagnosticsSettingsRoute as DiagnosticsSettingsRouteUi } from './diagnostics.ui'
 
 export const Route = createFileRoute('/settings/diagnostics')({
 	component: DiagnosticsSettingsRoute,
 })
 
 function DiagnosticsSettingsRoute() {
-	return <DiagnosticsSettingsSection />
+	return <Island component={DiagnosticsSettingsRouteUi} props={{}} />
 }

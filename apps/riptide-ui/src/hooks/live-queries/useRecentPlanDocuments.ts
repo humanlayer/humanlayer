@@ -1,8 +1,9 @@
+import type { InitialQueryBuilder } from '@tanstack/db'
 import { and, eq, useLiveQuery } from '@tanstack/react-db'
 import { Data } from 'effect'
 import * as Schema from 'effect/Schema'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { type SyncContextValue, useSync } from '@/components/providers/SyncProvider'
 import { getArtifactDocumentType } from '@/utils/artifact-document-type'
 
 const PlanDocumentType = Schema.Literals(['design-discussion', 'design-prd', 'design-tdd', 'structure-outline'])
@@ -81,34 +82,42 @@ export function selectRecentPlanDocuments(
 		.map(({ lastUpdatedAt: _, frontmatter: __, ...document }) => document)
 }
 
+export const recentPlanDocumentsQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsMetadataCollection, tasksCollection }: SyncContextValue,
+	input: RecentPlanDocumentsInput,
+) => {
+	const enabled = input.expanded && input.userId !== null && input.organizationId !== null
+	if (!enabled || !input.userId || !input.organizationId) return undefined
+	return q
+		.from({ artifact: artifactsMetadataCollection })
+		.leftJoin({ task: tasksCollection }, ({ artifact, task }) => eq(artifact.task_id, task.id))
+		.where(({ artifact }) =>
+			and(
+				eq(artifact.organization_id, input.organizationId),
+				eq(artifact.created_by, input.userId),
+				eq(artifact.is_deleted, false),
+			),
+		)
+		.select(({ artifact, task }) => ({
+			id: artifact.id,
+			taskId: artifact.task_id,
+			fileName: artifact.file_name,
+			frontmatter: artifact.frontmatter,
+			lastUpdatedAt: artifact.last_updated_at,
+			taskName: task?.name,
+			resourceOwnerUserId: artifact.resource_owner_user_id,
+			shareEnabled: artifact.share_enabled,
+			shareKey: artifact.share_key,
+		}))
+}
+
 export function useRecentPlanDocuments(input: RecentPlanDocumentsInput): RecentPlanDocumentsState {
-	const { artifactsMetadataCollection, tasksCollection } = useSync()
+	const sync = useSync()
+	const { artifactsMetadataCollection, tasksCollection } = sync
 	const enabled = input.expanded && input.userId !== null && input.organizationId !== null
 	const query = useLiveQuery(
-		(q) => {
-			if (!enabled || !input.userId || !input.organizationId) return undefined
-			return q
-				.from({ artifact: artifactsMetadataCollection })
-				.leftJoin({ task: tasksCollection }, ({ artifact, task }) => eq(artifact.task_id, task.id))
-				.where(({ artifact }) =>
-					and(
-						eq(artifact.organization_id, input.organizationId),
-						eq(artifact.created_by, input.userId),
-						eq(artifact.is_deleted, false),
-					),
-				)
-				.select(({ artifact, task }) => ({
-					id: artifact.id,
-					taskId: artifact.task_id,
-					fileName: artifact.file_name,
-					frontmatter: artifact.frontmatter,
-					lastUpdatedAt: artifact.last_updated_at,
-					taskName: task?.name,
-					resourceOwnerUserId: artifact.resource_owner_user_id,
-					shareEnabled: artifact.share_enabled,
-					shareKey: artifact.share_key,
-				}))
-		},
+		(q) => recentPlanDocumentsQuery(q, sync, input),
 		[artifactsMetadataCollection, tasksCollection, enabled, input.userId, input.organizationId],
 	)
 

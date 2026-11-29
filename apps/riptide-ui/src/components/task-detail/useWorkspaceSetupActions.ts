@@ -7,7 +7,7 @@ import { createWorkspaceSetupActions } from '@/actions/workspace-setup'
 import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
 import { useRiptideApi } from '@/orpc/client'
 
-function buildDiagnosticPrompt(taskName: string, row: TaskWorkspaceSetupForHost): string {
+export function buildDiagnosticPrompt(taskName: string, row: TaskWorkspaceSetupForHost): string {
 	const error = row.error
 	if (!error) return `Inspect workspace setup for task "${taskName}" and report any problems.`
 	return [

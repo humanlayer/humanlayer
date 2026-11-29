@@ -3,7 +3,7 @@ import { and, eq, inArray, not, useLiveQuery } from '@tanstack/react-db'
 
 import { useSync } from '@/components/providers/SyncProvider'
 
-const UPGRADE_AFFECTED_SESSION_STATUSES: SessionStatus[] = [
+export const UPGRADE_AFFECTED_SESSION_STATUSES: SessionStatus[] = [
 	'running',
 	'needs_approval',
 	'launching',

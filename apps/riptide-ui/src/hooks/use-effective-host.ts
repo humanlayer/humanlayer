@@ -84,7 +84,7 @@ export function pickPreferredHostId({
 	return onlineHosts[0]?.host_id ?? ''
 }
 
-function pickOnlineHostId(
+export function pickOnlineHostId(
 	onlineHosts: readonly EffectiveHost[],
 	userSelectedHostId: string | null,
 	lastUsedHostId: string | null,

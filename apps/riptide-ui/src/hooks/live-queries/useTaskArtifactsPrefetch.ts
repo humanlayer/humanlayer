@@ -1,6 +1,16 @@
+import type { InitialQueryBuilder } from '@tanstack/db'
 import { eq, useLiveQuery } from '@tanstack/react-db'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { type SyncContextValue, useSync } from '@/components/providers/SyncProvider'
+
+export const taskArtifactsPrefetchQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsCollection }: SyncContextValue,
+	taskId: string | null | undefined,
+) =>
+	taskId
+		? q.from({ artifacts: artifactsCollection }).where(({ artifacts }) => eq(artifacts.task_id, taskId))
+		: undefined
 
 /**
  * Prefetches full artifact content (including body) for a task into TanStack DB's local store.
@@ -10,13 +20,8 @@ import { useSync } from '@/components/providers/SyncProvider'
  * Non-blocking — callers don't depend on this data for rendering.
  */
 export function useTaskArtifactsPrefetch(taskId: string | null | undefined) {
-	const { artifactsCollection } = useSync()
+	const sync = useSync()
+	const { artifactsCollection } = sync
 
-	useLiveQuery(
-		(q) =>
-			taskId
-				? q.from({ artifacts: artifactsCollection }).where(({ artifacts }) => eq(artifacts.task_id, taskId))
-				: undefined,
-		[artifactsCollection, taskId],
-	)
+	useLiveQuery((q) => taskArtifactsPrefetchQuery(q, sync, taskId), [artifactsCollection, taskId])
 }

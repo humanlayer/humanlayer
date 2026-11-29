@@ -76,7 +76,7 @@ function TaskDiffScopeForTask({ taskId, children, loading, missing }: TaskDiffSc
  * Once the versions stream has replayed, a reviewed version it lacks will never arrive (the
  * stream was rebuilt). Forget it so the file compares from task start again.
  */
-function dropMissingReviewMarks(taskId: string, database: TaskDiffVersionsStreamDB): void {
+export function dropMissingReviewMarks(taskId: string, database: TaskDiffVersionsStreamDB): void {
 	const marks = useTaskDiffReviewMarksStore.getState()
 	const missing = getMissingReviewVersionIds(
 		[marks.reviewedByTask[taskId] ?? {}, marks.unmarkedByTask[taskId] ?? {}],

@@ -29,7 +29,7 @@ export interface LauncherIdentityWiredProps {
 }
 
 /** Recognize generated initial values without drawing randomness during render. */
-function initialGeneratedSlug(title: string, slug: string): string | null {
+export function initialGeneratedSlug(title: string, slug: string): string | null {
 	const suffix = slug.slice(-6)
 	return /^[a-z0-9]{6}$/.test(suffix) && slug === generateLauncherTaskSlug(title, () => suffix) ? slug : null
 }
