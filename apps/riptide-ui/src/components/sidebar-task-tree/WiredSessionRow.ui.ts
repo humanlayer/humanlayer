@@ -11,7 +11,7 @@ import { toast } from 'sonner'
 import { focusMainAndReleaseSpatialDomFocus } from '@/components/keyboard-focus-transfer'
 import { RenameSessionDialog } from '@/components/RenameSessionDialog.ui'
 import { AuthBridge, RouterBridge } from '@/effect-ui/bridge-keys'
-import { navigate, pathParamStream } from '@/effect-ui/router.ui'
+import { navigate, routerStateStream } from '@/effect-ui/router.ui'
 import type { CommandPaletteAction } from '@/hooks/stores/commandPaletteStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 import { useSidebarStore } from '@/hooks/stores/sidebarStore'
@@ -145,14 +145,24 @@ const WiredSessionRowDef = Html.component({
 	restore: false,
 })
 
-// `useMatch({ from: '/_app/sessions/$sessionId', shouldThrow: false })`: the only route with a `sessionId` param.
+const SESSION_ROUTE_ID = '/_app/sessions/$sessionId'
+
+// `useMatch({ from: '/_app/sessions/$sessionId', shouldThrow: false })`: the match of exactly that route id.
+const sessionIdOfMatches = (
+	matches: ReadonlyArray<{ readonly routeId: string; readonly params: unknown }>,
+): string | null => {
+	// SAFETY: route params are strings.
+	const params = matches.find((match) => match.routeId === SESSION_ROUTE_ID)?.params as
+		| Readonly<Record<string, string>>
+		| undefined
+	return params?.sessionId ?? null
+}
+
 const routeSessionIdNow = (): string | null => {
 	if (!hasBridge(RouterBridge)) {
 		return null
 	}
-	// SAFETY: route params are strings.
-	const params = readBridge(RouterBridge).state.matches.at(-1)?.params as Readonly<Record<string, string>> | undefined
-	return params?.sessionId ?? null
+	return sessionIdOfMatches(readBridge(RouterBridge).state.matches)
 }
 
 const archiveCommandOf = ($: {
@@ -219,10 +229,8 @@ export const WiredSessionRow = WiredSessionRowDef.make({
 		),
 		Subscription.make(
 			'route-session-id',
-			pathParamStream('sessionId').pipe(
-				Stream.map((sessionId) =>
-					WiredSessionRowMessage.ChangedRouteSessionId({ sessionId: sessionId ?? null }),
-				),
+			routerStateStream((state) => sessionIdOfMatches(state.matches)).pipe(
+				Stream.map((sessionId) => WiredSessionRowMessage.ChangedRouteSessionId({ sessionId })),
 			),
 		),
 		Subscription.make('focused', [props.session.id, props.taskId ?? null], ([sessionId, taskId]) =>

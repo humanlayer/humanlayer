@@ -13,6 +13,10 @@ const ARROW_SIZE = 10
 const TooltipMessage = UiSchema.TaggedEnum({
   RequestedOpenTooltip: {},
   RequestedCloseTooltip: {},
+  FocusedWithinTrigger: {},
+  LeftFocusWithinTrigger: { within: Schema.Boolean },
+  PressedWithinTrigger: {},
+  ClickedWithinTrigger: {},
 })
 
 export const TooltipProps = Schema.Struct({
@@ -30,13 +34,18 @@ export const TooltipProps = Schema.Struct({
 export const Tooltip = Html.component({
   name: 'UiTooltip',
   props: TooltipProps,
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: Schema.Struct({ open: Schema.Boolean, pressed: Schema.Boolean }),
   message: TooltipMessage,
 }).make({
-  init: () => ({ open: false }),
+  init: () => ({ open: false, pressed: false }),
   update: {
     RequestedOpenTooltip: ($) => $.evolve({ open: true }),
     RequestedCloseTooltip: ($) => $.evolve({ open: false }),
+    // Radix listened to React's bubbling `onFocus`: focus arriving anywhere inside the trigger opens it, unless a press caused it.
+    FocusedWithinTrigger: ($) => ($.model.pressed || $.props.disabled === true ? $.model : $.evolve({ open: true })),
+    LeftFocusWithinTrigger: ($, { within }) => (within ? $.model : $.evolve({ open: false, pressed: false })),
+    PressedWithinTrigger: ($) => $.evolve({ pressed: true }),
+    ClickedWithinTrigger: ($) => $.evolve({ pressed: false }),
   },
   parts: (p, model) =>
     p.child(KitTooltip, {
@@ -47,7 +56,7 @@ export const Tooltip = Html.component({
         side: p.props.side ?? 'top',
         align: p.props.align ?? 'center',
         sideOffset: (p.props.sideOffset ?? 0) + ARROW_SIZE,
-        collisionPadding: p.props.collisionPadding,
+        collisionPadding: p.props.collisionPadding ?? 0,
         positionMethod: 'fixed',
         // Radix never moves a tooltip to the other axis: a popup too tall for both sides stays on the requested one.
         collisionAvoidance: { fallbackAxisSide: 'none' },
@@ -56,7 +65,16 @@ export const Tooltip = Html.component({
         RequestedOpen: () => TooltipMessage.RequestedOpenTooltip(),
         RequestedClose: () => TooltipMessage.RequestedCloseTooltip(),
       },
-      parts: (tooltip) => tooltip,
+      parts: (tooltip) => ({
+        ...tooltip,
+        focusWithin: p.part(['span', 'div', 'label', 'time', 'svg'], (b) =>
+          b
+            .on('focusin', () => TooltipMessage.FocusedWithinTrigger())
+            .on('focusout', ({ within }: Html.FocusOutPayload) => TooltipMessage.LeftFocusWithinTrigger({ within }))
+            .on('pointerdown', () => TooltipMessage.PressedWithinTrigger())
+            .on('click', () => TooltipMessage.ClickedWithinTrigger()),
+        ),
+      }),
     }),
 })
 
@@ -66,6 +84,7 @@ interface TooltipParts {
   readonly positioner: View.Part<'div', []>
   readonly popup: View.Part<'div', []>
   readonly arrow: View.Part<'div', []>
+  readonly focusWithin: View.Part<'span' | 'div' | 'label' | 'time' | 'svg', []>
 }
 
 // The trigger: `TooltipTrigger(tooltip, h.button)` (Radix `<TooltipTrigger asChild>` around a button).
@@ -86,28 +105,28 @@ const retag = <Tag extends string>(builder: object, tag: Tag): View.PartTarget<T
 // `TooltipSpanTrigger(tooltip, h.span.attrs({ role: 'status', tabindex: '0' })).children(..., TooltipContent(...))`.
 // SAFETY: the part only reads and writes attributes and handlers, which any element builder has; the tag is restored on the result.
 export const TooltipSpanTrigger = <B extends View.PartTarget<'span'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
-  retag(tooltip.trigger(retag(element, 'button')), 'span').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+  tooltip.focusWithin(retag(tooltip.trigger(retag(element, 'button')), 'span')).attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
 // `TooltipTimeTrigger(tooltip, h.time.attr('datetime', iso))`: the same retagging for a `<time>` trigger.
 // SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
 export const TooltipTimeTrigger = <B extends View.PartTarget<'time'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
-  retag(tooltip.trigger(retag(element, 'button')), 'time').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+  tooltip.focusWithin(retag(tooltip.trigger(retag(element, 'button')), 'time')).attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
 // `TooltipDivTrigger(tooltip, h.div).children(..., TooltipContent(...))`: the same retagging for a `<div>` trigger (Radix `asChild` around a div).
 // SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
 export const TooltipDivTrigger = <B extends View.PartTarget<'div'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
-  retag(tooltip.trigger(retag(element, 'button')), 'div').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+  tooltip.focusWithin(retag(tooltip.trigger(retag(element, 'button')), 'div')).attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
 // `TooltipLabelTrigger(tooltip, h.label.class('flex')).children(..., TooltipContent(...))`: the same retagging for a `<label>` trigger (Radix `asChild` around a label).
 // SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
 export const TooltipLabelTrigger = <B extends View.PartTarget<'label'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
-  retag(tooltip.trigger(retag(element, 'button')), 'label').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+  tooltip.focusWithin(retag(tooltip.trigger(retag(element, 'button')), 'label')).attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
 // `TooltipSvgTrigger(tooltip, Icon(h, 'Zap', Zap))`: the same retagging for an `<svg>` trigger (Radix `asChild` around a lucide icon).
 // An svg cannot hold the popup: draw `TooltipContent(...)` as its sibling, in the one element that holds both.
 // SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result.
 export const TooltipSvgTrigger = <B extends View.PartTarget<'svg'>>(tooltip: TooltipParts, element: B): ReturnType<B['attr']> =>
-  retag(tooltip.trigger(retag(element, 'button')), 'svg').attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
+  tooltip.focusWithin(retag(tooltip.trigger(retag(element, 'button')), 'svg')).attr('data-slot', 'tooltip-trigger').attr('data-state', tooltip.open ? 'delayed-open' : 'closed')
 
 // The popup with shadcn's classes and arrow. Draw it as the LAST CHILD of the trigger (it is a top-layer popover, out of flow), so the tooltip adds no wrapper element:
 // `TooltipTrigger(tooltip, h.button).children('B', TooltipContent(h, tooltip, { children: ['Bold'] }))`.

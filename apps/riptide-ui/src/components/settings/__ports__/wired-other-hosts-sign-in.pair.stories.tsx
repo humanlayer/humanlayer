@@ -90,6 +90,14 @@ function useStaged(variant: Variant) {
 
 function ReactFrame({ variant, children }: { variant: Variant; children: ReactNode }) {
 	const { sync, internal } = useStaged(variant)
+	const auth = useAuth()
+	// The Islands inside the React list read the bridges, so the React side stages them as the port side does.
+	// SAFETY: a story: the list reads only the signed-in user's id.
+	stageBridge(AuthBridge, { ...auth, user: { id: USER_ID } as never })
+	// SAFETY: as above.
+	stageBridge(SyncBridge, sync as never)
+	// SAFETY: as above.
+	stageBridge(SyncInternalBridge, internal as never)
 	return (
 		// SAFETY: a story: the list reads only the collections staged above.
 		<SyncContext.Provider value={sync as never}>

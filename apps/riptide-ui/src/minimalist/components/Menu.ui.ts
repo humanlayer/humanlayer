@@ -40,6 +40,8 @@ export const HoldMenu = Mount.makeStream(
 				yield* Effect.acquireRelease(
 					Effect.sync(() => {
 						const trigger = document.getElementById(args.anchorId)
+						// Hidden while it opens, as React's first render was: a hidden dialog takes no focus from showModal.
+						dialog.style.visibility = 'hidden'
 						const close = openModal(dialog, trigger)
 						// The trigger says its menu is open; the row that holds it keeps its buttons showing by that.
 						trigger?.setAttribute('aria-expanded', 'true')
@@ -60,7 +62,6 @@ export const HoldMenu = Mount.makeStream(
 							dialog.style.top = above ? 'auto' : `${rect.bottom + 6}px`
 							dialog.style.bottom = above ? `${window.innerHeight - rect.top + 6}px` : 'auto'
 						}
-						dialog.style.visibility = 'hidden'
 						place()
 						const frame = requestAnimationFrame(() =>
 							dialog.querySelector<HTMLElement>('button:not(:disabled), input')?.focus(),

@@ -3,6 +3,24 @@ import { Html, type Markdown, MarkdownParser } from '@effect/ui/html'
 import { createCodePlugin } from '@streamdown/code'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { Check, Copy } from 'lucide'
+// react-syntax-highlighter's own Prism (`refractor`) is a dependency of that package only: it is imported by its bun store path, so the
+// token tree is the one the React block drew. SAFETY of the path: the store folder `.bun/node_modules` links every installed package.
+import { refractor } from 'refractor/core'
+import bash from 'refractor/bash'
+import clojure from 'refractor/clojure'
+import diff from 'refractor/diff'
+import go from 'refractor/go'
+import javascript from 'refractor/javascript'
+import json from 'refractor/json'
+import jsx from 'refractor/jsx'
+import kotlin from 'refractor/kotlin'
+import lua from 'refractor/lua'
+import python from 'refractor/python'
+import rust from 'refractor/rust'
+import swift from 'refractor/swift'
+import tsx from 'refractor/tsx'
+import typescript from 'refractor/typescript'
+import zig from 'refractor/zig'
 
 import { bridgeStream, hasBridge, readBridge } from '../effect-ui/bridge'
 import { Icon } from '../effect-ui/icon'
@@ -735,7 +753,100 @@ const renderCodeBlock = (ctx: Context, block: Markdown.CodeBlock, located: Locat
     .children(CodeCopyButton(h, { key: `copy-${index}`, props: { code: block.value } }), body)
 }
 
-// react-syntax-highlighter's block, without its token colours (its Prism is not importable from here): the copy button, the
+
+// The languages markdown-renderer.tsx registers on react-syntax-highlighter's PrismLight.
+for (const language of [bash, clojure, diff, go, javascript, json, jsx, kotlin, lua, python, rust, swift, tsx, typescript, zig]) {
+  refractor.register(language)
+}
+
+interface PrismText {
+  type: 'text'
+  value: string
+}
+interface PrismSpan {
+  type: 'element'
+  tagName: 'span'
+  properties: { className: string[] }
+  children: PrismNode[]
+}
+type PrismNode = PrismText | PrismSpan
+interface PrismSource {
+  type?: string
+  children?: PrismSource[]
+  value?: string
+  properties?: { className?: string[] }
+}
+
+const prismSpan = (children: PrismNode[], className: string[] = []): PrismSpan => ({
+  type: 'element',
+  tagName: 'span',
+  properties: { className },
+  children,
+})
+
+// react-syntax-highlighter's `flattenCodeTree`: every text leaf in its own span carrying all the classes above it.
+const flattenPrism = (tree: PrismSource[], className: string[] = [], out: PrismSpan[] = []): PrismSpan[] => {
+  for (const node of tree) {
+    if (node.type === 'text') {
+      out.push(prismSpan([{ type: 'text', value: node.value ?? '' }], [...new Set(className)]))
+    } else if (node.children) {
+      out.push(...flattenPrism(node.children, className.concat(node.properties?.className ?? [])))
+    }
+  }
+  return out
+}
+
+// react-syntax-highlighter's `processLines` without line numbers: the rows of the code, one wrapped span per line when `wrapLines`.
+const prismRows = (code: string, language: string, wrapLines: boolean): PrismNode[] => {
+  let source: PrismSource[] = [{ type: 'text', value: code }]
+  try {
+    if (language !== '' && language !== 'text') {
+      source = [refractor.highlight(code, language) as PrismSource]
+    }
+  } catch {
+    source = [{ type: 'text', value: code }]
+  }
+  const tree = flattenPrism(source)
+  const rows: PrismNode[][] = []
+  const line = (children: PrismNode[], className: string[] = []): PrismNode[] =>
+    wrapLines || className.length > 0 ? [prismSpan(children, className)] : children
+  let lastBreak = -1
+  let index = 0
+  while (index < tree.length) {
+    const node = tree[index]!
+    const value = (node.children[0] as PrismText).value
+    if (value.includes('\n')) {
+      const parts = value.split('\n')
+      parts.forEach((text, i) => {
+        if (i === 0) {
+          rows.push(
+            line(tree.slice(lastBreak + 1, index).concat(prismSpan([{ type: 'text', value: `${text}\n` }], node.properties.className))),
+          )
+        } else if (i === parts.length - 1) {
+          const next = tree[index + 1]
+          if (next && next.children[0]) {
+            tree.splice(index + 1, 0, prismSpan([{ type: 'text', value: text }], node.properties.className))
+          } else {
+            rows.push(line([{ type: 'text', value: text }], node.properties.className))
+          }
+        } else {
+          rows.push(line([{ type: 'text', value: `${text}\n` }], node.properties.className))
+        }
+      })
+      lastBreak = index
+    }
+    index++
+  }
+  if (lastBreak !== tree.length - 1) {
+    const rest = tree.slice(lastBreak + 1)
+    if (rest.length > 0) {
+      rows.push(line(rest))
+    }
+  }
+  return rows.flat()
+}
+
+// react-syntax-highlighter's block, with its token spans (the colours come from the `.token` rules): the copy button, the
 // `pre` and one `code`, with the lines that have comments grouped in a CommentedLine.
 const renderLegacyCodeBlock = (
   ctx: Context,
@@ -755,21 +866,29 @@ const renderLegacyCodeBlock = (
       }
     }
   }
-  // A line of react-syntax-highlighter's `wrapLines` output: a span with the line's tokens, then its newline in a span.
-  const lineSpan = (lineIndex: number): Content =>
-    h.span
-      .key(`line-${lineIndex}`)
-      .children(codeLines[lineIndex] ?? '', lineIndex === codeLines.length - 1 ? null : h.span.children('\n'))
+  const wrapped = highlighted.size > 0 && sourceLineStart !== undefined && ctx.commentedLines !== undefined
+  const prism = prismRows(block.value, language, wrapped)
+  const drawNode = (node: PrismNode, key: string): Content | string => {
+    if (node.type === 'text') {
+      return node.value
+    }
+    const classes = wrapped ? node.properties.className.filter(Boolean).join(' ') : node.properties.className.join(' ')
+    const span = h.span.key(key)
+    return (classes === '' && wrapped ? span : span.attr('class', classes)).children(
+      node.children.map((child, i) => drawNode(child, `${key}-${i}`)),
+    )
+  }
+  const lineSpan = (lineIndex: number): Content | string => drawNode(prism[lineIndex]!, `code-line-${lineIndex}`)
 
-  let rows: ReadonlyArray<Content | string> = [block.value]
-  if (highlighted.size > 0 && sourceLineStart !== undefined && ctx.commentedLines !== undefined) {
-    const grouped: Array<Content> = []
+  let rows: ReadonlyArray<Content | string> = prism.map((node, i) => drawNode(node, `code-segment-${i}`))
+  if (wrapped && sourceLineStart !== undefined && ctx.commentedLines !== undefined) {
+    const grouped: Array<Content | string> = []
     let i = 0
-    while (i < codeLines.length) {
+    while (i < prism.length) {
       if (highlighted.has(i + 1)) {
         const groupStart = i
-        const group: Array<Content> = []
-        while (i < codeLines.length && highlighted.has(i + 1)) {
+        const group: Array<Content | string> = []
+        while (i < prism.length && highlighted.has(i + 1)) {
           group.push(lineSpan(i))
           i++
         }

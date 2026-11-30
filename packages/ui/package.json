@@ -161,6 +161,7 @@
 		"react-dom": "catalog:",
 		"react-markdown": "^10.1.0",
 		"react-resizable-panels": "^4.6.5",
+		"refractor": "5.0.0",
 		"react-syntax-highlighter": "^16.1.0",
 		"recharts": "^3",
 		"remark-breaks": "4.0.0",

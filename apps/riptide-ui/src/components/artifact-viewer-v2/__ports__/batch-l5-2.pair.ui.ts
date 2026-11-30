@@ -50,6 +50,7 @@ export const ArtifactBulkDeliveryDemo = Html.component({
 			count: fixture.count,
 			pending: fixture.pending,
 			error: fixture.error,
+			primaryLabel: h.props.scenario === 'pending' ? 'Send Comments' : undefined,
 			onCopy: () => BulkMessage.ClickedCopy(),
 			onDeliver: (mode) => BulkMessage.ClickedDeliver({ mode }),
 			onModeChange: (mode) => BulkMessage.PickedMode({ mode }),

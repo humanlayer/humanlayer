@@ -283,32 +283,31 @@ const ArtifactsListBody = <Msg>(h: Html.H<Msg>, input: ArtifactsListPureInput<Ms
 	const unreferencedCount = byCategory.unreferenced.length
 
 	return h.div.class(cn('flex flex-col h-full font-mono', input.class)).children(
-		h.header
-			.class('flex flex-col gap-1 mb-3 flex-shrink-0')
-			.children(
-				h.div
-					.class('flex items-center gap-2')
-					.children(
-						h.div
-							.class('text-xs text-[var(--terminal-fg-dim)]')
-							.children(
-								h.span.class('text-[var(--terminal-accent)]').children(`${sourceCount} src`),
-								' · ',
-								h.span.class('text-[var(--terminal-warning)]').children(`${editedCount} edit`),
-								' · ',
-								h.span.class('text-[var(--terminal-success)]').children(`${newCount} new`),
-								unreferencedCount > 0
-									? [
-											' · ',
-											h.span
-												.class('text-[var(--terminal-fg-dim)]')
-												.children(`${unreferencedCount} other`),
-										]
-									: null,
-							),
-					),
-				groupToggle,
-			),
+		h.header.class('flex flex-col gap-1 mb-3 flex-shrink-0').children(
+			h.div
+				.class('flex items-center gap-2')
+				.children(
+					h.div
+						.class('text-xs text-[var(--terminal-fg-dim)]')
+						.children(
+							h.span.class('text-[var(--terminal-accent)]').children(`${sourceCount} src`),
+							' · ',
+							h.span.class('text-[var(--terminal-warning)]').children(`${editedCount} edit`),
+							' · ',
+							h.span.class('text-[var(--terminal-success)]').children(`${newCount} new`),
+							unreferencedCount > 0
+								? [
+										' · ',
+										h.span
+											.class('text-[var(--terminal-fg-dim)]')
+											.children(`${unreferencedCount} other`),
+									]
+								: null,
+						),
+				),
+			// React held the label at a different child index here, so a layout switch remounted it and dropped focus.
+			groupToggle?.key('segmented-group-toggle') ?? null,
+		),
 		h.div.class('flex-1 overflow-y-auto min-h-0 space-y-4').children(
 			(['new', 'edited', 'source', 'unreferenced'] as const).map((category) => {
 				const items = byCategory[category]

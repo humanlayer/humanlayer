@@ -93,6 +93,8 @@ export const DebugInfoModal = Html.component({
 				h.div.class('contents').children(
 					DialogContent(h, dialog, {
 						class: 'max-w-2xl max-h-[80vh] overflow-y-auto',
+						// Radix put role="dialog" on the content element, which holds focus on open.
+						attrs: { role: 'dialog' },
 						children: [
 							DialogHeader(h).children(DialogTitle(h, dialog).children('Debug Information')),
 							h.div.class('space-y-6').children(

@@ -1099,6 +1099,7 @@
         "react-resizable-panels": "^4.6.5",
         "react-syntax-highlighter": "^16.1.0",
         "recharts": "^3",
+        "refractor": "5.0.0",
         "remark-breaks": "4.0.0",
         "remark-gfm": "^4.0.1",
         "sonner": "^2.0.7",
