@@ -38,7 +38,7 @@ import { cn } from '@/lib/utils'
 import { useRiptideApi } from '@/orpc/client'
 import { copySessionDeepLink } from '@/utils/sharing-links'
 
-function parseBreadcrumbRoute(pathname: string, taskId: string | undefined) {
+export function parseBreadcrumbRoute(pathname: string, taskId: string | undefined) {
 	const segments = pathname.split('/').filter(Boolean)
 	const isSessionsRoute = segments[0] === 'sessions'
 	const isTasksRoute = segments[0] === 'tasks'
