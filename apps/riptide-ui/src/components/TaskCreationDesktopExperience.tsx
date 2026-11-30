@@ -1,8 +1,10 @@
 import type { CreatedWithExperimentFlags } from '@humanlayer/riptide-api-contract/api/tasks/experiment-flags'
 import type { ResolvedTaskWorkflowType } from '@humanlayer/schemas/effect/taskconfiguration'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
-import { LauncherV3RouteWired } from '@/components/launcher-v3/LauncherV3RouteWired'
 import type { ExistingTaskDraft } from '@/components/NewTaskFormV2'
+
+import { TaskCreationDesktopExperience as TaskCreationDesktopExperienceUi } from './TaskCreationDesktopExperience.ui'
 
 export interface TaskCreationDesktopExperienceProps {
 	createdWithExperimentFlags: CreatedWithExperimentFlags
@@ -18,34 +20,12 @@ export interface TaskCreationDesktopExperienceProps {
 	existingDraft?: ExistingTaskDraft
 }
 
-export function TaskCreationDesktopExperience({
-	createdWithExperimentFlags,
-	name,
-	slug,
-	prompt,
-	model,
-	permissionsMode,
-	initialWorkflow,
-	showWorkflow,
-	initialProjectId,
-	draftId,
-	existingDraft,
-}: TaskCreationDesktopExperienceProps) {
+export function TaskCreationDesktopExperience(props: TaskCreationDesktopExperienceProps) {
 	return (
-		<LauncherV3RouteWired
-			initial={{
-				name,
-				slug,
-				prompt,
-				model,
-				permissionsMode,
-				workflow: initialWorkflow,
-				showWorkflow,
-				projectId: initialProjectId,
-			}}
-			draftId={draftId}
-			existingDraft={existingDraft}
-			createdWithExperimentFlags={createdWithExperimentFlags}
+		<Island
+			component={TaskCreationDesktopExperienceUi}
+			props={props}
+			islandKey="task-creation-desktop-experience"
 		/>
 	)
 }

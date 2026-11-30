@@ -85,7 +85,7 @@ import { artifactReviewScopeActive, artifactViewerNavigationEnabled } from './ke
 import type { ArtifactVersionDiffView } from './useArtifactVersions'
 import { CommentDeepLinkRouteApplier, useCommentDeepLink, type CommentDeepLinkModel } from './useCommentDeepLink'
 
-const EMPTY_FOLDED_HEADING_IDS: ReadonlySet<string> = new Set()
+export const EMPTY_FOLDED_HEADING_IDS: ReadonlySet<string> = new Set()
 
 function renderVersionDiff(versionDiff: ArtifactVersionDiffView | undefined): ReactNode {
 	if (versionDiff?.error) {
@@ -196,9 +196,9 @@ type ArtifactBodyView = Omit<
 	search: Omit<ArtifactControllerView['search'], 'inputRef'>
 }
 
-const EMPTY_ROWS: ArtifactCommentProjectionRow[] = []
-const EMPTY_AUTHORS: ReadonlyMap<string, CommentProjectionIdentity> = new Map()
-const READ_ONLY_PERSISTENCE: ArtifactCommentPersistence = {
+export const EMPTY_ROWS: ArtifactCommentProjectionRow[] = []
+export const EMPTY_AUTHORS: ReadonlyMap<string, CommentProjectionIdentity> = new Map()
+export const READ_ONLY_PERSISTENCE: ArtifactCommentPersistence = {
 	createComment: () => {},
 	deleteComment: () => {},
 	createReply: () => {},

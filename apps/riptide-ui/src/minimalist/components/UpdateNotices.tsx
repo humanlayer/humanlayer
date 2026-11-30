@@ -11,7 +11,7 @@ import { useUi } from '@/minimalist/lib/ui-state'
 import { UpdateDialog } from './UpdateDialog'
 
 // The frame remounts when you pass through a standard page; announce each version once.
-const announced = new Set<string>()
+export const announced = new Set<string>()
 
 function UpdateToast({ version, critical }: { version: string; critical: boolean }) {
 	const { setUpdateModalOpen } = useUpdate()

@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import type { Editor } from '@tiptap/react'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Equal, Queue, Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
@@ -59,7 +59,12 @@ import {
   type MarkdownViewerV2EditorOptions,
 } from '../viewer/useMarkdownViewerV2Editor.ui'
 import type { ArtifactSearchStorage } from '../../markdown-viewer/ArtifactSearchExtension'
-import type { ArtifactControllerPorts, ArtifactReadingSurface, ArtifactScrollSnapshotInput } from './types'
+import type {
+  ArtifactControllerPorts,
+  ArtifactPresentationHandle,
+  ArtifactReadingSurface,
+  ArtifactScrollSnapshotInput,
+} from './types'
 import { ACTIVATION_LINE_PX, useActiveOutlineStore } from './useActiveOutlineSection'
 import { setActiveHeadingId, trackOutlineScroll } from './useActiveOutlineSection.ui'
 import {
@@ -323,6 +328,14 @@ const memo1 = <Args extends ReadonlyArray<unknown>, Out>(compute: (...args: Args
 
 // The hook's `useMemo`s, one entry each, per instance.
 const createMemos = () => ({
+  // The hook's `presentationHandle`, for a consumer that hands it to its own host (`ArtifactPresentationHandle`).
+  presentationHandle: memo1(
+    (restoration: ReadingRestoration): ArtifactPresentationHandle => ({
+      preparePresentationChange: () => restoration.prepare(),
+      completePresentationChange: () => restoration.complete(),
+      cancelPendingRestoration: () => restoration.cancelFromHandle(),
+    }),
+  ),
   outline: memo1((doc: ProseDoc | null) => (doc ? buildOutline(collectDocumentHeadings(doc)) : [])),
   headingIds: memo1((items: OutlineItem[]) => new Set(flattenOutline(items).map((item) => item.id))),
   folded: memo1(
@@ -1126,25 +1139,25 @@ const silent = () => Component.noop
 // ---------------------------------------------------------------------------------------------------------------------
 
 // Holds the element in a holder the Commands read: `railRef` and `searchInputRef`.
-const HoldArtifactElement = Mount.make(
+const HoldArtifactElement = Mount.makeStream(
   'HoldArtifactElement',
   { args: { holder: opaque<ElementHolder>() } },
-  (node: HTMLElement, { holder }, changes) =>
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          holder.current = node
-        }),
-        () =>
+  (node: HTMLElement, { holder }) =>
+    Stream.callback<never>(
+      Effect.fnUntraced(function* () {
+        yield* Effect.acquireRelease(
           Effect.sync(() => {
-            if (holder.current === node) {
-              holder.current = null
-            }
+            holder.current = node
           }),
-      )
-      yield* Stream.runForEach(changes, () => Effect.void)
-      return Component.noop
-    }),
+          () =>
+            Effect.sync(() => {
+              if (holder.current === node) {
+                holder.current = null
+              }
+            }),
+        )
+      }),
+    ),
 )
 
 const DocumentScrollEvent = Schema.Union([
@@ -2638,6 +2651,8 @@ export const ArtifactController = Html.component({
     return {
       presentationChangeRevision: model.presentationChangeRevision,
       layoutRevision: model.layoutRevision,
+      // The same three requests as `PreparedPresentationChange`, `CompletedPresentationChange` and `CancelledPendingRestoration`, for a host outside the closure (the completion does not bump `layoutRevision`).
+      presentationHandle: runtime.memos.presentationHandle(runtime.restoration),
       editor: d.editor,
       search: {
         isOpen: model.searchOpen,
@@ -2699,7 +2714,12 @@ export const ArtifactController = Html.component({
       ),
       rail: p.part(['aside', 'div', 'section'], (b) => b.onMount(HoldArtifactElement({ holder: runtime.rail }))),
       sync: p.part(['span', 'div'], (b) =>
-        b.onMount(SyncArtifactController({ job }).pipe(Mount.map(({ ids }) => Msg.PrunedFoldedHeadings({ ids })))),
+        // The job is new each time and reaches the DOM (the runtime holds elements): the mount's args equality must not hash it.
+        b.onMount(
+          SyncArtifactController({ job: Equal.byReferenceUnsafe(job) }).pipe(
+            Mount.map(({ ids }) => Msg.PrunedFoldedHeadings({ ids })),
+          ),
+        ),
       ),
       searchInput: p.part('input', (b) =>
         b

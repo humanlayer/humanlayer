@@ -23,7 +23,7 @@ interface OnboardingChecklistProps {
 
 type OnboardingStep = 'agent' | 'project' | 'task' | 'workflow' | 'collaboration' | 'github'
 
-function getNextIncompleteStep({
+export function getNextIncompleteStep({
 	deviceSetupOnly,
 	hasReadyAgent,
 	firstTaskCompletedAt,

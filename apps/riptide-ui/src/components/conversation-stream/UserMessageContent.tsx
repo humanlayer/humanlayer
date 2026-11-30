@@ -12,7 +12,7 @@ export interface UserMessageContentProps {
 	truncate?: boolean
 }
 
-function shortenArtifactMentions(content: string): string {
+export function shortenArtifactMentions(content: string): string {
 	return content.replace(
 		TASK_ARTIFACT_MENTION_PATTERN,
 		(_mention, path: string) => `@${getArtifactDisplayName(path)}`,

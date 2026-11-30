@@ -10,7 +10,7 @@ import { useMountEffect } from '@/hooks/useMountEffect'
 
 import type { ProjectSidebarGroup as Group, SidebarProject } from './derive-project-sidebar'
 
-const DRAG_TYPE = 'application/x-humanlayer-project-sidebar'
+export const DRAG_TYPE = 'application/x-humanlayer-project-sidebar'
 type DragItem = { group: null; id: string }
 
 function readDrag(event: DragEvent): DragItem | null {
