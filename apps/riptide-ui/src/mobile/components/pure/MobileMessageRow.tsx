@@ -4,7 +4,6 @@ import { Button } from '@humanlayer/ui/components/button'
 import {
 	ApplyPatchToolCallContent,
 	type ApplyPatchToolInput,
-	AssistantMessageContent,
 	BashOutputToolCallContent,
 	BashToolCallContent,
 	type BashToolInput,
@@ -60,6 +59,7 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { AlertTriangle, ChevronDown, Loader2, MessageCircleX } from 'lucide-react'
 import type { FC, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react'
 
+import { AssistantMessageContent } from '@/components/conversation-stream/AssistantMessageContent'
 import { getMobileToolDisplayLabel, isThinkingEvent } from '@/utils/mobile-conversation-events'
 
 export interface MobileMessageRowProps {
