@@ -124,7 +124,7 @@ export const BashToolCallContent = Html.component({
                               class: 'flex items-center gap-1.5',
                               children: [
                                 h.span.children('Copy command'),
-                                KeyboardShortcut(h, { size: 'xs', class: '!text-muted-foreground' }).children('Y'),
+                                KeyboardShortcut(h, { size: 'xs' }).children('Y'),
                               ],
                             }),
                           ),

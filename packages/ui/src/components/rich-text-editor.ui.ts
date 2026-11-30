@@ -246,8 +246,6 @@ const editorPropsOf = (state: HostState, send: (message: RichTextEditorMessage) 
     },
   },
   attributes: {
-    // tiptap gives the view this role at creation; setOptions would drop it.
-    role: 'textbox',
     ...(state.args.ariaLabel ? { 'aria-label': state.args.ariaLabel } : {}),
     spellcheck: 'false',
     autocorrect: 'off',
@@ -466,7 +464,12 @@ const HostRichTextEditor = Mount.makeStream('HostRichTextEditor', { args: HostAr
       }
       const state: HostState = { args, slashAtStart: true, pickSlashCommand: undefined, echoes: [] }
       const editor = yield* Effect.acquireRelease(
-        Effect.sync(() => createEditor(node, state, send)),
+        Effect.sync(() => {
+          const created = createEditor(node, state, send)
+          // React's `useEditor` called `setOptions` on its first re-render, which drops the role tiptap gives the view at creation.
+          created.setOptions({ editorProps: editorPropsOf(state, send) })
+          return created
+        }),
         (created) => Effect.sync(() => created.destroy()),
       )
       send(RichTextEditorMessage.CreatedEditor({ editor }))

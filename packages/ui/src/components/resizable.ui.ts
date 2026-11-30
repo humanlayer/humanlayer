@@ -646,7 +646,7 @@ export const ResizablePanelGroup = Html.component({
     const sizeOf = (id: string): Html.Style => {
       const config = configOf(id)
       const given = props.defaultLayout?.[id]
-      if (model.registered !== '') {
+      if (model.registered !== '' && props.panels.every((c) => c.id in model.layout)) {
         return { flexGrow: String(model.layout[id] ?? 1) }
       }
       if (given !== undefined) {
@@ -869,7 +869,10 @@ const attach = (root: HTMLElement, initial: MountArgs, send: (message: Resizable
   const vertical = () => args.orientation === 'vertical'
   const children = () => Array.from(root.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
   const panelElements = () => children().filter((el) => el.hasAttribute('data-panel'))
-  const sizeOf = (el: HTMLElement) => (vertical() ? el.offsetHeight : el.offsetWidth)
+  const sizeOf = (el: HTMLElement) => {
+    const rect = el.getBoundingClientRect()
+    return vertical() ? rect.height : rect.width
+  }
   const groupPixels = () => panelElements().reduce((total, el) => total + sizeOf(el), 0)
   const elementOf = (id: string) => panelElements().find((el) => el.id === id)
 
@@ -907,6 +910,11 @@ const attach = (root: HTMLElement, initial: MountArgs, send: (message: Resizable
     })
 
   const measure = () => {
+    // The DOM still shows other panels than the props name: the next update measures.
+    const present = panelElements().map((el) => el.id).join(',')
+    if (present !== args.panels.map((config) => config.id).join(',')) {
+      return
+    }
     const groupSize = groupPixels()
     const constraints = derive(groupSize)
     const key = JSON.stringify([groupSize, constraints])

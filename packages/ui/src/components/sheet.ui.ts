@@ -100,11 +100,11 @@ export const SheetContent = <Msg, C extends View.Children<Msg>>(
   },
 ) => {
   const side = input.side ?? 'right'
-  return sheet.portal(h.dialog.class('ui-portal overflow-visible border-0 bg-transparent'))?.children(
+  return sheet.portal(h.dialog.attr('role', 'presentation').class('ui-portal overflow-visible border-0 bg-transparent'))?.children(
     SheetOverlay(h, sheet),
     sheet
       .popup(
-        h.div.attrs({ 'data-slot': 'sheet-content', 'data-state': stateOf(sheet) }).class(
+        h.div.attrs({ role: 'dialog', 'data-slot': 'sheet-content', 'data-state': stateOf(sheet) }).class(
           cn(
             'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500',
             side === 'right' &&

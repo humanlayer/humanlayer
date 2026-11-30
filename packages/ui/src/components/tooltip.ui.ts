@@ -1,6 +1,6 @@
 import type { View } from '@effect/ui'
 import { UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Tooltip as KitTooltip, TooltipAlign, TooltipSide } from '@effect/ui-kit/Tooltip'
 import { Schema } from 'effect'
 
@@ -16,6 +16,7 @@ const TooltipMessage = UiSchema.TaggedEnum({
   FocusedWithinTrigger: {},
   LeftFocusWithinTrigger: { within: Schema.Boolean },
   PressedWithinTrigger: {},
+  ReleasedPointer: {},
   ClickedWithinTrigger: {},
 })
 
@@ -46,7 +47,13 @@ export const Tooltip = Html.component({
     LeftFocusWithinTrigger: ($, { within }) => (within ? $.model : $.evolve({ open: false, pressed: false })),
     PressedWithinTrigger: ($) => $.evolve({ pressed: true }),
     ClickedWithinTrigger: ($) => $.evolve({ pressed: false }),
+    ReleasedPointer: ($) => $.evolve({ pressed: false }),
   },
+  // Radix cleared its pointer-down flag on the document's next pointerup, wherever the press ended.
+  subscriptions: (current) =>
+    current.model.pressed
+      ? [HtmlSubscription.onDocument('pointerup', () => TooltipMessage.ReleasedPointer(), { capture: true })]
+      : [],
   parts: (p, model) =>
     p.child(KitTooltip, {
       props: {

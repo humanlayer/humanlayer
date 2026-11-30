@@ -104,14 +104,15 @@ export const commandLayout = (
 const HighlightFirstEnabledItem = Mount.make(
   'HighlightFirstEnabledItem',
   { args: { active: Schema.Boolean } },
-  (node: HTMLElement, _args, changes) =>
-    Stream.runForEach(changes, ({ active }) =>
+  (node: HTMLElement, args, changes) => {
+    const apply = ({ active }: { readonly active: boolean }) =>
       Effect.sync(() => {
         if (active) {
           node.dispatchEvent(new MouseEvent('mouseenter'))
         }
-      }),
-    ).pipe(Effect.as(Component.noop)),
+      })
+    return apply(args).pipe(Effect.andThen(Stream.runForEach(changes, apply)), Effect.as(Component.noop))
+  },
 )
 
 // Radix's focus scope selects the text of an input it focuses on open, so a prefilled search opens selected; the kit's dialog focuses the input with a plain caret. The mount sits on the dialog's header and runs once the dialog is drawn.
