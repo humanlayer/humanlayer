@@ -43,6 +43,9 @@ vi.mock('@/orpc/client', () => ({
 		},
 	}),
 }))
+// The bridge publisher reads root hooks this test does not provide; the route under test renders no Island.
+vi.mock('@/effect-ui/PublishAppBridge', () => ({ PublishAppBridge: () => null }))
+
 vi.mock('@tanstack/react-query', () => ({
 	useQuery: ({ queryKey }: { queryKey: string[] }) => {
 		const refetch = async () => undefined
