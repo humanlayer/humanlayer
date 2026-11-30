@@ -1,12 +1,15 @@
 import { eq, queryOnce } from '@tanstack/react-db'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import type { ElementContent } from 'hast'
 import { isValidElement, type MouseEvent, memo, type ReactNode, useRef } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { openExternalUrl } from '@/integrations/desktop/external-url'
+import { getArtifactDisplayName, parseTaskArtifactPath } from '@/lib/task-artifact-path'
+import { remarkTaskArtifactImages, TASK_ARTIFACT_IMAGE_TAG } from '@/lib/task-artifact-remark'
 import { isDesktop } from '@/lib/utils'
 import { CopyButton } from '@/minimalist/components/CopyButton'
 import { TaskArtifactEmbed } from '@/minimalist/components/TaskArtifactEmbed'
@@ -18,17 +21,21 @@ import { linkTarget } from '@/minimalist/lib/links'
 import { relink, useOpenInTask } from '@/minimalist/lib/thread-panel'
 import { getCloudOrigin } from '@/utils/artifact-links'
 
-const REMARK = [remarkGfm]
+const REMARK = [remarkGfm, remarkTaskArtifactImages]
 const REHYPE = [highlightCode]
 
-const COMPONENTS: Components = {
+const COMPONENTS: Components & { [TASK_ARTIFACT_IMAGE_TAG]: typeof FileImage } = {
 	a: ({ href, children }) => <ProseLink href={href}>{children}</ProseLink>,
+	// A file image shows as a block, which can't sit inside a <p>.
+	p: ({ node, children }) =>
+		node && holdsFileImage(node) ? <div className="para">{children}</div> : <p>{children}</p>,
 	pre: ({ children }) => {
 		const artifacts = fenceSource(children, 'task-artifact')
 		if (artifacts !== null) return <ArtifactEmbeds source={artifacts} />
 		const diagram = fenceSource(children, 'mermaid')
 		return diagram === null ? <CodeBlock>{children}</CodeBlock> : <Diagram source={diagram} />
 	},
+	[TASK_ARTIFACT_IMAGE_TAG]: FileImage,
 }
 
 export const Prose = memo(function Prose({ text }: { text: string }) {
@@ -67,6 +74,8 @@ function ProseLink({ href, children }: { href?: string; children?: ReactNode }) 
 
 	const publicHref = target.kind === 'document' ? target.href : publicAppUrl(target.path)
 	const follow = async (event: MouseEvent) => {
+		const nested = event.target instanceof Element && event.target.closest('a') !== event.currentTarget
+		if (event.defaultPrevented || nested) return
 		// ⌘-click and friends open a new tab: the browser does that itself, the desktop app hands it to the browser.
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
 			if (!isDesktop()) return
@@ -111,6 +120,28 @@ function fenceSource(code: ReactNode, language: string): string | null {
 /** A ```task-artifact block: each path in it, shown in place. */
 function ArtifactEmbeds({ source }: { source: string }) {
 	return taskArtifactPaths(source).map((path) => <TaskArtifactEmbed key={path} path={path} />)
+}
+
+function holdsFileImage(node: ElementContent): boolean {
+	return node.type === 'element' && (node.tagName === TASK_ARTIFACT_IMAGE_TAG || node.children.some(holdsFileImage))
+}
+
+/** A markdown image with a file path: its task artifact, or its name, description and a note that it is on the host. */
+function FileImage({ path, alt }: { path: string; alt: string }) {
+	if (parseTaskArtifactPath(path)) return <TaskArtifactEmbed path={path} alt={alt} />
+	return (
+		<div className="embed">
+			<div className="embed-head">
+				<span className="embed-name" title={path}>
+					{getArtifactDisplayName(path)}
+				</span>
+			</div>
+			<div className="embed-note">
+				{alt.trim() ? <div>{alt}</div> : null}
+				This image is on the host, so it can't be shown here. Ask the agent to save it as a task artifact.
+			</div>
+		</div>
+	)
 }
 
 /** A mermaid block drawn as its diagram. One that won't draw shows its source, so nothing is lost. */
