@@ -272,13 +272,13 @@ interface Ref<T> {
 // A channel from plain callbacks to the owning component: the callbacks this file hands to React-shaped consumers
 // (`state.archiveTask.setIsTaskAssignmentOpen(true)`) are called from their Commands, not from `update`. The owner declares
 // a Subscription on its own outbox, and each call is one message. One outbox per instance, held in its Model.
-interface Outbox<Msg> {
+export interface Outbox<Msg> {
 	send: ((message: Msg) => void) | null
 }
 
-const makeOutbox = <Msg>(): Outbox<Msg> => ({ send: null })
+export const makeOutbox = <Msg>(): Outbox<Msg> => ({ send: null })
 
-const outboxStream = <Msg>(outbox: Outbox<Msg>): Stream.Stream<Msg> =>
+export const outboxStream = <Msg>(outbox: Outbox<Msg>): Stream.Stream<Msg> =>
 	Stream.callback<Msg>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -294,7 +294,9 @@ const outboxStream = <Msg>(outbox: Outbox<Msg>): Stream.Stream<Msg> =>
 	)
 
 // One-entry memo by argument identity, per instance (made in `init`).
-const memoLast = <Args extends ReadonlyArray<unknown>, A>(compute: (...args: Args) => A): ((...args: Args) => A) => {
+export const memoLast = <Args extends ReadonlyArray<unknown>, A>(
+	compute: (...args: Args) => A,
+): ((...args: Args) => A) => {
 	let last: { readonly args: Args; readonly value: A } | undefined
 	return (...args) => {
 		if (last !== undefined && last.args.every((arg, index) => Object.is(arg, args[index]))) {
@@ -307,7 +309,7 @@ const memoLast = <Args extends ReadonlyArray<unknown>, A>(compute: (...args: Arg
 }
 
 // The same over the fields of one input object.
-const memoFields = <I extends object, A>(compute: (input: I) => A): ((input: I) => A) => {
+export const memoFields = <I extends object, A>(compute: (input: I) => A): ((input: I) => A) => {
 	let last: { readonly input: I; readonly value: A } | undefined
 	return (input) => {
 		const previous = last
@@ -355,7 +357,7 @@ const copyEffect = (content: string): Effect.Effect<void> =>
 	)
 
 // Any Effect, run as a Command that reports nothing: what the plain callbacks below ask their owner to do.
-const RunProviderEffect = Command.make(
+export const RunProviderEffect = Command.make(
 	'app/session-detail/RunProviderEffect',
 	{ args: { effect: opaque<Effect.Effect<void>>() } },
 	({ effect }) => effect.pipe(Effect.as(Component.noop)),
@@ -364,7 +366,7 @@ const RunProviderEffect = Command.make(
 // -- Context owners --------------------------------------------------------------------------------------------------
 
 // A component whose view is its `children` slot: the way a view returns several siblings with no wrapper element.
-const Fragment = Html.component({
+export const Fragment = Html.component({
 	name: 'SessionDetailFragment',
 	props: Schema.Struct({}),
 	model: Schema.Null,
@@ -467,11 +469,17 @@ const makeDiffDerive = () => ({
 })
 type DiffDerive = ReturnType<typeof makeDiffDerive>
 
+// What the model's `openFileInEditor` and `copyFilePath` do: the session's, or the task page's.
+export interface DiffFileActions {
+	readonly openFileInEditor: (file: { readonly repoId: string; readonly path: string }) => void
+	readonly copyFilePath: (file: { readonly repoId: string; readonly path: string }) => void
+}
+
 const SessionDiffReviewProps = Schema.Struct({
 	taskId: Schema.String,
 	resource: opaque<TaskDiffResource>(),
 	visibilityStore: opaque<TaskDiffVisibilityStore>(),
-	detail: opaque<SessionDetailContextValue>(),
+	fileActions: opaque<DiffFileActions>(),
 	searchDiff: SearchDiffSchema,
 })
 type SessionDiffReviewProps = typeof SessionDiffReviewProps.Type
@@ -499,7 +507,7 @@ const diffReviewOf = (
 	},
 	props: SessionDiffReviewProps,
 ): TaskDiffReviewModel => {
-	const { taskId, resource, visibilityStore, detail, searchDiff } = props
+	const { taskId, resource, visibilityStore, fileActions, searchDiff } = props
 	const { task, derive } = model
 	const run = (effect: Effect.Effect<void>) => {
 		model.outbox.send?.(SessionDiffReviewMessage.RequestedEffect({ effect }))
@@ -569,14 +577,15 @@ const diffReviewOf = (
 			run(setTaskDiffReviewPreferredPlacement(actionContext.allowPrimary, placement)),
 		setReviewed: (file, reviewed) => run(setTaskDiffReviewed(taskId, file, reviewed)),
 		setCollapsed: (file, collapsed) => run(setTaskDiffCollapsed(taskId, file, collapsed)),
-		openFileInEditor: (file) => detail.handleOpenFile(`${file.repoId}/${file.path}`),
-		copyFilePath: (file) => detail.handleCopyFilePath(`${file.repoId}/${file.path}`),
+		openFileInEditor: (file) => fileActions.openFileInEditor(file),
+		copyFilePath: (file) => fileActions.copyFilePath(file),
 	}
 }
 
 // The owner of the task diff review: the port of `SessionDetailWithDiff`'s `useTaskDiffReviewModel(taskId, ...)`. It keeps
-// what each of the hook's parts read in its Model and shares the composed model (`SessionDiffContextProvider`).
-const SessionDiffReviewOwner = Html.component({
+// what each of the hook's parts read in its Model and shares the composed model (`SessionDiffContextProvider`). It draws
+// `TaskPermissionsActions` after its children. The task page uses it too, with its own `fileActions`.
+export const SessionDiffReviewOwner = Html.component({
 	name: 'SessionDiffReviewOwner',
 	props: SessionDiffReviewProps,
 	model: Schema.Struct({
@@ -764,7 +773,10 @@ const SessionDetailWithDiff = Html.component({
 				taskId: h.props.taskId,
 				resource: h.reads.taskDiff,
 				visibilityStore: h.reads.visibility,
-				detail: h.props.detail,
+				fileActions: {
+					openFileInEditor: (file) => h.props.detail.handleOpenFile(`${file.repoId}/${file.path}`),
+					copyFilePath: (file) => h.props.detail.handleCopyFilePath(`${file.repoId}/${file.path}`),
+				},
 				searchDiff: h.props.searchDiff,
 			},
 			slots: { children: h.slots.children },

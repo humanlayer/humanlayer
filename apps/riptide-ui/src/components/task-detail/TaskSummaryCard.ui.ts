@@ -91,6 +91,8 @@ export const TaskSummaryCardEvents = UiSchema.TaggedEnum({
 	RequestedCreateSession: {},
 	RequestedWorkspaceFocus: {},
 	RequestedToggleTerminal: {},
+	// `taskSummaryRef.current?.isEditing`: the page's Escape reads it.
+	ChangedEditing: { isEditing: Schema.Boolean },
 })
 
 const TaskSummaryCardMessage = UiSchema.TaggedEnum({
@@ -111,6 +113,7 @@ const TaskSummaryCardMessage = UiSchema.TaggedEnum({
 	RequestedCreateSessionSummary: {},
 	RequestedWorkspaceFocusSummary: {},
 	RequestedToggleTerminalSummary: {},
+	ChangedSummaryEditing: { isEditing: Schema.Boolean },
 })
 
 const ProceedToNextStep = Command.make(
@@ -200,6 +203,7 @@ export const TaskSummaryCard = Html.component({
 		RequestedCreateSessionSummary: ($) => $.emit(TaskSummaryCardEvents.RequestedCreateSession()),
 		RequestedWorkspaceFocusSummary: ($) => $.emit(TaskSummaryCardEvents.RequestedWorkspaceFocus()),
 		RequestedToggleTerminalSummary: ($) => $.emit(TaskSummaryCardEvents.RequestedToggleTerminal()),
+		ChangedSummaryEditing: ($, { isEditing }) => $.emit(TaskSummaryCardEvents.ChangedEditing({ isEditing })),
 	},
 	subscriptions: ({ props, model }) => {
 		const targetLabel = nextStepTargetLabelOf(model.nextStep.nextStepData)
@@ -306,8 +310,7 @@ export const TaskSummaryCard = Html.component({
 						RequestedWorkspaceFocus: () => TaskSummaryCardMessage.RequestedWorkspaceFocusSummary(),
 						RequestedToggleTerminal: () => TaskSummaryCardMessage.RequestedToggleTerminalSummary(),
 						RequestedOpenOwnerReassignment: () => TaskSummaryCardMessage.RequestedOpenOwnerReassignment(),
-						// The React card passed no `onEditingChange`.
-						ChangedEditing: () => undefined,
+						ChangedEditing: ({ isEditing }) => TaskSummaryCardMessage.ChangedSummaryEditing({ isEditing }),
 					},
 				}),
 			),

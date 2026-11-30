@@ -38,18 +38,18 @@ function WorkspaceFocusRequest({ taskId, onFocus }: { taskId: string; onFocus: (
 	return null
 }
 
-type ResolvedTaskDiffDeepLinkTarget = Exclude<
+export type ResolvedTaskDiffDeepLinkTarget = Exclude<
 	NonNullable<ReturnType<typeof useTaskDiffReviewModel>['deepLinkTarget']>,
 	{ status: 'pending' }
 >
 
-function hasResolvedDiffDeepLinkTarget(
+export function hasResolvedDiffDeepLinkTarget(
 	target: ReturnType<typeof useTaskDiffReviewModel>['deepLinkTarget'],
 ): target is ResolvedTaskDiffDeepLinkTarget {
 	return target !== null && target.status !== 'pending'
 }
 
-function getDiffDeepLinkApplicationKey(target: ResolvedTaskDiffDeepLinkTarget): string {
+export function getDiffDeepLinkApplicationKey(target: ResolvedTaskDiffDeepLinkTarget): string {
 	return [target.presentation, target.requestedFileId ?? '', target.requestedCommentId ?? '', target.status].join(':')
 }
 

@@ -22,7 +22,7 @@ import { isDesktop } from '@/lib/utils'
 
 const terminalOpenKey = (taskId: string) => `terminal-open-task-${taskId}`
 
-const readTerminalOpen = (taskId: string): boolean => {
+export const readTerminalOpen = (taskId: string): boolean => {
 	const raw = window.localStorage.getItem(terminalOpenKey(taskId))
 	return raw ? JSON.parse(raw) === true : false
 }

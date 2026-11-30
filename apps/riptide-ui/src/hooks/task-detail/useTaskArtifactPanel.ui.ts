@@ -47,7 +47,7 @@ import { getArtifactDocumentType } from '@/utils/artifact-document-type'
 // `seedArtifactSelection` from a Mount.
 
 // useLocalStorage (@uidotdev/usehooks) keeps JSON under the key and tells every reader with a window `storage` event; so does this.
-const readStoredString = (key: string): string | null => {
+export const readStoredString = (key: string): string | null => {
 	const raw = window.localStorage.getItem(key)
 	if (raw === null) {
 		return null
@@ -98,8 +98,8 @@ const storedStringStream = (key: string): Stream.Stream<string | null> =>
 		}),
 	)
 
-const sidebarTabKey = (taskId: string) => `${TASK_DETAIL_SIDEBAR_TAB_KEY_PREFIX}${taskId}`
-const savedArtifactKey = (taskId: string) => `${TASK_DETAIL_SELECTED_ARTIFACT_KEY_PREFIX}${taskId}`
+export const sidebarTabKey = (taskId: string) => `${TASK_DETAIL_SIDEBAR_TAB_KEY_PREFIX}${taskId}`
+export const savedArtifactKey = (taskId: string) => `${TASK_DETAIL_SELECTED_ARTIFACT_KEY_PREFIX}${taskId}`
 
 // The tab the user chose for this task; `null` until they choose one.
 export const storedSidebarTabStream = (taskId: string): Stream.Stream<SidebarTab | null> =>
