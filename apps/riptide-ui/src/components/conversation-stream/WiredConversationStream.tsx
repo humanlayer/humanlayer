@@ -54,7 +54,7 @@ export interface VisibleNavigationItem {
 }
 
 /** Root events that read as "work": thinking and tool calls (including agent launches). */
-function isWorkEvent(event: ConversationEvent): boolean {
+export function isWorkEvent(event: ConversationEvent): boolean {
 	return (
 		event.eventType === 'thinking' ||
 		event.eventType === 'tool_call' ||
@@ -62,7 +62,10 @@ function isWorkEvent(event: ConversationEvent): boolean {
 	)
 }
 
-function buildWorkingBlock(runEvents: ConversationEvent[], agentGroups: Map<string, AgentEventGroup>): WorkingBlock {
+export function buildWorkingBlock(
+	runEvents: ConversationEvent[],
+	agentGroups: Map<string, AgentEventGroup>,
+): WorkingBlock {
 	const first = runEvents[0]
 	const last = runEvents[runEvents.length - 1]
 	if (first === undefined || last === undefined) {
@@ -109,7 +112,7 @@ function buildWorkingBlock(runEvents: ConversationEvent[], agentGroups: Map<stri
 export type VisibleEventIndex = Map<string, number>
 
 /** The focus/navigation id of a virtual row: the event id, or the block/fold id for synthetic rows. */
-function virtualItemId(item: VirtualStreamItem): string {
+export function virtualItemId(item: VirtualStreamItem): string {
 	if (item.type === 'workblock') return item.block.id
 	if (item.type === 'compacted') return item.id
 	return item.event.id
