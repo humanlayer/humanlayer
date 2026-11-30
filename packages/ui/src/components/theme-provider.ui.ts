@@ -1,8 +1,10 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Queue, Schema, Stream } from 'effect'
 
+import { announceBridge, stageBridge } from '../effect-ui/bridge'
 import { opaque } from '../effect-ui/opaque'
+import { ThemeBridge } from '../effect-ui/PublishBridge'
 import type { Theme } from './theme-provider'
 
 const DEFAULT_THEME: Theme = 'rose-pine'
@@ -49,6 +51,17 @@ const applyTheme = (storageKey: string, theme: Theme) => {
   document.documentElement.setAttribute('data-theme', theme)
 }
 
+// `ThemeBridge` holds what `useOptionalTheme()` returned: the theme and a `setTheme` that asks the provider for a change.
+const publishTheme = (theme: Theme, requests: Queue.Queue<Theme>) => {
+  stageBridge(ThemeBridge, {
+    theme,
+    setTheme: (next) => {
+      Queue.offerUnsafe(requests, next)
+    },
+  })
+  announceBridge()
+}
+
 // The port of `ThemeProvider`'s logic, owning the theme the way the root would: the theme in its Model, the document's
 // `data-theme` and local storage kept in step, and the host report sent 10ms after a change.
 // Draw it as `ThemeProvider(h, { props: {...}, onEmit: { ReportedTheme: ({ theme }) => ... }, view: () => children })`.
@@ -57,7 +70,8 @@ const applyTheme = (storageKey: string, theme: Theme) => {
 export const ThemeProvider = Html.component({
   name: 'UiThemeProvider',
   props: ThemeProviderProps,
-  model: Schema.Struct({ theme: opaque<Theme>() }),
+  // `requests` carries the themes `setTheme` of the bridged value asks for.
+  model: Schema.Struct({ theme: opaque<Theme>(), requests: opaque<Queue.Queue<Theme>>() }),
   message: ThemeProviderMessage,
   events: ThemeProviderEvents,
   shares: {
@@ -65,16 +79,28 @@ export const ThemeProvider = Html.component({
     receives: ['RequestedTheme'],
   },
 }).make({
-  init: ($) =>
-    $.set({
-      theme: readStoredTheme($.props.storageKey ?? DEFAULT_STORAGE_KEY, $.props.defaultTheme ?? DEFAULT_THEME),
-    }),
+  init: ($) => {
+    const theme = readStoredTheme($.props.storageKey ?? DEFAULT_STORAGE_KEY, $.props.defaultTheme ?? DEFAULT_THEME)
+    const requests = Effect.runSync(Queue.unbounded<Theme>())
+    publishTheme(theme, requests)
+    return $.set({ theme, requests })
+  },
   update: {
-    RequestedTheme: ($, { theme }) => $.evolve({ theme }),
+    RequestedTheme: ($, { theme }) => {
+      if (theme === $.model.theme) {
+        return $.model
+      }
+      publishTheme(theme, $.model.requests)
+      return $.evolve({ theme })
+    },
     // A report still pending when the theme or the callback changes is dropped with its Subscription.
     WaitedReportDelay: ($, { theme }) => $.emit(ThemeProviderEvents.ReportedTheme({ theme })),
   },
   subscriptions: ({ model, props }) => [
+    Subscription.make(
+      'requested-theme',
+      Stream.fromQueue(model.requests).pipe(Stream.map((theme) => ThemeProviderMessage.RequestedTheme({ theme }))),
+    ),
     Subscription.make(
       'apply-theme',
       [model.theme, props.storageKey ?? DEFAULT_STORAGE_KEY, props.reportsTheme === true],

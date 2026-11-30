@@ -15,6 +15,7 @@ import { HorizontalTabChrome, HorizontalTabChromeStrip } from '@/components/hori
 import { HorizontalTabChromeKey } from '@/components/horizontal-tabs/horizontalTabChromeKey'
 import { HotkeyHelpModal } from '@/components/HotkeyHelpModal.ui'
 import { ProviderProvider } from '@/components/ProviderProvider.ui'
+import { type Render, RenderProp } from '@/effect-ui/render'
 import { pathnameStream, readRouter, routerStateStream } from '@/effect-ui/router.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { minimalistLayoutOf, minimalistLayoutStream } from '@/hooks/use-minimalist-layout.ui'
@@ -116,20 +117,20 @@ const RootLayoutMessage = UiSchema.TaggedEnum({
 
 /**
  * The root layout: the toaster, the dev traffic lights and, inside every provider, the minimalist frame or the standard
- * frame around the routed page. Draw it as `RootLayout(h, { props: {}, slots: { outlet: page } })` where the router
- * bridge is published. A component draws one node, so the toaster, the traffic lights and the providers sit in one
- * `contents` box. Radix's `TooltipProvider` has no port: the tooltips need none.
+ * frame around the routed page. Draw it as `RootLayout(h, { props: { outlet: (h) => page } })` where the router bridge
+ * is published: the page is a `Render` prop, called inside the providers so that its readers find them. A component draws
+ * one node, so the toaster, the traffic lights and the providers sit in one `contents` box. Radix's `TooltipProvider` has
+ * no port: the tooltips need none.
  */
 export const RootLayout = Html.component({
 	name: 'RootLayout',
-	props: Schema.Struct({}),
+	props: Schema.Struct({ outlet: RenderProp }),
 	model: Schema.Struct({
 		pathname: Schema.String,
 		minimalist: Schema.Boolean,
 		roundedCornersEnabled: Schema.Boolean,
 	}),
 	message: RootLayoutMessage,
-	slots: ['outlet'],
 	restore: false,
 }).make({
 	init: ($) => {
@@ -169,19 +170,21 @@ export const RootLayout = Html.component({
 	view: (h, { pathname, minimalist, roundedCornersEnabled }) => {
 		const sharedArtifactRoute = isSharedArtifactRoute(pathname)
 		const showsStandardToaster = !minimalist || sharedArtifactRoute
+		const { outlet } = h.props
 
-		// Each branch places the outlet slot once.
-		const appFrame = () =>
+		// The frame is drawn by the innermost provider, with its own `h`: everything in it is declared under the providers.
+		const appFrame: Render = (inner) =>
 			minimalist
-				? MinimalistFrame(h, {
-						props: {},
-						slots: { children: [DynamicDocumentTitle(h, { props: {} }), h.slots.outlet] },
-						fallback: () => h.text(''),
+				? MinimalistFrame(inner, {
+						props: {
+							renderChildren: (frame) => [DynamicDocumentTitle(frame, { props: {} }), outlet(frame)],
+						},
+						fallback: () => inner.text(''),
 					})
-				: HorizontalTabChrome(h, {
+				: HorizontalTabChrome(inner, {
 						props: {},
 						view: () =>
-							RootAppFrame(h, { props: { roundedCornersEnabled }, slots: { outlet: h.slots.outlet } }),
+							RootAppFrame(inner, { props: { roundedCornersEnabled }, slots: { outlet: outlet(inner) } }),
 					})
 
 		return h.div.class('contents').children(
@@ -192,10 +195,7 @@ export const RootLayout = Html.component({
 						.onMount(MountReact({ render: renderToaster }))
 				: null,
 			showsFakeWindowControls() ? FakeMacTrafficLights(h) : null,
-			ProviderProvider(h, {
-				props: {},
-				slots: { children: sharedArtifactRoute ? h.slots.outlet : appFrame() },
-			}),
+			ProviderProvider(h, { props: { children: sharedArtifactRoute ? outlet : appFrame } }),
 		)
 	},
 })

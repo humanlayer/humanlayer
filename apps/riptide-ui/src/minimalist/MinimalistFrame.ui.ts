@@ -3,6 +3,8 @@ import { Html } from '@effect/ui/html'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema, Stream } from 'effect'
 
+import { RenderManyProp } from '@/effect-ui/render'
+
 import { BetaBanner } from './components/BetaBanner.ui'
 import { SonnerToastBridge } from './components/SonnerToastBridge.ui'
 import { TabShortcuts } from './components/TabShortcuts.ui'
@@ -84,11 +86,12 @@ export const MinimalistFrameBody = Html.component({
 /**
  * The minimalist interface's frame: its `UiProvider`, the themed root, the tab strip, the banner and the update notices.
  * Draw it as `MinimalistFrame(h, { slots: { children: page } })` under the root's `HorizontalTabsProvider` and
- * `UpdateProvider`.
+ * `UpdateProvider`. A page whose readers must find the `UiProvider` is passed as `props: { renderChildren }` instead: it
+ * is drawn with this view's `h`, inside the provider's closure, where a slot's content (declared outside) is not.
  */
 export const MinimalistFrame = Html.component({
 	name: 'MinimalistFrame',
-	props: Schema.Struct({}),
+	props: Schema.Struct({ renderChildren: Schema.optional(RenderManyProp) }),
 	model: Schema.Struct({}),
 	message: Schema.Never,
 	slots: ['children'],
@@ -97,5 +100,13 @@ export const MinimalistFrame = Html.component({
 	init: () => ({}),
 	update: {},
 	view: (h) =>
-		UiProvider(h, { props: {}, view: () => MinimalistFrameBody(h, { slots: { children: h.slots.children } }) }),
+		UiProvider(h, {
+			props: {},
+			view: () =>
+				MinimalistFrameBody(h, {
+					slots: {
+						children: h.props.renderChildren === undefined ? h.slots.children : h.props.renderChildren(h),
+					},
+				}),
+		}),
 })

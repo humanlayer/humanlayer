@@ -21,14 +21,15 @@ beforeAll(() => {
 	stageBridge(RouterBridge, router)
 })
 
-it('starts the editor default and hosts the toaster, around the page', () =>
+it('starts the editor default and hosts the toaster, and leaves the page to the providers', () =>
 	run(
 		Effect.gen(function* () {
-			const s = yield* HtmlScene.make(RootLayout, {}, { slots: (h) => ({ outlet: h.p('page') }) })
+			// The page is a `Render` prop the innermost provider calls: the layout itself draws none of it.
+			const s = yield* HtmlScene.make(RootLayout, { outlet: (h) => h.p('page') })
 			s.expectExact(InitializeDefaultEditorFromEnv)
 				.resolve(InitializeDefaultEditorFromEnv, Component.noop)
 				.expectMount(MountReact({ render: renderToaster }))
 				.expect(Locator.text('page'))
-				.toExist()
+				.toBeAbsent()
 		}),
 	))

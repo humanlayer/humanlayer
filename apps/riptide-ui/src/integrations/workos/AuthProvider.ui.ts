@@ -1,11 +1,13 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { SyncGridAnimation } from '@humanlayer/ui/components/sync-grid-animation.ui'
-import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
+import { announceBridge, bridgeStream, readBridge, stageBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import * as Sentry from '@sentry/react'
+import { createClient, getClaims, LoginRequiredError, type OnRefreshResponse } from '@workos-inc/authkit-js'
 import type { useAuth } from '@workos-inc/authkit-react'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
+import { toast } from 'sonner'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { apiQueryStream } from '@/effect-ui/query.ui'
@@ -13,8 +15,9 @@ import { navigate, readRouter, routerStateStream } from '@/effect-ui/router.ui'
 import { setElectronSentryIdentity } from '@/integrations/electron/sentry-identity'
 import { isPublicBrowserRoute, isSharedArtifactRoute } from '@/lib/auth-routing'
 import { logger } from '@/lib/logger'
-import { isElectron } from '@/lib/utils'
-import { captureAuthReturnToState, storeAuthReturnTo } from '@/utils/auth-route-state'
+import { isElectron, isTauri } from '@/lib/utils'
+import { ApiProvider } from '@/orpc/client.ui'
+import { captureAuthReturnToState, consumeAuthReturnTo, storeAuthReturnTo } from '@/utils/auth-route-state'
 
 type Auth = ReturnType<typeof useAuth>
 
@@ -276,4 +279,240 @@ export const AuthEnforcer = Html.component({
 		}
 		return h.slots.children
 	},
+})
+
+// -- The AuthKit provider ----------------------------------------------------------------------------------------------
+
+type AuthClient = Pick<
+	Auth,
+	| 'signIn'
+	| 'signUp'
+	| 'getUser'
+	| 'getAccessToken'
+	| 'signOut'
+	| 'switchToOrganization'
+	| 'getSignInUrl'
+	| 'getSignUpUrl'
+>
+
+type AuthState = Pick<
+	Auth,
+	| 'isLoading'
+	| 'user'
+	| 'role'
+	| 'roles'
+	| 'organizationId'
+	| 'permissions'
+	| 'featureFlags'
+	| 'impersonator'
+	| 'authenticationMethod'
+>
+
+// `initialState` of `@workos-inc/authkit-react`.
+const INITIAL_AUTH_STATE: AuthState = {
+	isLoading: true,
+	user: null,
+	role: null,
+	roles: null,
+	organizationId: null,
+	permissions: [],
+	featureFlags: [],
+	impersonator: null,
+	authenticationMethod: null,
+}
+
+// `NOOP_CLIENT` of `@workos-inc/authkit-react`: what `useAuth()` offers until the client is created.
+const NOOP_CLIENT: AuthClient = {
+	signIn: async () => {},
+	signUp: async () => {},
+	getUser: () => null,
+	getAccessToken: () => Promise.reject(new LoginRequiredError()),
+	switchToOrganization: () => Promise.resolve(),
+	signOut: async () => {},
+	getSignInUrl: async () => '',
+	getSignUpUrl: async () => '',
+}
+
+// The poor-man's "deep equality" check of the AuthKit provider: a refresh that changes nothing keeps the value.
+const isEquivalentWorkOSSession = (a: AuthState, b: AuthState) =>
+	a.user?.updatedAt === b.user?.updatedAt &&
+	a.organizationId === b.organizationId &&
+	a.role === b.role &&
+	a.roles === b.roles &&
+	a.permissions.length === b.permissions.length &&
+	a.permissions.every((permission, index) => permission === b.permissions[index]) &&
+	a.featureFlags.length === b.featureFlags.length &&
+	a.featureFlags.every((flag, index) => flag === b.featureFlags[index]) &&
+	a.impersonator?.email === b.impersonator?.email &&
+	a.impersonator?.reason === b.impersonator?.reason &&
+	a.authenticationMethod === b.authenticationMethod
+
+// `handleRefresh` of the AuthKit provider, without the `onRefresh` callback the app never passed.
+const stateAfterRefresh = (previous: AuthState, response: OnRefreshResponse): AuthState => {
+	const { user, accessToken, organizationId = null, impersonator = null, authenticationMethod = null } = response
+	const { role = null, roles = null, permissions = [], feature_flags: featureFlags = [] } = getClaims(accessToken)
+	const next = {
+		...previous,
+		user,
+		organizationId,
+		role,
+		roles,
+		permissions,
+		featureFlags,
+		impersonator,
+		authenticationMethod,
+	}
+	return isEquivalentWorkOSSession(previous, next) ? previous : next
+}
+
+const authOf = (client: AuthClient, state: AuthState): Auth => ({ ...client, ...state })
+
+const publishAuth = (auth: Auth) => {
+	stageBridge(AuthBridge, auth)
+	announceBridge()
+}
+
+const redirectUriOf = () => {
+	// In Tauri Pro builds, use the deep link callback URL
+	// This allows us to open auth in system browser
+	if ((isTauri() || isElectron()) && !import.meta.env.DEV) {
+		return `${import.meta.env.VITE_PUBLIC_DEEP_LINK_SCHEME || 'riptide'}://oauth/callback`
+	}
+	// For web or non-Pro builds, use the window origin
+	return window ? `${window.location.origin}` : undefined
+}
+
+// `onRedirectCallback` of the AuthKit provider: welcome the user, then go back to where they were.
+const handleRedirectCallback = ({ user }: { readonly user: NonNullable<Auth['user']> }) => {
+	logger.info('Auth callback - user:', user)
+	toast.success(`Welcome${user.firstName ? `, ${user.firstName}` : '!'}`)
+
+	const returnTo = consumeAuthReturnTo()
+	// Deferred: the callback fires while the client is still being created, so a synchronous navigate() would be
+	// swallowed by the state change that follows it.
+	setTimeout(() => {
+		const router = readRouter()
+		if (returnTo) {
+			logger.info('[AuthProvider] Restoring stored return route after auth callback', { returnTo })
+			// SAFETY: the stored return route is a pathname and a search object the router parsed before sign-in.
+			void router.navigate({ to: returnTo.pathname, search: returnTo.search, replace: true } as never)
+			return
+		}
+		void router.navigate({ to: '/', replace: true })
+	}, 0)
+}
+
+// `onRefreshFailure` of the AuthKit provider.
+const handleRefreshFailure = (error: unknown) => {
+	toast.error('Session expired. Please sign in again.')
+	console.error('refresh failed:', error)
+	// Navigate to sign-in page - it will handle browser auth for Tauri Pro
+	setTimeout(() => {
+		void readRouter().navigate({ to: '/auth/signin' })
+	}, 2000)
+}
+
+const reportClientFailure = (error: unknown) => {
+	// Never leave the app wedged on `isLoading: true` if client initialization rejects (e.g. a crafted callback URL).
+	console.error(error)
+}
+
+const AuthProviderMessage = UiSchema.TaggedEnum({
+	CreatedClient: { client: opaque<AuthClient>(), user: opaque<Auth['user']>() },
+	FailedCreateClient: {},
+	RefreshedSession: { response: opaque<OnRefreshResponse>() },
+})
+
+// The AuthKit provider's effect: create the client (after a zero delay, as its `setTimeout` did) and report it, and every
+// refresh, as messages. Stopping the Subscription interrupts a creation in flight, as its `cancelled` flag did.
+const authClientStream = (): Stream.Stream<typeof AuthProviderMessage.Type> =>
+	Stream.callback<typeof AuthProviderMessage.Type>((queue) =>
+		Effect.gen(function* () {
+			yield* Effect.sleep(0)
+			const client = yield* Effect.tryPromise(() =>
+				createClient(import.meta.env.VITE_PUBLIC_WORKOS_CLIENT_ID, {
+					redirectUri: redirectUriOf(),
+					// TODO: set devMode back to `import.meta.env.DEV` once we have a WorkOS custom domain set up
+					devMode: true,
+					onRedirectCallback: handleRedirectCallback,
+					onRefresh: (response) => {
+						Queue.offerUnsafe(queue, AuthProviderMessage.RefreshedSession({ response }))
+					},
+					onRefreshFailure: handleRefreshFailure,
+				}),
+			).pipe(
+				Effect.tapError((error) =>
+					Effect.sync(() => {
+						reportClientFailure(error)
+						Queue.offerUnsafe(queue, AuthProviderMessage.FailedCreateClient())
+					}),
+				),
+				Effect.option,
+			)
+			if (Option.isNone(client)) {
+				return
+			}
+			const created = client.value
+			Queue.offerUnsafe(
+				queue,
+				AuthProviderMessage.CreatedClient({
+					client: {
+						getAccessToken: created.getAccessToken.bind(created),
+						getUser: created.getUser.bind(created),
+						signIn: created.signIn.bind(created),
+						signUp: created.signUp.bind(created),
+						signOut: created.signOut.bind(created),
+						switchToOrganization: created.switchToOrganization.bind(created),
+						getSignInUrl: created.getSignInUrl.bind(created),
+						getSignUpUrl: created.getSignUpUrl.bind(created),
+					},
+					user: created.getUser(),
+				}),
+			)
+		}),
+	)
+
+/**
+ * `AuthProvider` without AuthKit's React provider: it creates the AuthKit client (`@workos-inc/authkit-js`) and owns the
+ * value `useAuth()` returned, publishing it into `AuthBridge` (first in `init`, then in the update that changes it). Under
+ * it sit the API provider and `AuthEnforcer`. Draw it as `AuthProvider(h, { props: {}, slots: { children: app } })`.
+ */
+export const AuthProvider = Html.component({
+	name: 'AuthProvider',
+	props: Schema.Struct({}),
+	model: Schema.Struct({ client: opaque<AuthClient>(), state: opaque<AuthState>() }),
+	message: AuthProviderMessage,
+	slots: ['children'],
+	restore: false,
+}).make({
+	init: ($) => {
+		publishAuth(authOf(NOOP_CLIENT, INITIAL_AUTH_STATE))
+		return $.set({ client: NOOP_CLIENT, state: INITIAL_AUTH_STATE })
+	},
+	update: {
+		CreatedClient: ($, { client, user }) => {
+			const state = { ...$.model.state, isLoading: false, user }
+			publishAuth(authOf(client, state))
+			return $.evolve({ client, state })
+		},
+		FailedCreateClient: ($) => {
+			const state = { ...$.model.state, isLoading: false, user: null }
+			publishAuth(authOf($.model.client, state))
+			return $.evolve({ state })
+		},
+		RefreshedSession: ($, { response }) => {
+			const state = stateAfterRefresh($.model.state, response)
+			if (state === $.model.state) {
+				return $.model
+			}
+			publishAuth(authOf($.model.client, state))
+			return $.evolve({ state })
+		},
+	},
+	subscriptions: () => [Subscription.make('workos-client', authClientStream())],
+	view: (h) =>
+		ApiProvider(h, {
+			props: {},
+			slots: { children: AuthEnforcer(h, { props: {}, slots: { children: h.slots.children } }) },
+		}),
 })

@@ -26,7 +26,6 @@ import { SyncProvider } from '@/components/providers/SyncProvider.ui'
 import { ReadyForInputNotificationHandler } from '@/components/ReadyForInputNotificationHandler.ui'
 import { RootScopeHotkeysProvider } from '@/components/RootScopeHotkeysProvider.ui'
 import { SettingsSyncHandler } from '@/components/SettingsSyncHandler.ui'
-import { SharedArtifactProviders } from '@/components/shared-artifact/SharedArtifactProviders.ui'
 import { TaskDiffReviewMarksPruner } from '@/components/TaskDiffReviewMarksPruner.ui'
 import { UndoNotificationHandler } from '@/components/UndoNotificationHandler.ui'
 import { UnreadSessionsTracker } from '@/components/UnreadSessionsTracker.ui'
@@ -35,6 +34,8 @@ import { UpdateDetailsDialog } from '@/components/UpdateDetailsDialog.ui'
 import { WindowStateHandler } from '@/components/WindowStateHandler.ui'
 import { ZoomHandler } from '@/components/ZoomHandler.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
+import { HotkeyScopesProvider } from '@/effect-ui/hotkey-scopes.ui'
+import { RenderProp } from '@/effect-ui/render'
 import { pathnameStream, readRouter } from '@/effect-ui/router.ui'
 import { useAgentConnectionsStore } from '@/hooks/stores/agentConnectionsStore'
 import { useLocalDaemonLaunchStore } from '@/hooks/stores/localDaemonLaunchStore'
@@ -49,7 +50,7 @@ import {
 import { minimalistLayoutOf, minimalistLayoutStream, windowThemeReporter } from '@/hooks/use-minimalist-layout.ui'
 import { UpdateProvider, UpdateProviderMessage } from '@/hooks/use-update.ui'
 import { PostHogHandler } from '@/integrations/posthog/PostHogHandler.ui'
-import { AuthEnforcer } from '@/integrations/workos/AuthProvider.ui'
+import { AuthProvider } from '@/integrations/workos/AuthProvider.ui'
 import { providerModeForPath } from '@/lib/auth-routing'
 import { isDesktop } from '@/lib/utils'
 
@@ -91,13 +92,12 @@ const AuthenticatedProvidersBodyMessage = UiSchema.TaggedEnum({
 // What sits inside every provider of the signed-in tree: the app-wide handlers, then the app. It reads the horizontal tabs and
 // the update state the providers above own, hands them to the handlers as props, and sends the handlers' requests back,
 // as `useHorizontalTabs()` and `useUpdate()` did for them. React drew a fragment: this draws a `contents` box around it,
-// because a component's view is one node. `PublishAppBridge` is not drawn: the root does not publish into the bridge yet.
+// because a component's view is one node. `PublishAppBridge` is not drawn: each provider publishes its own value.
 const AuthenticatedProvidersBody = Html.component({
 	name: 'AuthenticatedProvidersBody',
-	props: Schema.Struct({ minimalist: Schema.Boolean }),
+	props: Schema.Struct({ minimalist: Schema.Boolean, children: RenderProp }),
 	model: Schema.Struct({}),
 	message: AuthenticatedProvidersBodyMessage,
-	slots: ['children'],
 	reads: { tabs: HorizontalTabsProvider, updates: UpdateProvider },
 	restore: false,
 }).make({
@@ -166,7 +166,8 @@ const AuthenticatedProvidersBody = Html.component({
 			!minimalist && DaemonUpdateNoticeHandler(h, { props: {} }),
 			!minimalist && UpdateDetailsDialog(h, { props: {} }),
 			ArtifactSharingDialogHost(h, { props: {} }),
-			WiredDiffWorkerPoolProvider(h, { slots: { children: h.slots.children } }),
+			// The app is declared here, with this view's `h`, so its readers find the owners above.
+			WiredDiffWorkerPoolProvider(h, { slots: { children: h.props.children(h) } }),
 			import.meta.env.DEV && FocusDebugHud(h, { props: {} }),
 			HotkeyScopeDebugger(h, { props: {} }),
 		)
@@ -199,14 +200,13 @@ const AuthenticatedProvidersModel = Schema.Struct({
 })
 
 // The signed-in providers, outermost first: sync, the horizontal tabs (nothing is drawn until they are restored), the
-// preload service, the diff style, the update state and the hotkey scopes (`SharedArtifactProviders` owns them, as
+// preload service, the diff style, the update state and the hotkey scopes (`HotkeyScopesProvider` owns them, as
 // `HotkeysProvider` did). It also runs `useDaemonManager()`, whose effects are a Command and Subscriptions of its own.
 const AuthenticatedProviders = Html.component({
 	name: 'AuthenticatedProviders',
-	props: Schema.Struct({ minimalist: Schema.Boolean }),
+	props: Schema.Struct({ minimalist: Schema.Boolean, children: RenderProp }),
 	model: AuthenticatedProvidersModel,
 	message: AuthenticatedProvidersMessage,
-	slots: ['children'],
 	restore: false,
 }).make({
 	init: ($) => {
@@ -320,12 +320,14 @@ const AuthenticatedProviders = Html.component({
 												UpdateProvider(h, {
 													props: {},
 													view: () =>
-														SharedArtifactProviders(h, {
+														HotkeyScopesProvider(h, {
 															props: {},
 															view: () =>
 																AuthenticatedProvidersBody(h, {
-																	props: { minimalist: h.props.minimalist },
-																	slots: { children: h.slots.children },
+																	props: {
+																		minimalist: h.props.minimalist,
+																		children: h.props.children,
+																	},
 																}),
 														}),
 												}),
@@ -345,17 +347,17 @@ const ProviderProviderMessage = UiSchema.TaggedEnum({
 })
 
 /**
- * Every provider of the app, around the routed content. Draw it as `ProviderProvider(h, { props: {}, slots: { children: app } })`.
- * The shared artifact pages get the hotkey scopes alone, every other page the signed-in providers. Where React had the
- * AuthKit provider (no port: it is a React provider) this draws `AuthEnforcer`, which reads auth from the bridge, so the
- * React root keeps publishing it. `PublishAppBridge` is not drawn either: the root does not publish into the bridge yet.
+ * Every provider of the app, around the routed content. Draw it as `ProviderProvider(h, { props: { children: (h) => app } })`:
+ * the app is a `Render` prop, drawn by the innermost provider's view so that its readers find the owners of shared state.
+ * The shared artifact pages get the hotkey scopes alone, every other page the signed-in providers. It starts with
+ * `AuthProvider` (the AuthKit client, the API client and `AuthEnforcer`), then the theme. Each provider publishes its own
+ * value into the bridge: `PublishAppBridge` is not drawn.
  */
 export const ProviderProvider = Html.component({
 	name: 'ProviderProvider',
-	props: Schema.Struct({}),
+	props: Schema.Struct({ children: RenderProp }),
 	model: Schema.Struct({ pathname: Schema.String, minimalist: Schema.Boolean }),
 	message: ProviderProviderMessage,
-	slots: ['children'],
 	restore: false,
 }).make({
 	init: () => {
@@ -383,7 +385,7 @@ export const ProviderProvider = Html.component({
 		),
 	],
 	view: (h, model) =>
-		AuthEnforcer(h, {
+		AuthProvider(h, {
 			props: {},
 			slots: {
 				children: ThemeProvider(h, {
@@ -395,10 +397,9 @@ export const ProviderProvider = Html.component({
 					onEmit: { ReportedTheme: ({ theme }) => ProviderProviderMessage.ReportedTheme({ theme }) },
 					view: () =>
 						providerModeForPath(model.pathname) === 'shared'
-							? SharedArtifactProviders(h, { props: {}, view: () => h.slots.children })
+							? HotkeyScopesProvider(h, { props: {}, view: () => h.props.children(h) ?? h.text('') })
 							: AuthenticatedProviders(h, {
-									props: { minimalist: model.minimalist },
-									slots: { children: h.slots.children },
+									props: { minimalist: model.minimalist, children: h.props.children },
 								}),
 				}),
 			},

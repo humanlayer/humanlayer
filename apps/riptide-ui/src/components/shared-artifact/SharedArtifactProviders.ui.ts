@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
 // What `HotkeysProvider` started with in the React version.
-const INITIALLY_ACTIVE_SCOPES: ReadonlyArray<string> = ['*', '.']
+export const INITIALLY_ACTIVE_SCOPES: ReadonlyArray<string> = ['*', '.']
 
 export const SharedArtifactProvidersMessage = UiSchema.TaggedEnum({
 	RequestedEnableScope: { scope: Schema.String },
@@ -14,15 +14,15 @@ export const SharedArtifactProvidersMessage = UiSchema.TaggedEnum({
 const unique = (scopes: ReadonlyArray<string>): ReadonlyArray<string> => Array.from(new Set(scopes))
 
 // `enableScope` of `HotkeysProvider`: from the wildcard alone the scope replaces it, else it joins the others.
-const enabled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyArray<string> => {
+export const enabled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyArray<string> => {
 	const next = scopes.includes('*') ? [scope] : unique([...scopes, scope])
 	return next.length === scopes.length && next.every((item, index) => item === scopes[index]) ? scopes : next
 }
 
-const disabled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyArray<string> =>
+export const disabled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyArray<string> =>
 	scopes.includes(scope) ? scopes.filter((item) => item !== scope) : scopes
 
-const toggled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyArray<string> => {
+export const toggled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyArray<string> => {
 	if (scopes.includes(scope)) {
 		return scopes.filter((item) => item !== scope)
 	}
