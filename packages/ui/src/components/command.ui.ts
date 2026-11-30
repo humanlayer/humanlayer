@@ -114,6 +114,21 @@ const HighlightFirstEnabledItem = Mount.make(
     ).pipe(Effect.as(Component.noop)),
 )
 
+// Radix's focus scope selects the text of an input it focuses on open, so a prefilled search opens selected; the kit's dialog focuses the input with a plain caret. The mount sits on the dialog's header and runs once the dialog is drawn.
+const SelectFocusedSearch = Mount.make('SelectFocusedSearch', {}, (node: HTMLElement) =>
+  Effect.sleep('50 millis').pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        const active = node.ownerDocument.activeElement
+        if (active instanceof HTMLInputElement && node.closest('dialog')?.contains(active)) {
+          active.select()
+        }
+        return Component.noop
+      }),
+    ),
+  ),
+)
+
 const CommandModel = Schema.Struct({ search: Schema.String })
 
 // cmdk's `Command` on the kit's inline `Autocomplete` (the list is always drawn and the arrow keys move through it). Its search is the owner's unless the `search` prop is given. Scoring is cmdk's own `defaultFilter`.
@@ -392,7 +407,7 @@ export const CommandDialog = <Msg, C extends View.Children<Msg>>(
         class: cn('overflow-hidden p-0', input.props.class),
         showCloseButton: input.props.showCloseButton ?? true,
         children: [
-          DialogHeader(h, { class: 'sr-only' }).children(
+          DialogHeader(h, { class: 'sr-only' }).onMount(SelectFocusedSearch()).children(
             DialogTitle(h, dialog).children(input.props.title ?? 'Command Palette'),
             DialogDescription(h, dialog).children(input.props.description ?? 'Search for a command to run...'),
           ),

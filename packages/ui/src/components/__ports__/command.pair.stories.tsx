@@ -74,3 +74,18 @@ export const ReactDialog: Story = {
   ),
 }
 export const PortDialog: Story = { render: () => <Island component={CommandPairDemo} props={{ dialog: true }} /> }
+
+const ReactDialogSearchDemo = () => {
+  const [text, setText] = useState('set')
+  return (
+    <CommandDialog open onOpenChange={() => {}}>
+      <CommandInput placeholder="Type a command or search..." value={text} onValueChange={setText} />
+      <Body />
+    </CommandDialog>
+  )
+}
+// A palette opened with a prefilled search: the text arrives selected.
+export const ReactDialogSearch: Story = { render: () => <ReactDialogSearchDemo /> }
+export const PortDialogSearch: Story = {
+  render: () => <Island component={CommandPairDemo} props={{ dialog: true, search: 'set' }} />,
+}

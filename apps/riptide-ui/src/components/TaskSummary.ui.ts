@@ -462,7 +462,9 @@ export const TaskSummaryPure = Html.component({
 			})
 
 		const shortcutLine = (text: string, shortcut: string): Content<Message> =>
-			h.span.class('flex items-center gap-1.5').children(text, KeyboardShortcut(h).children(shortcut))
+			h.span
+				.class('flex items-center gap-1.5')
+				.children(text, KeyboardShortcut(h, { class: '!text-muted-foreground' }).children(shortcut))
 
 		// ----- Task name row -------------------------------------------------
 		const badges = [

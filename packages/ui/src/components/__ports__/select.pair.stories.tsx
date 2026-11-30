@@ -119,3 +119,22 @@ export const ReactGrouped: Story = {
   ),
 }
 export const PortGrouped: Story = { render: () => <Island component={SelectPairDemo} props={{ variant: 'grouped' }} /> }
+
+// A later item selected: opening focuses and highlights it, as Radix does.
+export const ReactSecondSelected: Story = {
+  render: () => (
+    <div className="w-[220px]">
+      <Select defaultValue="admin">
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="Select a role" />
+        </SelectTrigger>
+        <SelectContent>
+          <Options />
+        </SelectContent>
+      </Select>
+    </div>
+  ),
+}
+export const PortSecondSelected: Story = {
+  render: () => <Island component={SelectPairDemo} props={{ variant: 'second' }} />,
+}

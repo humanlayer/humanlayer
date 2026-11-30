@@ -10,17 +10,31 @@ import { Icon } from '../effect-ui/icon'
 import { cn } from '../lib/utils'
 
 // Radix focuses the first item when a pointer opens a popper select that has no value; the kit highlights nothing there until the pointer moves, so the item announces itself to the kit as hovered.
+// The same mount focuses the highlighted item: the kit focuses it once on open, before the items are drawn, so it fell on the popup; Radix focuses the selected option.
 const HighlightFirstItem = Mount.make(
   'HighlightFirstItem',
-  { args: { active: Schema.Boolean } },
-  (node: HTMLElement, _args, changes) =>
-    Stream.runForEach(changes, ({ active }) =>
+  { args: { active: Schema.Boolean, focus: Schema.Boolean } },
+  (node: HTMLElement, args, changes) => {
+    const apply = ({ active, focus }: { readonly active: boolean; readonly focus: boolean }) =>
       Effect.sync(() => {
         if (active) {
           node.dispatchEvent(new MouseEvent('mouseenter'))
         }
-      }),
-    ).pipe(Effect.as(Component.noop)),
+        if (focus && document.activeElement !== node) {
+          node.focus({ preventScroll: true })
+        }
+      })
+    return apply(args).pipe(Effect.andThen(Stream.runForEach(changes, apply)), Effect.as(Component.noop))
+  },
+)
+
+// A popup drawn before the kit has placed it can sit under a resting pointer for a moment; the hover and leave that sends the items would move the highlight off the selected item, so the popup ignores the pointer until it has settled.
+const IgnorePointerWhilePlacing = Mount.make('IgnorePointerWhilePlacing', {}, (node: HTMLElement) =>
+  Effect.sync(() => node.style.setProperty('pointer-events', 'none')).pipe(
+    Effect.andThen(Effect.sleep('100 millis')),
+    Effect.andThen(Effect.sync(() => node.style.removeProperty('pointer-events'))),
+    Effect.as(Component.noop),
+  ),
 )
 
 const SelectMessage = UiSchema.TaggedEnum({
@@ -141,6 +155,7 @@ interface SelectParts {
   readonly selected: unknown
   readonly position: 'popper' | 'item-aligned'
   readonly pointerHighlight: string | null
+  readonly highlighted: string | null
   readonly trigger: View.Part<'button', []>
   readonly value: View.Part<'span', []>
   readonly positioner: DivPart
@@ -261,7 +276,8 @@ export const SelectContent = <Msg, C extends View.Children<Msg>>(
                     'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
                   options.class,
                 ),
-              ),
+              )
+              .onMount(IgnorePointerWhilePlacing()),
           )
           .children(
             SelectScrollUpButton(h, select),
@@ -324,7 +340,10 @@ export const SelectItem = <Msg, C extends View.Children<Msg>>(
             options.class,
           ),
         )
-        .onMount(HighlightFirstItem({ active: select.pointerHighlight === options.value })),
+        .onMount(HighlightFirstItem({
+            active: select.pointerHighlight === options.value,
+            focus: select.open && select.highlighted === options.value,
+          })),
       value: options.value,
     })
     .children(

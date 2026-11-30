@@ -19,7 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../dropdown-menu'
-import { DropdownMenuDemo } from './dropdown-menu.pair.ui'
+import { DropdownMenuDemo, DropdownMenuEndEdgeDemo } from './dropdown-menu.pair.ui'
 
 const meta: Meta = {
   title: 'Ports/DropdownMenu',
@@ -81,3 +81,26 @@ export const ReactOpen: Story = { render: () => <ReactDemo open sub="none" /> }
 export const PortOpen: Story = { render: () => <Island component={DropdownMenuDemo} props={{ open: true, sub: 'none' }} /> }
 export const ReactSubOpen: Story = { render: () => <ReactDemo open sub="open" /> }
 export const PortSubOpen: Story = { render: () => <Island component={DropdownMenuDemo} props={{ open: true, sub: 'open' }} /> }
+
+function ReactEndEdgeDemo() {
+  return (
+    <div className="p-4">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline">Send</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem>Send all comments to the agent</DropdownMenuItem>
+          <DropdownMenuItem>Send all comments to the agent and resolve</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}
+
+// `align="end"` with no room to the left: the menu keeps its alignment and slides into the viewport.
+export const ReactEndEdge: Story = { parameters: { layout: 'fullscreen' }, render: () => <ReactEndEdgeDemo /> }
+export const PortEndEdge: Story = {
+  parameters: { layout: 'fullscreen' },
+  render: () => <Island component={DropdownMenuEndEdgeDemo} props={{}} />,
+}

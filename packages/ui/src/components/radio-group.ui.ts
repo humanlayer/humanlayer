@@ -1,7 +1,7 @@
-import { UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { RadioGroup as KitRadioGroup } from '@effect/ui-kit/RadioGroup'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { Square } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
@@ -9,7 +9,22 @@ import { cn } from '../lib/utils'
 
 const RadioGroupMessage = UiSchema.TaggedEnum({
   PickedRadio: { value: Schema.String },
+  EnteredRadioGroup: {},
 })
+
+// Radix's group root is a tab stop that hands focus to the radio holding the roving tab stop (the checked one); the root itself holds focus at this point, so it is found from the document.
+const ForwardRadioGroupFocus = Command.make('ui/ForwardRadioGroupFocus', {}, () =>
+  Effect.sync(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.getAttribute('role') === 'radiogroup') {
+      const target =
+        active.querySelector<HTMLElement>('[role=radio][tabindex="0"]') ??
+        active.querySelector<HTMLElement>('[role=radio]:not(:disabled)')
+      target?.focus()
+    }
+    return Component.noop
+  }),
+)
 
 export const RadioGroupProps = Schema.Struct({
   // Controlled when defined (Radix `value`); otherwise the owner holds it (Radix `defaultValue`).
@@ -40,9 +55,12 @@ export const RadioGroup = Html.component({
       $.props.value === undefined
         ? $.evolve({ value }).emit(RadioGroupEvents.Picked({ value }))
         : $.emit(RadioGroupEvents.Picked({ value })),
+    EnteredRadioGroup: ($) => $.run(ForwardRadioGroupFocus.make()),
   },
-  parts: (p, model) =>
-    p.child(KitRadioGroup, {
+  parts: (p, model) => {
+    // Radix's roving group takes no tab stop for itself while it has no radio to hand focus to.
+    const tabStop = p.props.disabled !== true && p.props.items.some((item) => item.disabled !== true)
+    return p.child(KitRadioGroup, {
       props: {
         value: p.props.value ?? model.value,
         items: p.props.items,
@@ -51,18 +69,27 @@ export const RadioGroup = Html.component({
         name: p.props.name,
       },
       onEmit: { Picked: ({ value }) => RadioGroupMessage.PickedRadio({ value }) },
-      parts: (radioGroup) => radioGroup,
-    }),
+      parts: (radioGroup) => ({
+        ...radioGroup,
+        // Focus arriving from outside the group lands on the root (tabindex 0, as Radix's roving group has) and moves on to a radio.
+        entry: p.part('div', (b) =>
+          b.attr('tabindex', tabStop ? '0' : '-1').on('focusin', ({ within }) => (within ? undefined : RadioGroupMessage.EnteredRadioGroup())),
+        ),
+      }),
+    })
+  },
 })
 
 type RadioGroupParts = Parameters<Parameters<typeof RadioGroup>[1]['view']>[0]
 
 // `<RadioGroup className>`: the `radiogroup` div.
 export const RadioGroupRoot = <Msg>(h: Html.H<Msg>, radioGroup: RadioGroupParts, options?: { readonly class?: string | undefined }) =>
-  radioGroup.root(
+  radioGroup.entry(
+    radioGroup.root(
     h.div
       .attrs({ 'data-slot': 'radio-group', dir: 'ltr', 'data-disabled': radioGroup.disabled ? '' : undefined })
       .class(cn('grid gap-3', options?.class)),
+    ),
   )
 
 // `<RadioGroupItem value id className>`: the radio button with its indicator (drawn only while checked, as Radix does).

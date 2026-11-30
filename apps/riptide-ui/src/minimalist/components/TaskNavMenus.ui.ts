@@ -340,8 +340,11 @@ export const ArtifactRowMenu = Html.component({
 	events: ArtifactRowMenuEvents,
 	restore: false,
 }).make({
-	init: () => ({
-		content: '',
+	init: ({ props }) => ({
+		// React's live query had the row at first render; the Menu focuses its first enabled item a frame later.
+		content: isImageArtifact(props.artifact)
+			? ''
+			: (readBridge(SyncBridge)?.artifactsCollection.get(props.artifact.id)?.content ?? ''),
 		directory: null,
 		editor: useSettingsStore.getState().defaultEditor,
 		userId: null,

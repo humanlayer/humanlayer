@@ -78,7 +78,8 @@ export const DropdownMenu = Html.component({
         align: p.props.align,
         sideOffset: p.props.sideOffset ?? DEFAULT_SIDE_OFFSET,
         alignOffset: p.props.alignOffset,
-        collisionAvoidance: p.props.collisionAvoidance,
+        // Radix keeps the alignment and slides the menu along the trigger's edge; the kit's default tries the other alignment first.
+        collisionAvoidance: p.props.collisionAvoidance ?? { align: 'shift', fallbackAxisSide: 'none' },
         collisionBoundary: p.props.collisionBoundary,
         collisionPadding: p.props.collisionPadding ?? 0,
         sticky: p.props.sticky,

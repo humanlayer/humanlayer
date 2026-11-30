@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '../select.ui'
 
-export const SelectPairVariant = Schema.Literals(['default', 'placeholder', 'small', 'disabled', 'grouped'])
+export const SelectPairVariant = Schema.Literals(['default', 'placeholder', 'small', 'disabled', 'grouped', 'second'])
 
 const items = [
   { value: 'member', label: 'Member' },
@@ -24,7 +24,7 @@ export const SelectPairDemo = Html.component({
     return Select(h, {
       props: {
         items,
-        defaultValue: variant === 'placeholder' ? undefined : 'member',
+        defaultValue: variant === 'placeholder' ? undefined : variant === 'second' ? 'admin' : 'member',
         placeholder: 'Select a role',
         disabled: variant === 'disabled',
       },

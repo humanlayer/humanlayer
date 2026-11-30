@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../dialog'
-import { DialogPairDemo } from './dialog.pair.ui'
+import { DialogOpenOnMountDemo, DialogPairDemo } from './dialog.pair.ui'
 
 const meta = { title: 'Ports/Dialog', parameters: { layout: 'centered' } } satisfies Meta
 export default meta
@@ -42,3 +42,27 @@ export const ReactNoClose: Story = { render: () => <ReactDialog showCloseButton=
 export const PortNoClose: Story = {
   render: () => <Island component={DialogPairDemo} props={{ showCloseButton: false }} />,
 }
+
+// Open from the start, closed with Escape: focus ends on <body>, and Tab then starts from the top of the document.
+export const ReactOpenOnMount: Story = {
+  render: () => (
+    <Dialog defaultOpen>
+      <div className="p-4">
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit profile</DialogTitle>
+            <DialogDescription>Make changes to your profile here.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline">Cancel</Button>
+          </DialogFooter>
+        </DialogContent>
+        <Button variant="outline" data-slot="page-trigger">
+          Page button
+        </Button>
+        <Button variant="outline">Other button</Button>
+      </div>
+    </Dialog>
+  ),
+}
+export const PortOpenOnMount: Story = { render: () => <Island component={DialogOpenOnMountDemo} props={{}} /> }

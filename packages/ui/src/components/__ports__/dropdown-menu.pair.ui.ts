@@ -126,3 +126,37 @@ export const DropdownMenuDemo = Html.component({
     })
   },
 })
+
+// A trigger near the left edge with `align="end"` and a menu wider than the room to its left: Radix keeps the alignment and slides the menu inside the viewport.
+export const DropdownMenuEndEdgeDemo = Html.component({
+  name: 'DropdownMenuEndEdgeDemo',
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: {},
+  view: (h) =>
+    DropdownMenu(h, {
+      props: {
+        align: 'end',
+        items: [
+          { value: 'send', label: 'Send all comments to the agent' },
+          { value: 'resolve', label: 'Send all comments to the agent and resolve' },
+        ],
+      },
+      onEmit: { RequestedOpen: () => undefined, RequestedClose: () => undefined, Picked: () => undefined },
+      view: (menu) =>
+        h.div.class('p-4').children(
+          DropdownMenuContent(h, menu, {
+            children: [
+              DropdownMenuItem(h, menu, { value: 'send', children: ['Send all comments to the agent'] }),
+              DropdownMenuItem(h, menu, { value: 'resolve', children: ['Send all comments to the agent and resolve'] }),
+            ],
+          }),
+          DropdownMenuTrigger(
+            menu,
+            h.button.attrs({ 'data-slot': 'button', type: 'button' }).class(cn(buttonVariants({ variant: 'outline' }))),
+          ).children('Send'),
+        ),
+    }),
+})

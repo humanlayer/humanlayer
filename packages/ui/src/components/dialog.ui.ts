@@ -1,8 +1,8 @@
 import type { View } from '@effect/ui'
-import { UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Dialog as KitDialog, DialogDismissReason, DialogModal } from '@effect/ui-kit/Dialog'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { X } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
@@ -11,7 +11,24 @@ import { cn } from '../lib/utils'
 const DialogMessage = UiSchema.TaggedEnum({
   RequestedOpenDialog: {},
   RequestedCloseDialog: { reason: DialogDismissReason },
+  SettledDialog: { open: Schema.Boolean },
 })
+
+// Radix portalled the dialog to <body>, so once it closed with focus on <body> the next Tab started at the top of the document. Drawn in place, the browser keeps the sequential focus starting point inside the hidden dialog and Tab leaves the page: put the starting point back at the top.
+const ResetFocusStart = Command.make('ui/ResetFocusStart', {}, () =>
+  Effect.sync(() => {
+    const active = document.activeElement
+    if (active === null || active === document.body) {
+      // Focusing a node at the top of <body> and removing it again leaves the starting point at the top, the way an unmounted portal did.
+      const probe = document.createElement('div')
+      probe.tabIndex = -1
+      document.body.prepend(probe)
+      probe.focus({ preventScroll: true })
+      probe.remove()
+    }
+    return Component.noop
+  }),
+)
 
 export const DialogProps = Schema.Struct({
   open: Schema.optional(Schema.Boolean),
@@ -48,6 +65,7 @@ export const Dialog = Html.component({
       $.props.open === undefined
         ? $.evolve({ open: false }).emit(DialogEvents.RequestedClose({ reason }))
         : $.emit(DialogEvents.RequestedClose({ reason })),
+    SettledDialog: ($, { open }) => (open ? $.model : $.run(ResetFocusStart.make())),
   },
   parts: (p, model) =>
     p.child(KitDialog, {
@@ -55,7 +73,7 @@ export const Dialog = Html.component({
       onEmit: {
         RequestedOpen: () => DialogMessage.RequestedOpenDialog(),
         RequestedClose: ({ reason }) => DialogMessage.RequestedCloseDialog({ reason }),
-        Settled: () => undefined,
+        Settled: ({ open }) => DialogMessage.SettledDialog({ open }),
       },
       parts: (dialog) => dialog,
     }),
@@ -119,11 +137,11 @@ export const DialogContent = <Msg, C extends View.Children<Msg>>(
     readonly children: C
   },
 ) =>
-  dialog.portal(h.dialog.class('ui-portal overflow-visible border-0 bg-transparent'))?.children(
+  dialog.portal(h.dialog.attr('role', 'presentation').class('ui-portal overflow-visible border-0 bg-transparent'))?.children(
     DialogOverlay(h, dialog, { class: input.overlayClass }),
     dialog
       .popup(
-        withStyle(h.div.attrs({ ...input.attrs, 'data-slot': 'dialog-content', 'data-state': stateOf(dialog) }).class(
+        withStyle(h.div.attrs({ ...input.attrs, role: 'dialog', 'data-slot': 'dialog-content', 'data-state': stateOf(dialog) }).class(
           cn(
             'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg focus-visible:outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]',
             input.class,
