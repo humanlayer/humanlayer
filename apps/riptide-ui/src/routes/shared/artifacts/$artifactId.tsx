@@ -1,8 +1,10 @@
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
 import z from 'zod/v4'
 
-import { SharedArtifactRoute } from '@/components/shared-artifact/SharedArtifactRoute'
 import { optionalBooleanSearchParam } from '@/lib/search-params'
+
+import { SharedArtifactPage as SharedArtifactPageUi } from './$artifactId.ui'
 
 const sharedArtifactSearchSchema = z.object({
 	key: z.string().optional(),
@@ -19,7 +21,5 @@ export const Route = createFileRoute('/shared/artifacts/$artifactId')({
 })
 
 function SharedArtifactPage() {
-	const { artifactId } = Route.useParams()
-	const { key } = Route.useSearch()
-	return <SharedArtifactRoute artifactId={artifactId} shareKey={key} />
+	return <Island component={SharedArtifactPageUi} props={{}} />
 }
