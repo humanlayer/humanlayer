@@ -31,30 +31,30 @@ import { type CollaborationProgress, GitHubProgress } from './onboarding-progres
 import { getNextIncompleteStep } from './OnboardingChecklist'
 import { PlanDocumentCollaborationStep } from './PlanDocumentCollaborationStep.ui'
 
-const OnboardingSettings = Schema.Struct({
+export const OnboardingSettings = Schema.Struct({
 	firstTaskCompletedAt: Schema.NullOr(Schema.Number),
 	firstStructuredWorkflowCompletedAt: Schema.NullOr(Schema.Number),
 	firstInboundCommentReceivedAt: Schema.NullOr(Schema.Number),
 	appliedScope: Schema.NullOr(Schema.String),
 })
-type OnboardingSettings = typeof OnboardingSettings.Type
+export type OnboardingSettings = typeof OnboardingSettings.Type
 
 type SettingsState = ReturnType<typeof useSettingsStore.getState>
 
-const selectOnboardingSettings = (state: SettingsState): OnboardingSettings => ({
+export const selectOnboardingSettings = (state: SettingsState): OnboardingSettings => ({
 	firstTaskCompletedAt: state.firstTaskCompletedAt,
 	firstStructuredWorkflowCompletedAt: state.firstStructuredWorkflowCompletedAt,
 	firstInboundCommentReceivedAt: state.firstInboundCommentReceivedAt,
 	appliedScope: state._serverSettingsAppliedScope,
 })
 
-const sameOnboardingSettings = (left: OnboardingSettings, right: OnboardingSettings) =>
+export const sameOnboardingSettings = (left: OnboardingSettings, right: OnboardingSettings) =>
 	left.firstTaskCompletedAt === right.firstTaskCompletedAt &&
 	left.firstStructuredWorkflowCompletedAt === right.firstStructuredWorkflowCompletedAt &&
 	left.firstInboundCommentReceivedAt === right.firstInboundCommentReceivedAt &&
 	left.appliedScope === right.appliedScope
 
-const hasReadyAgentNow = () =>
+export const hasReadyAgentNow = () =>
 	useAgentConnectionsStore.getState().agentConnections.some((item) => item.status === 'ready')
 
 // `useProjectOnboardingState()`'s value from a query result.
@@ -71,7 +71,7 @@ const projectOnboardingOf = (
 })
 
 // What the hook's first render saw: the settings flag and, with the flag on, whatever the query cache already held.
-const initialProjectOnboarding = (): ProjectOnboardingState => {
+export const initialProjectOnboarding = (): ProjectOnboardingState => {
 	const enabled = useSettingsStore.getState().projectsV2Enabled
 	if (!enabled || !hasBridge(QueryClientBridge)) {
 		return projectOnboardingOf(enabled, false, [])
@@ -84,7 +84,7 @@ const sameProjectOnboarding = (left: ProjectOnboardingState, right: ProjectOnboa
 	left.enabled === right.enabled && left.loading === right.loading && left.projects === right.projects
 
 // `useProjectOnboardingState()` as a Stream of its value.
-const projectOnboardingStream = (): Stream.Stream<ProjectOnboardingState> =>
+export const projectOnboardingStream = (): Stream.Stream<ProjectOnboardingState> =>
 	zustandStream(useSettingsStore, (state) => state.projectsV2Enabled).pipe(
 		Stream.switchMap((enabled) =>
 			apiQueryStream(({ queryClient }) => ({ ...projectsV2ListQuery(queryClient), enabled })).pipe(
@@ -95,7 +95,7 @@ const projectOnboardingStream = (): Stream.Stream<ProjectOnboardingState> =>
 	)
 
 // `useGitHubOnboardingProgress()`: only an organization admin can install the GitHub App, so only an admin gets the step.
-const gitHubProgressStream = (): Stream.Stream<GitHubProgress> =>
+export const gitHubProgressStream = (): Stream.Stream<GitHubProgress> =>
 	gitHubStatusStream().pipe(
 		Stream.map((github): GitHubProgress => {
 			if (github === null || !github.isAdmin) {
@@ -106,7 +106,7 @@ const gitHubProgressStream = (): Stream.Stream<GitHubProgress> =>
 		Stream.changes,
 	)
 
-const collaborationOf = (expectedScope: string | null, settings: OnboardingSettings): CollaborationProgress => {
+export const collaborationOf = (expectedScope: string | null, settings: OnboardingSettings): CollaborationProgress => {
 	if (expectedScope === null || settings.appliedScope !== expectedScope) {
 		return 'pending'
 	}

@@ -40,7 +40,7 @@ export const UiStateMessage = UiSchema.TaggedEnum({
 	ClosedSidebar: {},
 })
 
-const readStored = <T extends string>(key: string, fallback: T): T => {
+export const readStored = <T extends string>(key: string, fallback: T): T => {
 	try {
 		return (localStorage.getItem(key) as T | null) ?? fallback
 	} catch {

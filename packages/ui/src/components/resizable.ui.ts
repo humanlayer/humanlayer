@@ -693,15 +693,7 @@ export const ResizablePanelGroup = Html.component({
     const root = p.part('div', (b) =>
       b
         .attrs({ 'data-group': 'true', 'data-testid': groupId, id: groupId })
-        .style({
-          height: '100%',
-          width: '100%',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: orientation === 'horizontal' ? 'row' : 'column',
-          flexWrap: 'nowrap',
-          touchAction: orientation === 'horizontal' ? 'pan-y' : 'pan-x',
-        })
+        .style(groupRootStyle(orientation))
         .onMount(
           TrackResizableGroup({
             orientation,
@@ -1170,6 +1162,17 @@ const attach = (root: HTMLElement, initial: MountArgs, send: (message: Resizable
   }
 }
 
+// The inline style of the group element; `ResizableGroupRoot`'s `style` input is merged over it, as React's `style` was.
+const groupRootStyle = (orientation: 'horizontal' | 'vertical'): Html.Style => ({
+  height: '100%',
+  width: '100%',
+  overflow: 'hidden',
+  display: 'flex',
+  flexDirection: orientation === 'horizontal' ? 'row' : 'column',
+  flexWrap: 'nowrap',
+  touchAction: orientation === 'horizontal' ? 'pan-y' : 'pan-x',
+})
+
 const TrackResizableGroup = Mount.makeStream(
   'TrackResizableGroup',
   { args: MountArgs },
@@ -1201,11 +1204,13 @@ interface ResizableGroupParts {
 export const ResizableGroupRoot = <Msg>(
   h: Html.H<Msg>,
   group: ResizableGroupParts,
-  input?: { readonly class?: string | undefined },
-) =>
-  group
+  input?: { readonly class?: string | undefined; readonly style?: Html.Style | undefined },
+) => {
+  const root = group
     .root(h.div.attr('data-slot', 'resizable-panel-group'))
     .class(cn('flex h-full w-full aria-[orientation=vertical]:flex-col', input?.class))
+  return input?.style === undefined ? root : root.style({ ...groupRootStyle(group.orientation), ...input.style })
+}
 
 // The panel, returning the inner element that `className`, `style` and the children belong to, as React's `Panel` does. `id` is the id in `props.panels`.
 export const ResizablePanel = <Msg>(

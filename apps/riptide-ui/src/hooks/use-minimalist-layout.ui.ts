@@ -17,13 +17,19 @@ export const minimalistLayoutStream = (): Stream.Stream<boolean> =>
 		zustandStream(useSettingsStore, (state) => state.minimalistUiEnabled),
 		routerStateStream((state) => state.location),
 	).pipe(
-		Stream.map(([enabled, location]) => {
-			// SAFETY: the router parses search params into an object, as the hook assumed.
-			const search = location.search as Readonly<Record<string, unknown>>
-			return (tabOverride(search) ?? enabled) && supportsMinimalistLayout(location.pathname, search)
-		}),
+		Stream.map(([enabled, location]) => minimalistLayoutOf(enabled, location)),
 		Stream.changes,
 	)
+
+// The value of `useMinimalistLayout()` for the setting and the location: what `init` reads before the stream's first value.
+export const minimalistLayoutOf = (
+	enabled: boolean,
+	location: { readonly pathname: string; readonly search: unknown },
+): boolean => {
+	// SAFETY: the router parses search params into an object, as the hook assumed.
+	const search = location.search as Readonly<Record<string, unknown>>
+	return (tabOverride(search) ?? enabled) && supportsMinimalistLayout(location.pathname, search)
+}
 
 // `useWindowThemeReporter()` given the value of `minimalistLayoutStream()`: the standard theme reports to the
 // window only outside the minimalist frame.

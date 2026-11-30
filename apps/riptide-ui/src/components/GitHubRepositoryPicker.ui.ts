@@ -106,7 +106,7 @@ export const GitHubRepositoryPicker = <Msg>(
 	h: Html.H<Msg>,
 	input: {
 		readonly key?: string | undefined
-		readonly parent: Html.H<Msg>['div']
+		readonly parent: Html.Element<Msg, never, Html.EventsOf<'div'>, HTMLDivElement, 'div'>
 		// Attributes of the parent element (a Radix wrapper's `role`, `aria-label`), which a bare `h.div` cannot carry.
 		readonly parentAttrs?: Readonly<Record<string, string>> | undefined
 		readonly repositories: ReadonlyArray<GitHubRepositoryOption>
