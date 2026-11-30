@@ -47,6 +47,8 @@ export const ArtifactSearchProps = Schema.Struct({
   editor: opaque<Editor | null>(),
   structuredSearch: Schema.optional(opaque<JsonArtifactSearchHandle | null>()),
   contentContainer: Schema.optional(opaque<HTMLElement | null>()),
+  // The hook's `next()` / `prev()` called from outside the bar (find-next hotkeys): raise `id` for each request. An `id` of 0 asks for nothing.
+  step: Schema.optional(Schema.Struct({ id: Schema.Number, direction: Schema.Literals(['next', 'previous']) })),
 })
 
 const ArtifactSearchModel = Schema.Struct({
@@ -305,6 +307,13 @@ export const ArtifactSearch = Html.component({
   subscriptions: ({ props }) => [
     Subscription.make('ArtifactSearch.open', [props.open], ([open]) =>
       Stream.make(ArtifactSearchMessage.ChangedOpen({ open })),
+    ),
+    Subscription.make('ArtifactSearch.step', [props.step?.id ?? 0, props.step?.direction ?? 'next'], ([id, direction]) =>
+      id === 0
+        ? Stream.never
+        : Stream.make(
+            direction === 'next' ? ArtifactSearchMessage.ClickedNextMatch() : ArtifactSearchMessage.ClickedPreviousMatch(),
+          ),
     ),
     Subscription.make(
       'ArtifactSearch.source',

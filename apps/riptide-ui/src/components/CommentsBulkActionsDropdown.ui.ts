@@ -95,7 +95,7 @@ export const CommentsBulkActionsDropdownProps = Schema.Struct({
 })
 
 // `appendToEditor` as the session input store holds it now: the editor registers its handler there.
-const AppendToAgentInput = Command.make(
+export const AppendToAgentInput = Command.make(
 	'app/comments-bulk-actions/AppendToAgentInput',
 	{ args: { text: Schema.String } },
 	({ text }) =>
@@ -104,7 +104,7 @@ const AppendToAgentInput = Command.make(
 		}).pipe(Effect.as(Component.noop)),
 )
 
-const ResolveAllComments = Command.make(
+export const ResolveAllComments = Command.make(
 	'app/comments-bulk-actions/ResolveAllComments',
 	{ args: { artifactId: Schema.String } },
 	({ artifactId }) => resolveAllComments(artifactId).pipe(Effect.as(Component.noop)),

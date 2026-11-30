@@ -76,24 +76,28 @@ import { SidebarArtifactFocusSurface } from './SidebarArtifactFocusSurface'
 
 // react-hotkeys-hook's `mod` token matches either Meta or Ctrl, so we pick the
 // platform key explicitly to avoid Ctrl+F/Ctrl+G firing on macOS.
-const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
-const FIND_HOTKEY = IS_MAC ? 'meta+f' : 'ctrl+f'
-const FIND_NEXT_HOTKEY = IS_MAC ? 'meta+g' : 'ctrl+g'
-const FIND_PREV_HOTKEY = IS_MAC ? 'shift+meta+g' : 'shift+ctrl+g'
+export const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
+export const FIND_HOTKEY = IS_MAC ? 'meta+f' : 'ctrl+f'
+export const FIND_NEXT_HOTKEY = IS_MAC ? 'meta+g' : 'ctrl+g'
+export const FIND_PREV_HOTKEY = IS_MAC ? 'shift+meta+g' : 'shift+ctrl+g'
 
 // The session/task detail pages activate an ARTIFACT_PANEL scope boundary as
 // soon as an artifact is selected (sessions/$sessionId.tsx HotkeyScopeBoundary),
 // which disables the parent SESSION_DETAIL/TASK_DETAIL scopes. Include the
 // artifact-panel scope so search hotkeys still fire while previewing.
-const SEARCH_HOTKEY_SCOPES = [HOTKEY_SCOPES.SESSION_DETAIL, HOTKEY_SCOPES.TASK_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL]
+export const SEARCH_HOTKEY_SCOPES = [
+	HOTKEY_SCOPES.SESSION_DETAIL,
+	HOTKEY_SCOPES.TASK_DETAIL,
+	HOTKEY_SCOPES.ARTIFACT_PANEL,
+]
 
 // ⇧A opens the artifact switcher from the same surfaces as search: the host
 // page scopes plus the artifact-panel scope this viewer activates.
-const SWITCHER_TOGGLE_SCOPES = SEARCH_HOTKEY_SCOPES
-const REVIEW_VIEW_MODES: readonly ArtifactViewMode[] = ['rendered', 'raw', 'diff']
+export const SWITCHER_TOGGLE_SCOPES = SEARCH_HOTKEY_SCOPES
+export const REVIEW_VIEW_MODES: readonly ArtifactViewMode[] = ['rendered', 'raw', 'diff']
 const NOOP = () => {}
 
-interface SidebarArtifactRecord {
+export interface SidebarArtifactRecord {
 	is_deleted?: boolean | null
 	content?: string | null
 	file_name?: string | null
@@ -105,7 +109,10 @@ interface SidebarArtifactRecord {
 	share_enabled?: boolean | null
 }
 
-function getSidebarArtifactFields(artifact: SidebarArtifactRecord | null | undefined, metadata?: SessionArtifact) {
+export function getSidebarArtifactFields(
+	artifact: SidebarArtifactRecord | null | undefined,
+	metadata?: SessionArtifact,
+) {
 	const fileName = artifact?.file_name ?? metadata?.path.split('/').pop() ?? ''
 	const taskSlug = artifact?.task_slug ?? ''
 	return {
@@ -122,7 +129,7 @@ function getSidebarArtifactFields(artifact: SidebarArtifactRecord | null | undef
 	}
 }
 
-function getSidebarViewMode(
+export function getSidebarViewMode(
 	fileName: string,
 	artifactViewMode: ArtifactViewMode,
 	isReviewMode: boolean,

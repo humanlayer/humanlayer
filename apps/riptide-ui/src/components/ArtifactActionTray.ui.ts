@@ -213,7 +213,7 @@ export interface ArtifactActionTrayAction<Msg> {
 	readonly items: ReadonlyArray<typeof MenuItem.Type>
 	readonly inline: View.Input<Msg>
 	// The action's menu entries, drawn when the row has no room for the inline control: `DropdownMenuItem(h, menu, { value, ... })`.
-	readonly overflow: (menu: DropdownMenuParts) => View.Children<Msg>
+	readonly overflow: (menu: DropdownMenuParts) => View.Children<Msg, never>
 }
 
 // The row of artifact actions that moves the ones that do not fit into a "more" menu, in `overflowOrder`.

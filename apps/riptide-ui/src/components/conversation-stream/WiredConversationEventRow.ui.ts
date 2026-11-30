@@ -47,7 +47,7 @@ import { WiredContextCompactionRow } from './WiredContextCompactionRow.ui'
 
 type SessionDetail = SessionDetailContextValue
 
-const eventQuery = (q: InitialQueryBuilder, sync: SyncContextValue, eventId: string, sessionId: string) =>
+export const eventQuery = (q: InitialQueryBuilder, sync: SyncContextValue, eventId: string, sessionId: string) =>
 	q
 		.from({ event: sync.eventsCollection })
 		.where(({ event }) => and(eq(event.id, eventId), eq(event.session_id, sessionId)))
@@ -67,10 +67,10 @@ const approvalQuery = (q: InitialQueryBuilder, sync: SyncContextValue, toolId: s
 		.where(({ approval }) => and(eq(approval.tool_use_id, toolId), eq(approval.session_id, sessionId)))
 
 type ContextOf<Q> = Q extends QueryBuilder<infer C> ? C : never
-type EventContext = ContextOf<ReturnType<typeof eventQuery>>
+export type EventContext = ContextOf<ReturnType<typeof eventQuery>>
 type ToolResultContext = ContextOf<ReturnType<typeof toolResultQuery>>
 type ApprovalContext = ContextOf<ReturnType<typeof approvalQuery>>
-type EventRead = LiveQueryRead<EventContext>
+export type EventRead = LiveQueryRead<EventContext>
 type ToolResultRead = LiveQueryRead<ToolResultContext>
 type ApprovalRead = LiveQueryRead<ApprovalContext>
 
