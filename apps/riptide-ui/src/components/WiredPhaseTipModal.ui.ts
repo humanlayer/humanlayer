@@ -12,9 +12,9 @@ import { getLatestInvokedRpiPhase } from '@/utils/phase-tips'
 import { PhaseTipModal } from './PhaseTipModal.ui'
 
 // `useLocalStorage` (@uidotdev/usehooks) keeps JSON under the key and tells every reader with a window `storage` event; so does this, which keeps both worlds in step.
-const readStoredJson = (key: string): string | null => window.localStorage.getItem(key)
+export const readStoredJson = (key: string): string | null => window.localStorage.getItem(key)
 
-const writeStoredJson = (key: string, value: unknown) => {
+export const writeStoredJson = (key: string, value: unknown) => {
 	const stringified = JSON.stringify(value)
 	window.localStorage.setItem(key, stringified)
 	window.dispatchEvent(new StorageEvent('storage', { key, newValue: stringified }))
@@ -34,7 +34,7 @@ const booleanOf = (raw: string | null): boolean => {
 	return parsed === true
 }
 
-const stringsOf = (raw: string | null): ReadonlyArray<string> => {
+export const stringsOf = (raw: string | null): ReadonlyArray<string> => {
 	const parsed: unknown = raw ? JSON.parse(raw) : []
 	return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === 'string') : []
 }

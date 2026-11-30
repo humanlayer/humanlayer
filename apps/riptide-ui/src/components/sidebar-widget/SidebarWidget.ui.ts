@@ -350,7 +350,7 @@ export interface SidebarWidgetViewInput<Msg> {
 	readonly workspaceSetupContent?: ((hostId: string, localPath: string) => Content<Msg> | undefined) | undefined
 	readonly workspaceHostAction?: ((hostId: string) => Content<Msg> | undefined) | undefined
 	// `children`: the caller's tab bodies, drawn with the owner's tab parts (`WiredGitHubTab(h, tabs, ...)`).
-	readonly children?: ((tabs: TabsParts) => Content<Msg>) | undefined
+	readonly children?: ((tabs: TabsParts) => Content<Msg> | View.Children<Msg, never>) | undefined
 }
 
 const PANEL_CLASS = 'flex-1 min-h-0 overflow-hidden mt-0'

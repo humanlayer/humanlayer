@@ -1,16 +1,13 @@
-import { Card, CardContent } from '@humanlayer/ui/components/card'
-import { LoadingStatusBar } from '@humanlayer/ui/components/loading-status-bar'
-import { DEFAULT_VERBS, OmniSpinner, PLAIN_VERBS } from '@humanlayer/ui/components/omni-spinner'
-import { SyncGridAnimation } from '@humanlayer/ui/components/sync-grid-animation'
+import { Island } from '@humanlayer/ui/effect-ui/Island'
 
-import { WiredConversationStream } from '@/components/conversation-stream/WiredConversationStream'
-import { PendingApprovalIndicator } from '@/components/PendingApprovalIndicator'
 import { useSessionDetail } from '@/components/session-detail/session-detail-context'
-import { SessionNextStepIndicator } from '@/components/session-detail/SessionNextStepIndicator'
-import { SessionInfoBar } from '@/components/SessionInfoBar'
-import { FOCUSED_AREAS } from '@/hooks/stores/focus-areas'
-import { useFocusStore } from '@/hooks/stores/focusStore'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
+import { useOptionalSessionDiff } from '@/components/session-detail/session-diff-context'
+import { useSessionUiStore } from '@/hooks/stores/sessionUiStore'
+
+import {
+	SessionConversationPanel as SessionConversationPanelUi,
+	SessionConversationPanelEvents,
+} from './SessionConversationPanel.ui'
 
 /**
  * The conversation card on the session detail page: info bar, the virtualized
@@ -18,35 +15,21 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
  * and next-step indicators, and the running status bar.
  */
 export function SessionConversationPanel() {
-	const { conversation, session, isRunning } = useSessionDetail()
-	const thinkingVerbsDisabled = useSettingsStore((s) => s.thinkingVerbsDisabled)
-	// Same rule as SessionInfoBar: the bar only lights up while the main
-	// (conversation) area owns keyboard focus.
-	const isMainAreaFocused = useFocusStore((s) => s.focusedArea === FOCUSED_AREAS.MAIN)
+	const sessionDetail = useSessionDetail()
+	const taskDiffReview = useOptionalSessionDiff()
+	const toggleTaskTerminal = useSessionUiStore((state) => state.toggleTaskTerminal)
 
 	return (
-		<Card
-			className={`Conversation-Card flex-1 min-h-0 min-w-0 relative ${isRunning ? 'pb-8' : ''} flex flex-col gap-0! border-0 bg-transparent`}
-		>
-			<SessionInfoBar />
-			<CardContent className="px-0 flex flex-col flex-1 grow min-h-0 h-auto">
-				{conversation.events.length === 0 ? (
-					<div className="flex flex-col items-center justify-center h-full gap-3">
-						<SyncGridAnimation variant="snake" size="lg" speed={120} className="text-accent" />
-						<p className="text-sm text-muted-foreground">Syncing…</p>
-					</div>
-				) : (
-					<WiredConversationStream />
-				)}
-			</CardContent>
-			<PendingApprovalIndicator />
-			<SessionNextStepIndicator />
-			<LoadingStatusBar isLoading={isRunning} className={isMainAreaFocused ? undefined : 'bg-transparent'}>
-				<OmniSpinner
-					verbs={thinkingVerbsDisabled ? PLAIN_VERBS : DEFAULT_VERBS}
-					label={session.is_compacting ? 'Compacting…' : undefined}
-				/>
-			</LoadingStatusBar>
-		</Card>
+		<Island
+			component={SessionConversationPanelUi}
+			props={{ sessionDetail, taskDiffReview }}
+			onEmit={(event) =>
+				SessionConversationPanelEvents.match(event, {
+					RequestedToggleTerminal: () => toggleTaskTerminal(),
+					RequestedScrollToPendingApproval: () => sessionDetail.nextStep.handleScrollToPendingApproval(),
+					RequestedScrollToNextStep: () => sessionDetail.nextStep.handleScrollToNextStep(),
+				})
+			}
+		/>
 	)
 }
