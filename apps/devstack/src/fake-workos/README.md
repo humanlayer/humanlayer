@@ -101,3 +101,7 @@ domains, the admin portal link, creating and deleting API keys, the device-code 
   live shapes than that, so sync updates can lag by up to a long-poll interval (about 20 seconds).
 - `devstack status` fails while the fake is down and the block is in `.env`, because it inspects WorkOS resources.
 - `riptide-cloud` is not started and has no switch.
+
+## HTTPS or plain HTTP
+
+`mock-stack.ts up` uses the devstack's `https://*.localhost` routes, which needs Caddy's local CA trusted once (`caddy trust`). Sync then runs over HTTP/2. On a machine where the CA is not trusted, `mock-stack.ts up --plain-http` serves everything on the stack ports over plain HTTP instead; that works but is slow, because HTTP/1.1 allows six connections per origin and the app holds more live sync subscriptions than that (navigating to a page with new subscriptions can wait ten seconds or more).

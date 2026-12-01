@@ -52,7 +52,11 @@ function run(command: string[], options: { quiet?: boolean; allowFailure?: boole
 	return { exitCode: result.exitCode, stdout }
 }
 
-type StackStatus = { id: string; ports: Record<string, number> }
+type StackStatus = { id: string; ports: Record<string, number>; routes: Record<string, string> }
+
+// Plain HTTP on the stack ports is the fallback for a machine where Caddy's local CA is not trusted (`caddy trust`).
+// It is slow: HTTP/1.1 allows six connections per origin and the app holds more live sync subscriptions than that.
+const plainHttp = process.argv.includes('--plain-http')
 
 function stackStatus(): StackStatus {
 	// An empty WORKOS_API_KEY keeps `status` from inspecting WorkOS resources, which fails while the fake is down.
@@ -111,15 +115,37 @@ function placeholderPrivateKeyPem(): string {
 	return readFileSync(path, 'utf8').trim()
 }
 
+function plainHttpOrigins(origin: { api: string; sync: string; app: string; minio: string }): string[] {
+	return [
+		'# --- plain-HTTP origins on the stack ports, overriding the https://*.localhost routes above',
+		`VITE_PUBLIC_RIPTIDE_API_ORIGIN=${origin.api}`,
+		`RIPTIDE_API_ORIGIN=${origin.api}`,
+		`RIPTIDE_DAEMON_API_ORIGIN=${origin.api}`,
+		`VITE_PUBLIC_SYNC_ORIGIN=${origin.sync}`,
+		`RIPTIDE_SYNC_ORIGIN=${origin.sync}`,
+		`RIPTIDE_DAEMON_SYNC_ORIGIN=${origin.sync}`,
+		`APP_ORIGIN=${origin.app}`,
+		`RIPTIDE_APP_ORIGIN=${origin.app}`,
+		`RIPTIDE_DAEMON_APP_ORIGIN=${origin.app}`,
+		`RIPTIDE_ELECTRON_RENDERER_URL=${origin.app}/`,
+		`S3_ARTIFACTS_ENDPOINT=${origin.minio}`,
+	]
+}
+
 function envBlockLines(status: StackStatus): string[] {
 	const port = (name: string) => {
 		const value = status.ports[name]
 		if (!value) throw new Error(`devstack status has no ${name} port; run devstack sync --compose first`)
 		return value
 	}
-	const api = `http://127.0.0.1:${port('api')}`
-	const sync = `http://127.0.0.1:${port('electricProxy')}`
-	const app = `http://127.0.0.1:${port('ui')}`
+	const route = (name: string) => {
+		const value = status.routes[name]
+		if (!value) throw new Error(`devstack status has no ${name} route; run devstack sync --compose first`)
+		return value
+	}
+	const api = plainHttp ? `http://127.0.0.1:${port('api')}` : route('api')
+	const sync = plainHttp ? `http://127.0.0.1:${port('electricProxy')}` : route('sync')
+	const app = plainHttp ? `http://127.0.0.1:${port('ui')}` : route('ui')
 	const keys = daemonKeyPair()
 	return [
 		BLOCK_START,
@@ -138,18 +164,7 @@ function envBlockLines(status: StackStatus): string[] {
 		`RIPTIDE_DAEMON_USER_ID=${FAKE_USER.id}`,
 		`RIPTIDE_DAEMON_TOKEN_PRIVATE_KEY=${keys.privateKeyBase64}`,
 		`RIPTIDE_DAEMON_TOKEN_PUBLIC_KEY=${keys.publicKeyBase64}`,
-		'# --- plain-HTTP origins on the stack ports, overriding the https://*.localhost routes above',
-		`VITE_PUBLIC_RIPTIDE_API_ORIGIN=${api}`,
-		`RIPTIDE_API_ORIGIN=${api}`,
-		`RIPTIDE_DAEMON_API_ORIGIN=${api}`,
-		`VITE_PUBLIC_SYNC_ORIGIN=${sync}`,
-		`RIPTIDE_SYNC_ORIGIN=${sync}`,
-		`RIPTIDE_DAEMON_SYNC_ORIGIN=${sync}`,
-		`APP_ORIGIN=${app}`,
-		`RIPTIDE_APP_ORIGIN=${app}`,
-		`RIPTIDE_DAEMON_APP_ORIGIN=${app}`,
-		`RIPTIDE_ELECTRON_RENDERER_URL=${app}/`,
-		`S3_ARTIFACTS_ENDPOINT=http://127.0.0.1:${port('minioApi')}`,
+		...(plainHttp ? plainHttpOrigins({ api, sync, app, minio: `http://127.0.0.1:${port('minioApi')}` }) : []),
 		'# --- placeholders: the API refuses to start without these, and none of them reaches a real service',
 		'IS_BILLING_ENFORCEMENT_ENABLED=false',
 		...PLACEHOLDER_NAMES.map((name) => `${name}=fake_local_placeholder`),
@@ -260,7 +275,7 @@ async function up() {
 	await waitFor(`http://127.0.0.1:${status.ports.ui}/`, 'UI dev server')
 	console.log(`
 Mock stack is up in tmux session ${session} (windows: fake-workos, api, stack).
-  App (also loaded by Electron): http://127.0.0.1:${status.ports.ui}/
+  App (also loaded by Electron): ${plainHttp ? `http://127.0.0.1:${status.ports.ui}` : status.routes.ui}/
   Signed in as ${FAKE_USER.email} in "${FAKE_ORGANIZATION.name}"
   Logs: ${logDirectory}/{fake-workos,mock-stack-api,mock-stack}.log
   Stop: bun apps/devstack/src/fake-workos/mock-stack.ts down`)
