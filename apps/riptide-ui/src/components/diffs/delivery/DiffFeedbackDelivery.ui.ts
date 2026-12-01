@@ -35,7 +35,7 @@ const toMode = (mode: typeof DeliveryMode.Type): ArtifactDeliveryMode => mode
 
 /**
  * The bulk send control of a diff review, drawn where the caller puts it (React drew it through a portal into the
- * composer's tray slot, which the `.tsx` adapter still does). Draw it as
+ * composer's tray slot). Draw it as
  * `DiffFeedbackDelivery(h, { props, onEmit })`; the control draws nothing while `count` is 0.
  */
 export const DiffFeedbackDelivery = Html.component({

@@ -31,8 +31,8 @@ export const toggled = (scopes: ReadonlyArray<string>, scope: string): ReadonlyA
 
 /**
  * The root of a shared artifact page: it owns the hotkey scopes `HotkeysProvider` owned (`initiallyActiveScopes` of `['*', '.']`)
- * and shares them with every component below. The React provider's `PublishAppBridge` does not move here: the ported hotkey
- * Streams still read the scopes from the bridge the React root publishes.
+ * and shares them with every component below. The ported hotkey
+ * Streams read the scopes from `HotkeyScopesBridge`.
  * Draw it as `SharedArtifactProviders(h, { props: {}, view: () => children })`. A reader lists
  * `reads: { hotkeyScopes: SharedArtifactProviders }` and reads `h.reads.hotkeyScopes.activeScopes`. It changes them with
  * `$.send(SharedArtifactProviders, SharedArtifactProvidersMessage.RequestedEnableScope({ scope }))` (also

@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { it } from 'vitest'
 
-import { DiffReviewControlsDemo } from '../__ports__/diff-review-controls.pair.ui'
+import { DiffReviewControlsDemo } from './diff-review-controls.demo'
 
 const scene = (section: Parameters<typeof HtmlScene.make<typeof DiffReviewControlsDemo>>[1]['section']) =>
   HtmlScene.make(DiffReviewControlsDemo, { section })

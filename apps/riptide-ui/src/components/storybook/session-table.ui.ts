@@ -192,7 +192,7 @@ const archiveOrDiscard = (
 }
 
 // The status bar, the hotkey hints and the table over mock sessions, with the hotkeys the app's tables have.
-// React wrapped it in a `HotkeysProvider` whose scope `session-table-demo` is the only one active: the React adapter
+// React wrapped it in a `HotkeysProvider` whose scope `session-table-demo` is the only one active: the caller
 // keeps that provider and publishes its scopes for the hotkey Subscription.
 //
 // Draw it as `SessionTableWrapper(h, { props: { initialSessions?, isArchivedView, isDraftsView } })`.

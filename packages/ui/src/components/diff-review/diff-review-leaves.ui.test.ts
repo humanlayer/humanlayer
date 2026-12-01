@@ -7,8 +7,8 @@ import {
   DiffHotkeyFooterDemo,
   DiffLoadingSkeletonDemo,
   ReviewProgressDemo,
-} from '../__ports__/diff-review-leaves.pair.ui'
-import { EventIconDemo, FileMentionDemo } from '../__ports__/event-icon.pair.ui'
+} from './diff-review-leaves.demo'
+import { EventIconDemo, FileMentionDemo } from './event-icon.demo'
 
 it('labels each progress bar and clamps its fill', () =>
   Effect.runPromise(

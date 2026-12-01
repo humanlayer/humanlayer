@@ -56,7 +56,7 @@ export function resolveInitialProjectId(
 	return requestedProjectId
 }
 
-// The route's props, as the adapter passes them. `initial`, `existingDraft` and the flags are plain data with no Schema.
+// The route's props, as the caller passes them. `initial`, `existingDraft` and the flags are plain data with no Schema.
 const RouteProps = {
 	initial: Schema.optional(opaque<LauncherV3RouteInitialValues>()),
 	draftId: Schema.optional(Schema.String),

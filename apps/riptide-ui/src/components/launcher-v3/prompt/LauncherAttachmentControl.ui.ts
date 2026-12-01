@@ -291,7 +291,7 @@ export const LauncherAttachmentControl = Html.component({
 	view: (h) => attachmentControlView(h, h.props, undefined),
 })
 
-// The same control with a slot for the ticket dialog (`LauncherAttachmentControlWired`): a view draws one node, and a component that places a slot cannot be a root, so React's adapter keeps mounting the one above.
+// The same control with a slot for the ticket dialog (`LauncherAttachmentControlWired`): a view draws one node, and a component that places a slot cannot be a root, so a root mounts the one above.
 export const LauncherAttachmentControlWithDialog = Html.component({
 	name: 'LauncherAttachmentControlWithDialog',
 	props: LauncherAttachmentControlProps,

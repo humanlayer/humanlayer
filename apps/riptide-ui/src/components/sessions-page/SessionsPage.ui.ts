@@ -50,7 +50,7 @@ import { cn } from '@/lib/utils'
 type TaskRows = NonNullable<Stream.Success<ReturnType<typeof filteredTaskRowsStream>>['data']>
 type TaskSessionRows = NonNullable<Stream.Success<ReturnType<typeof filteredTaskSessionRowsStream>>['data']>
 
-// The palette's `icon` is a React component until the palette is ported: the React adapter passes them in.
+// The palette's `icon` is a React component until the palette is ported: the caller passes them in.
 export interface SessionsPagePaletteIcons {
 	readonly tasks?: TasksTabPaletteIcons | undefined
 	readonly sessions?: ActiveSessionsTabPaletteIcons | undefined

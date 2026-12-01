@@ -8,8 +8,6 @@
 		"./postcss.config": "./postcss.config.mjs",
 		"./vscode-themes.generated": "./src/vscode-themes/generated/vscode-themes.generated.ts",
 		"./vscode-themes.generated.css": "./src/vscode-themes/generated/vscode-themes.generated.css",
-		"./effect-ui/Island": "./src/effect-ui/Island.tsx",
-		"./effect-ui/PublishBridge": "./src/effect-ui/PublishBridge.tsx",
 		"./effect-ui/*": "./src/effect-ui/*.ts",
 		"./components/*.ui": "./src/components/*.ui.ts",
 		"./components/diff-review/*.ui": "./src/components/diff-review/*.ui.ts",

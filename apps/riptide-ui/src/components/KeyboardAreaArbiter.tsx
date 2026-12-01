@@ -1,8 +1,17 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
+import { useMountEffect } from '@/hooks/useMountEffect'
 
-import { KeyboardAreaArbiter as KeyboardAreaArbiterUi } from './KeyboardAreaArbiter.ui'
+import { claimPointerFocusArea, claimRightPaneFromWheel } from './keyboard-area-arbitration'
 
 /** The sole document-level owner of spatial pointer/wheel keyboard arbitration. */
 export function KeyboardAreaArbiter() {
-	return <Island component={KeyboardAreaArbiterUi} props={{}} />
+	useMountEffect(() => {
+		document.addEventListener('pointerdown', claimPointerFocusArea, true)
+		document.addEventListener('wheel', claimRightPaneFromWheel, { capture: true, passive: true })
+		return () => {
+			document.removeEventListener('pointerdown', claimPointerFocusArea, true)
+			document.removeEventListener('wheel', claimRightPaneFromWheel, true)
+		}
+	})
+
+	return null
 }

@@ -457,7 +457,7 @@ export const stickyOf = (context: StickyContext): Sticky => {
 }
 
 export const WiredConversationStreamProps = Schema.Struct({
-	// `useSessionDetail()`, read by the React adapter from the session page's provider. The stream fills the refs in it
+	// `useSessionDetail()`, read by the caller from the session page's provider. The stream fills the refs in it
 	// (`virtualizerRef`, `virtualItemsRef`, `scrollContainerRef`, `visibleEventIndexRef`, `visibleItemCountRef`, `visibleItemsRef`).
 	sessionDetail: opaque<SessionDetail>(),
 	// `useOptionalSessionDiff()`, which the GitHub push card reads when it opens the GitHub tab.

@@ -370,7 +370,7 @@ export const LauncherAgentControl = Html.component({
 	view: (h, model) => agentControlView(h, model, h.props, undefined),
 })
 
-// The same control with a slot for the fast mode warning dialog (`LauncherAgentControlWired`): a component that places a slot cannot be a root, so React's adapter keeps mounting the one above.
+// The same control with a slot for the fast mode warning dialog (`LauncherAgentControlWired`): a component that places a slot cannot be a root, so a root mounts the one above.
 export const LauncherAgentControlWithDialog = Html.component({
 	name: 'LauncherAgentControlWithDialog',
 	props: LauncherAgentControlProps,

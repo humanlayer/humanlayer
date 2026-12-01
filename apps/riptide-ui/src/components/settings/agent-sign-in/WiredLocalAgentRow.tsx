@@ -1,9 +1,13 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
-
+import { AGENT_LABELS, agentPanelStatus } from '@/components/onboarding/agent-setup/agent-status'
+import { AgentFailureDetails } from '@/components/onboarding/agent-setup/AgentFailureDetails'
 import type { AgentConnection } from '@/hooks/stores/agentConnectionsStore'
+import { useInAppSignInProvider } from '@/hooks/useInAppSignIn'
 import type { CodingAgent } from '@/integrations/desktop/diagnostics'
 
-import { WiredLocalAgentRow as WiredLocalAgentRowUi, WiredLocalAgentRowEvents } from './WiredLocalAgentRow.ui'
+import { CheckButton } from './CheckButton'
+import { SignInAgentRow, SignInRowActions, SignInRowDetail } from './SignInHost'
+import { WiredLocalAgentStatus } from './WiredLocalAgentStatus'
+import { WiredProviderSignInCells } from './WiredProviderSignInCells'
 
 export function WiredLocalAgentRow({
 	agent,
@@ -20,16 +24,45 @@ export function WiredLocalAgentRow({
 	probeError: string | null
 	onCheck: (path: string | null) => void
 }) {
+	const { isReady, failure } = agentPanelStatus(connection, isChecking)
+	const signInProvider = useInAppSignInProvider(isReady ? agent : null)
+	const recheck = () => onCheck(connection?.path ?? null)
+
 	return (
-		<Island
-			component={WiredLocalAgentRowUi}
-			props={{ agent, localHostId, connection, isChecking, probeError }}
-			islandKey={`local-agent-row-${agent}`}
-			onEmit={(event) =>
-				WiredLocalAgentRowEvents.match(event, {
-					RequestedCheck: ({ path }) => onCheck(path),
-				})
-			}
-		/>
+		<SignInAgentRow name={AGENT_LABELS[agent]}>
+			<WiredLocalAgentStatus
+				agent={agent}
+				connection={connection}
+				isChecking={isChecking}
+				probeError={probeError}
+			/>
+			{signInProvider && localHostId ? (
+				<WiredProviderSignInCells
+					hostId={localHostId}
+					provider={signInProvider}
+					isColocated
+					onSignedIn={recheck}
+				/>
+			) : (
+				<SignInRowActions>
+					{isReady ? null : (
+						<CheckButton isChecking={isChecking} primary={failure === null} onClick={recheck}>
+							{failure ? 'Check again' : 'Check'}
+						</CheckButton>
+					)}
+				</SignInRowActions>
+			)}
+			{failure && !isChecking ? (
+				<SignInRowDetail>
+					<AgentFailureDetails
+						agent={agent}
+						failure={failure}
+						localHostId={localHostId}
+						installationSource={connection?.installationSource ?? null}
+						onCheck={onCheck}
+					/>
+				</SignInRowDetail>
+			) : null}
+		</SignInAgentRow>
 	)
 }

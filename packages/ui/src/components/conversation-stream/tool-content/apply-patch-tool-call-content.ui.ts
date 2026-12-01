@@ -4,7 +4,7 @@ import { areOptionsEqual, DIFFS_TAG_NAME, FileDiff, getSingularPatch } from '@pi
 import { Effect, Schema, Stream } from 'effect'
 
 import { bridgeStream, readBridge } from '../../../effect-ui/bridge'
-import { ThemeBridge } from '../../../effect-ui/PublishBridge'
+import { ThemeBridge } from '../../../effect-ui/theme-bridge'
 import { DiffStyleProvider, diffStyleOf } from '../../diff-style-provider.ui'
 import { OpenableFilename } from '../../openable-filename.ui'
 import { diffLayoutUnsafeCSS } from '../diff-style-overrides'

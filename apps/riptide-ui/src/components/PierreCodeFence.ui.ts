@@ -1,7 +1,7 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
-import { ThemeBridge } from '@humanlayer/ui/effect-ui/PublishBridge'
+import { ThemeBridge } from '@humanlayer/ui/effect-ui/theme-bridge'
 import { themeToCodeFenceShiki } from '@humanlayer/ui/lib/shiki-theme-mapping'
 import { areOptionsEqual, DIFFS_TAG_NAME, File as PierreFile, type SupportedLanguages } from '@pierre/diffs'
 import { getOrCreateWorkerPoolSingleton } from '@pierre/diffs/worker'

@@ -20,7 +20,7 @@ import { useFocusStore } from '@/hooks/stores/focusStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
 export const SessionConversationPanelProps = Schema.Struct({
-	// `useSessionDetail()` and `useOptionalSessionDiff()`, read by the React adapter from the session page's providers.
+	// `useSessionDetail()` and `useOptionalSessionDiff()`, read by the caller from the session page's providers.
 	sessionDetail: opaque<SessionDetailContextValue>(),
 	taskDiffReview: opaque<PushCardDiffReview | null>(),
 })

@@ -4,7 +4,7 @@ import { areOptionsEqual, DIFFS_TAG_NAME, FileDiff, parseDiffFromFile } from '@p
 import { Effect, Schema, Stream } from 'effect'
 
 import { bridgeStream, readBridge } from '../../effect-ui/bridge'
-import { ThemeBridge } from '../../effect-ui/PublishBridge'
+import { ThemeBridge } from '../../effect-ui/theme-bridge'
 import { themeToShiki } from '../../lib/shiki-theme-mapping'
 import { DiffStyleProvider, diffStyleOf } from '../diff-style-provider.ui'
 import type { Theme } from '../theme-provider'

@@ -68,7 +68,7 @@ export const WiredGitHubPushCardProps = Schema.Struct({
 	sessionId: Schema.String,
 	/** The push tool call the card sits under; Later and the GitHub tab are remembered per push. */
 	toolCallId: Schema.String,
-	// `useSessionDetail().artifactPanel` and `useOptionalSessionDiff()`, read by the React adapter from the contexts of the session page.
+	// `useSessionDetail().artifactPanel` and `useOptionalSessionDiff()`, read by the caller from the contexts of the session page.
 	artifactPanel: opaque<PushCardArtifactPanel>(),
 	taskDiffReview: opaque<PushCardDiffReview | null>(),
 })

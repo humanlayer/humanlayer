@@ -21,7 +21,7 @@ import type { ArtifactDeliveryCapability } from '../../artifact-viewer-v2/delive
 import { bridgeStream, hasBridge, readBridge } from '../../effect-ui/bridge'
 import { Icon } from '../../effect-ui/icon'
 import { opaque } from '../../effect-ui/opaque'
-import { ThemeBridge } from '../../effect-ui/PublishBridge'
+import { ThemeBridge } from '../../effect-ui/theme-bridge'
 import {
   buildCodeViewModel,
   createCodeViewItemVersionState,
@@ -370,7 +370,7 @@ interface SlotHandle<Props> {
   readonly dispose: () => void
 }
 
-// The Island's way of hosting a tree, on a node Pierre owns: pass `BrowserHost.mountEffect(component, props, host, { head: false, key, onEmit })`.
+// How to host a tree on a node Pierre owns: pass `BrowserHost.mountEffect(component, props, host, { head: false, key, onEmit })`.
 const openSlotRoot = <Props>(
   mounting: Effect.Effect<{ readonly setProps: (props: Props) => void }, never, Scope.Scope>,
   props: Props,

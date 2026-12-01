@@ -4,7 +4,7 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 
 import { announceBridge, stageBridge } from '../effect-ui/bridge'
 import { opaque } from '../effect-ui/opaque'
-import { ThemeBridge } from '../effect-ui/PublishBridge'
+import { ThemeBridge } from '../effect-ui/theme-bridge'
 import type { Theme } from './theme-provider'
 
 const DEFAULT_THEME: Theme = 'rose-pine'

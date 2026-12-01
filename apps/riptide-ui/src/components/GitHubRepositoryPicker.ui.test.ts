@@ -1,9 +1,42 @@
+import { UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { HtmlLocator, HtmlPlay } from '@effect/ui/html/testing'
 import { Locator, TestHost } from '@effect/ui/testing'
 import { it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 
-import { GitHubRepositoryPickerDemo } from './github/__ports__/github-inputs.pair.ui'
+import { GitHubRepositoryPicker } from './GitHubRepositoryPicker.ui'
+
+const PickerMessage = UiSchema.TaggedEnum({ PickedRepository: { repositoryId: Schema.String } })
+
+const Repository = Schema.Struct({
+	connectionId: Schema.String,
+	repositoryId: Schema.String,
+	fullName: Schema.String,
+	accountLogin: Schema.String,
+	private: Schema.Boolean,
+	archived: Schema.Boolean,
+})
+
+export const GitHubRepositoryPickerDemo = Html.component({
+	name: 'GitHubRepositoryPickerDemo',
+	props: Schema.Struct({
+		repositories: Schema.Array(Repository),
+		selectedRepositoryId: Schema.NullOr(Schema.String),
+	}),
+	model: Schema.Struct({ selectedRepositoryId: Schema.NullOr(Schema.String) }),
+	message: PickerMessage,
+}).make({
+	init: ($) => ({ selectedRepositoryId: $.props.selectedRepositoryId }),
+	update: { PickedRepository: ($, { repositoryId }) => $.evolve({ selectedRepositoryId: repositoryId }) },
+	view: (h, model) =>
+		GitHubRepositoryPicker(h, {
+			parent: h.div,
+			repositories: h.props.repositories,
+			selectedRepositoryId: model.selectedRepositoryId,
+			onSelect: ({ repositoryId }) => PickerMessage.PickedRepository({ repositoryId }),
+		}),
+})
 
 const repositories = [
 	{

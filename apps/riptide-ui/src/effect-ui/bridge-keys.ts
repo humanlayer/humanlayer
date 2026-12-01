@@ -7,8 +7,8 @@ import type { useAuth } from '@workos-inc/authkit-react'
 import type { SyncContextValue, SyncInternalContextValue } from '@/components/providers/SyncProvider'
 import type { useRiptideApi } from '@/orpc/client'
 
-// One key per value the React root provides. `PublishAppBridge` publishes them; add a key here and a line there when a
-// port needs another root-level hook value. Values a nearer ancestor provides (session detail, task diff...) are props.
+// One key per root-level value the ports read. The provider that owns the value publishes it; add a key here and a
+// publish there when a port needs another root-level value. Values a nearer ancestor provides (session detail, task diff...) are props.
 export const AuthBridge = bridgeKey<ReturnType<typeof useAuth>>('app/auth')
 export const ApiBridge = bridgeKey<ReturnType<typeof useRiptideApi>>('app/api')
 export const QueryClientBridge = bridgeKey<QueryClient>('app/queryClient')

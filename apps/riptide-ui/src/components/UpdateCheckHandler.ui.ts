@@ -1,8 +1,46 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Queue, Schema, Stream } from 'effect'
+import { createElement } from 'react'
+import { toast } from 'sonner'
 
-import { dismissUpdateAvailableToast, showUpdateAvailableToast } from './UpdateCheckHandler'
+import { CodeLayerToastButtons } from '@/components/CodeLayerToastButtons'
+import { DismissableToastTitle } from '@/components/DismissableToastTitle'
+
+const updateToastId = (version: string) => `update-available-${version}`
+
+// The global toaster outlives the handler that shows it, and sonner draws React nodes.
+const showUpdateAvailableToast = ({ version, onViewUpdate }: { version: string; onViewUpdate: () => void }) => {
+	const toastId = updateToastId(version)
+
+	toast(
+		createElement(DismissableToastTitle, {
+			title: 'Update Available',
+			titleClassName: 'font-bold text-[var(--terminal-info)]',
+			description: `Version ${version}`,
+			onDismiss: () => toast.dismiss(toastId),
+		}),
+		{
+			id: toastId,
+			duration: 8000,
+			action: createElement(CodeLayerToastButtons, {
+				action: {
+					label: 'View Update',
+					onClick: () => {
+						toast.dismiss(toastId)
+						onViewUpdate()
+					},
+				},
+				variant: 'info',
+				toastId,
+			}),
+		},
+	)
+}
+
+const dismissUpdateAvailableToast = (version: string) => {
+	toast.dismiss(updateToastId(version))
+}
 
 const UpdateCheckHandlerMessage = UiSchema.TaggedEnum({
 	ReceivedCriticalUpdate: {},

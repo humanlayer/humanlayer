@@ -29,7 +29,7 @@ export const hasBridge = <A>(key: BridgeKey<A>): boolean => values.has(key.name)
 export const readBridge = <A>(key: BridgeKey<A>): A => {
   if (!values.has(key.name)) {
     throw new Error(
-      `No bridged value for "${key.name}": nothing published it above this tree. Publish it at the root (PublishBridge), or pass it as props.`,
+      `No bridged value for "${key.name}": nothing published it above this tree. Publish it at the root, or pass it as props.`,
     )
   }
   // SAFETY: stageBridge stores under a key only a value of that key's type.

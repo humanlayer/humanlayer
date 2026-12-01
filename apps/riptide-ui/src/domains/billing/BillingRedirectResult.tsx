@@ -1,6 +1,8 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
+import { toast } from 'sonner'
 
-import { BillingRedirectResult as BillingRedirectResultUi } from './BillingRedirectResult.ui'
+import { useMountEffect } from '@/hooks/useMountEffect'
+
+import { getBillingErrorMessage, getBillingSuccessMessage } from './redirect'
 
 type BillingRedirectResultProps = {
 	billing: string | undefined
@@ -9,5 +11,12 @@ type BillingRedirectResultProps = {
 }
 
 export function BillingRedirectResult({ billing, billingError, onHandled }: BillingRedirectResultProps) {
-	return <Island component={BillingRedirectResultUi} props={{ billing, billingError }} onEmit={() => onHandled()} />
+	useMountEffect(() => {
+		const errorMessage = getBillingErrorMessage(billingError)
+		const successMessage = getBillingSuccessMessage(billing)
+		if (errorMessage) toast.error(errorMessage)
+		else if (successMessage) toast.success(successMessage)
+		if (errorMessage || successMessage) onHandled()
+	})
+	return null
 }

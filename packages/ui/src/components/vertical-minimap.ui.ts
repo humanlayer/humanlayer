@@ -202,7 +202,7 @@ export const SynchronizeMinimapScroll = Mount.make(
 const runningRow = <Msg>(h: Html.H<Msg>) =>
   h.div.class('w-full h-8 shrink-0 animate-pulse bg-[var(--terminal-accent)] opacity-50')
 
-// Call (inside a React tree): `<Island component={VerticalMinimap} props={...} onEmit={...} />`; or `VerticalMinimap(h, { props, onEmit: { Picked: ({ eventId }) => Msg } })`.
+// Draw it as `VerticalMinimap(h, { props, onEmit: { Picked: ({ eventId }) => Msg } })`.
 export const VerticalMinimap = Html.component({
   name: 'VerticalMinimap',
   props: VerticalMinimapProps,

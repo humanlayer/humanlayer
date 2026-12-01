@@ -105,7 +105,7 @@ const keyOf = (
 }
 
 // `/sessions/draft`: fetches the draft data and renders the form with a key.
-// `DraftRoute` takes the route's search params as props: `<Island component={DraftRoute} props={search} />`.
+// `DraftRoute` takes the route's search params as props.
 export const DraftRoute = Html.component({
 	name: 'DraftRoute',
 	props: DraftRouteProps,

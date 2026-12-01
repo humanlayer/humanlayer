@@ -36,7 +36,7 @@ import { buildKanbanColumns } from '@/lib/kanban/columnEngine'
 import { createMouseMoveHandler } from '@/lib/mouse-move-handler'
 
 export const WiredBoardTasksViewProps = Schema.Struct({
-	// The palette's icons are React components until the palette is ported: the React adapter passes them in.
+	// The palette's icons are React components until the palette is ported: the caller passes them in.
 	paletteIcons: Schema.optional(opaque<WiredKanbanCardPaletteIcons>()),
 })
 

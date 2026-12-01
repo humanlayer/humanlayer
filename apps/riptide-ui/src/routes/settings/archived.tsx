@@ -1,12 +1,14 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Navigate } from '@tanstack/react-router'
 
-import { ArchivedSettingsRoute as ArchivedSettingsRouteUi } from './archived.ui'
+import { useMinimalistLayout } from '@/hooks/use-minimalist-layout'
 
 export const Route = createFileRoute('/settings/archived')({
 	component: ArchivedSettingsRoute,
 })
 
+/** The minimalist layout renders its own archive here; the standard UI keeps the full archive page. */
 function ArchivedSettingsRoute() {
-	return <Island component={ArchivedSettingsRouteUi} props={{}} />
+	const minimalist = useMinimalistLayout()
+	if (minimalist) return null
+	return <Navigate to="/archive/tasks" replace />
 }

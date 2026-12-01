@@ -3,16 +3,17 @@ import { Html } from '@effect/ui/html'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
+import { createElement } from 'react'
 import { toast } from 'sonner'
 
+import { CodeLayerToastButtons } from '@/components/CodeLayerToastButtons'
+import { DismissableToastTitle } from '@/components/DismissableToastTitle'
 import { navigate } from '@/effect-ui/router.ui'
 import { type OutdatedHosts, outdatedHostsStream } from '@/hooks/live-queries/use-outdated-hosts.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { requestHostUpdate } from '@/hooks/use-request-host-update.ui'
 import { buildConfig } from '@/lib/config'
 import { formatRunningSessions } from '@/lib/host-stats'
-
-import { showDaemonUpdateToast } from './DaemonUpdateNoticeHandler'
 
 export const DaemonUpdateNoticeHandlerMessage = UiSchema.TaggedEnum({
 	ChangedLastNoticedAppVersion: { version: Schema.NullOr(Schema.String) },
@@ -39,6 +40,45 @@ export const describeOutdatedHosts = (count: number, runningSessionCount: number
 }
 
 const toastIdOf = (appVersion: string) => `daemons-out-of-date-${appVersion}`
+
+// The global toaster outlives the handler that shows it, and sonner draws React nodes.
+const showDaemonUpdateToast = ({
+	toastId,
+	description,
+	canUpdateAll,
+	onUpdateAll,
+	onViewSettings,
+}: {
+	toastId: string
+	description: string
+	canUpdateAll: boolean
+	onUpdateAll: () => void
+	onViewSettings: () => void
+}) => {
+	toast(
+		createElement(DismissableToastTitle, {
+			title: 'Daemons out of date',
+			titleClassName: 'font-bold text-[var(--terminal-warning)]',
+			description,
+			onDismiss: () => toast.dismiss(toastId),
+		}),
+		{
+			id: toastId,
+			duration: 8000,
+			action: createElement(
+				CodeLayerToastButtons,
+				canUpdateAll
+					? {
+							action: { label: 'Update all', onClick: onUpdateAll },
+							cancel: { label: 'View', onClick: onViewSettings },
+							variant: 'warning',
+							toastId,
+						}
+					: { action: { label: 'View', onClick: onViewSettings }, variant: 'warning', toastId },
+			),
+		},
+	)
+}
 
 // Marks the version as noticed, then shows the toast. Its buttons outlive this run, so they run their own effects.
 export const ShowDaemonNotice = Command.make(

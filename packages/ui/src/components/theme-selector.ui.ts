@@ -28,7 +28,7 @@ import {
 import { bridgeKey, bridgeStream, hasBridge, readBridge } from '../effect-ui/bridge'
 import { Icon } from '../effect-ui/icon'
 import { opaque } from '../effect-ui/opaque'
-import { ThemeBridge } from '../effect-ui/PublishBridge'
+import { ThemeBridge } from '../effect-ui/theme-bridge'
 import { cn } from '../lib/utils'
 import { vscodeThemes } from '../vscode-themes/generated/vscode-themes.generated'
 import { KeyboardShortcut } from './keyboard-shortcut.ui'

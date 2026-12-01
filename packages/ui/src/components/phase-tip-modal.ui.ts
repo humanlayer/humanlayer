@@ -11,7 +11,7 @@ const TABS = ['Artifacts', 'Minimap', 'Tips', 'Summary']
 
 // `PhaseTipModal(h, { open, phase, onOpenChange, onClose, onDontShowPhase, onNeverShowTips, class? })` returns the nodes to spread into the caller's `.children(...)`:
 // the dialog, or none when the phase has no tip. Each callback is the message to send; `onOpenChange` gets `false`, the only value a dialog with no trigger sends.
-// A press outside does not close it, as React's `onPointerDownOutside` preventDefault made it. Leave the React file in place: a dialog with no trigger is not an Island.
+// A press outside does not close it, as React's `onPointerDownOutside` preventDefault made it.
 export const PhaseTipModal = <Msg>(
   h: Html.H<Msg>,
   input: {

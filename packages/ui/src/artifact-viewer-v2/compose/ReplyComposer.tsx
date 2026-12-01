@@ -1,5 +1,6 @@
-import { Island } from '../../effect-ui/Island'
-import { ReplyComposer as ReplyComposerUi } from './ReplyComposer.ui'
+import { CommentEditor } from '../../components/comment-editor'
+import { useDraftField } from '../../hooks/use-draft-field'
+import { draftSessionStorageKeys } from '../../lib/draft-session-storage-keys'
 
 export interface ReplyComposerProps {
 	/** The root comment this reply belongs to; scopes the persisted draft. */
@@ -28,12 +29,32 @@ export function ReplyComposer({
 	currentUserDisplayName,
 	currentUserAvatarUrl,
 }: ReplyComposerProps) {
+	const draft = useDraftField(draftSessionStorageKeys.reply(rootCommentId))
+
+	const handleSubmit = async (contentText: string) => {
+		const persisted = await onSubmit(contentText)
+		if (persisted) draft.clear()
+	}
+
 	return (
-		<Island
-			component={ReplyComposerUi}
-			props={{ rootCommentId, onSubmit, currentUserDisplayName, currentUserAvatarUrl }}
-			onEmit={() => onDismiss()}
-			islandKey={`reply-composer:${rootCommentId}`}
-		/>
+		<div className="artifact-viewer-v2-reply-composer" onMouseDown={(e) => e.stopPropagation()}>
+			<CommentEditor
+				value={draft.value}
+				onChange={draft.setValue}
+				onSubmit={handleSubmit}
+				placeholder="Reply..."
+				autoFocus
+				// Escape soft-closes and keeps the draft.
+				onCancel={onDismiss}
+				onDiscard={() => {
+					draft.clear()
+					onDismiss()
+				}}
+				showDiscard
+				currentUserDisplayName={currentUserDisplayName}
+				currentUserAvatarUrl={currentUserAvatarUrl}
+				variant="inline-reply"
+			/>
+		</div>
 	)
 }

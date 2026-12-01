@@ -8,7 +8,7 @@ import { registerOrUpdate, unregister } from './useCommandPaletteAction'
 //
 // The registry is the hook's own (`useCommandPaletteAction.ts`), so ported and React registrations stack in one list.
 // An action's `icon` is a React component: until the palette is ported, register actions that have none, or add the
-// icon through a React adapter.
+// icon through a React component.
 export type CommandPaletteActionToken = symbol
 
 // The hook's `useRef(Symbol(action.id))`: make it once, in `init`, and keep it in the Model.

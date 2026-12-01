@@ -49,7 +49,7 @@ import { toTableSession } from '@/utils/session-transforms'
 
 type PaletteIcon = CommandPaletteAction['icon']
 
-// The palette's `icon` is a React component until the palette is ported: the React adapter passes it in.
+// The palette's `icon` is a React component until the palette is ported: the caller passes it in.
 export interface ActiveSessionsTabPaletteIcons {
 	readonly archive: PaletteIcon
 }

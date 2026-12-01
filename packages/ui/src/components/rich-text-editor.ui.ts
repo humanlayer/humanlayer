@@ -175,7 +175,7 @@ const fileMentionAttrsOf = (attrs: NodeViewRendererProps['node']['attrs']): File
 
 let fileMentionViews = 0
 
-// The node view `ReactNodeViewRenderer(FileMentionNode)` drew: tiptap's wrapper span holding the node's markup. `FileMentionNode` is mounted into it as its own root, like an Island.
+// The node view `ReactNodeViewRenderer(FileMentionNode)` drew: tiptap's wrapper span holding the node's markup. `FileMentionNode` is mounted into it as its own root.
 const fileMentionNodeView = ({ editor, node }: NodeViewRendererProps) => {
   const dom = document.createElement('span')
   dom.className = 'node-file-mention'

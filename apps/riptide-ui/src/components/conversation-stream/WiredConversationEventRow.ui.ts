@@ -91,7 +91,7 @@ export const WiredConversationEventRowProps = Schema.Struct({
 	presentation: Schema.optional(Schema.Literals(['stream', 'pinned-user-message'])),
 	/** `onPinnedUserMessageClick` was given. */
 	canClickPinnedUserMessage: Schema.optional(Schema.Boolean),
-	// `useSessionDetail()`, read by the React adapter from the session page's provider.
+	// `useSessionDetail()`, read by the caller from the session page's provider.
 	sessionDetail: opaque<SessionDetail>(),
 })
 

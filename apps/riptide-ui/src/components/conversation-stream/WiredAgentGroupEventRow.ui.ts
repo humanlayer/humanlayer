@@ -36,7 +36,7 @@ interface DenyingApproval {
 export const WiredAgentGroupEventRowProps = Schema.Struct({
 	parentAgentEventId: Schema.String,
 	sessionId: Schema.String,
-	// `useSessionDetail()`, read by the React adapter from the session page's provider.
+	// `useSessionDetail()`, read by the caller from the session page's provider.
 	sessionDetail: opaque<SessionDetail>(),
 })
 

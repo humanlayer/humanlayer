@@ -46,7 +46,7 @@ const CREATE_SESSION_ITEM = 'create-session'
 
 const TaskFocusCursorSchema = Schema.Literals(['task-draft', 'archived-task'])
 
-// The palette's `icon` is a React component until the palette is ported: the React adapter passes them in.
+// The palette's `icon` is a React component until the palette is ported: the caller passes them in.
 type PaletteIcon = CommandPaletteAction['icon']
 export interface TaskTablePaletteIcons {
 	readonly archive: PaletteIcon

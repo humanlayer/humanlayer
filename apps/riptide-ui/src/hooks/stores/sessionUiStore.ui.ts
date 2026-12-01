@@ -7,7 +7,7 @@ import type { createSessionUiStore } from './sessionUiStore'
 export type SessionUiStore = ReturnType<typeof createSessionUiStore>
 export type SessionUiState = ReturnType<SessionUiStore['getState']>
 
-// The store `SessionUiStoreProvider` creates has no bridge key: the adapter reads `useSessionUiStoreApi()` and passes it in as a prop with this Schema.
+// The store `SessionUiStoreProvider` creates has no bridge key: the caller reads `useSessionUiStoreApi()` and passes it in as a prop with this Schema.
 export const SessionUiStoreSchema = opaque<SessionUiStore>()
 
 // `useSessionUiStore(selector)`: pipe into a Subscription. Select a primitive. Actions: `store.getState().setIsTerminalOpen(...)` in a Command.

@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 import { CodeLayerToastButtons } from '@/components/CodeLayerToastButtons.ui'
 import { DismissableToastTitle } from '@/components/DismissableToastTitle.ui'
 
-// What sonner draws for an undo toast. sonner is React, so `showUndoToast` stays in undoToast.tsx and hosts these two in Islands.
+// What sonner draws for an undo toast. sonner is React, so `showUndoToast` stays in undoToast.tsx.
 
 export const UndoToastTitleProps = Schema.Struct({ title: Schema.String, description: Schema.String })
 

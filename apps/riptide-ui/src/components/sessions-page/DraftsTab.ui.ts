@@ -58,7 +58,7 @@ import {
 } from './ActiveSessionsTab.ui'
 
 export const DraftsTabProps = Schema.Struct({
-	// The palette's icons are React components until the palette is ported: the React adapter passes them in.
+	// The palette's icons are React components until the palette is ported: the caller passes them in.
 	paletteIcons: Schema.optional(opaque<TaskTablePaletteIcons>()),
 })
 

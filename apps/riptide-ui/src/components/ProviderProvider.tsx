@@ -26,7 +26,6 @@ import { UpdateCheckHandler } from '@/components/UpdateCheckHandler'
 import { UpdateDetailsDialog } from '@/components/UpdateDetailsDialog'
 import { WindowStateHandler } from '@/components/WindowStateHandler'
 import { ZoomHandler } from '@/components/ZoomHandler'
-import { PublishAppBridge } from '@/effect-ui/PublishAppBridge'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useDaemonManager } from '@/hooks/use-daemon-manager'
 import { useMinimalistLayout, useWindowThemeReporter } from '@/hooks/use-minimalist-layout'
@@ -76,7 +75,6 @@ function AuthenticatedProviders({
 					<DiffStyleProvider diffStyle={diffStyle} onDiffStyleChange={setDiffStyle}>
 						<UpdateProvider>
 							<HotkeysProvider initiallyActiveScopes={['*', '.']}>
-								<PublishAppBridge />
 								{!minimalist && <RootScopeHotkeysProvider />}
 								<FocusSourceHandler />
 								{!minimalist && <GlobalHotkeys />}

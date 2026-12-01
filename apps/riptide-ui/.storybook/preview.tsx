@@ -13,8 +13,6 @@ import {
 import { AuthKitProvider } from '@workos-inc/authkit-react'
 import { useEffect } from 'react'
 
-import { PublishAppBridge } from '../src/effect-ui/PublishAppBridge'
-
 import '../src/styles.css'
 
 // Minimal stub router so production components that render <Link> from
@@ -116,7 +114,6 @@ const preview: Preview = {
 								devMode={true}
 							>
 								<TooltipProvider>
-									<PublishAppBridge />
 									<div
 										className={`bg-background text-foreground font-mono ${
 											isLayoutCentered

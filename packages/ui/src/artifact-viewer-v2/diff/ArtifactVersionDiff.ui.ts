@@ -16,7 +16,6 @@ export const ArtifactVersionDiffProps = Schema.Struct({
 // The port of `ArtifactVersionDiff`: two versions of an artifact as a stack of one diff, read-only (no review, no comments).
 // Draw it as `ArtifactVersionDiff(h, { props: { sourceLabel, sourceText, destinationLabel, destinationText } })`.
 // `useDiffStyle()` is `diffStyleOf(h.reads.diffStyle)`: draw it under a `DiffStyleProvider` (`unified` without one).
-// The React file stays, because the React tree gives its style through the React provider, which an Island cannot read.
 export const ArtifactVersionDiff = Html.component({
   name: 'UiArtifactVersionDiff',
   props: ArtifactVersionDiffProps,

@@ -8,8 +8,64 @@ import type { TaskDiffDeepLinkTarget } from '@/hooks/diffs/useTaskDiffDeepLinkTa
 import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
 import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore'
 
-import { baseModel } from './__ports__/task-diff-review-workspace.pair.ui'
 import { readStoredLayout, requestedFileIdOf, TaskDiffReviewWorkspace } from './TaskDiffReviewWorkspace.ui'
+
+const baseModel = (overrides: Partial<TaskDiffReviewModel>): TaskDiffReviewModel => ({
+	taskId: 'a1b2c3d4-0000-4000-8000-000000000002',
+	organizationId: 'org-1',
+	resourceOwnerUserId: 'user-1',
+	files: { rows: [], status: 'unavailable', error: null },
+	versions: {
+		protocol: 'update-required',
+		baselines: new Map(),
+		versions: new Map(),
+		status: 'loading',
+		error: null,
+	},
+	comparisons: [],
+	comparison: 'since-task-start',
+	setComparison: () => {},
+	omittedFileIds: new Set<string>(),
+	comments: {
+		threads: [],
+		annotationsByFile: new Map(),
+		fileSections: new Map(),
+		missingFiles: [],
+		openRootCountByFile: new Map<string, number>(),
+		openRootCount: 0,
+	},
+	commentsLoading: false,
+	mode: 'diff',
+	activePresentation: null,
+	activePlacement: null,
+	preferredPlacement: 'sidebar',
+	canOpenPrimary: false,
+	selectedFileId: null,
+	reviewedIds: new Set<string>(),
+	collapsedIds: new Set<string>(),
+	reviewedLines: 0,
+	totalLines: 0,
+	reviewActions: {
+		markAllReviewed: () => {},
+		markAllUnreviewed: () => {},
+		collapseAll: () => {},
+		expandAll: () => {},
+		resetReview: () => {},
+	},
+	selectFile: () => {},
+	openFile: () => 'sidebar',
+	openIn: () => {},
+	openSidebar: () => {},
+	openFullscreen: () => {},
+	closeFullscreen: () => {},
+	closePrimary: () => {},
+	closeSidebar: () => {},
+	setPreferredPlacement: () => {},
+	setReviewed: () => {},
+	setCollapsed: () => {},
+	deepLinkTarget: null,
+	...overrides,
+})
 
 const Demo = (model: TaskDiffReviewModel, showFileTree: boolean) =>
 	Html.component({

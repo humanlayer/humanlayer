@@ -193,7 +193,7 @@ export const ArtifactVersionSelectorsRootEvents = UiSchema.TaggedEnum({
 	PickedDestination: { id: Schema.String },
 })
 
-// What the React adapter hosts: `ArtifactVersionSelectors` over props, reporting the picked ids.
+// The root form: `ArtifactVersionSelectors` over props, reporting the picked ids.
 export const ArtifactVersionSelectorsRoot = Html.component({
 	name: 'ArtifactVersionSelectorsRoot',
 	props: Schema.Struct({

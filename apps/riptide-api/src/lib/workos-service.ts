@@ -1,7 +1,5 @@
 import { WorkOS } from '@workos-inc/node'
 
-import { workosSdkOptions } from './workos'
-
 // Extract method types from SDK
 type UserMgmt = WorkOS['userManagement']
 
@@ -90,7 +88,7 @@ export class WorkosSdkAdapterLive implements WorkosSdkAdapter {
 		redirectUri: string,
 		private readonly webhookSecret?: string,
 	) {
-		this.client = new WorkOS(apiKey, workosSdkOptions())
+		this.client = new WorkOS(apiKey)
 		this.config = { clientId, redirectUri }
 	}
 

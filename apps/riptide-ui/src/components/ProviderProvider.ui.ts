@@ -92,7 +92,7 @@ const AuthenticatedProvidersBodyMessage = UiSchema.TaggedEnum({
 // What sits inside every provider of the signed-in tree: the app-wide handlers, then the app. It reads the horizontal tabs and
 // the update state the providers above own, hands them to the handlers as props, and sends the handlers' requests back,
 // as `useHorizontalTabs()` and `useUpdate()` did for them. React drew a fragment: this draws a `contents` box around it,
-// because a component's view is one node. `PublishAppBridge` is not drawn: each provider publishes its own value.
+// because a component's view is one node. Each provider publishes its own value into the bridge.
 const AuthenticatedProvidersBody = Html.component({
 	name: 'AuthenticatedProvidersBody',
 	props: Schema.Struct({ minimalist: Schema.Boolean, children: RenderProp }),
@@ -351,7 +351,7 @@ const ProviderProviderMessage = UiSchema.TaggedEnum({
  * the app is a `Render` prop, drawn by the innermost provider's view so that its readers find the owners of shared state.
  * The shared artifact pages get the hotkey scopes alone, every other page the signed-in providers. It starts with
  * `AuthProvider` (the AuthKit client, the API client and `AuthEnforcer`), then the theme. Each provider publishes its own
- * value into the bridge: `PublishAppBridge` is not drawn.
+ * value into the bridge.
  */
 export const ProviderProvider = Html.component({
 	name: 'ProviderProvider',

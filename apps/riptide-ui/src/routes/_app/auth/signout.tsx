@@ -1,12 +1,16 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
+import { useAuth } from '@workos-inc/authkit-react'
 
-import { SignoutPage } from './signout.ui'
+import { useMountEffect } from '@/hooks/useMountEffect'
 
 export const Route = createFileRoute('/_app/auth/signout')({
 	component: RouteComponent,
 })
 
 function RouteComponent() {
-	return <Island component={SignoutPage} props={{}} />
+	const { signOut } = useAuth()
+	useMountEffect(() => {
+		signOut({ returnTo: window.location.origin })
+	})
+	return null
 }

@@ -19,7 +19,7 @@ import {
 
 const integration = { status: 'available', description: 'Import from an issue' } as const
 
-// The React adapter of the control mounts it as a root, and a root cannot place a slot: the dialog slot is only for the wired control.
+// The control mounts as a root, and a root cannot place a slot: the dialog slot is only for the wired control.
 test('the control draws as a root without a dialog slot', async () => {
 	const { html } = await Effect.runPromise(
 		HtmlServer.renderToHtml(LauncherAttachmentControl, {

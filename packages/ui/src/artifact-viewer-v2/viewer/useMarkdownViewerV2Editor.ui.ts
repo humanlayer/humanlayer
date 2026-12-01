@@ -115,7 +115,7 @@ interface HostedRoot<Props> {
 
 let nodeViewCount = 0
 
-// What `ReactNodeViewRenderer(Component)` built: tiptap's `div.react-renderer.node-<name>` holds the component, which is mounted into it as its own root (like an Island), and a content element ProseMirror fills when the node has content.
+// What `ReactNodeViewRenderer(Component)` built: tiptap's `div.react-renderer.node-<name>` holds the component, which is mounted into it as its own root, and a content element ProseMirror fills when the node has content.
 const hostedNodeView =
   <Props>(options: {
     readonly mount: (dom: HTMLElement, props: Props, key: string) => Effect.Effect<HostedRoot<Props>, never, Scope.Scope>

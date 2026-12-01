@@ -34,7 +34,7 @@ type ContextOf<Q> = Q extends QueryBuilder<infer C> ? C : never
 type CommentsContext = ContextOf<ReturnType<typeof commentsQuery>>
 type CommentsRead = LiveQueryRead<CommentsContext>
 
-// The palette's `icon` is a React component until the palette is ported: the React adapter passes them in.
+// The palette's `icon` is a React component until the palette is ported: the caller passes them in.
 type PaletteIcon = CommandPaletteAction['icon']
 export interface WiredKanbanCardPaletteIcons {
 	readonly archive: PaletteIcon

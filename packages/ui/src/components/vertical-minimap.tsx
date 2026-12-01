@@ -1,11 +1,13 @@
-import type { FC } from 'react'
-import { Island } from '../effect-ui/Island'
+import { cn } from '@humanlayer/ui/lib/utils'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { type FC, useCallback, useMemo, useRef } from 'react'
 import { isAgentToolName, normalizeToolName } from '../lib/tool-names'
+import { useMountEffect } from '../hooks/use-mount-effect'
 import { contextCompactionTokensLabel, parseContextCompaction } from './conversation-stream/utils/context-compaction'
 import { formatFilePath } from './conversation-stream/utils/formatters'
-import type { EventType, EventRole } from './event-icon'
+import { EventIcon, type EventType, type EventRole } from './event-icon'
 
-import { VerticalMinimap as VerticalMinimapUi } from './vertical-minimap.ui'
+const MINIMAP_AT_BOTTOM_THRESHOLD_PX = 72
 
 // --- Types ---
 
@@ -31,7 +33,7 @@ export interface AgentEventGroup {
   hasPendingApproval: boolean
 }
 
-export interface EventTextParts {
+interface EventTextParts {
   prefix: string
   content: string
   detail?: string
@@ -245,6 +247,99 @@ export function getVisibleMinimapEvents(events: MinimapEvent[], maxEventIndex?: 
   return nonResultEvents.filter((event) => visibleEventIds.has(event.id))
 }
 
+// --- VerticalMinimapBlock Component ---
+
+interface VerticalMinimapBlockProps {
+  event: MinimapEvent
+  workingDirectory?: string
+  isFocused: boolean
+  onClick: () => void
+  agentGroup?: AgentEventGroup
+  'data-event-id'?: string
+}
+
+const VerticalMinimapBlock: FC<VerticalMinimapBlockProps> = ({
+  event,
+  workingDirectory,
+  isFocused,
+  onClick,
+  agentGroup,
+  'data-event-id': dataEventId,
+}) => {
+  const isDenied = event?.approvalStatus === 'denied'
+  let hasPendingApproval = Boolean(event?.approvalStatus === 'pending')
+
+  // Check if any sub-agents have pending approval
+  if (agentGroup) {
+    hasPendingApproval = agentGroup.hasPendingApproval
+  }
+
+  const textParts = getEventTextParts(event, workingDirectory)
+
+  return (
+    <div
+      data-event-id={dataEventId}
+      className={cn(
+        'relative flex items-center justify-start px-2 py-1.5 transition-[background-color,border-color,opacity] duration-200 w-full h-8 shrink-0 animate-in border-l-4 border-transparent gap-1.5',
+        {
+          // Background colors based on event type - consistent opacity for all states
+          'bg-[color-mix(in_srgb,var(--terminal-color-2)_25%,transparent)]':
+            event?.eventType === 'message' && event?.role === 'user' && !isDenied,
+          'bg-[color-mix(in_srgb,var(--terminal-color-3)_25%,transparent)]':
+            event?.eventType === 'message' && event?.role === 'assistant' && !isDenied,
+          'bg-[color-mix(in_srgb,var(--terminal-color-5)_25%,transparent)]':
+            event?.eventType === 'tool_call' && !isDenied,
+          'bg-[color-mix(in_srgb,var(--terminal-color-1)_30%,transparent)]': isDenied,
+          // Focus indicator - thick left border
+          '!border-l-foreground': isFocused,
+          // Pulse animation for pending approval. will-change promotes the row to its
+          // own compositor layer so the infinite opacity loop doesn't re-rasterize the
+          // minimap every frame on the main thread (WKWebView FPS drop otherwise).
+          'animate-pulse will-change-[opacity]': hasPendingApproval,
+          // Interaction - subtle hover effect
+          'cursor-pointer hover:opacity-80': onClick,
+        },
+      )}
+      onClick={onClick}
+    >
+      <span className="flex-shrink-0">
+        <EventIcon
+          eventType={event.eventType}
+          role={event.role}
+          toolName={event.toolName}
+          isCompleted={event.isCompleted}
+          isNamedSubagent={textParts.isNamedSubagent}
+          size="sm"
+          className="text-foreground"
+        />
+      </span>
+      <span
+        className="text-xs font-mono text-foreground flex flex-1 min-w-0 items-center"
+        title={
+          textParts.detail ? `${textParts.prefix} ${textParts.content} (${textParts.detail})` : undefined
+        }
+      >
+        <span className="font-semibold shrink-0">{textParts.prefix}</span>
+        {textParts.content && (
+          <span className={cn('truncate', textParts.detail && 'ml-1 shrink-0 max-w-[45%]')}>
+            {textParts.detail ? textParts.content : `: ${textParts.content}`}
+          </span>
+        )}
+        {textParts.detail && (
+          <span className="ml-1 flex min-w-0 flex-1">
+            <span className="shrink-0">(</span>
+            <span className="truncate">{textParts.detail}</span>
+            <span className="shrink-0">)</span>
+          </span>
+        )}
+      </span>
+      {agentGroup && (agentGroup?.subAgentEvents?.length ?? 0) > 0 && (
+        <span className="ml-auto text-xs text-muted-foreground flex-shrink-0">+{agentGroup.toolCallCount}</span>
+      )}
+    </div>
+  )
+}
+
 // --- Main VerticalMinimap Component ---
 
 export interface VerticalMinimapProps {
@@ -258,19 +353,196 @@ export interface VerticalMinimapProps {
   virtualized?: boolean
 }
 
+const MinimapScrollSynchronizer: FC<{ synchronize: () => void }> = ({ synchronize }) => {
+  useMountEffect(synchronize)
+  return null
+}
+
 export const VerticalMinimap: FC<VerticalMinimapProps> = ({
   events,
   workingDirectory,
   focusedEventId,
   onEventClick,
-  isRunning,
+  isRunning = false,
   maxEventIndex,
   className,
-  virtualized,
-}) => (
-  <Island
-    component={VerticalMinimapUi}
-    props={{ events, workingDirectory, focusedEventId, isRunning, maxEventIndex, className, virtualized }}
-    onEmit={(event) => onEventClick?.(event.eventId)}
-  />
-)
+  virtualized = true,
+}) => {
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const scrollCleanupRef = useRef<(() => void) | null>(null)
+  const updateIsAtBottomRef = useRef<(() => void) | null>(null)
+  const isAtBottomRef = useRef(true)
+  const hasPositionedRef = useRef(false)
+  const previousRowCountRef = useRef(0)
+  const previousFocusedEventIdRef = useRef<string | null>(focusedEventId)
+  const previousFocusedRowIndexRef = useRef(-1)
+
+  // Filter events by maxEventIndex if provided
+  const filteredEvents = useMemo(() => {
+    if (maxEventIndex === undefined) return events
+    return events.slice(0, maxEventIndex)
+  }, [events, maxEventIndex])
+
+  // Build agent groups
+  const { agentGroups } = useMemo(
+    () => buildAgentGroups(filteredEvents),
+    [filteredEvents],
+  )
+
+  // Filter out tool results for rendering
+  const eventsToRender = useMemo(
+    () => getVisibleMinimapEvents(events, maxEventIndex),
+    [events, maxEventIndex],
+  )
+
+  const rowVirtualizer = useVirtualizer({
+    count: eventsToRender.length + (isRunning ? 1 : 0),
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 36,
+    getItemKey: (index) => eventsToRender[index]?.id ?? `running-${index}`,
+    overscan: 12,
+    enabled: virtualized,
+  })
+
+  const rowCount = eventsToRender.length + (isRunning ? 1 : 0)
+  const focusedRowIndex = useMemo(() => {
+    if (focusedEventId === null) return -1
+    return eventsToRender.findIndex((event) => isMinimapRowFocused(event, focusedEventId, agentGroups))
+  }, [agentGroups, eventsToRender, focusedEventId])
+
+  const setScrollContainer = useCallback((container: HTMLDivElement | null) => {
+    scrollCleanupRef.current?.()
+    scrollCleanupRef.current = null
+    scrollContainerRef.current = container
+    updateIsAtBottomRef.current = null
+    if (!container) return
+
+    const updateIsAtBottom = () => {
+      isAtBottomRef.current =
+        container.scrollHeight - container.scrollTop - container.clientHeight < MINIMAP_AT_BOTTOM_THRESHOLD_PX
+    }
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateIsAtBottom)
+
+    updateIsAtBottom()
+    updateIsAtBottomRef.current = updateIsAtBottom
+    resizeObserver?.observe(container)
+    container.addEventListener('scroll', updateIsAtBottom, { passive: true })
+    scrollCleanupRef.current = () => {
+      resizeObserver?.disconnect()
+      container.removeEventListener('scroll', updateIsAtBottom)
+    }
+  }, [])
+
+  const synchronizeScroll = useCallback(() => {
+    const container = scrollContainerRef.current
+    const isInitialPosition = !hasPositionedRef.current
+    const previousRowCount = previousRowCountRef.current
+    const focusTargetChanged =
+      previousFocusedEventIdRef.current !== focusedEventId || previousFocusedRowIndexRef.current !== focusedRowIndex
+
+    hasPositionedRef.current = true
+    previousRowCountRef.current = rowCount
+    previousFocusedEventIdRef.current = focusedEventId
+    previousFocusedRowIndexRef.current = focusedRowIndex
+    if (!container || rowCount === 0) return
+
+    const shouldRevealFocus = focusedRowIndex >= 0 && (isInitialPosition || focusTargetChanged)
+    if (shouldRevealFocus) {
+      if (virtualized) {
+        rowVirtualizer.scrollToIndex(focusedRowIndex, { align: 'auto' })
+      } else {
+        const visibleEventId = eventsToRender[focusedRowIndex]?.id
+        const focusedElement = visibleEventId
+          ? (container.querySelector(`[data-event-id="${visibleEventId}"]`) as HTMLElement | null)
+          : null
+        const elementRect = focusedElement?.getBoundingClientRect()
+        const containerRect = container.getBoundingClientRect()
+        if (elementRect && elementRect.top < containerRect.top) {
+          container.scrollTop -= containerRect.top - elementRect.top
+        } else if (elementRect && elementRect.bottom > containerRect.bottom) {
+          container.scrollTop += elementRect.bottom - containerRect.bottom
+        }
+        updateIsAtBottomRef.current?.()
+      }
+      return
+    }
+
+    const visibleRowCountGrew = rowCount > previousRowCount
+    if (isInitialPosition || (visibleRowCountGrew && isAtBottomRef.current)) {
+      if (virtualized) {
+        rowVirtualizer.scrollToIndex(rowCount - 1, { align: 'end' })
+      } else {
+        container.scrollTop = container.scrollHeight
+        updateIsAtBottomRef.current?.()
+      }
+    }
+  }, [eventsToRender, focusedEventId, focusedRowIndex, rowCount, rowVirtualizer, virtualized])
+
+  const scrollSynchronizationKey = `${rowCount}:${focusedEventId ?? ''}:${focusedRowIndex}:${virtualized}`
+
+  return (
+    <div className={cn('flex flex-col h-full', className)}>
+      <div ref={setScrollContainer} className="flex-1 overflow-y-auto pr-1 vertical-minimap-scrollbar">
+        <MinimapScrollSynchronizer key={scrollSynchronizationKey} synchronize={synchronizeScroll} />
+        {virtualized ? (
+          <div className="relative p-1" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
+            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const event = eventsToRender[virtualRow.index]
+              if (!event) {
+                return isRunning ? (
+                  <div
+                    key={virtualRow.key}
+                    className="absolute left-1 right-1 w-[calc(100%-0.5rem)] h-8 shrink-0 animate-pulse bg-[var(--terminal-accent)] opacity-50"
+                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  />
+                ) : null
+              }
+
+              const agentGroup = event.toolId ? agentGroups.get(event.toolId) : undefined
+              const isFocused = isMinimapRowFocused(event, focusedEventId, agentGroups)
+
+              return (
+                <div
+                  key={virtualRow.key}
+                  className="absolute left-1 right-1 w-[calc(100%-0.5rem)]"
+                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                >
+                  <VerticalMinimapBlock
+                    event={event}
+                    workingDirectory={workingDirectory}
+                    isFocused={isFocused}
+                    agentGroup={agentGroup}
+                    data-event-id={event.id}
+                    onClick={() => onEventClick?.(event.id)}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1 p-1">
+            {eventsToRender.map((event) => {
+              const agentGroup = event.toolId ? agentGroups.get(event.toolId) : undefined
+              const isFocused = isMinimapRowFocused(event, focusedEventId, agentGroups)
+
+              return (
+                <VerticalMinimapBlock
+                  key={event.id}
+                  event={event}
+                  workingDirectory={workingDirectory}
+                  isFocused={isFocused}
+                  agentGroup={agentGroup}
+                  data-event-id={event.id}
+                  onClick={() => onEventClick?.(event.id)}
+                />
+              )
+            })}
+            {isRunning && (
+              <div className="w-full h-8 shrink-0 animate-pulse bg-[var(--terminal-accent)] opacity-50" />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

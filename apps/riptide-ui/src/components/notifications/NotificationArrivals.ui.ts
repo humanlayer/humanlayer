@@ -1,9 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { BrowserHost, Html } from '@effect/ui/html'
 import { NotificationToast } from '@humanlayer/ui/components/notifications/NotificationToast.ui'
-import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Exit, Fiber, Option, Schema, Scope, Stream } from 'effect'
 import { createElement } from 'react'
 import { toast } from 'sonner'
 
@@ -79,7 +78,7 @@ const DismissArrivalToast = Command.make(
 		}),
 )
 
-// The body of the arrival toast. Sonner draws it, so it is hosted in an Island inside `toast.custom`, and its three
+// The body of the arrival toast. Sonner draws it, so it is mounted into a host element inside `toast.custom`, and its three
 // buttons act on their own (open the notification, open the inbox, dismiss the toast).
 const ArrivalToastProps = Schema.Struct({
 	row: opaque<Row>(),
@@ -117,9 +116,26 @@ const ArrivalToast = Html.component({
 	},
 })
 
-// A named component, so `createElement` can infer the Island's generic props.
-const ArrivalToastIsland = (input: typeof ArrivalToastProps.Type) =>
-	Island({ component: ArrivalToast, props: input, islandKey: `notification-arrival-toast-${input.toastId}` })
+// The toast's React element: an empty host that mounts the body as its own root and unmounts it with the toast.
+const arrivalToastElement = (input: typeof ArrivalToastProps.Type) =>
+	createElement('div', {
+		style: { display: 'contents' },
+		ref: (container: HTMLDivElement | null) => {
+			if (container === null) {
+				return
+			}
+			const scope = Scope.makeUnsafe()
+			const mounting = Effect.runFork(
+				BrowserHost.mountEffect(ArrivalToast, input, container, {
+					head: false,
+					key: `notification-arrival-toast-${input.toastId}`,
+				}).pipe(Scope.provide(scope)),
+			)
+			return () => {
+				Effect.runFork(Fiber.interrupt(mounting).pipe(Effect.andThen(Scope.close(scope, Exit.void))))
+			}
+		},
+	})
 
 const NotificationArrivalAnnouncerMessage = UiSchema.TaggedEnum({
 	ArrivedRows: { arrivals: opaque<ReadonlyArray<Row>>() },
@@ -164,7 +180,7 @@ const AnnounceArrivals = Command.make(
 				shortcut: formatShortcut(hotkeysCatalog.global.shortcuts.latestNotification.display),
 			}
 			yield* Effect.sync(() => {
-				toast.custom((toastId) => createElement(ArrivalToastIsland, { ...props, toastId }), {
+				toast.custom((toastId) => arrivalToastElement({ ...props, toastId }), {
 					id: NOTIFICATION_ARRIVAL_TOAST_ID,
 					duration: ARRIVAL_TOAST_DURATION_MS,
 					className: '!border-0 !bg-transparent !p-0 !shadow-none',

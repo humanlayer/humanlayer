@@ -2,7 +2,7 @@ import { HtmlServer } from '@effect/ui/html'
 import { Effect } from 'effect'
 import { expect, it } from 'vitest'
 
-import { JsonArtifactViewPairDemo } from '../__ports__/json-artifact-view.pair.ui'
+import { JsonArtifactViewPairDemo } from './json-artifact-view.demo'
 import { countJsonArtifactMatches, createJsonArtifactSearchHandle } from './json-artifact-view.ui'
 
 const CONTENT = JSON.stringify({ service: 'riptide', ports: [3000, 5174] })

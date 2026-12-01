@@ -1,40 +1,39 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
-import { use } from 'react'
+import { EventIcon } from '@humanlayer/ui/components/conversation-stream'
 
 import type { RiptideStreamDB } from '@/collections/stream'
-import { SessionDetailContext } from '@/components/session-detail/session-detail-context'
+import { useSmoothAccumulatedThinkingContent } from '@/hooks/useSmoothAccumulatedTextContent'
 
-import { StreamingThinkingRow as StreamingThinkingRowUi, StreamingThinkingRowEvents } from './StreamingThinkingRow.ui'
+import { AssistantMessageContent } from './AssistantMessageContent'
 
 export function StreamingThinkingRow({
 	conversationEventId,
 	db,
-	messageSeq,
-	blockSeq,
+	messageSeq: _messageSeq,
+	blockSeq: _blockSeq,
 }: {
 	conversationEventId: string
 	db: RiptideStreamDB
 	messageSeq: number
 	blockSeq: number
 }) {
-	const sessionDetail = use(SessionDetailContext)
+	const { content } = useSmoothAccumulatedThinkingContent(conversationEventId, db)
+
+	if (!content) return null
+
 	return (
-		<Island
-			component={StreamingThinkingRowUi}
-			props={{
-				conversationEventId,
-				db,
-				messageSeq,
-				blockSeq,
-				sessionTaskId: sessionDetail?.session.task_id ?? null,
-			}}
-			onEmit={(event) =>
-				StreamingThinkingRowEvents.match(event, {
-					RequestedOpenArtifact: ({ artifactId }) =>
-						sessionDetail?.artifactPanel.handleArtifactClick(artifactId),
-				})
-			}
-			islandKey={`streaming-thinking-${conversationEventId}`}
-		/>
+		<div className="group p-4 transition-colors duration-200 border-l-2 relative border-l-transparent">
+			<div className="flex items-start gap-4">
+				<div className="flex-1 min-w-0">
+					<div className="flex items-baseline gap-2">
+						<span className="text-sm align-middle relative top-[1px] text-muted-foreground">
+							<EventIcon type="thinking" role="assistant" size="md" isThinking />
+						</span>
+						<div className="flex-1 min-w-0 opacity-90">
+							<AssistantMessageContent content={content} isThinking streaming />
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
 	)
 }

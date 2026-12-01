@@ -1,9 +1,19 @@
 import type { PullRequestScope } from '@humanlayer/riptide-api-contract/api/integrations/github/pull-requests/ensure-stream'
-import type { CheckRowType, PullRequestMergeStateType, PullRequestRowType } from '@humanlayer/streams/pr-status'
-import { Island } from '@humanlayer/ui/effect-ui/Island'
-import type { FC } from 'react'
+import type { PullRequestMutation } from '@humanlayer/riptide-api-contract/api/integrations/github/pull-requests/mutate'
+import type {
+	CheckRowType,
+	MergeMethod,
+	PullRequestMergeStateType,
+	PullRequestRowType,
+} from '@humanlayer/streams/pr-status'
+import { useMutation } from '@tanstack/react-query'
+import { type FC, useState } from 'react'
 
-import { WiredPullRequestMergeRow as WiredPullRequestMergeRowUi } from './WiredPullRequestMergeRow.ui'
+import { describeGitHubMutationError } from '@/lib/github-panel-error'
+import { useRiptideApi } from '@/orpc/client'
+
+import { resolveMergeMethod } from './merge-row'
+import { PullRequestMergeRow } from './PullRequestMergeRow'
 
 export interface WiredPullRequestMergeRowProps {
 	/** The session or task the panel is open for; the server writes only within it. */
@@ -27,9 +37,28 @@ export const WiredPullRequestMergeRow: FC<WiredPullRequestMergeRowProps> = ({
 	pullRequest,
 	merge,
 	checks,
-}) => (
-	<Island
-		component={WiredPullRequestMergeRowUi}
-		props={{ scope, repoFullName, branch, pullRequest, merge, checks }}
-	/>
-)
+}) => {
+	const { queryClient } = useRiptideApi()
+	const [picked, setPicked] = useState<MergeMethod | null>(null)
+	const method = resolveMergeMethod(merge, picked)
+	const mutation = useMutation(
+		queryClient.integrations.github.pullRequests.mutate.mutationOptions({ context: { silent: true } }),
+	)
+
+	const mutate = (request: PullRequestMutation) => {
+		mutation.mutate({ ...scope, repoFullName, branch, number: pullRequest.number, mutation: request })
+	}
+
+	return (
+		<PullRequestMergeRow
+			pullRequest={pullRequest}
+			merge={merge}
+			checks={checks}
+			method={method}
+			onMethodChange={setPicked}
+			busy={mutation.isPending ? mutation.variables.mutation.type : null}
+			error={mutation.isError ? describeGitHubMutationError(mutation.error) : null}
+			onMutate={mutate}
+		/>
+	)
+}

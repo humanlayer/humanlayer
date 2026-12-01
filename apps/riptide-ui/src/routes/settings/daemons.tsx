@@ -1,12 +1,11 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
 import { createFileRoute } from '@tanstack/react-router'
 
-import { DaemonsSettingsRoute as DaemonsSettingsRouteUi } from './daemons.ui'
+import { DaemonsSettingsSection } from '@/components/settings/DaemonsSettingsSection'
 
 export const Route = createFileRoute('/settings/daemons')({
 	component: DaemonsSettingsRoute,
 })
 
 function DaemonsSettingsRoute() {
-	return <Island component={DaemonsSettingsRouteUi} props={{}} />
+	return <DaemonsSettingsSection />
 }

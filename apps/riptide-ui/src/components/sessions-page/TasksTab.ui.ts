@@ -19,7 +19,7 @@ import { WiredListTasksView } from './WiredListTasksView.ui'
 
 type PaletteIcon = CommandPaletteAction['icon']
 
-// The palette's `icon` is a React component until the palette is ported: the React adapter passes them in.
+// The palette's `icon` is a React component until the palette is ported: the caller passes them in.
 export interface TasksTabPaletteIcons {
 	/** The icon of "Tasks: Board view" (`SquareKanban`). */
 	readonly switchToBoard: PaletteIcon

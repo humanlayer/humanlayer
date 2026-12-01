@@ -1,6 +1,10 @@
-import { Island } from '@humanlayer/ui/effect-ui/Island'
+import { useNavigate } from '@tanstack/react-router'
 
-import { WiredHostSignInHeader as WiredHostSignInHeaderUi } from './WiredHostSignInHeader.ui'
+import { hostBlockedMessage } from '@/components/provider-sign-in/provider-sign-in-labels'
+import { useProviderLogin } from '@/hooks/useProviderLogin'
+
+import { SignInHostHeader } from './SignInHost'
+import { UpdateCliPopover } from './UpdateCliPopover'
 
 export function WiredHostSignInHeader({
 	hostId,
@@ -11,11 +15,18 @@ export function WiredHostSignInHeader({
 	hostName: string | null
 	online: boolean
 }) {
+	const navigate = useNavigate()
+	const { host } = useProviderLogin(hostId)
+	const shortId = hostId.slice(0, 8)
 	return (
-		<Island
-			component={WiredHostSignInHeaderUi}
-			props={{ hostId, hostName, online }}
-			islandKey={`host-sign-in-header-${hostId}`}
-		/>
+		<SignInHostHeader name={hostName ?? shortId} shortId={shortId} online={online}>
+			{host.state === 'offline' ? <span>Offline</span> : null}
+			{host.state === 'outdated' ? (
+				<UpdateCliPopover
+					message={hostBlockedMessage(host)}
+					onOpenDaemonSettings={() => void navigate({ to: '/settings/daemons' })}
+				/>
+			) : null}
+		</SignInHostHeader>
 	)
 }
