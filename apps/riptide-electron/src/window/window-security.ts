@@ -20,6 +20,15 @@ function isWorkOsSignInNavigation(target: URL, renderer: URL): boolean {
 	return target.hostname === 'authkit.app' || target.hostname.endsWith('.authkit.app')
 }
 
+// DEV ONLY. With `WORKOS_API_HOSTNAME=host[:port]` set, sign-in goes to a local fake WorkOS over plain HTTP (see
+// apps/devstack/src/fake-workos/README.md). Only a loopback host qualifies, so this cannot widen a real build.
+function isFakeWorkOsNavigation(target: URL): boolean {
+	const fakeHost = process.env.WORKOS_API_HOSTNAME
+	if (!fakeHost || target.protocol !== 'http:' || target.host !== fakeHost) return false
+	if (target.hostname !== '127.0.0.1' && target.hostname !== 'localhost') return false
+	return target.pathname === '/user_management/authorize' || target.pathname === '/user_management/sessions/logout'
+}
+
 // Node's URL reports origin 'null' for custom schemes, so an origin comparison
 // would treat every custom-scheme URL as same-origin. Compare protocol and host
 // instead; for http(s) this matches origin semantics because host includes the
@@ -55,7 +64,8 @@ export function navigationPolicy(targetUrl: string, rendererUrl: string): 'allow
 		if (
 			isSameSite(target, renderer) ||
 			isDevstackNavigation(target, renderer) ||
-			isWorkOsSignInNavigation(target, renderer)
+			isWorkOsSignInNavigation(target, renderer) ||
+			isFakeWorkOsNavigation(target)
 		)
 			return 'allow'
 		if (target.protocol === 'http:' || target.protocol === 'https:') return 'external'

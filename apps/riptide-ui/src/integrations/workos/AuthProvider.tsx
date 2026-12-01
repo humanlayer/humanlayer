@@ -168,6 +168,14 @@ function AuthBootScreen() {
 	)
 }
 
+// DEV ONLY. `VITE_PUBLIC_WORKOS_API_HOSTNAME=host[:port]` points AuthKit at a local fake WorkOS over plain HTTP: see
+// apps/devstack/src/fake-workos/README.md. Unset, AuthKit talks to api.workos.com.
+const workosApiOptions = () => {
+	const [apiHostname, port] = (import.meta.env.VITE_PUBLIC_WORKOS_API_HOSTNAME ?? '').split(':')
+	if (!apiHostname) return {}
+	return { apiHostname, port: port ? Number(port) : undefined, https: false }
+}
+
 export const AuthProvider: FC<PropsWithChildren<{}>> = ({ children }) => {
 	const navigate = useNavigate()
 
@@ -185,6 +193,7 @@ export const AuthProvider: FC<PropsWithChildren<{}>> = ({ children }) => {
 		<AuthKitProvider
 			clientId={import.meta.env.VITE_PUBLIC_WORKOS_CLIENT_ID}
 			redirectUri={redirectUri}
+			{...workosApiOptions()}
 			// TODO: set devMode back to `import.meta.env.DEV` once we have a WorkOS custom domain set up
 			devMode={true}
 			onRedirectCallback={({ user }) => {

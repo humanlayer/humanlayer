@@ -1,5 +1,5 @@
 import { WorkOS } from '@workos-inc/node'
-import { Context, Effect, Layer, Redacted } from 'effect'
+import { Config, Context, Effect, Layer, Option, Redacted } from 'effect'
 
 import { EnvironmentVariable } from '@/lib/effect/environment'
 
@@ -28,7 +28,17 @@ export const WorkosConfigLive = Layer.effect(
 		const workosRedirectUri = yield* EnvironmentVariable('WORKOS_REDIRECT_URI')
 		const workosApiKey = yield* EnvironmentVariable('WORKOS_API_KEY').pipe(Effect.map(Redacted.make))
 
-		const workos = new WorkOS(Redacted.value(workosApiKey))
+		// DEV ONLY. `WORKOS_API_HOSTNAME=host[:port]` points the SDK, and so the JWKS URL below, at a local fake
+		// WorkOS over plain HTTP: see apps/devstack/src/fake-workos/README.md. Unset, it is api.workos.com.
+		const devApiHost = yield* Config.option(Config.String('WORKOS_API_HOSTNAME'))
+		const [apiHostname, port] = Option.getOrElse(devApiHost, () => '').split(':')
+		const workos = apiHostname
+			? new WorkOS(Redacted.value(workosApiKey), {
+					apiHostname,
+					port: port ? Number(port) : undefined,
+					https: false,
+				})
+			: new WorkOS(Redacted.value(workosApiKey))
 
 		return {
 			workosClientId,
