@@ -172,7 +172,7 @@ export const DropdownMenuContent = <Msg, C extends View.Children<Msg>>(
     readonly children: C
   },
 ) =>
-  menu.positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent')).children(
+  menu.positioner(h.div.class('ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent')).children(
     menu
       .popup(
         h.div
@@ -374,7 +374,7 @@ export const DropdownMenuSubContent = <Msg, C extends View.Children<Msg>>(
     readonly children: C
   },
 ) =>
-  sub.positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent')).children(
+  sub.positioner(h.div.class('ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent')).children(
     sub
       .popup(
         h.div

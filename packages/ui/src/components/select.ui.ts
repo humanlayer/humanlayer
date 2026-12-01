@@ -262,7 +262,7 @@ export const SelectContent = <Msg, C extends View.Children<Msg>>(
   options: { readonly class?: string | undefined; readonly children: C },
 ) => {
   const popper = select.position === 'popper'
-  return select.positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent')).children(
+  return select.positioner(h.div.class('ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent')).children(
     select.mounted
       ? select
           .popup(

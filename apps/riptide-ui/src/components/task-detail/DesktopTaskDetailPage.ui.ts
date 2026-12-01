@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ArtifactFullscreenModal } from '@humanlayer/ui/components/artifact-fullscreen-modal.ui'
 import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
@@ -20,9 +20,8 @@ import { AppBreadcrumb } from '@/components/AppBreadcrumb.ui'
 import { ArtifactFullscreenPanel } from '@/components/ArtifactFullscreenPanel.ui'
 import { DeepLinkArtifactApplier } from '@/components/DeepLinkArtifactApplier.ui'
 import { DiffFullscreenReview } from '@/components/diffs/DiffFullscreenReview.ui'
-import { TaskDiffProvider } from '@/components/diffs/task-diff-context.ui'
 import { TaskDiffReviewWorkspace } from '@/components/diffs/TaskDiffReviewWorkspace.ui'
-import { TaskDiffScope, TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
+import { TaskDiffReads, TaskDiffScope, TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
 import { TaskMainDiffReviewSurface } from '@/components/diffs/TaskMainDiffReviewSurface.ui'
 import {
 	Fragment,
@@ -395,52 +394,51 @@ const WorkspaceFocusRequest = Html.component({
 
 // `TaskDiffPageReview`: the review model of the task, shared with what is drawn inside. The editor and clipboard actions
 // need the task's directories, which the page passes in.
-const TaskReviewHost = Html.component({
-	name: 'TaskDetailReviewHost',
-	props: Schema.Struct({
-		taskId: Schema.String,
-		searchDiff: Schema.NullOr(opaque<TaskDiffDeepLinkSearch>()),
-		workingDir: Schema.NullOr(Schema.String),
-		workspaceBaseDir: Schema.optional(Schema.String),
-	}),
-	model: Schema.Null,
-	message: Schema.Never,
-	slots: ['children'],
-	reads: { taskDiff: TaskDiffProvider, visibility: TaskDiffVisibilityStoreProvider },
-	restore: false,
-}).make({
-	init: () => null,
-	update: ($) => $.model,
-	view: (h) => {
-		const { taskId, workingDir, workspaceBaseDir } = h.props
-		return SessionDiffReviewOwner(h, {
-			key: taskId,
-			props: {
-				taskId,
-				resource: h.reads.taskDiff,
-				visibilityStore: h.reads.visibility,
-				fileActions: {
-					openFileInEditor: (file) => {
-						void openFileInEditor({
-							filePath: `${file.repoId}/${file.path}`,
-							workingDir: workingDir ?? undefined,
-							workspaceBaseDir,
-						})
-					},
-					copyFilePath: (file) => {
-						void copyFilePath({
-							filePath: `${file.repoId}/${file.path}`,
-							workingDir: workingDir ?? undefined,
-							workspaceBaseDir,
-						})
-					},
-				},
-				searchDiff: h.props.searchDiff,
-			},
-			slots: { children: h.slots.children },
-		})
+const TaskReviewHost = <Msg, R = never>(
+	h: Html.H<Msg>,
+	input: {
+		readonly key?: string
+		readonly props: {
+			readonly taskId: string
+			readonly searchDiff: TaskDiffDeepLinkSearch | null
+			readonly workingDir: string | null
+			readonly workspaceBaseDir?: string | undefined
+		}
+		readonly slots: { readonly children?: View.Input<Msg, R> }
 	},
-})
+) => {
+	const { taskId, workingDir, workspaceBaseDir } = input.props
+	return TaskDiffReads(h, {
+		props: {},
+		view: (reads) =>
+			SessionDiffReviewOwner(h, {
+				key: taskId,
+				props: {
+					taskId,
+					resource: reads.resource,
+					visibilityStore: reads.visibilityStore,
+					fileActions: {
+						openFileInEditor: (file) => {
+							void openFileInEditor({
+								filePath: `${file.repoId}/${file.path}`,
+								workingDir: workingDir ?? undefined,
+								workspaceBaseDir,
+							})
+						},
+						copyFilePath: (file) => {
+							void copyFilePath({
+								filePath: `${file.repoId}/${file.path}`,
+								workingDir: workingDir ?? undefined,
+								workspaceBaseDir,
+							})
+						},
+					},
+					searchDiff: input.props.searchDiff,
+				},
+				slots: input.slots,
+			}),
+	})
+}
 
 // -- The body: what is drawn inside the review scope ---------------------------------------------------------------------
 

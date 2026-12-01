@@ -21,7 +21,7 @@ const SUB_TRIGGER_CLASS =
   "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 const INDICATOR_CLASS = 'pointer-events-none absolute left-2 flex size-3.5 items-center justify-center'
 // The positioner is a top-layer popover drawn in place: it takes what a child of <body> would have inherited, and drops the popover's own box.
-const POSITIONER_CLASS = 'ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent'
+const POSITIONER_CLASS = 'ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent'
 
 const openState = (open: boolean) => (open ? 'open' : 'closed')
 // React stringifies a boolean `data-*` value and leaves `undefined` out.

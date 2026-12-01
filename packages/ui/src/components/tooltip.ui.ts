@@ -146,7 +146,7 @@ export const TooltipContent = <Msg, C extends View.Children<Msg>>(
     readonly children: C
   },
 ) =>
-  tooltip.positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent')).children(
+  tooltip.positioner(h.div.class('ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent')).children(
     tooltip
       .popup(
         h.div.attrs({ 'data-slot': 'tooltip-content', 'data-state': tooltip.open ? 'delayed-open' : 'closed' }).class(

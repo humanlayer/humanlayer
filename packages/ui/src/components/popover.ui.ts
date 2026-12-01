@@ -160,7 +160,7 @@ export const PopoverContent = <Msg, C extends View.Children<Msg>>(
     .portal(h.dialog.attr('role', 'presentation'))
     ?.children(
       popover
-        .positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent'))
+        .positioner(h.div.class('ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent'))
         .children(
           popover
             .popup(

@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import type { ArtifactPresentationHandle } from '@humanlayer/ui/artifact-viewer-v2'
@@ -24,8 +24,7 @@ import {
 import type { VirtualStreamItem, VisibleNavigationItem } from '@/components/conversation-stream/WiredConversationStream'
 import { DetailPageLoading, DetailPageNotFound } from '@/components/DetailPageStatus.ui'
 import type { TaskDiffResource } from '@/components/diffs/task-diff-context'
-import { TaskDiffProvider } from '@/components/diffs/task-diff-context.ui'
-import { TaskDiffScope, TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
+import { TaskDiffReads, TaskDiffScope } from '@/components/diffs/TaskDiffScope.ui'
 import type { SidebarTab } from '@/components/sidebar-widget/sidebar-tabs'
 import { TaskPermissionsActions } from '@/components/TaskPermissionsActions.ui'
 import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
@@ -585,7 +584,7 @@ const diffReviewOf = (
 // The owner of the task diff review: the port of `SessionDetailWithDiff`'s `useTaskDiffReviewModel(taskId, ...)`. It keeps
 // what each of the hook's parts read in its Model and shares the composed model (`SessionDiffContextProvider`). It draws
 // `TaskPermissionsActions` after its children. The task page uses it too, with its own `fileActions`.
-export const SessionDiffReviewOwner = Html.component({
+const SessionDiffReviewHeadless = Html.component({
 	name: 'SessionDiffReviewOwner',
 	props: SessionDiffReviewProps,
 	model: Schema.Struct({
@@ -609,7 +608,6 @@ export const SessionDiffReviewOwner = Html.component({
 		outbox: opaque<Outbox<DiffMessage>>(),
 	}),
 	message: SessionDiffReviewMessage,
-	slots: ['children'],
 	restore: false,
 }).make({
 	init: ({ props }) => {
@@ -735,53 +733,71 @@ export const SessionDiffReviewOwner = Html.component({
 			),
 		]
 	},
-	view: (h, model) =>
-		SessionDiffContextProvider(h, {
-			props: { review: diffReviewOf(model, h.props) },
-			view: () =>
-				Fragment(h, {
-					key: 'review',
-					props: {},
-					slots: {
-						children: [h.slots.children, TaskPermissionsActions(h, { props: { taskId: h.props.taskId } })],
-					},
-				}),
-		}),
+	parts: (p, model) => ({ review: diffReviewOf(model, p.props) }),
 })
+
+// The owner as a function: the providers wrap what the caller passes through closures, because slot content only sees the
+// owners above the component that owns the slot. `children` is placed under `SessionDiffContextProvider`.
+export const SessionDiffReviewOwner = <Msg, R = never>(
+	h: Html.H<Msg>,
+	input: {
+		readonly key?: string
+		readonly props: typeof SessionDiffReviewProps.Type
+		readonly slots: { readonly children?: View.Input<Msg, R> }
+	},
+) =>
+	SessionDiffReviewHeadless(h, {
+		key: input.key,
+		props: input.props,
+		view: (owner) =>
+			SessionDiffContextProvider(h, {
+				props: { review: owner.review },
+				view: () =>
+					Fragment(h, {
+						key: 'review',
+						props: {},
+						slots: {
+							children: [
+								Fragment(h, { key: 'content', props: {}, slots: { children: input.slots.children } }),
+								TaskPermissionsActions(h, { props: { taskId: input.props.taskId } }),
+							],
+						},
+					}),
+			}),
+	})
 
 // `SessionDetailWithDiff`: what `useTaskDiffDatabases()` and the task's visibility store hold are read where the task's diff scope
 // shares them, and passed to the owner as props (a Subscription cannot read them).
-const SessionDetailWithDiff = Html.component({
-	name: 'SessionDetailWithDiff',
-	props: Schema.Struct({
-		taskId: Schema.String,
-		detail: opaque<SessionDetailContextValue>(),
-		searchDiff: SearchDiffSchema,
-	}),
-	model: Schema.Null,
-	message: Schema.Never,
-	slots: ['children'],
-	reads: { taskDiff: TaskDiffProvider, visibility: TaskDiffVisibilityStoreProvider },
-	restore: false,
-}).make({
-	init: () => null,
-	update: ($) => $.model,
-	view: (h) =>
-		SessionDiffReviewOwner(h, {
-			key: h.props.taskId,
-			props: {
-				taskId: h.props.taskId,
-				resource: h.reads.taskDiff,
-				visibilityStore: h.reads.visibility,
-				fileActions: {
-					openFileInEditor: (file) => h.props.detail.handleOpenFile(`${file.repoId}/${file.path}`),
-					copyFilePath: (file) => h.props.detail.handleCopyFilePath(`${file.repoId}/${file.path}`),
+const SessionDetailWithDiff = <Msg, R = never>(
+	h: Html.H<Msg>,
+	input: {
+		readonly key?: string
+		readonly props: {
+			readonly taskId: string
+			readonly detail: SessionDetailContextValue
+			readonly searchDiff: SearchDiff | null
+		}
+		readonly slots: { readonly children?: View.Input<Msg, R> }
+	},
+) =>
+	TaskDiffReads(h, {
+		props: {},
+		view: (reads) =>
+			SessionDiffReviewOwner(h, {
+				key: input.props.taskId,
+				props: {
+					taskId: input.props.taskId,
+					resource: reads.resource,
+					visibilityStore: reads.visibilityStore,
+					fileActions: {
+						openFileInEditor: (file) => input.props.detail.handleOpenFile(`${file.repoId}/${file.path}`),
+						copyFilePath: (file) => input.props.detail.handleCopyFilePath(`${file.repoId}/${file.path}`),
+					},
+					searchDiff: input.props.searchDiff,
 				},
-				searchDiff: h.props.searchDiff,
-			},
-			slots: { children: h.slots.children },
-		}),
-})
+				slots: input.slots,
+			}),
+	})
 
 // -- The session detail state ----------------------------------------------------------------------------------------
 
@@ -1742,7 +1758,6 @@ const SessionDetailProviderForSession = Html.component({
 	props: SessionDetailProviderProps,
 	model: SessionDetailModel,
 	message: SessionDetailMessage,
-	slots: ['children'],
 	restore: false,
 }).make({
 	init: ($) => {
@@ -2167,72 +2182,11 @@ const SessionDetailProviderForSession = Html.component({
 			),
 		]
 	},
-	view: (h, model) => {
-		const d = deriveOf(model, h.props)
-		const { state, navigation } = stateOf(model, h.props, d)
-		const { sessionUiStore } = model
-		const { session } = state
-		const sessionContent = () => {
-			if (!session) {
-				return state.isSessionLoading || !state.isSessionReady
-					? DetailPageLoading(h, { label: LOADING_LABEL })
-					: DetailPageNotFound(h, {
-							title: 'Session not found',
-							description: 'It may have been deleted, or it may belong to a different organization.',
-							backTo: { label: 'Back to sessions', path: '/sessions' },
-						})
-			}
-			const detail: SessionDetailContextValue = { ...state, session }
-			const { task_id: sessionTaskId } = session
-			return SessionDetailContextProvider(h, {
-				props: { detail, sessionUiStore },
-				view: () =>
-					Fragment(h, {
-						key: 'session',
-						props: {},
-						slots: {
-							children: [
-								sessionTaskId
-									? TaskDiffScope(h, {
-											key: sessionTaskId,
-											props: { taskId: sessionTaskId },
-											slots: {
-												children: SessionDetailWithDiff(h, {
-													key: sessionTaskId,
-													props: {
-														taskId: sessionTaskId,
-														detail,
-														searchDiff: h.props.searchDiff,
-													},
-													slots: { children: h.slots.children },
-												}),
-												loading: DetailPageLoading(h, { label: LOADING_LABEL }),
-												missing: h.slots.children,
-											},
-										})
-									: h.slots.children,
-								SessionTaskAssignmentDialog(h, {
-									props: { session, open: model.isTaskAssignmentOpen },
-									onEmit: { RequestedClose: () => Msg.ToggledTaskAssignment({ open: false }) },
-								}),
-							],
-						},
-					}),
-			})
-		}
-		// Preserve pre-readiness registration lifetime. These are siblings of the content, never wrappers around it. Keep
-		// them after the content: descendant Escape handlers must register first.
-		return Fragment(h, {
-			key: 'root',
-			props: {},
-			slots: {
-				children: [
-					sessionContent(),
-					SessionKeyboardBindings(h, { props: { state, navigation, sessionUiStore } }),
-					SessionPaletteBindings(h, { props: { state, sessionUiStore, paletteIcon: h.props.paletteIcon } }),
-				],
-			},
-		})
+	// Headless: the caller's closure draws the page under the contexts this provider shares (`SessionDetailProvider` below).
+	parts: (p, model) => {
+		const d = deriveOf(model, p.props)
+		const { state, navigation } = stateOf(model, p.props, d)
+		return { state, navigation, sessionUiStore: model.sessionUiStore }
 	},
 })
 
@@ -2245,20 +2199,125 @@ const SessionDetailProviderForSession = Html.component({
  * provider's `key` did. `paletteIcon` turns the palette entries' icon data into the React components the command palette
  * registry still takes.
  */
-export const SessionDetailProvider = Html.component({
-	name: 'SessionDetailProvider',
-	props: SessionDetailProviderProps,
+const TaskAssignmentMessage = UiSchema.TaggedEnum({ RequestedClose: {} })
+
+const CloseTaskAssignment = Command.make(
+	'app/sessionDetail/CloseTaskAssignment',
+	{ args: { close: opaque<() => void>() } },
+	({ close }) =>
+		Effect.sync(() => {
+			close()
+			return Component.noop
+		}),
+)
+
+// The dialog's close event reaches the provider's state through the callback `state` carries, so the dialog can stand in the
+// caller's closure and not in a component of the provider's own.
+const TaskAssignmentHost = Html.component({
+	name: 'SessionTaskAssignmentHost',
+	props: Schema.Struct({
+		session: Schema.Struct({ id: Schema.String, task_id: Schema.NullOr(Schema.String) }),
+		open: Schema.Boolean,
+		close: opaque<() => void>(),
+	}),
 	model: Schema.Null,
-	message: Schema.Never,
-	slots: ['children'],
+	message: TaskAssignmentMessage,
 	restore: false,
 }).make({
 	init: () => null,
-	update: ($) => $.model,
+	update: {
+		RequestedClose: ($) => $.set(null).run(CloseTaskAssignment.make({ close: $.props.close })),
+	},
 	view: (h) =>
-		SessionDetailProviderForSession(h, {
-			key: h.props.sessionId,
-			props: h.props,
-			slots: { children: h.slots.children },
+		SessionTaskAssignmentDialog(h, {
+			props: { session: h.props.session, open: h.props.open },
+			onEmit: { RequestedClose: () => TaskAssignmentMessage.RequestedClose() },
 		}),
 })
+
+export const SessionDetailProvider = <Msg, R = never>(
+	h: Html.H<Msg>,
+	input: {
+		readonly key?: string
+		readonly props: typeof SessionDetailProviderProps.Type
+		readonly slots: { readonly children?: View.Input<Msg, R> }
+	},
+) =>
+	SessionDetailProviderForSession(h, {
+		key: input.props.sessionId,
+		props: input.props,
+		view: (owner) => {
+			const { state, sessionUiStore } = owner
+			const { session } = state
+			const sessionContent = () => {
+				if (!session) {
+					return state.isSessionLoading || !state.isSessionReady
+						? DetailPageLoading(h, { label: LOADING_LABEL })
+						: DetailPageNotFound(h, {
+								title: 'Session not found',
+								description: 'It may have been deleted, or it may belong to a different organization.',
+								backTo: { label: 'Back to sessions', path: '/sessions' },
+							})
+				}
+				const detail: SessionDetailContextValue = { ...state, session }
+				const { task_id: sessionTaskId } = session
+				return SessionDetailContextProvider(h, {
+					props: { detail, sessionUiStore },
+					view: () =>
+						Fragment(h, {
+							key: 'session',
+							props: {},
+							slots: {
+								children: [
+									sessionTaskId
+										? TaskDiffScope(h, {
+												key: sessionTaskId,
+												props: { taskId: sessionTaskId },
+												slots: {
+													children: SessionDetailWithDiff(h, {
+														key: sessionTaskId,
+														props: {
+															taskId: sessionTaskId,
+															detail,
+															searchDiff: input.props.searchDiff,
+														},
+														slots: { children: input.slots.children },
+													}),
+													loading: DetailPageLoading(h, { label: LOADING_LABEL }),
+													missing: input.slots.children,
+												},
+											})
+										: Fragment(h, {
+												key: 'content',
+												props: {},
+												slots: { children: input.slots.children },
+											}),
+									TaskAssignmentHost(h, {
+										props: {
+											session,
+											open: state.archiveTask.isTaskAssignmentOpen,
+											close: () => state.archiveTask.setIsTaskAssignmentOpen(false),
+										},
+									}),
+								],
+							},
+						}),
+				})
+			}
+			// Preserve pre-readiness registration lifetime. These are siblings of the content, never wrappers around it. Keep
+			// them after the content: descendant Escape handlers must register first.
+			return Fragment(h, {
+				key: 'root',
+				props: {},
+				slots: {
+					children: [
+						sessionContent(),
+						SessionKeyboardBindings(h, { props: { state, navigation: owner.navigation, sessionUiStore } }),
+						SessionPaletteBindings(h, {
+							props: { state, sessionUiStore, paletteIcon: input.props.paletteIcon },
+						}),
+					],
+				},
+			})
+		},
+	})

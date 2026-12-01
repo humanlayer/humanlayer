@@ -1,4 +1,4 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { WorkspaceState } from '@humanlayer/schemas/effect/workspace'
 import { bridgeStream, hasBridge, readBridge } from '@humanlayer/ui/effect-ui/bridge'
@@ -226,7 +226,6 @@ export const TaskDiffDatabaseScope = Html.component({
 		versionsError: Schema.NullOr(opaque<Error>()),
 	}),
 	message: TaskDiffDatabaseScopeMessage,
-	slots: ['children'],
 	// The streams are reopened from `init`, never restored.
 	restore: false,
 }).make({
@@ -257,12 +256,13 @@ export const TaskDiffDatabaseScope = Html.component({
 			taskDiffDatabasesStream(taskId, organizationId),
 		),
 	],
-	view: (h, model) => {
+	// Headless: what is drawn inside is the caller's closure, so the readers in it have the providers above them.
+	parts: (p, model) => {
 		const resource: TaskDiffResource = {
-			taskId: h.props.taskId,
-			organizationId: h.props.organizationId,
-			workspaceId: h.props.workspaceId ?? null,
-			workspaceState: h.props.workspaceState ?? null,
+			taskId: p.props.taskId,
+			organizationId: p.props.organizationId,
+			workspaceId: p.props.workspaceId ?? null,
+			workspaceState: p.props.workspaceState ?? null,
 			databases: model.databases,
 			filesStatus: model.filesStatus,
 			filesError: model.filesError,
@@ -270,14 +270,7 @@ export const TaskDiffDatabaseScope = Html.component({
 			versionsStatus: model.versionsStatus,
 			versionsError: model.versionsError,
 		}
-		return TaskDiffProvider(h, {
-			props: { resource },
-			view: () =>
-				TaskDiffVisibilityStoreProvider(h, {
-					props: { taskId: h.props.taskId },
-					view: () => h.slots.children,
-				}),
-		})
+		return { resource }
 	},
 })
 
@@ -301,7 +294,19 @@ const pendingTasksRead = (): TasksRead => ({ ...noLiveQueryRead(), isReady: fals
 // (`missing`), and otherwise draws `children` inside the task's `TaskDiffDatabaseScope`. Key it on the task, as the React
 // scope was (a new `key` is a new scope):
 //   TaskDiffScope(h, { key: taskId, props: { taskId }, slots: { children, loading, missing } })
-export const TaskDiffScope = Html.component({
+// A function over headless owners, not a component with slots: slot content belongs to the caller, so a reader in it
+// would not have the providers of this scope above it. Here `children` is placed in the owners' closures.
+type TaskDiffGate =
+	| { readonly status: 'loading' }
+	| { readonly status: 'missing' }
+	| {
+			readonly status: 'ready'
+			readonly organizationId: string
+			readonly workspaceId: string | null
+			readonly workspaceState: WorkspaceState | null
+	  }
+
+const TaskDiffScopeGate = Html.component({
 	name: 'TaskDiffScope',
 	props: Schema.Struct({ taskId: Schema.String }),
 	model: Schema.Struct({
@@ -310,7 +315,6 @@ export const TaskDiffScope = Html.component({
 		isAuthLoading: Schema.Boolean,
 	}),
 	message: TaskDiffScopeMessage,
-	slots: ['children', 'loading', 'missing'],
 	restore: false,
 }).make({
 	init: () => ({
@@ -344,25 +348,98 @@ export const TaskDiffScope = Html.component({
 			),
 		),
 	],
-	view: (h, model) => {
+	parts: (_p, model): TaskDiffGate => {
 		const task = model.tasks.data?.[0]
 		const organizationId = task?.organization_id
 		const isTaskSettled = model.tasks.isReady && !model.tasks.isLoading && model.syncAuthReady
 		if (model.isAuthLoading || (!organizationId && !isTaskSettled)) {
-			return h.slots.loading
+			return { status: 'loading' }
 		}
 		if (!organizationId) {
-			return h.slots.missing
+			return { status: 'missing' }
 		}
-		return TaskDiffDatabaseScope(h, {
-			key: `${organizationId}:${h.props.taskId}`,
-			props: {
-				taskId: h.props.taskId,
-				organizationId,
-				workspaceId: task?.workspace_id ?? null,
-				workspaceState: task?.workspace_state ?? null,
-			},
-			slots: { children: h.slots.children },
-		})
+		return {
+			status: 'ready',
+			organizationId,
+			workspaceId: task?.workspace_id ?? null,
+			workspaceState: task?.workspace_state ?? null,
+		}
 	},
+})
+
+// Places what the caller passes without an element of its own; it stands where the caller put it, under the owners.
+const ScopeContent = Html.component({
+	name: 'TaskDiffScopeContent',
+	props: Schema.Struct({}),
+	model: Schema.Null,
+	message: Schema.Never,
+	slots: ['children'],
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) => h.slots.children,
+})
+
+export const TaskDiffScope = <Msg, RC = never, RL = never, RM = never>(
+	h: Html.H<Msg>,
+	input: {
+		readonly key?: string
+		readonly props: { readonly taskId: string }
+		readonly slots: {
+			readonly children?: View.Input<Msg, RC>
+			readonly loading?: View.Input<Msg, RL>
+			readonly missing?: View.Input<Msg, RM>
+		}
+	},
+) =>
+	TaskDiffScopeGate<Msg, RC | RL | RM>(h, {
+		key: input.key,
+		props: input.props,
+		view: (gate) => {
+			if (gate.status === 'loading') {
+				return ScopeContent(h, { key: 'loading', props: {}, slots: { children: input.slots.loading } })
+			}
+			if (gate.status === 'missing') {
+				return ScopeContent(h, { key: 'missing', props: {}, slots: { children: input.slots.missing } })
+			}
+			return TaskDiffDatabaseScope(h, {
+				key: `${gate.organizationId}:${input.props.taskId}`,
+				props: {
+					taskId: input.props.taskId,
+					organizationId: gate.organizationId,
+					workspaceId: gate.workspaceId,
+					workspaceState: gate.workspaceState,
+				},
+				view: (database) =>
+					TaskDiffProvider(h, {
+						props: { resource: database.resource },
+						view: () =>
+							TaskDiffVisibilityStoreProvider(h, {
+								props: { taskId: input.props.taskId },
+								view: () =>
+									ScopeContent(h, {
+										key: 'children',
+										props: {},
+										slots: { children: input.slots.children },
+									}),
+							}),
+					}),
+			})
+		},
+	})
+
+// Reads the task's diff resource and visibility store where it stands, for a caller that is not itself under the scope in a
+// component of its own (a slotted component's own view cannot be the place where slot content gets its owners).
+export const TaskDiffReads = Html.component({
+	name: 'TaskDiffReads',
+	props: Schema.Struct({}),
+	model: Schema.Null,
+	message: Schema.Never,
+	reads: { taskDiff: TaskDiffProvider, visibility: TaskDiffVisibilityStoreProvider },
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	parts: (p) => ({ resource: p.reads.taskDiff, visibilityStore: p.reads.visibility }),
 })

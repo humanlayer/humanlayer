@@ -124,7 +124,12 @@ export const TabsContent = <Msg>(
   tabs: TabsParts,
   input: { readonly value: string; readonly class?: string | undefined },
 ) =>
-  tabs
-    .panel({ element: h.div, value: input.value })
+  // Radix draws a panel whose tab is not listed (a hidden tab, or none); the kit refuses one, so it is a plain panel here.
+  (tabs.entries.some((entry) => entry.value === input.value)
+    ? tabs.panel({ element: h.div, value: input.value })
+    : tabs.value === input.value
+      ? h.div.attrs({ role: 'tabpanel' })
+      : undefined
+  )
     ?.attrs({ 'data-slot': 'tabs-content', 'data-state': tabs.value === input.value ? 'active' : 'inactive' })
     .class(cn('flex-1 outline-none', input.class))

@@ -134,7 +134,7 @@ export const HoverCardContent = <Msg, C extends View.Children<Msg>>(
     .portal(h.div)
     ?.children(
       hoverCard
-        .positioner(h.div.class('ui-portal z-50 min-w-max overflow-visible border-0 bg-transparent'))
+        .positioner(h.div.class('ui-portal z-50 w-auto! min-w-max overflow-visible border-0 bg-transparent'))
         .children((options.id === undefined ? popup : popup.attr('id', options.id)).children(options.children)),
     )
 }

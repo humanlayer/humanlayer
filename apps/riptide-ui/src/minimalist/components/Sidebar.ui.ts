@@ -12,7 +12,7 @@ import {
 	HorizontalTabsProviderMessage,
 } from '@/components/horizontal-tabs/HorizontalTabsProvider.ui'
 import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
-import { hrefOf, navigate, pathnameStream } from '@/effect-ui/router.ui'
+import { hrefOf, navigate, routerStateStream } from '@/effect-ui/router.ui'
 import { horizontalTabDestinationOf } from '@/hooks/useOpenNotification.ui'
 import type { NotificationRow } from '@/lib/notifications/notification-row'
 import { AccountMenu } from '@/minimalist/components/AccountMenu.ui'
@@ -28,7 +28,7 @@ const NavTarget = Schema.Literals(['/', '/board', '/pull-requests', '/artifacts'
 
 const SidebarMessage = UiSchema.TaggedEnum({
 	ChangedInbox: { inbox: opaque<MinimalistInbox>() },
-	ChangedPathname: { pathname: Schema.String },
+	ChangedPathname: { pathname: Schema.String, searched: Schema.Boolean },
 	ChangedOffline: { offline: Schema.Boolean },
 	ClickedSearch: {},
 	ClickedAttention: {},
@@ -129,15 +129,20 @@ const navLink = (
 export const Sidebar = Html.component({
 	name: 'MinimalistSidebar',
 	props: Schema.Struct({}),
-	model: Schema.Struct({ inbox: opaque<MinimalistInbox>(), pathname: Schema.String, offline: Schema.Boolean }),
+	model: Schema.Struct({
+		inbox: opaque<MinimalistInbox>(),
+		pathname: Schema.String,
+		searched: Schema.Boolean,
+		offline: Schema.Boolean,
+	}),
 	message: SidebarMessage,
 	restore: false,
 	reads: { ui: UiProvider, tabs: { owner: HorizontalTabsProvider, optional: true } },
 }).make({
-	init: () => ({ inbox: { rows: [], synced: false }, pathname: '', offline: false }),
+	init: () => ({ inbox: { rows: [], synced: false }, pathname: '', searched: false, offline: false }),
 	update: {
 		ChangedInbox: ($, { inbox }) => $.evolve({ inbox }),
-		ChangedPathname: ($, { pathname }) => $.evolve({ pathname }),
+		ChangedPathname: ($, { pathname, searched }) => $.evolve({ pathname, searched }),
 		ChangedOffline: ($, { offline }) => $.evolve({ offline }),
 		ClickedSearch: ($) => $.send(UiProvider, UiStateMessage.ChangedSearchOpen({ open: true })),
 		ClickedAttention: ($) => $.send(UiProvider, UiStateMessage.ToggledAttentionView()),
@@ -168,7 +173,14 @@ export const Sidebar = Html.component({
 		),
 		Subscription.make(
 			'pathname',
-			pathnameStream().pipe(Stream.map((pathname) => SidebarMessage.ChangedPathname({ pathname }))),
+			routerStateStream(
+				(state) => `${state.location.pathname}${state.location.searchStr === '' ? '' : '?'}`,
+			).pipe(
+				Stream.map((key) =>
+					// `activeOptions: { exact: true }` also compares the search, so `/?task=…` is not the new-task page.
+					SidebarMessage.ChangedPathname({ pathname: key.replace(/\?$/, ''), searched: key.endsWith('?') }),
+				),
+			),
 		),
 		Subscription.make(
 			'offline',
@@ -177,7 +189,7 @@ export const Sidebar = Html.component({
 	],
 	view: (h, model) => {
 		const { attentionView } = h.reads.ui
-		const { pathname } = model
+		const { pathname, searched } = model
 		const syncActive = isActivePath(pathname, '/settings/sync')
 		return h.aside
 			.attr('aria-label', 'Projects and tasks')
@@ -206,7 +218,7 @@ export const Sidebar = Html.component({
 					.attr('aria-label', 'Main navigation')
 					.class('nav')
 					.children(
-						navLink(h, { to: '/', active: pathname === '/' }).children(
+						navLink(h, { to: '/', active: pathname === '/' && !searched }).children(
 							Icon(h, 'SquarePen', SquarePen, { class: 'i', strokeWidth: 1.6 }),
 							'New task',
 							h.span.class('kbd hover-kbd').children(shortcutHint('new-task')),

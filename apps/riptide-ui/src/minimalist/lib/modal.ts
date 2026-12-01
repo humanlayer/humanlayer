@@ -10,6 +10,10 @@ export function openModal(dialog: HTMLDialogElement | null, fallback?: HTMLEleme
 	dialog?.showModal()
 	return () => {
 		dialog?.close()
-		if (back?.isConnected) back.focus()
+		if (back?.isConnected) {
+			// The browser may already have handed focus back while the dialog was still modal: that focus ignores typing until it is set again.
+			if (document.activeElement === back) back.blur()
+			back.focus()
+		}
 	}
 }
