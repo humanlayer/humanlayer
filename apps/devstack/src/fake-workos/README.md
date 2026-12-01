@@ -105,3 +105,16 @@ domains, the admin portal link, creating and deleting API keys, the device-code 
 ## HTTPS or plain HTTP
 
 `mock-stack.ts up` uses the devstack's `https://*.localhost` routes, which needs Caddy's local CA trusted once (`caddy trust`). Sync then runs over HTTP/2. On a machine where the CA is not trusted, `mock-stack.ts up --plain-http` serves everything on the stack ports over plain HTTP instead; that works but is slow, because HTTP/1.1 allows six connections per origin and the app holds more live sync subscriptions than that (navigating to a page with new subscriptions can wait ten seconds or more).
+
+## The React entry beside the ported one
+
+`apps/riptide-ui/vite.react-entry.config.ts` serves `src/main.tsx` instead of `src/main.ui.ts`. With the mock stack up, from the repo root:
+
+```bash
+tmux new-window -d -t riptide-effect-ui-migration -n react -c apps/riptide-ui \
+  'set -a; source ../../.env; set +a; export RIPTIDE_UI_PORT=57600 RIPTIDE_UI_TANSTACK_DEVTOOLS_PORT=57601; bun --bun x vite --config vite.react-entry.config.ts'
+tmux new-window -d -t riptide-effect-ui-migration -n react-electron -c apps/riptide-electron \
+  'set -a; source ../../.env; set +a; export RIPTIDE_ELECTRON_RENDERER_URL=http://127.0.0.1:57600/ RIPTIDE_ELECTRON_USER_DATA_DIR=$HOME/.humanlayer/electrondata/react-reference/userdata RIPTIDE_ELECTRON_CDP_PORT=9223; bun x electron --remote-debugging-port=9223 .'
+```
+
+The second Electron window has its own profile, so it signs in again through the fake and starts with default local settings. Both windows use the same API, sync, daemon and database.
