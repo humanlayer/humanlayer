@@ -50,7 +50,7 @@
     "@orpc/contract": "catalog:",
     "@orpc/openapi-client": "catalog:",
     "@orpc/tanstack-query": "catalog:",
-    "@pierre/diffs": "1.2.12",
+    "@pierre/diffs": "1.3.6",
     "@pierre/trees": "1.0.0-beta.6",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@sentry/react": "^10.29.0",
