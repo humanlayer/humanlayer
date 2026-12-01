@@ -116,6 +116,9 @@ function placeholderPrivateKeyPem(): string {
 }
 
 function plainHttpOrigins(origin: { api: string; sync: string; app: string; minio: string }): string[] {
+	if (!plainHttp) {
+		return []
+	}
 	return [
 		'# --- plain-HTTP origins on the stack ports, overriding the https://*.localhost routes above',
 		`VITE_PUBLIC_RIPTIDE_API_ORIGIN=${origin.api}`,
@@ -164,7 +167,7 @@ function envBlockLines(status: StackStatus): string[] {
 		`RIPTIDE_DAEMON_USER_ID=${FAKE_USER.id}`,
 		`RIPTIDE_DAEMON_TOKEN_PRIVATE_KEY=${keys.privateKeyBase64}`,
 		`RIPTIDE_DAEMON_TOKEN_PUBLIC_KEY=${keys.publicKeyBase64}`,
-		...(plainHttp ? plainHttpOrigins({ api, sync, app, minio: `http://127.0.0.1:${port('minioApi')}` }) : []),
+		...plainHttpOrigins({ api, sync, app, minio: `http://127.0.0.1:${port('minioApi')}` }),
 		'# --- placeholders: the API refuses to start without these, and none of them reaches a real service',
 		'IS_BILLING_ENFORCEMENT_ENABLED=false',
 		...PLACEHOLDER_NAMES.map((name) => `${name}=fake_local_placeholder`),
