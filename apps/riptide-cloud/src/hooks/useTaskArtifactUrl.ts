@@ -5,7 +5,7 @@ import { useRiptideApi } from '@/api/client'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/artifact-download-url-query'
 import { useSync } from '@/providers/SyncProvider'
 
-function normalizeWhitespace(str: string): string {
+export function normalizeWhitespace(str: string): string {
 	// macOS screenshot filenames use U+202F (narrow no-break space) instead of regular space.
 	// Regex matches: U+2000-U+200A (various width spaces), U+202F, U+205F, U+3000 (ideographic space).
 	return str.replace(/[  -   　]/g, ' ')

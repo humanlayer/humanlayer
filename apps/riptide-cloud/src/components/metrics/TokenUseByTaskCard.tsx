@@ -205,17 +205,17 @@ function BlockLabel({ children }: { children: React.ReactNode }) {
  * rows MUST agree — a header whose columns drift from the data underneath is
  * worse than no header.
  */
-const ROW_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_10.5rem_auto_1.125rem] items-center gap-3'
-const FIGURE_GRID = 'grid grid-cols-[4.75rem_4.5rem_4rem] gap-x-3 text-right text-[11px] tabular-nums'
+export const ROW_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_10.5rem_auto_1.125rem] items-center gap-3'
+export const FIGURE_GRID = 'grid grid-cols-[4.75rem_4.5rem_4rem] gap-x-3 text-right text-[11px] tabular-nums'
 
-interface TaskBarSegment {
+export interface TaskBarSegment {
 	key: string
 	label: string
 	value: number
 	color: string
 }
 
-function taskBarSegments(
+export function taskBarSegments(
 	split: TokenUseSplit,
 	segments: {
 		agent: TaskBarSegment[]
@@ -231,7 +231,7 @@ function taskBarSegments(
 	return segments.person
 }
 
-function taskListStatus(
+export function taskListStatus(
 	rowCount: number,
 	search: string,
 	isFetchingNextPage: boolean,

@@ -29,14 +29,14 @@ export interface UserStageSpendCardProps {
  * whichever stages happen to have spend in the current range — the whole point
  * of a stacked bar is that the bands line up between one person and the next.
  */
-const CANONICAL_STAGE_SERIES: CrossTabSeries[] = STAGE_ORDER.map((stage) => ({
+export const CANONICAL_STAGE_SERIES: CrossTabSeries[] = STAGE_ORDER.map((stage) => ({
 	key: stageSeriesKey(stage),
 	label: stageDisplayName(stage),
 	color: stageColorVar(stage),
 }))
 
 /** Always last, after any legacy label — same rank the ranked card gives it. */
-const NO_STAGE_SERIES: CrossTabSeries[] = [
+export const NO_STAGE_SERIES: CrossTabSeries[] = [
 	{ key: stageSeriesKey(NO_STAGE_KEY), label: NO_STAGE_LABEL, color: stageColorVar(NO_STAGE_KEY) },
 ]
 

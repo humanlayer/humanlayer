@@ -21,7 +21,7 @@ export interface UserModeSpendCardProps {
  * same reason as the stage card: the bands have to line up across people. A
  * mode outside it is appended at draw time — see the card body.
  */
-const CANONICAL_MODE_SERIES: CrossTabSeries[] = MODE_ORDER.map((mode) => ({
+export const CANONICAL_MODE_SERIES: CrossTabSeries[] = MODE_ORDER.map((mode) => ({
 	key: modeSeriesKey(mode),
 	label: modeDisplayName(mode),
 	color: modeColorVar(mode),

@@ -55,9 +55,9 @@ import { useRiptideApi } from '@/api/client'
 import { useMountEffect } from '@/hooks/useMountEffect'
 import { type ResolvedMember, useOrgMembers } from '@/hooks/useOrgMembers'
 
-type SlackEventType = z.infer<typeof SlackAutomationEventTypeSchema>
+export type SlackEventType = z.infer<typeof SlackAutomationEventTypeSchema>
 
-const slackEventTypes: { value: SlackEventType; label: string }[] = [
+export const slackEventTypes: { value: SlackEventType; label: string }[] = [
 	{ value: 'design-discussion', label: 'Design discussion created' },
 	{ value: 'design-prd', label: 'PRD created' },
 	{ value: 'design-tdd', label: 'TDD created' },
@@ -75,7 +75,7 @@ const slackAutomationFormSchema = z.object({
 
 type SlackAutomationFormValues = z.infer<typeof slackAutomationFormSchema>
 
-const defaultSlackAutomationForm: SlackAutomationFormValues = {
+export const defaultSlackAutomationForm: SlackAutomationFormValues = {
 	name: '',
 	channelId: '',
 	eventTypes: slackEventTypes.map((eventType) => eventType.value),
@@ -84,12 +84,12 @@ const defaultSlackAutomationForm: SlackAutomationFormValues = {
 }
 
 const SLACK_AUTOMATION_INTRO_DISMISSED_KEY = 'riptide-cloud.slackAutomationIntroDismissed'
-const SLACK_INTEGRATION_DOCS_URL = 'https://docs.humanlayer.com/guide/slack-integration'
+export const SLACK_INTEGRATION_DOCS_URL = 'https://docs.humanlayer.com/guide/slack-integration'
 
 // null = editor closed; otherwise the automation being created or edited
 type SlackAutomationEditor = { mode: 'create' } | { mode: 'edit'; id: string } | null
 
-function uniqueSlackChannels<T extends { id: string }>(channels: T[]): T[] {
+export function uniqueSlackChannels<T extends { id: string }>(channels: T[]): T[] {
 	const seen = new Set<string>()
 	return channels.filter((channel) => {
 		if (seen.has(channel.id)) return false
@@ -98,18 +98,18 @@ function uniqueSlackChannels<T extends { id: string }>(channels: T[]): T[] {
 	})
 }
 
-function slackChannelPlaceholder(isLoading: boolean, isEmpty: boolean, isErrored: boolean): string {
+export function slackChannelPlaceholder(isLoading: boolean, isEmpty: boolean, isErrored: boolean): string {
 	if (isLoading) return 'Loading...'
 	if (isEmpty) return 'No channels found'
 	if (isErrored) return 'Unable to load channels'
 	return 'Choose channel'
 }
 
-function formatSlackEventLabels(eventTypes: readonly SlackEventType[]): string[] {
+export function formatSlackEventLabels(eventTypes: readonly SlackEventType[]): string[] {
 	return eventTypes.map((eventType) => slackEventTypes.find((item) => item.value === eventType)?.label ?? eventType)
 }
 
-function hasDismissedSlackAutomationIntro(): boolean {
+export function hasDismissedSlackAutomationIntro(): boolean {
 	try {
 		return window.localStorage.getItem(SLACK_AUTOMATION_INTRO_DISMISSED_KEY) === 'true'
 	} catch {
@@ -117,7 +117,7 @@ function hasDismissedSlackAutomationIntro(): boolean {
 	}
 }
 
-function dismissSlackAutomationIntro() {
+export function dismissSlackAutomationIntro() {
 	try {
 		window.localStorage.setItem(SLACK_AUTOMATION_INTRO_DISMISSED_KEY, 'true')
 	} catch {
