@@ -61,7 +61,7 @@
 		"build:macos": "bun run build",
 		"build:linux": "bun run build",
 		"test": "bun vitest run",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit --singleThreaded",
 		"generate:themes": "bun run src/vscode-themes/extract-themes.ts",
 		"storybook": "storybook dev --port 6006",
 		"build-storybook": "storybook build",

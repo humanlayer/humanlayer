@@ -17,7 +17,7 @@
     "build:electron:beta": "VITE_PUBLIC_BUILD_TYPE=beta VITE_PUBLIC_DEEP_LINK_SCHEME=humanlayer-electron-beta VITE_PUBLIC_SENTRY_ENVIRONMENT=beta VITE_PUBLIC_REMOTE_DAEMON_BUILD_TYPE=beta vite build && tsc",
     "build:electron:prod": "VITE_PUBLIC_BUILD_TYPE=prod VITE_PUBLIC_DEEP_LINK_SCHEME=humanlayer-electron VITE_PUBLIC_SENTRY_ENVIRONMENT=prod VITE_PUBLIC_REMOTE_DAEMON_BUILD_TYPE=prod vite build && tsc",
     "serve": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --singleThreaded",
     "stress:core-1127": "bun --bun scripts/run-core-1127-stress.ts",
     "storybook": "storybook dev -p 6007",
     "build-storybook": "storybook build",
