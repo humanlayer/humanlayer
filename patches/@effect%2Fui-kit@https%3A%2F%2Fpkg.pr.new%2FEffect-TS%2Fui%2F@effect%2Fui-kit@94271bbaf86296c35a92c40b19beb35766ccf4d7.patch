@@ -12,3 +12,84 @@ index f512866b76e063cce51e8d73c0ca4fc859f71f6f..901b97cdc770faa4b503a779a45d3a6e
      if (bridge > 0) next.set("padding-" + opposite[side], bridge + "px");
      if (placed.arrow?.x != null) next.set(arrowX, placed.arrow.x + "px");
      if (placed.arrow?.y != null) next.set(arrowY, placed.arrow.y + "px");
+diff --git a/dist/Tooltip.d.ts b/dist/Tooltip.d.ts
+index 0b20e1b248e42076469d4eb503ce4dc5fbda5845..83903a111860da7f215cbd5616b4baa3e0cfdfcc 100644
+--- a/dist/Tooltip.d.ts
++++ b/dist/Tooltip.d.ts
+@@ -126,6 +126,7 @@ export declare const TooltipProps: Schema.Struct<{
+     readonly disabled: Schema.optional<Schema.Boolean>;
+     readonly delay: Schema.optional<Schema.Number>;
+     readonly closeDelay: Schema.optional<Schema.Number>;
++    readonly focusHoldsOpen: Schema.optional<Schema.Boolean>;
+     readonly closeOnClick: Schema.optional<Schema.Boolean>;
+     readonly disableHoverablePopup: Schema.optional<Schema.Boolean>;
+     readonly describesTrigger: Schema.optional<Schema.Boolean>;
+@@ -321,6 +322,7 @@ export declare const Tooltip: Component.Headless<{
+     readonly disabled?: boolean | undefined;
+     readonly delay?: number | undefined;
+     readonly closeDelay?: number | undefined;
++    readonly focusHoldsOpen?: boolean | undefined;
+     readonly closeOnClick?: boolean | undefined;
+     readonly disableHoverablePopup?: boolean | undefined;
+     readonly describesTrigger?: boolean | undefined;
+diff --git a/dist/Tooltip.js b/dist/Tooltip.js
+index b6bde6bb83a40f56e8adf84a5de00f64bf11f572..48c9dc850dfeedd10c3a5e54f51b57fcc9b51f47 100644
+--- a/dist/Tooltip.js
++++ b/dist/Tooltip.js
+@@ -256,6 +256,7 @@ export const TooltipProps = /*#__PURE__*/Schema.Struct({
+   disabled: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   delay: /*#__PURE__*/Schema.optional(Schema.Number),
+   closeDelay: /*#__PURE__*/Schema.optional(Schema.Number),
++  focusHoldsOpen: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   closeOnClick: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   disableHoverablePopup: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   describesTrigger: /*#__PURE__*/Schema.optional(Schema.Boolean),
+@@ -396,7 +397,7 @@ const left = ($, released) => {
+   if (!shownBy($.props)) {
+     return next.run(Command.interrupt(WaitBeforeOpening));
+   }
+-  if ($.model.focused) return next;
++  if ($.model.focused && $.props.focusHoldsOpen !== false) return next;
+   return next.run(WaitBeforeClosing.make({
+     delay: $.props.closeDelay ?? 0
+   }));
+@@ -698,7 +699,7 @@ export const Tooltip = /*#__PURE__*/Html.component({
+     CompletedWaitBeforeOpening: $ => $.props.disabled !== true && !$.props.open && $.model.onTrigger ? $.evolve({
+       instant: null
+     }).emit(requestedOpen) : $.model,
+-    CompletedWaitBeforeClosing: $ => shownBy($.props) && !hoveredBy($.model, $.props) && !$.model.focused ? $.evolve({
++    CompletedWaitBeforeClosing: $ => shownBy($.props) && !hoveredBy($.model, $.props) && !($.model.focused && $.props.focusHoldsOpen !== false) ? $.evolve({
+       instant: null
+     }).emit(requestedClose) : $.model,
+     // The shown tooltips of the group changed. Its turn follows whether it
+diff --git a/src/Tooltip.ts b/src/Tooltip.ts
+index 253fd8f11a5ad89a891735dcbded921ad072a98d..e7afa68975f66fd753fdf2e669df72c0a1353e1a 100644
+--- a/src/Tooltip.ts
++++ b/src/Tooltip.ts
+@@ -283,6 +283,8 @@ export const TooltipProps = Schema.Struct({
+   disabled: Schema.optional(Schema.Boolean),
+   delay: Schema.optional(Schema.Number),
+   closeDelay: Schema.optional(Schema.Number),
++  // `false`: the pointer leaving closes the tooltip even while keyboard focus is on the trigger (Radix's behaviour).
++  focusHoldsOpen: Schema.optional(Schema.Boolean),
+   closeOnClick: Schema.optional(Schema.Boolean),
+   disableHoverablePopup: Schema.optional(Schema.Boolean),
+   describesTrigger: Schema.optional(Schema.Boolean),
+@@ -509,7 +511,7 @@ const left = (
+   if (!shownBy($.props)) {
+     return next.run(Command.interrupt(WaitBeforeOpening))
+   }
+-  if ($.model.focused) return next
++  if ($.model.focused && $.props.focusHoldsOpen !== false) return next
+   return next.run(
+     WaitBeforeClosing.make({ delay: $.props.closeDelay ?? 0 })
+   )
+@@ -811,7 +813,7 @@ export const Tooltip = Html.component({
+         ? $.evolve({ instant: null }).emit(requestedOpen)
+         : $.model,
+     CompletedWaitBeforeClosing: ($) =>
+-      shownBy($.props) && !hoveredBy($.model, $.props) && !$.model.focused
++      shownBy($.props) && !hoveredBy($.model, $.props) && !($.model.focused && $.props.focusHoldsOpen !== false)
+         ? $.evolve({ instant: null }).emit(requestedClose)
+         : $.model,
+     // The shown tooltips of the group changed. Its turn follows whether it

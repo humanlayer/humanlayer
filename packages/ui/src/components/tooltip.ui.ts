@@ -67,6 +67,9 @@ export const Tooltip = Html.component({
         positionMethod: 'fixed',
         // Radix never moves a tooltip to the other axis: a popup too tall for both sides stays on the requested one.
         collisionAvoidance: { fallbackAxisSide: 'none' },
+        // Radix's trigger closed on `pointerleave` whatever opened it: a tooltip shown by keyboard focus closes once the
+        // pointer passes over the trigger and leaves (an option the kit gains in our patch; it keeps it open by default).
+        focusHoldsOpen: false,
       },
       onEmit: {
         RequestedOpen: () => TooltipMessage.RequestedOpenTooltip(),
