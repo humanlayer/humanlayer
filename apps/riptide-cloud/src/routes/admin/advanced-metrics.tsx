@@ -61,7 +61,7 @@ export const METRICS_TABS = ['efficiency', 'workflow', 'tasks', 'adoption'] as c
 export type MetricsTab = (typeof METRICS_TABS)[number]
 const DEFAULT_TAB: MetricsTab = 'efficiency'
 
-const TAB_LABELS: Record<MetricsTab, string> = {
+export const TAB_LABELS: Record<MetricsTab, string> = {
 	efficiency: 'Efficiency',
 	workflow: 'Workflow',
 	tasks: 'Tasks',
@@ -74,7 +74,7 @@ export const SCATTER_FILTER_CAPS = { models: 32, agents: 32, repos: 64 } as cons
 
 // `catch`, not just `default`: a hand-mangled query string falls back instead of blowing up the
 // route. `weeks` is read but never written, so links that carry it keep resolving.
-const advancedMetricsSearchSchema = z.object({
+export const advancedMetricsSearchSchema = z.object({
 	tab: z.enum(METRICS_TABS).default(DEFAULT_TAB).catch(DEFAULT_TAB),
 	lens: z.enum(['commits', 'kloc', 'prs']).default(DEFAULT_LENS).catch(DEFAULT_LENS),
 	from: z.string().optional().catch(undefined),
@@ -92,7 +92,7 @@ const advancedMetricsSearchSchema = z.object({
 
 // Empty is `undefined`, not `[]`, so the URL carries no filter param. Over-cap keeps the first N;
 // the schema's `.catch` would drop them all.
-function cappedFilter<T>(values: readonly T[] | undefined, cap: number): T[] | undefined {
+export function cappedFilter<T>(values: readonly T[] | undefined, cap: number): T[] | undefined {
 	return values?.length ? values.slice(0, cap) : undefined
 }
 

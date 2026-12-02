@@ -19,12 +19,12 @@ export interface TaskArtifactViewerProps {
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.bmp'])
 
-function isImageFile(fileName: string): boolean {
+export function isImageFile(fileName: string): boolean {
 	const ext = fileName.toLowerCase().slice(fileName.lastIndexOf('.'))
 	return IMAGE_EXTENSIONS.has(ext)
 }
 
-function extractFileName(filePath: string): string {
+export function extractFileName(filePath: string): string {
 	const trimmed = filePath.trim()
 	const taskPathMatch = trimmed.match(/\.humanlayer\/tasks\/[^/]+\/(.+)$/)
 	if (taskPathMatch) {
