@@ -5,7 +5,7 @@ import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { eq, type InitialQueryBuilder, type QueryBuilder } from '@tanstack/db'
 import { Schema, Stream } from 'effect'
 
-import type { SyncContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import { type LiveQueryRead, noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { getHostPressure } from '@/lib/host-stats'

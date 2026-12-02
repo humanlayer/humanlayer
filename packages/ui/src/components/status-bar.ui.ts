@@ -19,7 +19,29 @@ import {
 } from './dropdown-menu.ui'
 import { EffortSelector, StopTriggerKeyPropagation } from './effort-selector.ui'
 import { FastModeToggle } from './fast-mode-toggle.ui'
-import { STATUS_LABELS, STATUS_STYLES, type StatusBarAgentOption } from './status-bar'
+
+export type SessionStatus = 'draft' | 'running' | 'ready_for_input' | 'failed' | 'interrupted'
+export interface StatusBarAgentOption {
+  agent: AgentOption
+  provider: ProviderOption
+  label: string
+}
+
+export const STATUS_STYLES: Record<SessionStatus, string> = {
+  draft: 'text-muted-foreground',
+  running: 'text-[var(--terminal-warning)]',
+  ready_for_input: 'text-[var(--terminal-success)]',
+  failed: 'text-[var(--terminal-error)]',
+  interrupted: 'text-[var(--terminal-warning)]',
+}
+
+export const STATUS_LABELS: Record<SessionStatus, string> = {
+  draft: 'DRAFT',
+  running: 'RUNNING',
+  ready_for_input: 'READY',
+  failed: 'FAILED',
+  interrupted: 'INTERRUPTED',
+}
 
 const MENU_ITEM_CLASS = 'font-mono uppercase text-xs tracking-wider'
 

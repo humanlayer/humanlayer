@@ -5,11 +5,15 @@ import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { ThemeBridge } from '@humanlayer/ui/effect-ui/theme-bridge'
 import { themeToShiki } from '@humanlayer/ui/lib/shiki-theme-mapping'
 import { getOrCreateWorkerPoolSingleton, terminateWorkerPoolSingleton } from '@pierre/diffs/worker'
+import DiffsHighlighterWorker from '@pierre/diffs/worker/worker.js?worker'
 import { Effect, Schema, Stream } from 'effect'
 
 import { logger } from '@/lib/logger'
 
-import { POOL_OPTIONS } from './WiredDiffWorkerPoolProvider'
+// Two workers keep highlighting off the main thread without paying for
+// Pierre's default pool of eight; each dev-mode worker fetches the whole
+// unbundled module graph, which is expensive in the WKWebView.
+export const POOL_OPTIONS = { workerFactory: () => new DiffsHighlighterWorker(), poolSize: 2 }
 
 const WiredDiffWorkerPoolProviderMessage = UiSchema.TaggedEnum({
 	ChangedShikiTheme: { theme: Schema.String },

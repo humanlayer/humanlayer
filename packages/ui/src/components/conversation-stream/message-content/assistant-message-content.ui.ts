@@ -1,7 +1,11 @@
 import type { Html } from '@effect/ui/html'
 
 import { MarkdownRenderer } from '../../markdown-renderer.ui'
-import type { AssistantMessageContentProps } from './assistant-message-content'
+
+export interface AssistantMessageContentProps {
+  content: string
+  isThinking?: boolean
+}
 
 // `AssistantMessageContent(h, { content, isThinking, key? })`. `key` names the markdown child when a view draws several.
 export const AssistantMessageContent = <Msg>(h: Html.H<Msg>, input: AssistantMessageContentProps & { readonly key?: string | undefined }) => {

@@ -2,7 +2,7 @@ import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
 import { Stream } from 'effect'
 
 import { createSharingActions } from '@/actions/sharing'
-import type { SyncContextValue, SyncInternalContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue, SyncInternalContextValue } from '@/components/providers/SyncProvider.ui'
 import { ApiBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { userInfoStream } from '@/hooks/useUserInfo.ui'
 import type { RiptideApiClient } from '@/orpc/client'

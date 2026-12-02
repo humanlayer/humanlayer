@@ -4,7 +4,6 @@ import type { Task } from '@humanlayer/db/tables/tasks'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Stream } from 'effect'
-import type { IconNode } from 'lucide'
 import {
 	Archive,
 	ArrowRightLeft,
@@ -15,6 +14,7 @@ import {
 	FolderGit2,
 	GitFork,
 	GitPullRequest,
+	type IconNode,
 	Keyboard,
 	LayoutTemplate,
 	Link2,
@@ -49,20 +49,24 @@ import {
 	sharingWindowKeys,
 } from '@/minimalist/lib/access.ui'
 import { artifactName, isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
-import { buildTaskTree, type HostRow, type RecentArtifact, settingUpTaskIds, type TaskRow } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
+	buildTaskTree,
+	type HostRow,
 	hostRowStream,
 	hostViewOf,
 	openTaskIdFromRoute,
 	projectsStream,
+	type RecentArtifact,
 	recentArtifactsOf,
 	recentArtifactsStream,
 	resumeCheckStream,
 	sessionOf,
 	sessionStream,
+	settingUpTaskIds,
 	taskOf,
+	type TaskRow,
 	taskRowStream,
 	taskSessionsStream,
 	taskTreeTasksStream,
@@ -80,8 +84,8 @@ import { changeSessionSettings, sessionHandoffBlocked } from '@/minimalist/lib/s
 import { shortcutHint } from '@/minimalist/lib/shortcuts'
 import { isBusy, PERMISSION_MODES } from '@/minimalist/lib/status'
 import { openInTaskEffect } from '@/minimalist/lib/thread-panel.ui'
-import { requestThread } from '@/minimalist/lib/thread-requests'
-import type { ThemePreference } from '@/minimalist/lib/ui-state'
+import { requestThread } from '@/minimalist/lib/thread-requests.ui'
+import type { ThemePreference } from '@/minimalist/lib/ui-state.ui'
 import { UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 import { archiveTarget } from '@/minimalist/lib/use-archive.ui'
 import { copyText } from '@/minimalist/lib/use-copy.ui'

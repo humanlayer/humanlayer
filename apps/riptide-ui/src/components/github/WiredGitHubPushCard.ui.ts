@@ -6,9 +6,9 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { heldStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
-import { type GitHubPanelAttention, useGitHubPanelStore } from '@/hooks/stores/githubPanelStore'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
+import { type GitHubPanelAttention, useGitHubPanelStore } from '@/hooks/stores/githubPanelStore.ui'
 import { useGitHubPushCardStore } from '@/hooks/stores/githubPushCardStore'
 import { connectIntegration } from '@/hooks/useConnectIntegrationAction.ui'
 

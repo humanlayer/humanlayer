@@ -8,7 +8,23 @@ import { SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
 import { navigate } from '@/effect-ui/router.ui'
 
-import { buildDiagnosticPrompt } from './useWorkspaceSetupActions'
+export function buildDiagnosticPrompt(taskName: string, row: TaskWorkspaceSetupForHost): string {
+	const error = row.error
+	if (!error) return `Inspect workspace setup for task "${taskName}" and report any problems.`
+	return [
+		`Diagnose the workspace setup failure for task "${taskName}".`,
+		`Host: ${row.host_id}`,
+		`Repository: ${error.localPath}`,
+		`Stage: ${error.stage}`,
+		`Message: ${error.message}`,
+		error.command ? `Command: ${error.command}` : null,
+		error.exitCode !== undefined ? `Exit code: ${error.exitCode}` : null,
+		error.stderr ? `Stderr:\n${error.stderr}` : null,
+		'Inspect the repository and workspace configuration, explain the cause, and propose the smallest safe fix.',
+	]
+		.filter(Boolean)
+		.join('\n')
+}
 
 // `useWorkspaceSetupActions({ taskId, taskName, row })` as Command bodies. The owner's Model holds
 // `busyAction: 'retry' | 'skip' | 'updateRepositoryDirectory' | null`: set it in `update` before it returns the Command,

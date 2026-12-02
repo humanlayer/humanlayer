@@ -1,5 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
 import { Badge } from '@humanlayer/ui/components/badge.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
@@ -10,7 +11,7 @@ import { ChevronDown, ExternalLink, GitPullRequestClosed, MessageSquare, UserRou
 
 import { MarkdownRenderer } from '@/components/MarkdownRenderer.ui'
 
-import type { GitHubIssuePreviewData } from './GitHubIssuePreview'
+export type GitHubIssuePreviewData = RiptideApiOutputs['integrations']['github']['getIssuePreview']
 
 const GitHubIssuePreviewMessage = UiSchema.TaggedEnum({ ToggledDetails: {} })
 

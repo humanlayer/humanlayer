@@ -1,6 +1,6 @@
 import { type IconNode, Link } from 'lucide'
 
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 import { copyTaskDeepLink } from '@/utils/sharing-links'
 

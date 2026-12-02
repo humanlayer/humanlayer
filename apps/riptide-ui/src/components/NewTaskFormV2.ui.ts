@@ -32,7 +32,7 @@ import { uuidv7 } from 'uuidv7'
 import { createSessionActions } from '@/actions/sessions'
 import { createTaskActions } from '@/actions/tasks'
 import { FastModeWarningDialog } from '@/components/FastModeWarningDialog.ui'
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { AgentConfigSection } from '@/components/new-task-form-v2/sections/AgentConfigSection.ui'
 import { FormActionsSection } from '@/components/new-task-form-v2/sections/FormActionsSection.ui'
 import { HostDirectorySection } from '@/components/new-task-form-v2/sections/HostDirectorySection.ui'
@@ -48,9 +48,9 @@ import { workflowUsesRpiArtifactPipeline } from '@/components/new-task-form-v2/s
 import { WorkflowSection } from '@/components/new-task-form-v2/sections/WorkflowSection.ui'
 import { WorkflowSidebarSection } from '@/components/new-task-form-v2/sections/WorkflowSidebarSection.ui'
 import { WorkspaceSetupSection } from '@/components/new-task-form-v2/sections/WorkspaceSetupSection.ui'
-import type { ExistingTaskDraft, NewTaskFormV2Input } from '@/components/NewTaskFormV2'
-import { NewTaskFormV2Schema } from '@/components/NewTaskFormV2'
-import type { OperationStatus } from '@/components/OperationStatusRow'
+import type { ExistingTaskDraft, NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
+import { NewTaskFormV2Schema } from '@/components/NewTaskFormV2.shared'
+import type { OperationStatus } from '@/components/OperationStatusRow.ui'
 import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
@@ -62,17 +62,16 @@ import type { SubmitAction, SubmitOperation } from '@/hooks/stores/newTaskFormSt
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useTaskSettingsStore } from '@/hooks/stores/taskSettingsStore'
 import { useWorkspacePreferencesStore } from '@/hooks/stores/workspacePreferencesStore'
-import type { UseEffectiveHostResult } from '@/hooks/use-effective-host'
-import { effectiveHostStream } from '@/hooks/use-effective-host.ui'
+import { effectiveHostStream, type UseEffectiveHostResult } from '@/hooks/use-effective-host.ui'
 import { homeDirectoryStream } from '@/hooks/use-home-directory.ui'
-import { LOADING_STATE } from '@/hooks/use-workspace-config-state'
 import {
+	LOADING_STATE,
 	primaryLocalPathStream,
 	repoSelectionOf,
 	storedRepoExclusionsStream,
 	workspaceConfigLoadStateStream,
 } from '@/hooks/use-workspace-config-state.ui'
-import { draftSaveActionFor, saveDraft } from '@/hooks/useDraftSaveActions'
+import { draftSaveActionFor, saveDraft } from '@/hooks/useDraftSaveActions.ui'
 import {
 	confirmFastModeToggle,
 	decideFastModeToggle,

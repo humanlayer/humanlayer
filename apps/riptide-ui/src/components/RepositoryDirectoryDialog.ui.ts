@@ -29,7 +29,12 @@ import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { validateDirectoryExists } from '@/integrations/tauri/filesystem'
 
 import { DirectorySearchInputWithFilesystem } from './DirectorySearchInputWithFilesystem.ui'
-import { type RepositoryCheck, repositoryName } from './RepositoryDirectoryDialog'
+
+export type RepositoryCheck = { path: string; valid: boolean; error?: string }
+
+export function repositoryName(path: string): string {
+	return path.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) ?? path
+}
 
 const DEBOUNCE = '300 millis'
 

@@ -14,7 +14,8 @@ import type { CommandPaletteAction } from '@/hooks/stores/commandPaletteStore'
 import type { ProjectSidebarStore } from '@/hooks/stores/projectSidebarStore'
 
 import type { ProjectSidebarGroup as Group, SidebarProject } from './derive-project-sidebar'
-import { DRAG_TYPE } from './ProjectSidebarGroup'
+
+export const DRAG_TYPE = 'application/x-humanlayer-project-sidebar'
 
 type PaletteIcon = NonNullable<CommandPaletteAction['icon']>
 

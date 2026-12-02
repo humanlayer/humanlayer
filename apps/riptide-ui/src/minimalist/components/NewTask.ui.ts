@@ -37,24 +37,21 @@ import { Composer } from '@/minimalist/components/Composer.ui'
 import { IssueDialog } from '@/minimalist/components/IssueDialog.ui'
 import { DirectoryMenu, HostIcon, HostMenu, TargetMenu } from '@/minimalist/components/LaunchMenus.ui'
 import { Menu, MenuItem, MenuSeparator } from '@/minimalist/components/Menu.ui'
-import { resolveSessionDirectory } from '@/minimalist/components/NewTask'
 import { WiredTaskNavigation } from '@/minimalist/components/WiredTaskNavigation.ui'
 import { withAttachments } from '@/minimalist/lib/attachments'
 import {
+	allSessionsStream,
+	archivedProjectsStream,
 	buildTaskTree,
 	DAEMON_START_COMMAND,
 	type HostView,
-	settingUpTaskIds,
-	type TaskRow,
-} from '@/minimalist/lib/data'
-import {
-	allSessionsStream,
-	archivedProjectsStream,
 	hostViewsStream,
 	projectsStream,
 	recentSourceDirectoriesStream,
+	settingUpTaskIds,
 	slashCommandsOf,
 	taskOf,
+	type TaskRow,
 	taskRowStream,
 	taskSessionsStream,
 	taskTreeTasksStream,
@@ -62,8 +59,12 @@ import {
 	workspaceProjectsStream,
 	workspaceTaskIdsKey,
 } from '@/minimalist/lib/data.ui'
-import type { DirectoryWorktree } from '@/minimalist/lib/directory-worktree'
-import { directoryWorktreeStream, editInPlaceStream, SetEditInPlace } from '@/minimalist/lib/directory-worktree.ui'
+import {
+	type DirectoryWorktree,
+	directoryWorktreeStream,
+	editInPlaceStream,
+	SetEditInPlace,
+} from '@/minimalist/lib/directory-worktree.ui'
 import { newTaskDraftKey } from '@/minimalist/lib/drafts'
 import { basename } from '@/minimalist/lib/format'
 import {
@@ -81,20 +82,22 @@ import {
 	targetLabel,
 	workingCopy,
 } from '@/minimalist/lib/launch'
-import { fitSettings, modelCatalog } from '@/minimalist/lib/models'
-import type { ComposerSettings } from '@/minimalist/lib/models'
-import { TASK_SIZES, type TaskSize, taskSizeOption, taskSizeWorkflow } from '@/minimalist/lib/task-size'
+import { type ComposerSettings, fitSettings, modelCatalog } from '@/minimalist/lib/models'
 import {
 	setSmallTaskAutoAdvance,
 	setTaskSize,
 	smallTaskAutoAdvanceNow,
 	smallTaskAutoAdvanceStream,
+	TASK_SIZES,
+	type TaskSize,
 	taskSizeNow,
+	taskSizeOption,
 	taskSizeStream,
+	taskSizeWorkflow,
 } from '@/minimalist/lib/task-size.ui'
-import { githubFullName, type Ticket, ticketLabel } from '@/minimalist/lib/tickets'
+import { githubFullName, type Ticket, ticketLabel } from '@/minimalist/lib/tickets.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
-import type { Attachment } from '@/minimalist/lib/use-attachments'
+import type { Attachment } from '@/minimalist/lib/use-attachments.ui'
 import {
 	AttachmentList,
 	attachmentsBlocked,
@@ -124,6 +127,26 @@ type ArchivedProjectRows = NonNullable<Stream.Success<ReturnType<typeof archived
 type TaskRead = Stream.Success<ReturnType<typeof taskRowStream>>
 type TaskSessionsRead = Stream.Success<ReturnType<typeof taskSessionsStream>>
 type SlashCommandRows = Stream.Success<ReturnType<typeof agentSlashCommandRowsStream>>
+
+/**
+ * The directory a new session in a task runs in. On the task's host it is the task's directory.
+ * On another host, a project task's workspace is set up again by the server (null here). A
+ * directory task uses the directory you chose on that host; without one, it keeps its own
+ * directory only when that host has used it recently, and otherwise has none until you choose.
+ */
+export function resolveSessionDirectory(state: {
+	taskDirectory: string | null
+	moved: boolean
+	directoryTask: boolean
+	directories: readonly string[]
+	picked: string | null
+}): string | null {
+	if (!state.moved) return state.taskDirectory
+	if (!state.directoryTask) return null
+	if (state.picked) return state.picked
+	if (!state.taskDirectory) return null
+	return state.directories.includes(state.taskDirectory) ? state.taskDirectory : null
+}
 
 const NO_FAILED_SETUPS: ReadonlySet<string> = new Set()
 

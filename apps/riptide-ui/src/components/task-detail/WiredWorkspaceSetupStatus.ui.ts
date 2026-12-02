@@ -9,7 +9,7 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { Pencil } from 'lucide'
 
 import { RepositoryDirectoryDialog } from '@/components/RepositoryDirectoryDialog.ui'
-import type { TaskWorkspaceSetupView } from '@/hooks/live-queries/useTaskWorkspaceSetup'
+import type { TaskWorkspaceSetupView } from '@/hooks/live-queries/useTaskWorkspaceSetup.ui'
 import { isColocatedHost, localHostIdStream, readLocalHostIdState } from '@/hooks/use-colocated.ui'
 
 import {

@@ -9,11 +9,20 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { File, FileText, Folder, LoaderCircle } from 'lucide'
 
 import { queryStream } from '@/effect-ui/query.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { taskArtifactsStream } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { type FileMatch, fuzzySearchFiles, isPathLikeQuery, searchPathQuery } from '@/integrations/desktop/filesystem'
 
-import { type FileMentionDropdownRef, FUZZY_RESULT_LIMIT, PATH_RESULT_LIMIT } from './FileMentionDropdown'
+// A fuzzy search ranks by score, so the best matches come first and a short
+// list is enough. A listing has no such order: it is directories first, then
+// alphabetical. A short list there would show only directories in a folder that
+// holds many, hiding every file behind a cut the user cannot rank around.
+export const FUZZY_RESULT_LIMIT = 20
+export const PATH_RESULT_LIMIT = 100
+
+export interface FileMentionDropdownRef {
+	onKeyDown: (props: { event: KeyboardEvent }) => boolean
+}
 
 // `useDebounce(query, 150)`.
 const DEBOUNCE = '150 millis'

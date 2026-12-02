@@ -12,10 +12,10 @@ import { BypassPermissionsDialog } from '@humanlayer/ui/components/bypass-permis
 import { DraftLauncherForm } from '@humanlayer/ui/components/draft-launcher-form.ui'
 import { Field, FieldDescription, FieldLabel } from '@humanlayer/ui/components/field.ui'
 import { Input } from '@humanlayer/ui/components/input.ui'
-import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor'
+import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor.ui'
 import { SaveDraftDialog } from '@humanlayer/ui/components/save-draft-dialog.ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@humanlayer/ui/components/select.ui'
-import type { StatusBarAgentOption } from '@humanlayer/ui/components/status-bar'
+import type { StatusBarAgentOption } from '@humanlayer/ui/components/status-bar.ui'
 import { HUMANLAYER_SLASH_COMMANDS } from '@humanlayer/ui/constants/humanlayer-skills'
 import { findModelOption, getModelOptionsForAgentProvider } from '@humanlayer/ui/constants/models'
 import type { PermissionsMode, PermissionsModeNoBypass } from '@humanlayer/ui/constants/permission-modes'
@@ -37,7 +37,7 @@ import z from 'zod/v4'
 import { createSessionActions } from '@/actions/sessions'
 import { LaunchDaemonEntryPoint } from '@/components/launch-daemon/LaunchDaemonEntryPoint.ui'
 import { LaunchDaemonModal } from '@/components/launch-daemon/LaunchDaemonModal.ui'
-import { createNavigationDecisionLatch } from '@/components/launcher-v3/drafts/LauncherRecentDraftsWired'
+import { createNavigationDecisionLatch } from '@/components/launcher-v3/drafts/LauncherRecentDraftsWired.ui'
 import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
@@ -64,31 +64,28 @@ import { isColocatedHost, localHostIdStateStream, readLocalHostIdState } from '@
 import { homeDirectoryStream } from '@/hooks/use-home-directory.ui'
 import { hostAliasesStream } from '@/hooks/use-host-aliases.ui'
 import {
-	createInitialLaunchDaemonState,
-	expireHostWait,
-	type LaunchDaemonState,
-	type UseLaunchDaemonOptions,
-} from '@/hooks/use-launch-daemon'
-import {
 	applyLaunchEvent,
 	beginLaunch,
 	canLaunchDaemon,
+	createInitialLaunchDaemonState,
+	expireHostWait,
 	hostOnlineIdentity,
 	hostWaitExpiryStream,
 	isLaunchDaemonRunning,
 	launchDaemon,
-	launchDaemonView,
 	type LaunchDaemonEvent,
+	type LaunchDaemonState,
+	launchDaemonView,
+	type UseLaunchDaemonOptions,
 	verifiedClaudePathStream,
 } from '@/hooks/use-launch-daemon.ui'
-import { type EditableTask } from '@/hooks/useEditableTasks'
-import { editableTasksStream } from '@/hooks/useEditableTasks.ui'
+import { type EditableTask, editableTasksStream } from '@/hooks/useEditableTasks.ui'
 import {
 	confirmFastModeToggle,
 	decideFastModeToggle,
 	fastModeWarningAcknowledgedStream,
 } from '@/hooks/useFastModeToggleGuard.ui'
-import { type FileMentionSuggestionProps } from '@/hooks/useFileMentionSuggestion'
+import { type FileMentionSuggestionProps } from '@/hooks/useFileMentionSuggestion.ui'
 import {
 	commandAndClose,
 	continueQuery,
@@ -96,7 +93,7 @@ import {
 	fileMentionSuggestion,
 	initialFileMentionPosition,
 } from '@/hooks/useFileMentionSuggestion.ui'
-import { type UseFileUploadOptions } from '@/hooks/useFileUpload'
+import { type UseFileUploadOptions } from '@/hooks/useFileUpload.ui'
 import { planFileUploads, uploadDecision, uploadFile, UploadOutcome } from '@/hooks/useFileUpload.ui'
 import { projectWorkspaceLaunchStream } from '@/hooks/useProjectWorkspaceLaunch.ui'
 import {
@@ -133,13 +130,26 @@ import {
 } from '@/lib/workspace-launch'
 
 import { DirectorySearchInputWithFilesystem } from './DirectorySearchInputWithFilesystem.ui'
-import type { ExistingDraft } from './DraftLauncher'
 import { FastModeWarningDialog } from './FastModeWarningDialog.ui'
 import { type FileMentionKeyHandle, FileMentionDropdown } from './FileMentionDropdown.ui'
 import { RepositoryDirectoryDialog } from './RepositoryDirectoryDialog.ui'
 import { TaskRepositorySourceSetupDialogWired } from './RepositorySourceSetupDialog.ui'
 import { TaskSelector } from './TaskSelector.ui'
 import { WorkspaceDirectorySelector } from './WorkspaceDirectorySelector.ui'
+
+// Type for existing draft data from the database
+export type ExistingDraft = {
+	id: string
+	task_id: string | null
+	title: string | null
+	prompt: string | null
+	working_directory: string | null
+	host_id: string | null
+	model: string | null
+	provider: string | null
+	permissions_mode: string | null
+	coding_agent: CodingAgent | null
+}
 
 type LaunchAgentType = LaunchableCodingAgent
 

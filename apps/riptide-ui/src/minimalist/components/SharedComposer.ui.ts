@@ -11,23 +11,21 @@ import StarterKit from '@tiptap/starter-kit'
 import { Effect, Queue, Schema, Stream, Struct } from 'effect'
 
 import { resolveCollaborationIdentities } from '@/hooks/session-detail/response-editor-presence'
-import type {
-	SharedResponseOwner,
-	SharedResponseStatus,
-} from '@/hooks/session-detail/use-response-editor-collaboration'
 import {
 	type ResponseEditorCollaboration,
 	responseEditorCollaborationStream,
+	type SharedResponseOwner,
+	type SharedResponseStatus,
 	sharedResponseOptionsFromKey,
 } from '@/hooks/session-detail/use-response-editor-collaboration.ui'
 import { type SendMessageKeybinding, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { Composer, ComposerProps, enterActionOf } from '@/minimalist/components/Composer.ui'
 import { SuggestionList, Suggestions, suggestionListTakesKey } from '@/minimalist/components/Suggestions.ui'
-import type { SlashCommand } from '@/minimalist/lib/data'
+import type { SlashCommand } from '@/minimalist/lib/data.ui'
 import type { ComposerSettings, ModelOption } from '@/minimalist/lib/models'
 import { applyTextChange, caretOffset, positionAt, promptText } from '@/minimalist/lib/shared-prompt'
-import type { Attachment } from '@/minimalist/lib/use-attachments'
+import type { Attachment } from '@/minimalist/lib/use-attachments.ui'
 import { attachmentsBlocked, attachmentsMetadata } from '@/minimalist/lib/use-attachments.ui'
 import { getTextFromContent } from '@/utils/tiptap-content'
 

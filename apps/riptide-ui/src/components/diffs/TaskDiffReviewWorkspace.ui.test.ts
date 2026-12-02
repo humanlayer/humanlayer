@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, test } from 'vitest'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import type { TaskDiffDeepLinkTarget } from '@/hooks/diffs/useTaskDiffDeepLinkTarget'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
-import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
+import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 
 import { readStoredLayout, requestedFileIdOf, TaskDiffReviewWorkspace } from './TaskDiffReviewWorkspace.ui'
 

@@ -7,7 +7,7 @@ import { ScrollArea } from '@humanlayer/ui/components/scroll-area.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
-import type { LaunchDaemonState } from '@/hooks/use-launch-daemon'
+import type { LaunchDaemonState } from '@/hooks/use-launch-daemon.ui'
 
 const STATUS_LABELS: Record<LaunchDaemonState['status'], string> = {
 	idle: 'Idle',

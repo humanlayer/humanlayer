@@ -8,7 +8,7 @@ import { useExpansionStore } from '@/hooks/stores/expansionStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 import { recordSendScrollDiagnostic } from '@/lib/send-scroll-diagnostics'
 
-import type { VisibleNavigationItem } from '../WiredConversationStream'
+import type { VisibleNavigationItem } from '../WiredConversationStream.ui'
 
 // `useConversationNavigationController`, `useConversationNavigationHotkeys` and `useConversationNavigation` as plain
 // values. The hook's refs are plain `{ current }` objects the owner keeps in its Model (`opaque`): the scroll
@@ -20,7 +20,9 @@ import type { VisibleNavigationItem } from '../WiredConversationStream'
 //   !disabled && Subscription.make('conversation-keys', conversationNavigationHotkeyStream({ scopes }).pipe(Stream.map(PressedNavigation)))
 //   ... then in the Command: runConversationNavigationAction(navigation, action)
 //
-// `readExpandedAgentsFromStore` stays in `useConversationNavigation.ts`.
+
+/** Reads the expanded-agent set at call time. */
+export const readExpandedAgentsFromStore = () => useExpansionStore.getState().expandedAgents
 
 // What `scrollBlockRef` and `rootEventsRef` held: one per owner, shared by every controller made for it.
 export interface ConversationNavigationState {

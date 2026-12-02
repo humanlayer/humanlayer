@@ -1,8 +1,11 @@
 import type { QueryObserverResult } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 
-import type { RepositoryDiscoveryResult } from './useRepositoryDiscovery'
-import { type RepositoryDiscoveryQuery, repositoryDiscoveryState } from './useRepositoryDiscovery.ui'
+import {
+	type RepositoryDiscoveryQuery,
+	type RepositoryDiscoveryResult,
+	repositoryDiscoveryState,
+} from './useRepositoryDiscovery.ui'
 
 const ok: RepositoryDiscoveryResult = { status: 'ok', repositories: [] }
 

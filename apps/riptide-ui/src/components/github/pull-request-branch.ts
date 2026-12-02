@@ -5,7 +5,7 @@ import type {
 } from '@humanlayer/riptide-api-contract/api/integrations/github/pull-requests/list-branches'
 import type { PullRequestRowType } from '@humanlayer/streams/pr-status'
 
-import type { PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream'
+import type { PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream.ui'
 
 /** One section per repository and branch: the same key the stream is addressed by. */
 export const pullRequestBranchKey = (branch: Pick<PullRequestBranch, 'repoFullName' | 'branch'>) =>

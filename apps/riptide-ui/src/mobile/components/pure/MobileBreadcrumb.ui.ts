@@ -11,6 +11,8 @@ export const MobileBreadcrumbDetail = Schema.Struct({
 	mono: Schema.optional(Schema.Boolean),
 })
 
+export type MobileBreadcrumbDetail = typeof MobileBreadcrumbDetail.Type
+
 export const MobileBreadcrumbProps = Schema.Struct({
 	title: Schema.String,
 	isHostOffline: Schema.optional(Schema.Boolean),

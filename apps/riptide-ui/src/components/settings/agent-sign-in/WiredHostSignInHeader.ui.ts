@@ -4,9 +4,9 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
 import { hostBlockedMessage } from '@/components/provider-sign-in/provider-sign-in-labels'
-import type { ProviderSignInHost } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInHost } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import { navigate } from '@/effect-ui/router.ui'
-import { hostReadiness } from '@/hooks/useProviderLogin'
+import { hostReadiness } from '@/hooks/useProviderLogin.ui'
 import { providerLoginHostStream } from '@/hooks/useProviderLogin.ui'
 
 import { SignInHostHeader } from './SignInHost.ui'

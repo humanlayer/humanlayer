@@ -5,8 +5,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { elementScroll, observeElementOffset, observeElementRect, Virtualizer } from '@tanstack/virtual-core'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
-import { NEXT_STEP_INDICATOR_CLEARANCE_PX } from '@/components/NextStepIndicator'
-import { NextStepIndicator } from '@/components/NextStepIndicator.ui'
+import { NEXT_STEP_INDICATOR_CLEARANCE_PX, NextStepIndicator } from '@/components/NextStepIndicator.ui'
 import { eventInViewportStream } from '@/hooks/useEventInViewport.ui'
 
 const DEFAULT_ROW_COUNT = 40

@@ -2,7 +2,7 @@ import { parseTaskDiffFileRow, type TaskDiffFileRowType } from '@humanlayer/stre
 import { describe, expect, test } from 'vitest'
 
 import { orderTaskDiffFiles, rankTaskDiffFilesByRecency } from './sort-task-diff-files'
-import { getTaskDiffEligibilityStatus, isTaskDiffEligible, uniqueTaskDiffFiles } from './useTaskDiffFiles'
+import { getTaskDiffEligibilityStatus, isTaskDiffEligible, uniqueTaskDiffFiles } from './useTaskDiffFiles.ui'
 
 const LEGACY_WORKSPACE_STATE = {
 	workspaceBaseDirectory: '/workspace',

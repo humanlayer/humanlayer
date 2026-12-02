@@ -1,4 +1,4 @@
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 
 export interface TaskSessionCreator {
 	createdByUserId?: string | null

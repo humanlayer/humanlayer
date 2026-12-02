@@ -12,7 +12,14 @@ import { toast } from 'sonner'
 
 import { navigate, readRouter, searchParamStream } from '@/effect-ui/router.ui'
 
-import type { RailDeepLinkReveal } from './useCommentDeepLink'
+/** Route-driven one-shot reveal the rail applies; `nonce` identity re-applies. */
+export interface RailDeepLinkReveal {
+	rootId: string
+	replyId: string | null
+	/** The target's completion bucket; the rail switches filters only when needed. */
+	visibility: CommentThreadBucket
+	nonce: number
+}
 
 // `useCommentDeepLink({ artifactId, displayMode })` without React. Its `useState` is `CommentDeepLinkState`, one value in
 // the consumer's Model; each callback of the hook is the transition or Effect of the same name below:

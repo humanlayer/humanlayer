@@ -6,8 +6,26 @@ import { createCommentActions } from '@/actions/comments'
 import { SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
 
-import type { CommentMutationScope, CreateCommentInput } from './useCommentActions'
 import type { UserInfoState } from './useUserInfo.ui'
+
+export interface CommentMutationScope {
+	artifactId: string
+	taskId: string
+	resourceOwnerUserId: string
+}
+
+export interface CommentAnchor {
+	commentedUponBlockText: string
+	previousBlockText: string | null
+	nextBlockText: string | null
+}
+
+export interface CreateCommentInput extends CommentMutationScope {
+	contentText: string
+	contentJson?: string
+	anchor?: CommentAnchor
+	replyToCommentId?: string
+}
 
 // What the hook read from `useUserInfo()`: hold `userInfoStream()` in the Model and pass it in.
 export type CommentUser = Pick<UserInfoState, 'dbOrganizationId' | 'userId'>

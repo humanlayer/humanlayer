@@ -1,7 +1,15 @@
 import type { Html } from '@effect/ui/html'
 
 import { formatToolNameForDisplay, truncateText } from '../utils/formatters'
-import type { UnknownToolCallContentProps } from './unknown-tool-call-content'
+
+export interface UnknownToolCallContentProps {
+  toolName?: string
+  toolInput?: Record<string, unknown>
+  isCompleted?: boolean
+  toolResultContent?: string
+  isFocused?: boolean
+  isGroupItem?: boolean
+}
 
 const formatToolInput = (toolInput: UnknownToolCallContentProps['toolInput']): string => {
   if (!toolInput) {

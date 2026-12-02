@@ -1,3 +1,4 @@
+import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
 import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { storeStream } from '@humanlayer/ui/effect-ui/store'
 import { QueriesObserver, type QueryObserverResult } from '@tanstack/query-core'
@@ -7,7 +8,23 @@ import { createWorkspaceSetupActions } from '@/actions/workspace-setup'
 import { ApiBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { apiQueryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 
-import { readSetup, type WorkspaceStatus } from './workspace-setup'
+export type WorkspaceStatus = RiptideApiOutputs['projectWorkspaces']['getStatus']
+export type SetupRepository = WorkspaceStatus['materializations'][number]['repositories'][number]
+
+/**
+ * The first repository whose setup failed, the first still being set up, and
+ * whether setup has settled: every repository done, or one failed.
+ */
+export function readSetup(status: WorkspaceStatus | undefined): {
+	failed: SetupRepository | undefined
+	working: SetupRepository | undefined
+	settled: boolean
+} {
+	const repositories = status?.materializations.flatMap((entry) => entry.repositories) ?? []
+	const failed = repositories.find((repository) => repository.status.error)
+	const working = repositories.find((repository) => repository.status.status !== 'done')
+	return { failed, working, settled: repositories.length > 0 && (Boolean(failed) || !working) }
+}
 
 type Api = ReturnType<typeof readApi>
 

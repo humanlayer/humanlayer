@@ -5,9 +5,16 @@ import { Effect, Schema, Stream } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
 import { readApi } from '@/effect-ui/query.ui'
-import { attachmentPath, fileMetadata, MAX_FILE_SIZE } from '@/minimalist/lib/attachments'
+import { type AttachmentMetadata, attachmentPath, fileMetadata, MAX_FILE_SIZE } from '@/minimalist/lib/attachments'
 
-import type { Attachment } from './use-attachments'
+export type Attachment = {
+	id: string
+	file: File
+	status: 'uploading' | 'ready' | 'failed'
+	metadata?: AttachmentMetadata
+	/** A local object URL for images, so the chip shows the picture before it uploads. */
+	preview?: string
+}
 
 // `useAttachments(taskId, existing)` is a list in the consumer's Model plus these Commands. The consumer owns:
 //   model:   { files: ReadonlyArray<Attachment> }, started at `[]`    (Schema: `AttachmentList`)

@@ -1,9 +1,56 @@
 import type { Html } from '@effect/ui/html'
-import type { VariantProps } from 'class-variance-authority'
+import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from '../lib/utils'
-import { itemMediaVariants, itemVariants } from './item'
 import { Separator } from './separator.ui'
+
+export const itemVariants = cva(
+  'group/item flex items-center border text-sm rounded-none font-mono font-medium uppercase tracking-wider transition-colors flex-wrap outline-none focus-visible:ring-[3px] cursor-pointer disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-50',
+  {
+    variants: {
+      variant: {
+        default:
+          'bg-accent/20 text-accent border-accent hover:bg-accent hover:text-background focus-visible:border-ring focus-visible:ring-ring/50',
+        destructive:
+          'bg-background text-destructive border-destructive hover:bg-destructive hover:text-background focus-visible:border-destructive focus-visible:ring-destructive/50',
+        outline:
+          'bg-transparent text-accent border-accent hover:bg-accent hover:text-background focus-visible:border-ring focus-visible:ring-ring/50',
+        secondary:
+          'bg-secondary text-secondary-foreground border-border hover:bg-border hover:text-secondary-foreground focus-visible:border-border focus-visible:ring-border/50',
+        ghost:
+          'bg-transparent text-accent border-transparent hover:bg-accent/10 hover:border-accent focus-visible:border-ring focus-visible:ring-ring/50',
+        muted:
+          'bg-muted/50 text-muted-foreground border-border hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50',
+      },
+      size: {
+        default: 'p-4 gap-4',
+        sm: 'py-3 px-4 gap-2.5',
+        lg: 'p-5 gap-5',
+      },
+    },
+    defaultVariants: {
+      variant: 'default',
+      size: 'default',
+    },
+  }
+)
+
+export const itemMediaVariants = cva(
+  'flex shrink-0 items-center justify-center gap-2 group-has-[[data-slot=item-description]]/item:self-start [&_svg]:pointer-events-none group-has-[[data-slot=item-description]]/item:translate-y-0.5',
+  {
+    variants: {
+      variant: {
+        default: 'bg-transparent',
+        icon: "size-8 border rounded-none bg-accent/10 border-accent [&_svg:not([class*='size-'])]:size-4",
+        image:
+          'size-10 rounded-none overflow-hidden border border-accent [&_img]:size-full [&_img]:object-cover',
+      },
+    },
+    defaultVariants: {
+      variant: 'default',
+    },
+  }
+)
 
 interface ItemInput {
   readonly class?: string | undefined

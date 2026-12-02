@@ -13,8 +13,8 @@ import {
 	WiredGitHubPushCard,
 	WiredGitHubPushCardForEvent,
 } from '@/components/github/WiredGitHubPushCard.ui'
-import { NEXT_STEP_INDICATOR_CLEARANCE_PX } from '@/components/NextStepIndicator'
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import { NEXT_STEP_INDICATOR_CLEARANCE_PX } from '@/components/NextStepIndicator.ui'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 import { useExpansionStore } from '@/hooks/stores/expansionStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 import {
@@ -32,15 +32,103 @@ import { shouldPinLatestUserMessage } from './stickyUserMessage'
 import { StreamingRowsContainer } from './StreamingRowsContainer.ui'
 import { WiredAgentGroupEventRow } from './WiredAgentGroupEventRow.ui'
 import { WiredConversationEventRow } from './WiredConversationEventRow.ui'
-import {
-	buildWorkingBlock,
-	isWorkEvent,
-	type VirtualStreamItem,
-	type VisibleEventIndex,
-	type VisibleNavigationItem,
-	virtualItemId,
-} from './WiredConversationStream'
-import { WorkingBlockRow } from './WorkingBlockRow.ui'
+import { type WorkingBlock, WorkingBlockRow } from './WorkingBlockRow.ui'
+
+export type VirtualStreamItem =
+	| {
+			type: 'root'
+			event: ConversationEvent
+			group: AgentEventGroup
+			parentToolId?: string
+			parentBlockId?: string
+			nestingDepth: number
+			parentCompactionId?: string
+	  }
+	| {
+			type: 'event'
+			event: ConversationEvent
+			parentToolId?: string
+			parentBlockId?: string
+			nestingDepth: number
+			parentCompactionId?: string
+	  }
+	| { type: 'workblock'; block: WorkingBlock; isExpanded: boolean; isTail: boolean; parentCompactionId?: string }
+	| { type: 'compacted'; id: string; eventCount: number; revealedCount: number; isExpanded: boolean }
+
+export interface VisibleNavigationItem {
+	id: string
+	type: 'event' | 'agentgroup' | 'subevent' | 'workblock' | 'compacted'
+	toolId?: string
+	parentToolId?: string
+	parentBlockId?: string
+	/** Set on rows revealed inside an expanded compacted history. */
+	parentCompactionId?: string
+}
+
+/** Root events that read as "work": thinking and tool calls (including agent launches). */
+export function isWorkEvent(event: ConversationEvent): boolean {
+	return (
+		event.eventType === 'thinking' ||
+		event.eventType === 'tool_call' ||
+		(event.eventType === 'message' && event.role === 'assistant' && !!event.content?.startsWith('<thinking>'))
+	)
+}
+
+export function buildWorkingBlock(
+	runEvents: ConversationEvent[],
+	agentGroups: Map<string, AgentEventGroup>,
+): WorkingBlock {
+	const first = runEvents[0]
+	const last = runEvents[runEvents.length - 1]
+	if (first === undefined || last === undefined) {
+		throw new Error('buildWorkingBlock requires at least one event')
+	}
+	const firstMs = first.createdAt ? new Date(first.createdAt).getTime() : Number.NaN
+	const lastMs = last.createdAt ? new Date(last.createdAt).getTime() : Number.NaN
+	const toolCalls = runEvents.filter((e) => e.eventType === 'tool_call')
+	let hasPendingApproval = runEvents.some((e) => e.approvalStatus === 'pending')
+	const agentLines = runEvents.flatMap((event) => {
+		const group = event.toolId ? agentGroups.get(event.toolId) : undefined
+		if (!group) return []
+		if (group.hasPendingApproval) hasPendingApproval = true
+		let name = event.toolName || 'Agent'
+		let description = ''
+		try {
+			const agentInput = JSON.parse(event.toolInputJson || '{}')
+			name = agentInput.subagent_type || name
+			description = agentInput.description || ''
+		} catch {
+			// Ignore parse errors
+		}
+		return [
+			{
+				eventId: event.id,
+				name,
+				description,
+				isCompleted: !!event.isCompleted,
+				hasPendingApproval: group.hasPendingApproval,
+			},
+		]
+	})
+	return {
+		id: `work-${first.id}`,
+		events: runEvents,
+		toolCallCount: toolCalls.length,
+		durationMs: Number.isFinite(firstMs) && Number.isFinite(lastMs) ? Math.max(0, lastMs - firstMs) : 0,
+		latestToolCall: toolCalls[toolCalls.length - 1] ?? null,
+		agentLines,
+		hasPendingApproval,
+	}
+}
+
+export type VisibleEventIndex = Map<string, number>
+
+/** The focus/navigation id of a virtual row: the event id, or the block/fold id for synthetic rows. */
+export function virtualItemId(item: VirtualStreamItem): string {
+	if (item.type === 'workblock') return item.block.id
+	if (item.type === 'compacted') return item.id
+	return item.event.id
+}
 
 type SessionDetail = SessionDetailContextValue
 

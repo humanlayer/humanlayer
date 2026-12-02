@@ -8,7 +8,11 @@ import {
 	dispatchSessionDelivery,
 } from '@/components/comment-delivery/useSessionDelivery.ui'
 
-import { MESSAGES } from './useOpenPullRequestDelivery'
+export const MESSAGES = {
+	sent: 'The agent has been asked to open a draft pull request.',
+	queued: 'Agent is currently working. The request to open a draft pull request has been queued.',
+	copied: 'Prompt copied. Paste it into a session to open the pull request.',
+} as const
 
 // `useOpenPullRequestDelivery(sessionId)` as a progress value and one Effect for a Command body.
 //   kind:    `sessionDeliveryCapabilityStream(sessionId ?? undefined)` from `useSessionDeliveryCapability.ui` gives the

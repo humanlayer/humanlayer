@@ -7,11 +7,13 @@ import { isTauri } from '@/lib/utils'
 import { extractArtifactPath } from '@/utils/artifact-categorization'
 import { getArtifactCloudUrl } from '@/utils/artifact-links'
 
-import { joinPath } from './useArtifactActions'
-
 // `useArtifactActions({ artifactId, taskId, filePath, isColocated })` as plain functions and Command bodies. The
 // working directory is `localTaskArtifactDirectoryStream(taskId)` (from `./useLocalTaskArtifactDirectory.ui`): hold it
-// in the Model and pass it in. `joinPath` is the hook file's own.
+// in the Model and pass it in.
+
+export function joinPath(basePath: string, relativePath: string): string {
+	return `${basePath.replace(/\/+$/, '')}/${relativePath.replace(/^\/+/, '')}`
+}
 
 export interface ArtifactFileTarget {
 	// From `artifactLocalFilePath(filePath)`.

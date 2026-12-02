@@ -30,8 +30,7 @@ import { getHostId as getDesktopHostId } from '@/integrations/desktop/host'
 import { isDesktop } from '@/lib/utils'
 
 import { ProjectRepositoryEditorProps } from './ProjectRepositoryEditor.ui'
-import { repositoryRecipe, type RepositoryDraft } from './RepositorySetupForm'
-import { RepositorySetupForm } from './RepositorySetupForm.ui'
+import { repositoryRecipe, RepositorySetupForm, type RepositoryDraft } from './RepositorySetupForm.ui'
 import {
 	debouncedDirectoryStream,
 	type RepositoryDiscoveryQuery,

@@ -10,13 +10,14 @@ import { Users } from 'lucide'
 import type { UpdateMultiplayerPromptingParams } from '@/actions/multiplayer-prompting'
 import { SyncBridge } from '@/effect-ui/bridge-keys'
 import { type MultiplayerPromptingDuration, useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { useBrowserAuth } from '@/hooks/use-browser-auth'
+import type { BrowserAuthUser } from '@/hooks/use-browser-auth.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { updateMultiplayerPrompting } from '@/hooks/useMultiplayerPromptingActions.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { taskOrgAclsStream, taskPermissionsOf, taskUserAclsStream } from '@/hooks/useTaskPermissions.ui'
-import { memberFirstName, memberName } from '@/minimalist/lib/access'
 import {
+	memberFirstName,
+	memberName,
 	promptSharingKeys,
 	promptSharingOf,
 	sessionAccessOf,
@@ -27,7 +28,7 @@ import { ActionState, canRunAction, idleAction, settledAction, startedAction } f
 
 import { Dialog } from './Dialog.ui'
 
-type AuthUser = ReturnType<typeof useBrowserAuth>['user']
+type AuthUser = BrowserAuthUser
 
 const DURATIONS: ReadonlyArray<{ value: MultiplayerPromptingDuration; label: string; phrase: string }> = [
 	{ value: '15m', label: '15 min', phrase: 'for 15 minutes' },

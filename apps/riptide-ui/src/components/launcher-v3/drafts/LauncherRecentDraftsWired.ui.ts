@@ -26,17 +26,42 @@ import { formatTimestamp } from '@/utils/formatting'
 
 import { LauncherV3Status } from '../LauncherV3View.ui'
 import { LauncherRecentDrafts } from './LauncherRecentDrafts.ui'
-import {
-	createNavigationDecisionLatch,
-	displayText,
-	RECOVERY_DEBOUNCE_MS,
-	UNTITLED_DRAFT_NAME,
-	UPLOAD_BOUND_DRAFT_IDENTITY_ERROR,
-	type DraftRow,
-} from './LauncherRecentDraftsWired'
-import type { LauncherV3DraftController } from './useLauncherV3DraftController'
+import type { LauncherV3DraftController } from './useLauncherV3DraftController.ui'
 
 type TaskDraftRows = Stream.Success<ReturnType<typeof draftTasksStream>>
+
+export type DraftRow = TaskDraftRows[number] & {
+	slug?: string | null
+	default_working_directory?: string | null
+}
+
+export function displayText(draft: DraftRow): string {
+	const name = draft.name.trim()
+	if (name && name !== UNTITLED_DRAFT_NAME) {
+		return name
+	}
+	return draft.ticket_description?.trim() || 'Untitled draft'
+}
+
+export const RECOVERY_DEBOUNCE_MS = 350
+export const UNTITLED_DRAFT_NAME = 'Untitled Draft'
+export const UPLOAD_BOUND_DRAFT_IDENTITY_ERROR =
+	'Could not save this draft because its attachment identity is no longer available.'
+
+export function createNavigationDecisionLatch() {
+	let pending: Promise<boolean> | null = null
+	return {
+		run(decide: () => Promise<boolean>): Promise<boolean> {
+			if (pending) return pending
+			pending = decide()
+			const clear = () => {
+				pending = null
+			}
+			void pending.then(clear, clear)
+			return pending
+		},
+	}
+}
 type PersistedDraft = ReturnType<typeof toPersistedLauncherV3Draft>
 
 // What the saves read when they start: the form values as `getValues()` returned them, the current owner of the drafts

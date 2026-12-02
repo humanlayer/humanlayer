@@ -8,9 +8,33 @@ import { Effect, Schema, Stream } from 'effect'
 import { hotkeyStream } from '@/effect-ui/hotkeys.ui'
 
 import { ProjectRepositoryEditor, ProjectRepositoryEditorProps } from './ProjectRepositoryEditor.ui'
-import type { RepositoryDraft } from './RepositorySetupForm'
 
 const RepositoryDraftSchema = ProjectRepositoryEditorProps.fields.repository
+
+export type RepositoryDraft = {
+	path: string | null
+	remoteUrl: string
+	remotes: Array<{ name: string; url: string }>
+	defaultBranch: string
+	default: boolean
+	copyGlobsText: string
+	setupCommand: string
+	autoPushBranch: boolean
+}
+
+export function repositoryRecipe(draft: RepositoryDraft) {
+	return {
+		remoteUrl: draft.remoteUrl,
+		defaultBranch: draft.defaultBranch.trim(),
+		default: draft.default,
+		autoPushBranch: draft.autoPushBranch,
+		copyGlobs: draft.copyGlobsText
+			.split('\n')
+			.map((glob) => glob.trim())
+			.filter(Boolean),
+		setupCommand: draft.setupCommand.trim() ? draft.setupCommand : undefined,
+	}
+}
 
 type Save = (draft: RepositoryDraft) => Promise<void>
 

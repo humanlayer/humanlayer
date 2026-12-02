@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readSetup, type WorkspaceStatus } from '@/minimalist/lib/workspace-setup'
+import { readSetup, type WorkspaceStatus } from '@/minimalist/lib/workspace-setup.ui'
 
 const status = (...repositories: Array<{ status: string; error?: object }>) =>
 	({

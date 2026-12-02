@@ -10,7 +10,7 @@ import { cn } from '../../lib/utils'
 import { RPI_SKILL_BY_NAME } from '../../constants/rpi-skills'
 import { Button } from '../button.ui'
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
-import { getLabelColor } from '../session-label-badge'
+import { getLabelColor } from '../session-label-badge.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../tooltip.ui'
 import { ApprovalWrapper } from './approval-wrapper.ui'
 import { EventIcon } from './event-icon.ui'
@@ -40,9 +40,9 @@ import { UnknownToolCallContent } from './tool-content/unknown-tool-call-content
 import { WebFetchToolCallContent } from './tool-content/web-fetch-tool-call-content.ui'
 import { WebSearchToolCallContent } from './tool-content/web-search-tool-call-content.ui'
 import { WriteToolCallContent } from './tool-content/write-tool-call-content.ui'
-import type { CommentGetToolInput } from './tool-content/comment-get-tool-call-content'
-import type { CommentReplyToolInput } from './tool-content/comment-reply-tool-call-content'
-import type { CommentResolveToolInput } from './tool-content/comment-resolve-tool-call-content'
+import type { CommentGetToolInput } from './tool-content/comment-get-tool-call-content.ui'
+import type { CommentReplyToolInput } from './tool-content/comment-reply-tool-call-content.ui'
+import type { CommentResolveToolInput } from './tool-content/comment-resolve-tool-call-content.ui'
 import {
   type ApplyPatchToolInput,
   type BashToolInput,

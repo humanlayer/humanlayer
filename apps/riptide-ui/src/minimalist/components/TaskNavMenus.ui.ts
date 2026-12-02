@@ -11,7 +11,7 @@ import { createArtifactActions } from '@/actions/artifacts'
 import { SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
 import { artifactContentStream } from '@/hooks/live-queries/useArtifactContent.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { type EditorType, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 import { localTaskArtifactDirectoryStream } from '@/hooks/useLocalTaskArtifactDirectory.ui'
@@ -31,7 +31,8 @@ import { copyText } from '@/minimalist/lib/use-copy.ui'
 import { getAuthenticatedArtifactUrl } from '@/utils/artifact-links'
 import { getSessionShareUrl } from '@/utils/sharing-links'
 
-import type { SessionDialog } from './TaskNavMenus'
+/** What a session row's menu asks its row to open once the menu closes. */
+export type SessionDialog = 'rename' | 'share'
 
 // -- A session row's menu ----------------------------------------------------------------------------------------------
 

@@ -8,8 +8,28 @@ import { Button } from '../button.ui'
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
 import { MarkdownRenderer } from '../markdown-renderer.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../tooltip.ui'
-import type { ApprovalWrapperProps } from './approval-wrapper'
 import { formatSuggestionLabel } from './suggestion-utils'
+import type { ApprovalStatus } from './types'
+
+export interface ApprovalWrapperProps {
+  approvalStatus?: ApprovalStatus
+  children: unknown
+  onApprove: () => void
+  onStartDeny: () => void
+  onCancelDeny?: () => void
+  /** Called when DENY button is clicked (in denying mode with feedback) */
+  onSubmitDeny?: () => void
+  isApproving?: boolean
+  isDenying?: boolean
+  /** Whether there is text in the denial feedback input (enables the deny button) */
+  hasDenyFeedback?: boolean
+  /** When true, hide approve/deny buttons but keep approval content visible */
+  isActionsHidden?: boolean
+  /** Raw suggestions value from approvals.suggestions (jsonb or legacy stringified JSON) */
+  suggestions?: unknown
+  /** Called with the user-selected subset of parsed suggestions */
+  onApproveWithSuggestions?: (applied: PermissionUpdate[]) => void
+}
 
 // The port of `ApprovalWrapper`, which was a fragment when nothing is pending: it returns the nodes the caller spreads into
 // its own `.children(...)`. The callbacks are the messages the buttons send. Clicks inside the actions row stay off the

@@ -1,12 +1,50 @@
 import type { SidebarSession } from '@humanlayer/ui/components/sidebar/types'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { and, eq, isNull, not } from '@tanstack/db'
+import { formatDistanceToNowStrict } from 'date-fns'
 import { Stream } from 'effect'
 
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 
-import { formatRelativeDate, toSidebarSessionStatus } from './useStandaloneSessions'
+export function toSidebarSessionStatus(status: string | null | undefined): SidebarSession['status'] {
+	switch (status) {
+		case 'ready_for_launch':
+		case 'launching':
+		case 'running':
+		case 'failed':
+		case 'lost':
+		case 'needs_approval':
+		case 'interrupt_requested':
+		case 'resuming':
+		case 'waiting_for_usage_limit':
+			return status
+		case 'ready_for_input':
+		case 'interrupted':
+			return 'idle'
+		default:
+			return undefined
+	}
+}
+
+export function formatRelativeDate(value: bigint | null | undefined): string | undefined {
+	if (!value) return undefined
+	const timestamp = Number(value)
+	if (!Number.isFinite(timestamp)) return undefined
+
+	const diffMs = Date.now() - timestamp
+	const diffMinutes = Math.max(0, Math.floor(diffMs / 60000))
+	if (diffMinutes < 1) return 'now'
+	if (diffMinutes < 60) return `${diffMinutes}m`
+
+	const diffHours = Math.floor(diffMinutes / 60)
+	if (diffHours < 24) return `${diffHours}h`
+
+	const diffDays = Math.floor(diffHours / 24)
+	if (diffDays < 7) return `${diffDays}d`
+
+	return formatDistanceToNowStrict(timestamp, { unit: 'day' }).replace(/ days?$/, 'd')
+}
 
 // Sessions without an associated task. Disabled (a read with `isReady: true` and no data) while there is no user.
 export const standaloneSessionRowsStream = (userId: string | undefined) =>

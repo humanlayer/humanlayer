@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { describe, expect, test } from 'vitest'
 
 import { SessionDiffReviewSurface } from './SessionDiffReviewSurface.ui'
-import type { TaskDiffResource } from './task-diff-context'
+import type { TaskDiffResource } from './task-diff-context.ui'
 import { TaskDiffProvider } from './task-diff-context.ui'
 import { TaskMainDiffReviewSurface } from './TaskMainDiffReviewSurface.ui'
 

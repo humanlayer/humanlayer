@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest'
 
 import { USAGE_LIMIT_NOTICE_DISMISSED_KEY } from '@/lib/preferences'
 
-import type { DismissedUsageWindows } from './use-usage-limit-notice'
+import type { DismissedUsageWindows } from './use-usage-limit-notice.ui'
 import { dismissedUsageWindowsStream, dismissUsageLimitNotice, usageLimitNoticeView } from './use-usage-limit-notice.ui'
 
 const HOUR = 3_600_000

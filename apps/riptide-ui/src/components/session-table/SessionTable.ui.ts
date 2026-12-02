@@ -5,7 +5,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
 import { useFocusStore } from '@/hooks/stores/focusStore'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 
 import { cn } from '../../lib/utils'
 import { ArchivedSessionsEmptyState } from './ArchivedSessionsEmptyState.ui'

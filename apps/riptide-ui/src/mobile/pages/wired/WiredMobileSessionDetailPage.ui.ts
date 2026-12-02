@@ -18,10 +18,10 @@ import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { readApi } from '@/effect-ui/query.ui'
 import { navigate } from '@/effect-ui/router.ui'
 import { hostModelRegistryStream } from '@/hooks/live-queries/use-model-registry.ui'
-import type { SessionHostSnapshot } from '@/hooks/live-queries/use-session-host-state'
+import type { SessionHostSnapshot } from '@/hooks/live-queries/use-session-host-state.ui'
 import { sessionHostStateStream } from '@/hooks/live-queries/use-session-host-state.ui'
 import { artifactContentStream } from '@/hooks/live-queries/useArtifactContent.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { taskArtifactsStream } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import {
 	type SessionHostAuth,
@@ -40,7 +40,7 @@ import { keybindingDisplaysStream, readKeybindingDisplays } from '@/hooks/useKey
 import { multiplayerPromptingNowStream } from '@/hooks/useMultiplayerPromptingNow.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { sessionActions } from '@/hooks/useSessionActions.ui'
-import type { ApprovalRow, EventRow } from '@/hooks/useSessionEvents'
+import type { ApprovalRow, EventRow } from '@/hooks/useSessionEvents.ui'
 import { sessionEvents } from '@/hooks/useSessionEvents.ui'
 import { sessionPermissionsOf } from '@/hooks/useSessionPermissions.ui'
 import { type SessionQueuedMessages, sessionQueuedMessagesStream } from '@/hooks/useSessionQueuedMessages.ui'
@@ -58,8 +58,8 @@ import type { CodingAgentSetupHost } from '@/lib/coding-agent-setup'
 import { isContextWarningShown } from '@/lib/context-warning'
 import { BUNDLED_MODEL_REGISTRY, type ModelRegistry } from '@/lib/model-registry'
 import { getSenderPresentation } from '@/lib/sender-presentation'
-import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet'
-import type { MobileInputAttachment } from '@/mobile/components/pure/MobileInput'
+import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet.ui'
+import type { MobileInputAttachment } from '@/mobile/components/pure/MobileInput.ui'
 import {
 	type ArtifactsControllerState,
 	closedArtifact,

@@ -22,7 +22,7 @@ import { Input } from './input.ui'
 import { Label } from './label.ui'
 import { RichTextEditor, RichTextEditorProps } from './rich-text-editor.ui'
 import type { SlashCommand } from './slash-command-list'
-import type { StatusBarAgentOption } from './status-bar'
+import type { StatusBarAgentOption } from './status-bar.ui'
 import { StatusBar, StatusBarProps } from './status-bar.ui'
 
 type EffortCapability = { readonly supported: false } | { readonly supported: true; readonly levels: readonly string[] }

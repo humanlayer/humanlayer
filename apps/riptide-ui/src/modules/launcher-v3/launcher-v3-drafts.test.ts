@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { createLauncherV3DraftLifecycle } from '@/components/launcher-v3/drafts/useLauncherV3DraftController'
+import { createLauncherV3DraftLifecycle } from '@/components/launcher-v3/drafts/useLauncherV3DraftController.ui'
 
 import {
 	createLauncherV3DraftPersistence,

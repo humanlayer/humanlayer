@@ -13,7 +13,7 @@ import { gitHubStatusStream } from '@/hooks/useGitHubStatus.ui'
 
 import { GitHubOtherBranchesDivider } from './GitHubOtherBranchesDivider.ui'
 import { pullRequestBranchKey, pullRequestScopeKey } from './pull-request-branch'
-import type { SessionHostRepositoryReporting } from './useSessionHostRepositoryReporting'
+import type { SessionHostRepositoryReporting } from './useSessionHostRepositoryReporting.ui'
 import { sessionHostRepositoryReportingStream } from './useSessionHostRepositoryReporting.ui'
 import { WiredDaemonTooOldNotice } from './WiredDaemonTooOldNotice.ui'
 import { WiredGitHubConnectPrompt } from './WiredGitHubConnectPrompt.ui'

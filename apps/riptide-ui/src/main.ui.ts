@@ -24,7 +24,6 @@ import { updateCli } from '@/integrations/desktop/diagnostics'
 import { readDroppedPathsAsFiles } from '@/integrations/desktop/filesystem'
 
 import './styles.css'
-import { RouterErrorComponent } from '@/integrations/sentry/RouterErrorComponent'
 import { initializeSentry } from '@/integrations/sentry/sentry'
 import { installFileDropNavigationGuard } from '@/lib/file-drop-navigation-guard'
 import { createHorizontalTabHistory } from '@/lib/horizontal-tab-history'
@@ -85,11 +84,17 @@ const router = createRouter({
 	scrollRestoration: true,
 	defaultStructuralSharing: true,
 	defaultPreloadStaleTime: 0,
-	defaultErrorComponent: RouterErrorComponent,
 })
 
 // Initialize Sentry with TanStack Router integration
 initializeSentry(router)
+
+// Register the router instance for type safety
+declare module '@tanstack/react-router' {
+	interface Register {
+		router: typeof router
+	}
+}
 
 // The router and the query client are what the React root's providers held; the ports read them from the bridge.
 // The sync collections are staged by `SyncProvider` once it has them: a page outside it (a shared artifact) reads none.

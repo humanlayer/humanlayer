@@ -1,6 +1,7 @@
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { partitionCommentRowsByRootFormat } from '@humanlayer/ui/lib/artifact-comment-format'
+import type { MarkdownBlockContext } from '@humanlayer/ui/lib/comment-utils'
 import { eq } from '@tanstack/db'
 import { Stream } from 'effect'
 
@@ -8,7 +9,29 @@ import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 
 import { artifactContentStream } from './live-queries/useArtifactContent.ui'
-import type { SelectedArtifactCommentsResult, ThreadInput } from './useSelectedArtifactComments'
+
+export interface ThreadInput {
+	markdownContext?: MarkdownBlockContext | null
+	rootComment: {
+		id: string
+		contentText: string
+		isResolved: boolean
+		createdByUserId: string
+	}
+	replies: Array<{
+		id: string
+		contentText: string
+		isResolved: boolean
+		createdByUserId: string
+	}>
+}
+
+export interface SelectedArtifactCommentsResult {
+	unresolvedThreads: ThreadInput[]
+	unresolvedCount: number
+	artifactFilename: string | null
+	artifactId: string | null
+}
 
 // `useSelectedArtifactComments()` as three Subscriptions and one pure function. The owner's Model holds
 // `selectedArtifactId: string | null` (initially null), `artifactFilename: string | null` (null) and the comment rows

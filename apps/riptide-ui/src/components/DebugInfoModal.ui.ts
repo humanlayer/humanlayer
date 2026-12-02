@@ -7,8 +7,21 @@ import { Schema, Stream } from 'effect'
 import { Bug } from 'lucide'
 
 import { apiQueryStream } from '@/effect-ui/query.ui'
+import { riptideApiOrigin } from '@/orpc/client'
 
-import { ENV_VARS } from './DebugInfoModal'
+export const ENV_VARS = {
+	VITE_PUBLIC_RIPTIDE_API_ORIGIN: riptideApiOrigin,
+	VITE_PUBLIC_WORKOS_CLIENT_ID: import.meta.env.VITE_PUBLIC_WORKOS_CLIENT_ID,
+	VITE_PUBLIC_SENTRY_DSN: import.meta.env.VITE_PUBLIC_SENTRY_DSN,
+	VITE_PUBLIC_SYNC_ORIGIN: import.meta.env.VITE_PUBLIC_SYNC_ORIGIN,
+	VITE_PUBLIC_POSTHOG_KEY: import.meta.env.VITE_PUBLIC_POSTHOG_KEY,
+	VITE_PUBLIC_BUILD_TYPE: import.meta.env.VITE_PUBLIC_BUILD_TYPE,
+	VITE_PUBLIC_BUILD_VERSION: import.meta.env.VITE_PUBLIC_BUILD_VERSION,
+	DEV: import.meta.env.DEV,
+	MODE: import.meta.env.MODE,
+	PROD: import.meta.env.PROD,
+	BASE_URL: import.meta.env.BASE_URL,
+}
 
 // `useQuery(queryClient.auth.user.info.queryOptions({ enabled: isOpen }))`.
 const userInfoStream = (enabled: boolean) =>

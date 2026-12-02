@@ -9,8 +9,31 @@ import {
   DialogHeader,
   DialogTitle,
 } from './dialog.ui'
-import { KEYCAP_SIZES, type HotkeyHelpGroup, type ShortcutKeys } from './hotkey-help-modal'
 import { KeyboardShortcut } from './keyboard-shortcut.ui'
+
+export type ShortcutKeys =
+  | { readonly combination: readonly string[] }
+  | { readonly alternatives: readonly (readonly string[])[] }
+  | { readonly sequence: readonly string[] }
+
+export type ShortcutDisplay = {
+  readonly mac: ShortcutKeys
+  readonly nonMac: ShortcutKeys
+}
+
+export type HotkeyHelpGroup = {
+  label: string
+  scope?: string
+  shortcuts: readonly {
+    label: string
+    display: ShortcutDisplay
+  }[]
+}
+
+export const KEYCAP_SIZES = {
+  sm: 'min-w-6 px-1.5 py-1 text-[10px]!',
+  md: 'min-w-7 px-2 py-1.5 text-xs!',
+} as const
 
 // Draw the label with the caller's chain: `Keycap(h, { size: 'md' }).children('R')`.
 export const Keycap = <Msg>(

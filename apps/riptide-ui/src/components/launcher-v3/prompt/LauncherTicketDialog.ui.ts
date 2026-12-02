@@ -16,7 +16,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 import { Check, Loader2 } from 'lucide'
 
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { GitHubRepositoryPicker } from '@/components/GitHubRepositoryPicker.ui'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
@@ -24,7 +24,12 @@ import { formatShortcut, hotkeysCatalog } from '@/hotkeysCatalog'
 import type { LauncherV3TicketProvider } from '@/modules/launcher-v3/launcher-v3-form'
 
 import { TICKET_PROVIDER_LABELS } from './launcher-attachment-types'
-import { PROVIDER_PLACEHOLDERS } from './LauncherTicketDialog'
+
+export const PROVIDER_PLACEHOLDERS: Readonly<Record<LauncherV3TicketProvider, string>> = {
+	linear: 'ENG-123 or https://linear.app/acme/issue/ENG-123/title',
+	jira: 'PROJ-123',
+	github: 'Issue number or GitHub issue URL',
+}
 
 export const LauncherTicketDialogProps = Schema.Struct({
 	/** The dialog is open while a provider is being attached. */

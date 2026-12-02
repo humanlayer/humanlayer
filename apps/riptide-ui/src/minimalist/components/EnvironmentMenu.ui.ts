@@ -12,8 +12,7 @@ import { openInEditor } from '@/integrations/desktop/editor'
 import { EDITOR_OPTIONS } from '@/lib/preferences'
 import { isElectron, isTauri } from '@/lib/utils'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/minimalist/components/Menu.ui'
-import { type HostView, taskBranch } from '@/minimalist/lib/data'
-import { onlineHostsStream, taskRowStream } from '@/minimalist/lib/data.ui'
+import { type HostView, onlineHostsStream, taskBranch, taskRowStream } from '@/minimalist/lib/data.ui'
 import { basename, formatAgo, shortPath } from '@/minimalist/lib/format'
 
 type Editor = ReturnType<typeof useSettingsStore.getState>['defaultEditor']

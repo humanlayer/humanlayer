@@ -5,7 +5,7 @@ import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
 import { heldStream } from '@humanlayer/ui/effect-ui/store'
 import { Schema, Stream } from 'effect'
 
-import type { SyncContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import { AuthBridge, SyncBridge } from '@/effect-ui/bridge-keys'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { findAutoAdvanceField } from '@/lib/auto-advance-policy'

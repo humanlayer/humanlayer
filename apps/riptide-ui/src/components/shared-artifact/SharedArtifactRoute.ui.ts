@@ -20,7 +20,7 @@ import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { liveQueryStream } from '@/effect-ui/live-query.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { navigate, routerStateStream } from '@/effect-ui/router.ui'
-import { type AccountUser, type GuestArtifactIdentity } from '@/hooks/shared-artifact/useGuestArtifactIdentity'
+import { type AccountUser, type GuestArtifactIdentity } from '@/hooks/shared-artifact/useGuestArtifactIdentity.ui'
 import {
 	accountIdentityOf,
 	guestIdentityOf,
@@ -36,15 +36,15 @@ import {
 	type PublicArtifactCommentMutations,
 } from '@/hooks/shared-artifact/usePublicArtifactCommentMutations.ui'
 import {
+	collectionLeaseStream,
 	createSharedArtifactCollection,
 	type SharedArtifactCollection,
-} from '@/hooks/shared-artifact/useSharedArtifactCollection'
-import {
-	collectionLeaseStream,
 	SharedArtifactCollectionSchema,
 } from '@/hooks/shared-artifact/useSharedArtifactCollection.ui'
-import { createSharedArtifactCommentsCollection } from '@/hooks/shared-artifact/useSharedArtifactCommentsCollection'
-import { SharedArtifactCommentsCollectionSchema } from '@/hooks/shared-artifact/useSharedArtifactCommentsCollection.ui'
+import {
+	createSharedArtifactCommentsCollection,
+	SharedArtifactCommentsCollectionSchema,
+} from '@/hooks/shared-artifact/useSharedArtifactCommentsCollection.ui'
 import {
 	refetchCommentAuthorsEffect,
 	shareLinkAuthorsStream,

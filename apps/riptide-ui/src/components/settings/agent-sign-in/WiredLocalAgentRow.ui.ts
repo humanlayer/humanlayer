@@ -8,7 +8,7 @@ import {
 	AgentFailureDetails,
 	inAppSignInProviderStream,
 } from '@/components/onboarding/agent-setup/AgentFailureDetails.ui'
-import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import type { AgentConnection } from '@/hooks/stores/agentConnectionsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { IN_APP_SIGN_IN_FLAGS } from '@/hooks/useInAppSignIn'

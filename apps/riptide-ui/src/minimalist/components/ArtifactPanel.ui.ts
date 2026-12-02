@@ -2,6 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import type { Task } from '@humanlayer/db/tables/tasks'
+import type { AnchorV2 } from '@humanlayer/ui/artifact-viewer-v2'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { draftSessionStorageKeys } from '@humanlayer/ui/lib/draft-session-storage-keys'
@@ -19,13 +20,18 @@ import {
 	htmlArtifactDocumentEnabled,
 	htmlArtifactDocumentStream,
 } from '@/hooks/live-queries/useHtmlArtifactDocument.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
-import { changesSummary, type Draft, jumpTo, type Picked, readingAt } from '@/minimalist/components/ArtifactPanel'
 import { ArtifactShare } from '@/minimalist/components/ArtifactShare.ui'
-import { type DocContext, UNSAVED_COMMENT } from '@/minimalist/components/DocThread'
-import { ClearCommentDraft, CommentBox, ResolvedThreads, ThreadCard } from '@/minimalist/components/DocThread.ui'
+import {
+	ClearCommentDraft,
+	CommentBox,
+	type DocContext,
+	ResolvedThreads,
+	ThreadCard,
+	UNSAVED_COMMENT,
+} from '@/minimalist/components/DocThread.ui'
 import { Menu, MenuItem } from '@/minimalist/components/Menu.ui'
 import { Prose } from '@/minimalist/components/Prose.ui'
 import { commentsMessage, documentThreads, isClosedComment, threadOf } from '@/minimalist/lib/artifact-comments'
@@ -40,7 +46,7 @@ import {
 	plainText,
 	splitBlocks,
 } from '@/minimalist/lib/artifacts'
-import { documentDraftTargetKey, read, write } from '@/minimalist/lib/comment-drafts'
+import { documentDraftTargetKey, read, write } from '@/minimalist/lib/comment-drafts.shared'
 import { markSpans } from '@/minimalist/lib/comment-marks'
 import { sessionOf, sessionStream } from '@/minimalist/lib/data.ui'
 import {
@@ -53,12 +59,12 @@ import {
 } from '@/minimalist/lib/doc-anchors'
 import { type DocChanges, diffBlocks } from '@/minimalist/lib/doc-diff'
 import { docHistoryBase, docVersionsStream, docVersionStream } from '@/minimalist/lib/doc-history.ui'
-import { readSelection } from '@/minimalist/lib/doc-selection'
+import { type DocSelection, readSelection } from '@/minimalist/lib/doc-selection'
 import { formatAgo, plural, toMs } from '@/minimalist/lib/format'
 import { askAgentEffect } from '@/minimalist/lib/send.ui'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { isBusy } from '@/minimalist/lib/status'
-import type { PanelFocus } from '@/minimalist/lib/thread-panel'
+import type { PanelFocus } from '@/minimalist/lib/thread-panel.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 import { copyText } from '@/minimalist/lib/use-copy.ui'
 import {
@@ -67,6 +73,36 @@ import {
 	docCommentScopeOf,
 	resolveSentDocComments,
 } from '@/minimalist/lib/use-doc-comments.ui'
+
+/** Where you were in each document, so leaving for another tab and coming back keeps your place. */
+export const readingAt = new Map<string, number>()
+
+/**
+ * A comment being written: the block it will sit under, what it anchors to, and the words you picked.
+ * It is kept in sessionStorage with its text, so the box opens again after a reload or a route change.
+ */
+export type Draft = { block: number; anchor: AnchorV2; quote: string | null }
+
+/** Text you selected, and where its Comment button floats in the document. */
+export type Picked = { selection: DocSelection; x: number; y: number }
+
+/** "Changes since v3 · 2 added, 1 reworded", or why there is nothing to show yet. */
+export function changesSummary(versionNumber: number, changes: DocChanges | null, failed: boolean): string {
+	const since = `Changes since v${versionNumber}`
+	if (failed) return `${since} could not load`
+	if (!changes) return `${since}…`
+	const { added, changed, removed } = changes.counts
+	const parts = [
+		added ? `${added} added` : '',
+		changed ? `${changed} reworded` : '',
+		removed ? `${removed} removed` : '',
+	].filter(Boolean)
+	return `${since} · ${parts.length > 0 ? parts.join(', ') : 'only spacing changed'}`
+}
+
+export function jumpTo(scope: string, index: number) {
+	document.getElementById(`${scope}-${index}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
 
 const DOWNLOAD_URL_STALE_TIME_MS = 4 * 60 * 60 * 1000
 

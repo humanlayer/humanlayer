@@ -2,7 +2,7 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import { expect, it } from 'vitest'
 
-import type { RecentArtifact, TaskRow } from '@/minimalist/lib/data'
+import type { RecentArtifact, TaskRow } from '@/minimalist/lib/data.ui'
 import { UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 
 import {

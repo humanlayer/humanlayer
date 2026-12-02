@@ -8,6 +8,14 @@ import { ChevronDown } from 'lucide'
 
 import { eventInViewportStream } from '@/hooks/useEventInViewport.ui'
 
+/**
+ * Trailing clearance (in pixels) applied to the conversation virtualizer's
+ * paddingEnd when this indicator is visible, so the floating bar does not
+ * cover the bottom-most message. Sized for the indicator's ~24-28px visual
+ * height with ~12px of breathing room.
+ */
+export const NEXT_STEP_INDICATOR_CLEARANCE_PX = 40
+
 interface Ref<T> {
 	readonly current: T
 }

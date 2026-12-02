@@ -4,7 +4,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { type InitialQueryBuilder, inArray, type QueryBuilder } from '@tanstack/db'
 import { Schema, Stream } from 'effect'
 
-import type { SyncContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import { type LiveQueryRead, noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 
 import { HostActiveSessions } from './HostActiveSessions.ui'

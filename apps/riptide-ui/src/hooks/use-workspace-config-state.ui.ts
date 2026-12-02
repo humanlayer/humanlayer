@@ -2,23 +2,69 @@ import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Stream } from 'effect'
 
 import { queryStream, readQueryClient } from '@/effect-ui/query.ui'
+import { readWorkspaceConfig } from '@/integrations/desktop/workspace-config'
 import { buildDirectoryPreferenceKey, type RepoExclusions } from '@/lib/task-workspace-preferences'
-import type { WorkspaceConfigLoadState } from '@/lib/workspace-config'
+import { isElectron, isTauri } from '@/lib/utils'
+import { readWorkspaceConfigLoadState, type WorkspaceConfigLoadState } from '@/lib/workspace-config'
 
 import { useNewTaskFormStore } from './stores/newTaskFormStore'
 import { useWorkspacePreferencesStore } from './stores/workspacePreferencesStore'
-import {
-	excludedLocalPathsOf,
-	LOADING_STATE,
-	loadWorkspaceConfigState,
-	repoLocalPathsOf,
-	WORKSPACE_CONFIG_QUERY_KEY,
-	workspaceConfigQueryKey,
-} from './use-workspace-config-state'
+
+export const WORKSPACE_CONFIG_QUERY_KEY = 'workspace-config-load-state'
+
+/** Stable reference for the pending state, so consumers don't see a new object each render. */
+export const LOADING_STATE: WorkspaceConfigLoadState = { status: 'loading' }
+
+/** Stable query key for a directory's workspace config load state. */
+export function workspaceConfigQueryKey(directory: string) {
+	return [WORKSPACE_CONFIG_QUERY_KEY, directory] as const
+}
+
+export function sameRepoLocalPaths(left: string[], right: string[]): boolean {
+	if (left.length !== right.length) return false
+	const leftSet = new Set(left)
+	return right.every((path) => leftSet.has(path))
+}
+
+/** The load of one directory's workspace config: the query function of `workspaceConfigLoadStateStream`. */
+export async function loadWorkspaceConfigState(directory: string): Promise<WorkspaceConfigLoadState> {
+	if (!directory || (!isTauri() && !isElectron())) {
+		return { status: 'missing' }
+	}
+	try {
+		return await readWorkspaceConfigLoadState(directory, readWorkspaceConfig)
+	} catch (err) {
+		console.error('[useWorkspaceConfigLoadState] Failed to load workspace config:', err)
+		return {
+			status: 'error',
+			file: 'workspace.json',
+			message: err instanceof Error ? err.message : 'Failed to load workspace config',
+		}
+	}
+}
+
+export function repoLocalPathsOf(loadState: WorkspaceConfigLoadState): string[] {
+	return loadState.status === 'ready' ? loadState.config.repos.map((repo) => repo.localPath) : []
+}
+
+/** The exclusions to apply: the stored ones, only while they were saved for exactly this config's repos. */
+export function excludedLocalPathsOf(
+	loadState: WorkspaceConfigLoadState,
+	storedExclusions: RepoExclusions | undefined,
+	repoLocalPaths: string[],
+): Set<string> {
+	if (
+		loadState.status === 'ready' &&
+		storedExclusions &&
+		sameRepoLocalPaths(storedExclusions.repoLocalPaths, repoLocalPaths)
+	) {
+		return new Set(storedExclusions.excludedLocalPaths.filter((path) => repoLocalPaths.includes(path)))
+	}
+	return new Set<string>()
+}
 
 // `useWorkspaceConfigLoadState(directory)` as a Stream of its value (Model field: `opaque<WorkspaceConfigLoadState>()`,
-// starting at `LOADING_STATE` from the hook file). It is the hook's own query (same key and function), so React and
-// the port share one cache entry. Key the Subscription on the directory:
+// starting at `LOADING_STATE`). It is one query per directory. Key the Subscription on the directory:
 //   Subscription.make('workspaceConfig', [directory], ([directory]) =>
 //     workspaceConfigLoadStateStream(directory).pipe(Stream.map(toMessage)))
 export const workspaceConfigLoadStateStream = (directory: string): Stream.Stream<WorkspaceConfigLoadState> =>

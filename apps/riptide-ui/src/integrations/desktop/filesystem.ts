@@ -1,6 +1,5 @@
-import type { FileMatch, FilesystemDirectory } from '@humanlayer/riptide-electron-rpc'
+import type { FileMatch } from '@humanlayer/riptide-electron-rpc'
 import { Option, Schema } from 'effect'
-import { useCallback, useRef, useState } from 'react'
 
 import * as electronFilesystem from '@/integrations/electron/filesystem'
 import * as tauriFilesystem from '@/integrations/tauri/filesystem'
@@ -158,48 +157,6 @@ export async function searchPathQuery(query: string, limit?: number): Promise<Fi
 		logger.error('[filesystem] searchPathQuery failed:', error)
 		return []
 	}
-}
-
-export function useFilesystemBrowser() {
-	const [directories, setDirectories] = useState<FilesystemDirectory[]>([])
-	const [isLoading, setIsLoading] = useState(false)
-	const [error, setError] = useState<string | null>(null)
-	const [basePath, setBasePath] = useState('')
-	const cacheRef = useRef(new Map<string, FilesystemDirectory[]>())
-
-	const browse = useCallback(async (searchPath: string) => {
-		if (!isElectron() && !isTauri()) {
-			setDirectories([])
-			return
-		}
-		setIsLoading(true)
-		setError(null)
-		await (async () => {
-			const expandedPath = await expandTilde(searchPath)
-			const lastSlashIndex = expandedPath.lastIndexOf('/')
-			const currentBasePath = lastSlashIndex === -1 ? '' : expandedPath.substring(0, lastSlashIndex + 1)
-			setBasePath(currentBasePath)
-			const cached = cacheRef.current.get(currentBasePath)
-			if (cached) {
-				setDirectories(cached)
-				return
-			}
-			const pathToRead = currentBasePath || '/'
-			const entries = await (
-				isElectron()
-					? electronFilesystem.browseDirectories(pathToRead).then((results) => [...results])
-					: tauriFilesystem.browseDirectories(pathToRead)
-			).catch(() => null)
-			if (entries === null) {
-				setError('Could not read directory')
-				return
-			}
-			cacheRef.current.set(currentBasePath, entries)
-			setDirectories(entries)
-		})().finally(() => setIsLoading(false))
-	}, [])
-
-	return { directories, isLoading, error, basePath, browse }
 }
 
 export type { FileMatch, FilesystemDirectory } from '@humanlayer/riptide-electron-rpc'

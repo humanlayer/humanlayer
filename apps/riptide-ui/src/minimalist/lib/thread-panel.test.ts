@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
-import { freshWork, linkRequest, scrollOnce } from '@/minimalist/lib/thread-panel'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
+import { freshWork, linkRequest, scrollOnce } from '@/minimalist/lib/thread-panel.ui'
 import type { EventRow } from '@/minimalist/lib/transcript'
 
 const call = (tool_name: string, tool_input_json: unknown, created_at: number) =>

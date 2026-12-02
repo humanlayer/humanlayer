@@ -10,8 +10,7 @@ import { FileText, Inbox } from 'lucide'
 
 import { SessionTable } from '@/components/session-table/SessionTable.ui'
 import type { TableSession } from '@/components/session-table/types'
-import type { TableTask } from '@/components/task-table/TaskTable'
-import { TaskTable, type TaskTablePaletteIcons } from '@/components/task-table/TaskTable.ui'
+import { type TableTask, TaskTable, type TaskTablePaletteIcons } from '@/components/task-table/TaskTable.ui'
 import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { readApi } from '@/effect-ui/query.ui'
@@ -25,7 +24,7 @@ import {
 	readArchiveBinding,
 } from '@/hooks/hotkeys/useArchiveHotkey.ui'
 import { draftSessionsStream } from '@/hooks/live-queries/useDraftSessions.ui'
-import type { TaskDraft } from '@/hooks/live-queries/useDraftTasks'
+import type { TaskDraft } from '@/hooks/live-queries/useDraftTasks.ui'
 import { draftTasksStream } from '@/hooks/live-queries/useDraftTasks.ui'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 import type { ArchiveKeybinding } from '@/hooks/stores/settingsStore'

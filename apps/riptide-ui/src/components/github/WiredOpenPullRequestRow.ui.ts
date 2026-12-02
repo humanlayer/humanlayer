@@ -4,8 +4,10 @@ import type { ArtifactDeliveryCapability } from '@humanlayer/ui/artifact-viewer-
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
-import { getSessionDeliveryCapability } from '@/components/comment-delivery/useSessionDeliveryCapability'
-import { sessionDeliveryCapabilityStream } from '@/components/comment-delivery/useSessionDeliveryCapability.ui'
+import {
+	getSessionDeliveryCapability,
+	sessionDeliveryCapabilityStream,
+} from '@/components/comment-delivery/useSessionDeliveryCapability.ui'
 
 import { OpenPullRequestRow } from './OpenPullRequestRow.ui'
 import {

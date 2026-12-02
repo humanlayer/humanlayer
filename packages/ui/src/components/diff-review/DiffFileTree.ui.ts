@@ -1,17 +1,78 @@
 import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { FileTree as PierreFileTree } from '@pierre/trees'
+import { type FileTreeSortComparator, FileTree as PierreFileTree } from '@pierre/trees'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 import { opaque } from '../../effect-ui/opaque'
 import { toFileTreePaths } from '../../lib/file-tree-paths'
-import {
-  getDiffFileTreeMessage,
-  givenOrderComparator,
-  TREE_FOCUSED_ROW_CSS,
-  TREE_THEME_STYLE,
-  uniqueFilesByPath,
-} from './DiffFileTree'
+import type { DiffFileTreeItem } from './diff-file-tree.types'
+
+type TreeThemeStyle = Record<`--${string}`, string | number>
+
+export const TREE_THEME_STYLE: TreeThemeStyle = {
+  '--trees-bg-override': 'transparent',
+  '--trees-bg-muted-override': 'color-mix(in srgb, var(--terminal-fg) 6%, transparent)',
+  '--trees-selected-bg-override': 'color-mix(in srgb, var(--terminal-accent) 14%, transparent)',
+  '--trees-selected-fg-override': 'var(--terminal-fg)',
+  '--trees-fg-override': 'var(--terminal-fg-dim)',
+  '--trees-fg-muted-override': 'var(--terminal-fg-dim)',
+  '--trees-accent-override': 'var(--terminal-accent)',
+  '--trees-focus-ring-width-override': '0px',
+  '--trees-selected-focused-border-color-override': 'var(--terminal-accent)',
+  '--trees-border-radius-override': '0px',
+  '--trees-font-family-override': 'inherit',
+}
+
+export const TREE_FOCUSED_ROW_CSS = `
+button[data-type='item'][data-item-focused='true'] {
+  background-color: var(--trees-bg-muted);
+  --truncate-marker-background-overlay-color: var(--trees-bg-muted);
+}
+`
+
+export function getDiffFileTreeMessage(
+  status: 'loading' | 'ready' | 'unavailable',
+  fileCount: number,
+  error?: Error | null,
+): string | null {
+  if (error) return 'Diffs could not be loaded.'
+  if (status === 'loading') return 'Loading changed files...'
+  if (status === 'unavailable') return 'Diffs are unavailable for this task workspace.'
+  if (fileCount === 0) return 'No changed files.'
+  return null
+}
+
+export function uniqueFilesByPath(files: readonly DiffFileTreeItem[]): DiffFileTreeItem[] {
+  const paths = new Set<string>()
+  return files.filter((file) => {
+    if (paths.has(file.path)) return false
+    paths.add(file.path)
+    return true
+  })
+}
+
+/**
+ * Orders the rows by where each file sits in the caller's list.
+ *
+ * On the initial build the library sorts the flat path list it was given, which holds
+ * files only, and then creates each directory where its first file lands — so ranking
+ * the files is what places the folders: the folder holding the newest change leads. A
+ * later mutation does pass directory entries, spelled with a trailing slash, so every
+ * ancestor prefix is ranked too and takes the position of its earliest file.
+ */
+export function givenOrderComparator(paths: readonly string[]): FileTreeSortComparator {
+  const ranks = new Map<string, number>()
+  paths.forEach((path, index) => {
+    const segments = path.split('/')
+    for (let depth = 1; depth <= segments.length; depth++) {
+      const prefix = segments.slice(0, depth).join('/')
+      const current = ranks.get(prefix)
+      if (current === undefined || index < current) ranks.set(prefix, index)
+    }
+  })
+  const rankOf = (path: string) => ranks.get(path) ?? ranks.get(path.replace(/\/$/, '')) ?? Number.MAX_SAFE_INTEGER
+  return (left, right) => rankOf(left.path) - rankOf(right.path) || (left.basename < right.basename ? -1 : 1)
+}
 
 const GitStatusSchema = Schema.Literals(['added', 'deleted', 'ignored', 'modified', 'renamed', 'untracked'])
 

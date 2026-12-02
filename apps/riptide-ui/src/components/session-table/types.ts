@@ -1,5 +1,5 @@
 import type { CodingAgent } from '@humanlayer/schemas/coding-agent'
-import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 
 export type SessionStatus =
 	| 'ready_for_launch'

@@ -1,14 +1,77 @@
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Stream } from 'effect'
 
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import type { deriveTicketAutoFetch } from '@/hooks/useTicketAutoFetch'
 import { parseLinearIssueInput } from '@/lib/linear-issue-input'
-import { generateTaskSlug } from '@/lib/task-slug'
+import { generatePrefixedTaskSlug, generateTaskSlug } from '@/lib/task-slug'
+import type { LauncherV3TicketAttachment } from '@/modules/launcher-v3/launcher-v3-form'
+import { ticketArtifactFileName } from '@/modules/launcher-v3/launcher-v3-launch'
 
-import { githubTicket, PROVIDER_NAMES, parseJiraKey, type Preview, type TicketProvider } from './tickets'
+/** An issue the task starts from, shaped as the standard launcher's so the server imports it the same way. */
+export type Ticket = LauncherV3TicketAttachment
+export type TicketProvider = Ticket['provider']
+
+export const PROVIDER_NAMES: Record<TicketProvider, string> = { linear: 'Linear', jira: 'Jira', github: 'GitHub' }
+
+export type Preview = { ticket: Ticket | null; error: string | null; loading: boolean }
+
+/** A Jira key from `ABC-123` or a `…/browse/ABC-123` link. */
+export function parseJiraKey(input: string): string | null {
+	const key = input.trim().match(/(?:^|\/browse\/)([A-Z][A-Z0-9]+-\d+)\/?$/i)?.[1]
+	return key ? key.toUpperCase() : null
+}
+
+export function githubTicket(
+	issue: { issueNumber: number; title: string; url: string; repository: { fullName: string } },
+	repository: NonNullable<Ticket['githubRepository']>,
+): Ticket {
+	const { fullName } = issue.repository
+	return {
+		provider: 'github',
+		ticketId: String(issue.issueNumber),
+		name: `[${fullName}#${issue.issueNumber}] ${issue.title}`,
+		slug: generatePrefixedTaskSlug(
+			`${fullName.replace('/', '-')}-${issue.issueNumber}-`.toLowerCase(),
+			issue.title,
+		),
+		url: issue.url,
+		githubRepository: repository,
+	}
+}
+
+/** `owner/name` for a GitHub project repository, from its `github.com/owner/name` identity. */
+export function githubFullName(repositoryIdentity: string | undefined): string | null {
+	return repositoryIdentity?.startsWith('github.com/') ? repositoryIdentity.slice('github.com/'.length) : null
+}
+
+/** The task fields that tell the server which issue to import. */
+export function ticketFields(ticket: Ticket | null) {
+	if (!ticket) return {}
+	const repository = ticket.githubRepository
+	return {
+		ticketProvider: ticket.provider,
+		ticketId: ticket.ticketId,
+		ticketUrl: ticket.url ?? undefined,
+		githubConnectionId: repository?.connectionId,
+		ticketRepositoryId: repository?.repositoryId,
+		ticketRepositoryFullName: repository?.fullName,
+	}
+}
+
+/** How the issue reads in copy: `ENG-123`, or `acme/app#42` for GitHub. */
+export function ticketLabel(ticket: Ticket): string {
+	return ticket.githubRepository ? `${ticket.githubRepository.fullName}#${ticket.ticketId}` : ticket.ticketId
+}
+
+/** The first prompt: what you typed, then a pointer to the imported issue so the agent reads it. */
+export function withTicket(text: string, slug: string, ticket: Ticket | null): string {
+	if (!ticket) return text
+	const reference = `@.humanlayer/tasks/${slug}/${ticketArtifactFileName(ticket)}`
+	return text.trim() ? `${text}\n\nSee ${reference}` : `Work on ${ticketLabel(ticket)}. See ${reference}`
+}
 
 // `useIssueSourceConnected(provider)` as a Stream of the boolean. GitHub counts as connected once the organization has
 // any installation, and, until the answer is in, it reads as connected so the menu doesn't flicker.

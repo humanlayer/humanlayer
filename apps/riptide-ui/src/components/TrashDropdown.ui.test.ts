@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { Effect } from 'effect'
 import { expect, it } from 'vitest'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 
 import { TrashDropdown } from './TrashDropdown.ui'
 

@@ -48,7 +48,7 @@ import { getOnlineHostKey } from '@/collections/online-host-key'
 import { FastModeWarningDialog } from '@/components/FastModeWarningDialog.ui'
 import { GitHubIssueInput } from '@/components/GitHubIssueInput.ui'
 import { GitHubIssuePreview } from '@/components/GitHubIssuePreview.ui'
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { GitHubRepositoryPicker } from '@/components/GitHubRepositoryPicker.ui'
 import { IntegrationCTA } from '@/components/IntegrationCTA.ui'
 import { LaunchDaemonEntryPoint } from '@/components/launch-daemon/LaunchDaemonEntryPoint.ui'
@@ -64,8 +64,8 @@ import {
 	workflowCreatesImplementationArtifact,
 	workflowUsesRpiArtifactPipeline,
 } from '@/components/new-task-form-v2/sections/workflow-artifacts'
-import type { ExistingTaskDraft, NewTaskFormV2Input } from '@/components/NewTaskFormV2'
-import { NewTaskFormV2Schema } from '@/components/NewTaskFormV2'
+import type { ExistingTaskDraft, NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
+import { NewTaskFormV2Schema } from '@/components/NewTaskFormV2.shared'
 import { NewTaskFormV2WiredProps } from '@/components/NewTaskFormV2.ui'
 import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
@@ -81,24 +81,25 @@ import { type AgentType, type ModelType, type ProviderType, useSettingsStore } f
 import { useTaskSettingsStore } from '@/hooks/stores/taskSettingsStore'
 import { useWorkspacePreferencesStore } from '@/hooks/stores/workspacePreferencesStore'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
-import type { UseEffectiveHostResult } from '@/hooks/use-effective-host'
-import { effectiveHostStream } from '@/hooks/use-effective-host.ui'
+import { effectiveHostStream, type UseEffectiveHostResult } from '@/hooks/use-effective-host.ui'
 import { hostAliasesStream } from '@/hooks/use-host-aliases.ui'
-import { createInitialLaunchDaemonState, expireHostWait, type LaunchDaemonState } from '@/hooks/use-launch-daemon'
 import {
 	applyLaunchEvent,
 	beginLaunch,
 	canLaunchDaemon,
+	createInitialLaunchDaemonState,
+	expireHostWait,
 	hostOnlineIdentity,
 	hostWaitExpiryStream,
 	isLaunchDaemonRunning,
 	launchDaemon,
 	LaunchDaemonEvent,
+	type LaunchDaemonState,
 	launchDaemonView,
 	verifiedClaudePathStream,
 } from '@/hooks/use-launch-daemon.ui'
 import { codelayerSetupHostStream, onCodelayerAgentChange } from '@/hooks/useCodelayerSetupGuard.ui'
-import { draftSaveActionFor, saveDraft } from '@/hooks/useDraftSaveActions'
+import { draftSaveActionFor, saveDraft } from '@/hooks/useDraftSaveActions.ui'
 import {
 	confirmFastModeToggle,
 	decideFastModeToggle,

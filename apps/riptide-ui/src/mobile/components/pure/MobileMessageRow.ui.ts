@@ -56,15 +56,88 @@ import { UnknownToolCallContent } from '@humanlayer/ui/components/conversation-s
 import { WebFetchToolCallContent } from '@humanlayer/ui/components/conversation-stream/tool-content/web-fetch-tool-call-content.ui'
 import { WebSearchToolCallContent } from '@humanlayer/ui/components/conversation-stream/tool-content/web-search-tool-call-content.ui'
 import { WriteToolCallContent } from '@humanlayer/ui/components/conversation-stream/tool-content/write-tool-call-content.ui'
-import { getLabelColor } from '@humanlayer/ui/components/session-label-badge'
+import { getLabelColor } from '@humanlayer/ui/components/session-label-badge.ui'
 import { RPI_SKILL_BY_NAME } from '@humanlayer/ui/constants/rpi-skills'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { ChevronDown, LoaderCircle, MessageCircleX, TriangleAlert } from 'lucide'
 
-import { isThinkingEvent } from '@/utils/mobile-conversation-events'
+import { getMobileToolDisplayLabel, isThinkingEvent } from '@/utils/mobile-conversation-events'
 
-import { deriveCollapsedLabel, deriveCollapsedPreview } from './MobileMessageRow'
+export function deriveCollapsedPreview(event: ConversationEvent): string {
+	if (event.eventType === 'tool_call') {
+		const normalized = event.toolName?.toLowerCase().replace(/_/g, '')
+		const input = parseToolInput<Record<string, unknown>>(event.toolInputJson)
+		switch (normalized) {
+			case 'bash': {
+				const command = (input?.command as string | undefined) ?? ''
+				return command.split('\n')[0] || 'bash'
+			}
+			case 'bashoutput':
+				return 'bash output'
+			case 'read':
+			case 'write':
+			case 'edit':
+			case 'multiedit':
+				return (input?.file_path as string | undefined) ?? event.toolName ?? ''
+			case 'applypatch': {
+				// ApplyPatch input is a raw patch body; surface the first touched file.
+				const patchText = (input?.patch_text as string | undefined) ?? ''
+				const fileLine = patchText.split('\n').find((line) => /^\*\*\* (Add|Update|Delete) File: /.test(line))
+				return fileLine?.replace(/^\*\*\* (Add|Update|Delete) File: /, '') ?? 'apply patch'
+			}
+			case 'grep':
+				return (input?.pattern as string | undefined) ?? 'grep'
+			case 'glob':
+				return (input?.pattern as string | undefined) ?? 'glob'
+			case 'ls':
+			case 'list':
+				return (input?.path as string | undefined) ?? 'ls'
+			case 'websearch':
+				return (input?.query as string | undefined) ?? 'search'
+			case 'webfetch':
+				return (input?.url as string | undefined) ?? 'fetch'
+			case 'todowrite': {
+				const todos = input?.todos as unknown[] | undefined
+				return `TODO (${todos?.length ?? 0})`
+			}
+			case 'exitplanmode':
+				return 'Exit plan mode'
+			case 'skill':
+				return `/${(input?.skill as string | undefined) ?? 'skill'}`
+			case 'notebookread':
+			case 'notebookedit':
+				return (input?.notebook_path as string | undefined) ?? 'notebook'
+			case 'task':
+			case 'agent':
+				return (input?.description as string | undefined) ?? event.toolName ?? 'task'
+			default:
+				if (event.toolName?.startsWith('mcp__')) {
+					const { method } = parseMcpToolName(event.toolName)
+					return method || event.toolName
+				}
+				return event.toolName ?? 'tool'
+		}
+	}
+
+	const content = event.content ?? ''
+	if (content.startsWith('<thinking>')) {
+		const end = content.indexOf('</thinking>')
+		const body = end === -1 ? content.slice('<thinking>'.length) : content.slice('<thinking>'.length, end)
+		return body.trim().split('\n')[0] ?? ''
+	}
+	return content.split('\n')[0] ?? ''
+}
+
+/**
+ * Tool label shown next to the icon in the collapsed row.
+ * Returns `null` for message events (user / assistant / thinking) — their
+ * collapsed preview is just the content, no label.
+ */
+export function deriveCollapsedLabel(event: ConversationEvent): string | null {
+	if (event.eventType !== 'tool_call') return null
+	return getMobileToolDisplayLabel(event)
+}
 
 interface ExpandedBodyInput<Msg> {
 	readonly event: ConversationEvent

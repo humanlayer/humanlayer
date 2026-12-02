@@ -12,7 +12,7 @@ import { TabStrip } from './components/TabStrip.ui'
 import { WiredUpdateNotices } from './components/UpdateNotices.ui'
 import { HandWindowAppearance, isMinimalistDark, systemDarkStream } from './lib/color-scheme.ui'
 import { storedWidthStyle } from './lib/panel-widths'
-import type { ThemePreference } from './lib/ui-state'
+import type { ThemePreference } from './lib/ui-state.ui'
 import { readStored, UiProvider, UiStateMessage } from './lib/ui-state.ui'
 
 import './styles.css'

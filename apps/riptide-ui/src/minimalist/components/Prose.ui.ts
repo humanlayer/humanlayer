@@ -16,16 +16,27 @@ import { navigate } from '@/effect-ui/router.ui'
 import { openExternalUrl } from '@/integrations/desktop/external-url'
 import { isDesktop } from '@/lib/utils'
 import { CopyButton } from '@/minimalist/components/CopyButton.ui'
-import { ORIGINS, publicAppUrl } from '@/minimalist/components/Prose'
 import { TaskArtifactEmbed } from '@/minimalist/components/TaskArtifactEmbed.ui'
 import { taskArtifactPaths } from '@/minimalist/lib/artifacts'
 import { isMinimalistDark, systemDarkStream } from '@/minimalist/lib/color-scheme.ui'
 import { renderDiagram } from '@/minimalist/lib/diagrams'
 import { highlightCode } from '@/minimalist/lib/highlight'
 import { type LinkTarget, linkTarget } from '@/minimalist/lib/links'
-import { relink } from '@/minimalist/lib/thread-panel'
+import { relink } from '@/minimalist/lib/thread-panel.ui'
 import { openInTaskEffect } from '@/minimalist/lib/thread-panel.ui'
 import { UiProvider } from '@/minimalist/lib/ui-state.ui'
+import { getCloudOrigin } from '@/utils/artifact-links'
+
+export const ORIGINS = {
+	app: [window.location.origin, import.meta.env.VITE_PUBLIC_APP_ORIGIN].filter(Boolean) as string[],
+	cloud: getCloudOrigin(),
+}
+
+/** A page of this app at the address anyone can open, when the build knows it. */
+export function publicAppUrl(path: string) {
+	const origin = import.meta.env.VITE_PUBLIC_APP_ORIGIN
+	return origin ? new URL(path, origin).href : undefined
+}
 
 // react-markdown and the plugins it runs are React or unified packages this app does not depend on, so the text is parsed
 // to mdast with the app's own `mdast-util-from-markdown` (remark-gfm's extensions), and the DOM that remark-rehype and

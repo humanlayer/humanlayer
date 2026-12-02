@@ -3,7 +3,7 @@ import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { heldStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Queue, Stream } from 'effect'
 
-import { editableHasDomFocus, eventHasEditableTarget } from '@/hooks/hotkeys/editable-focus'
+import { editableHasDomFocus, eventHasEditableTarget } from '@/hooks/hotkeys/editable-focus.ui'
 import { hotkeyDebugLabel, recordHotkeyDebugEvent } from '@/hooks/hotkeys/focus-debug'
 import { resolvePlatformHotkeys } from '@/hooks/hotkeys/platform-hotkeys'
 import { scopeManager } from '@/hooks/hotkeys/scopeManager'

@@ -24,8 +24,12 @@ import {
 	type RightSidebarMode,
 	useRightSidebarSizeStore,
 } from '../stores/rightSidebarSizeStore'
-import type { SessionSidebarState } from './useSessionSidebarState'
-import { sessionSidebarStateOf, setSessionSidebarTab, writeSessionSidebarState } from './useSessionSidebarState.ui'
+import {
+	sessionSidebarStateOf,
+	type SessionSidebarState,
+	setSessionSidebarTab,
+	writeSessionSidebarState,
+} from './useSessionSidebarState.ui'
 
 // `useSessionArtifactPanel({ sessionId, taskId, workingDirectory, events, userId })` as Subscriptions, pure functions
 // and Command bodies. The owner's Model holds what the hook read (all `opaque<...>()` unless primitive):

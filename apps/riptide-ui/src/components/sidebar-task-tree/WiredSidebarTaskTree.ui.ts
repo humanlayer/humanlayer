@@ -16,7 +16,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { LeftSidebarToggleButton } from '@/components/app/LeftSidebarToggleButton.ui'
 import { HorizontalTabChromeKey } from '@/components/horizontal-tabs/horizontalTabChromeKey'
 import { focusMainAndReleaseSpatialDomFocus } from '@/components/keyboard-focus-transfer'
-import type { ProjectOnboardingState } from '@/components/onboarding/CreateFirstProjectStep'
+import type { ProjectOnboardingState } from '@/components/onboarding/CreateFirstProjectStep.ui'
 import { getOnboardingProgress, GitHubProgress } from '@/components/onboarding/onboarding-progress'
 import {
 	collaborationOf,
@@ -63,8 +63,7 @@ import {
 	ScrollToFocusedSidebarItem,
 	sidebarNavigationOf,
 } from './useSidebarNavigation.ui'
-import type { SidebarTaskTreeQueryResult } from './useSidebarTaskTreeQuery'
-import { sidebarTaskTreeQueryStream } from './useSidebarTaskTreeQuery.ui'
+import { type SidebarTaskTreeQueryResult, sidebarTaskTreeQueryStream } from './useSidebarTaskTreeQuery.ui'
 import { WiredSessionRow } from './WiredSessionRow.ui'
 import { WiredTaskRow } from './WiredTaskRow.ui'
 

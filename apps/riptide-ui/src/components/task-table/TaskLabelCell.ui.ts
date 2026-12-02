@@ -1,6 +1,6 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { SessionLabelBadge } from '@humanlayer/ui/components/session-label-badge.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema, Stream } from 'effect'

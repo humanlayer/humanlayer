@@ -46,7 +46,7 @@ import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui
 import { reportSentryErrorBoundary, sentryErrorBoundaryFallback } from '@/integrations/sentry/SentryErrorBoundary.ui'
 import type { WiredArtifactViewerMode } from '@/lib/artifact-viewer-mode'
 
-import type { ArtifactReview } from './artifact-viewer-v2/ArtifactViewerV2'
+import type { ArtifactReview } from './artifact-viewer-v2/ArtifactViewerV2.ui'
 import { ArtifactViewerV2, ArtifactViewerV2Events } from './artifact-viewer-v2/ArtifactViewerV2.ui'
 import type { ArtifactVersionsState } from './artifact-viewer-v2/useArtifactVersions.ui'
 import { syncedArtifactReviewStream } from './artifact-viewer-v2/useSyncedArtifactReview.ui'

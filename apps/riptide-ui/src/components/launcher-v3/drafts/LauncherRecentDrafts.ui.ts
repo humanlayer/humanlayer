@@ -2,7 +2,20 @@ import type { Html } from '@effect/ui/html'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { X } from 'lucide'
 
-import type { LauncherRecentDraftsProps } from './LauncherRecentDrafts'
+export interface LauncherRecentDraft {
+	id: string
+	text: string
+	timeLabel: string
+}
+
+export interface LauncherRecentDraftsProps {
+	drafts: readonly LauncherRecentDraft[]
+	visible: boolean
+	disabled?: boolean
+	onRestore: (draftId: string) => void
+	onArchive: (draftId: string) => void
+	onViewAll: () => void
+}
 
 /**
  * Provider-free recent task draft list. `headingId` replaces `useId`: one list is drawn at a time, so the default is

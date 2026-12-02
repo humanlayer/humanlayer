@@ -1,6 +1,10 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { mostConstrainedUsageWindow } from '@humanlayer/schemas/zod/host/usage-limits'
+import {
+	type ClaudeUsageLimits,
+	mostConstrainedUsageWindow,
+	usageWindowLabel,
+} from '@humanlayer/schemas/zod/host/usage-limits'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import {
 	DropdownMenu,
@@ -19,17 +23,65 @@ import { Schema } from 'effect'
 import { ChevronDown, Cloud, CloudOff, Gauge, Laptop, LoaderCircle, Plus } from 'lucide'
 
 import { HostMeter } from '@/components/host-stats/HostStatsMeters.ui'
+import { formatUsagePercent, formatUsageReset } from '@/components/usage-limits/format-usage-reset'
 import { severityTextClass } from '@/components/usage-limits/usage-limit-presentation'
-import { type HostPressure } from '@/lib/host-stats'
+import { describeHostState, type HostState } from '@/lib/host-state'
+import { formatGbShort, formatRunningSessions, type HostPressure } from '@/lib/host-stats'
 
-import {
-	describeTrigger,
-	hostLoadSummary,
-	hostStateBadge,
-	usageHeadline,
-	type LauncherHostControlState,
-	type LauncherHostOption,
-} from './LauncherHostControl'
+export interface LauncherHostOption {
+	id: string
+	label: string
+	isLocal: boolean
+	usageLimits?: ClaudeUsageLimits | null
+	state?: HostState
+	registered?: boolean
+	recommended?: boolean
+	pressure?: HostPressure | null
+}
+
+export type LauncherHostControlState =
+	| { status: 'loading' }
+	| { status: 'empty' }
+	| { status: 'available'; hosts: readonly LauncherHostOption[] }
+
+/** The one window worth mentioning for a host, short enough to sit on a menu sub-line. */
+export function usageHeadline(limits: ClaudeUsageLimits | null | undefined): string | null {
+	const worst = mostConstrainedUsageWindow(limits)
+	if (!worst) return null
+	const reset = formatUsageReset(worst.window.resets_at)
+	const label = usageWindowLabel(worst.id)
+	if (worst.severity === 'rejected') return reset ? `${label} limit, resets ${reset}` : `${label} limit reached`
+	return `${formatUsagePercent(worst.window.used_percent)} of ${label} limit`
+}
+
+export function hostStateBadge(host: LauncherHostOption): string | null {
+	return describeHostState({
+		state: host.state ?? 'online',
+		hostLabel: host.label,
+		isLocal: host.isLocal,
+		acceptsLaunch: true,
+	}).badge
+}
+
+export function describeTrigger(
+	status: LauncherHostControlState['status'],
+	selectedHost: LauncherHostOption | undefined,
+	headline: string | null,
+): string {
+	if (status === 'loading') return 'Loading hosts'
+	if (status === 'empty') return 'No host online'
+	if (!selectedHost) return 'Select host'
+	return [selectedHost.label, hostStateBadge(selectedHost), headline].filter(Boolean).join(' · ')
+}
+
+export function hostLoadSummary(pressure: HostPressure): string {
+	const memory = `${formatGbShort(pressure.memFreeBytes)} free of ${formatGbShort(pressure.memTotalBytes)}`
+	const load =
+		pressure.load1 !== undefined && pressure.cpuCores !== undefined
+			? ` · load ${pressure.load1.toFixed(1)} / ${pressure.cpuCores} cores`
+			: ''
+	return `${formatRunningSessions(pressure.sessionCount)} · ${memory}${load}`
+}
 
 const TRIGGER_STATUS_CLASS =
 	'h-7 min-w-0 max-w-full gap-1.5 px-2 text-xs text-foreground hover:text-accent data-[state=open]:border-accent data-[state=open]:bg-accent/10 data-[state=open]:text-accent'

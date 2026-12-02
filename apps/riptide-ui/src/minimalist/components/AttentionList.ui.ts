@@ -12,22 +12,24 @@ import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import type { NotificationKind, NotificationRow } from '@/lib/notifications/notification-row'
 import { attentionSections } from '@/minimalist/lib/attention'
-import { buildTaskTree, settingUpTaskIds, type TaskRow } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
-	type OpenTaskRoute,
+	buildTaskTree,
 	openTaskIdFromRoute,
+	type OpenTaskRoute,
 	openTaskRouteStream,
 	projectsStream,
 	sessionOf,
 	sessionStream,
+	settingUpTaskIds,
+	type TaskRow,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,
 	workspaceTaskIdsKey,
 } from '@/minimalist/lib/data.ui'
-import { dismissNotification } from '@/minimalist/lib/inbox'
+import { dismissNotification } from '@/minimalist/lib/inbox.ui'
 import { shortcutHint } from '@/minimalist/lib/shortcuts'
 import { failedSetupsKey, failedSetupsStream } from '@/minimalist/lib/workspace-setup.ui'
 

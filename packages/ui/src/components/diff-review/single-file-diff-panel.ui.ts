@@ -10,7 +10,13 @@ import { diffLayoutUnsafeCSS, diffThemeStyleOverrides } from '../conversation-st
 import type { DiffStyle } from '../diff-style-provider'
 import type { Theme } from '../theme-provider'
 import { DiffLoadingSkeleton } from './diff-loading-skeleton.ui'
-import type { SingleFileDiffPanelProps } from './single-file-diff-panel'
+
+export interface SingleFileDiffPanelProps {
+  fileName: string
+  patch?: string
+  binary?: boolean
+  loading?: boolean
+}
 
 const themeStyle = Object.entries(diffThemeStyleOverrides)
   .map(([name, value]) => `${name}: ${String(value)}`)

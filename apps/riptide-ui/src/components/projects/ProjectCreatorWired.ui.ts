@@ -12,8 +12,8 @@ import { ApiBridge } from '@/effect-ui/bridge-keys'
 import { apiQueryStream, mutate, queryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { invalidateProjectsV2 } from '@/queries/projects-v2'
 
-import type { ProjectCreatorSubmission, ProjectGitHubRepository } from './ProjectCreator'
-import { ProjectCreator, ProjectCreatorEvents } from './ProjectCreator.ui'
+import { ProjectCreator, ProjectCreatorEvents, type ProjectCreatorSubmission } from './ProjectCreator.ui'
+import type { ProjectGitHubRepository } from './ProjectRepositoryPicker.ui'
 
 type GitHubApi = RiptideApiOutputs['integrations']['github']
 type ConnectionsResult = QueryObserverResult<GitHubApi['listConnections']>

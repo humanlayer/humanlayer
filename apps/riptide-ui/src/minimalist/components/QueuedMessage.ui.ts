@@ -7,7 +7,7 @@ import { Pencil, Send, Trash2 } from 'lucide'
 
 import { readApi } from '@/effect-ui/query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { useBrowserAuth } from '@/hooks/use-browser-auth'
+import type { BrowserAuthUser } from '@/hooks/use-browser-auth.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import {
 	batchQueueDeliveryStream,
@@ -29,7 +29,7 @@ import { CopyButton } from './CopyButton.ui'
 import { Toggle } from './SettingsControls.ui'
 import { TextDialog } from './TextDialog.ui'
 
-type AuthUser = ReturnType<typeof useBrowserAuth>['user']
+type AuthUser = BrowserAuthUser
 
 export const QueueHeaderProps = Schema.Struct({ count: Schema.Number, ownerId: Schema.String })
 export type QueueHeaderProps = typeof QueueHeaderProps.Type

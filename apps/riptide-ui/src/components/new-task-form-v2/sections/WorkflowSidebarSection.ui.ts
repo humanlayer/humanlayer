@@ -7,7 +7,7 @@ import { Schema, Stream } from 'effect'
 import { createElement } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
 
-import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2'
+import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
 import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 import { useTaskSettingsStore } from '@/hooks/stores/taskSettingsStore'
 import { getWorkflowPhases } from '@/lib/workflow-phases'

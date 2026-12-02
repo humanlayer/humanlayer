@@ -6,11 +6,13 @@ import type { ArtifactDeliveryCapability } from '@humanlayer/ui/artifact-viewer-
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
-import { getSessionDeliveryCapability } from '@/components/comment-delivery/useSessionDeliveryCapability'
-import { sessionDeliveryCapabilityStream } from '@/components/comment-delivery/useSessionDeliveryCapability.ui'
-import { buildPrStatusResult, NO_CHECKS, type PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream'
+import {
+	getSessionDeliveryCapability,
+	sessionDeliveryCapabilityStream,
+} from '@/components/comment-delivery/useSessionDeliveryCapability.ui'
+import { buildPrStatusResult, NO_CHECKS, type PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream.ui'
 import { prStatusStreamKey, prStatusStreamOfKey } from '@/hooks/session-detail/usePrStatusStream.ui'
-import { githubPanelSectionKey } from '@/hooks/stores/githubPanelStore'
+import { githubPanelSectionKey } from '@/hooks/stores/githubPanelStore.ui'
 import { reportGitHubPanelSectionStream } from '@/hooks/stores/githubPanelStore.ui'
 
 import { GitHubRepoSection } from './GitHubRepoSection.ui'

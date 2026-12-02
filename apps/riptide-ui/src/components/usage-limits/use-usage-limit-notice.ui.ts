@@ -1,10 +1,41 @@
-import { type ClaudeUsageLimits, usageLimitsRelevantToModel } from '@humanlayer/schemas/zod/host/usage-limits'
+import {
+	type ClaudeUsageLimits,
+	mostConstrainedUsageWindow,
+	usageLimitsRelevantToModel,
+} from '@humanlayer/schemas/zod/host/usage-limits'
 import { storeStream } from '@humanlayer/ui/effect-ui/store'
 import { Stream } from 'effect'
 
 import { USAGE_LIMIT_NOTICE_DISMISSED_KEY } from '@/lib/preferences'
 
-import { type DismissedUsageWindows, noticeWindow, withDismissal } from './use-usage-limit-notice'
+import { lastResetUsedUpWindow } from './usage-limit-presentation'
+
+const PARKED_WITHOUT_WINDOW = { id: 'parked', resetsAt: null }
+const DISMISSAL_RETENTION_MS = 86_400_000
+
+/** Dismissed windows mapped to when the entry may be dropped: a day past the window's reset. */
+export type DismissedUsageWindows = Record<string, number>
+
+export function withDismissal(
+	dismissed: DismissedUsageWindows,
+	windowKey: string,
+	resetsAt: number | null,
+	now: number,
+) {
+	const unexpired = Object.fromEntries(Object.entries(dismissed).filter(([, expiresAt]) => expiresAt > now))
+	return { ...unexpired, [windowKey]: Math.max(resetsAt ?? now, now) + DISMISSAL_RETENTION_MS }
+}
+
+export function noticeWindow(
+	limits: ClaudeUsageLimits | null,
+	isParked: boolean,
+	now: number = Date.now(),
+): { id: string; resetsAt: number | null } | undefined {
+	const constrained = mostConstrainedUsageWindow(limits, now)
+	if (constrained) return { id: constrained.id, resetsAt: constrained.window.resets_at }
+	if (!isParked) return undefined
+	return lastResetUsedUpWindow(limits, now) ?? PARKED_WITHOUT_WINDOW
+}
 
 // `useLocalStorage` (@uidotdev/usehooks) keeps JSON under the key and tells every reader with a window `storage` event; so does this, which keeps both worlds in step.
 const parseDismissed = (raw: string | null): DismissedUsageWindows => {

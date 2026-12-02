@@ -1,10 +1,18 @@
 import { UiSchema, View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '@humanlayer/ui/components/avatar.ui'
+import type { ConversationSender } from '@humanlayer/ui/components/conversation-stream'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { Schema } from 'effect'
 import { ChevronDown, Clock3, Send, X } from 'lucide'
+
+export interface MobileQueuedMessage {
+	id: string
+	content: string
+	sender?: ConversationSender
+	showSenderName?: boolean
+}
 
 const MobileQueuedMessageSchema = Schema.Struct({
 	id: Schema.String,

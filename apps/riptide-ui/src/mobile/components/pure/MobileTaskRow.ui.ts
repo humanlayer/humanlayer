@@ -1,12 +1,20 @@
 import type { Html } from '@effect/ui/html'
-import { type SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import { type SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { SessionLabelBadge } from '@humanlayer/ui/components/session-label-badge.ui'
 import { SyncGridAnimation } from '@humanlayer/ui/components/sync-grid-animation.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { ArrowRight, ChevronRight, List, MessageCircleQuestion, TriangleAlert } from 'lucide'
 
-import type { TaskStatus } from './MobileTaskRow'
+export type TaskStatus =
+	| 'needs_approval'
+	| 'failed'
+	| 'lost'
+	| 'running'
+	| 'pending'
+	| 'interrupt_requested'
+	| 'has_next_step'
+	| 'idle'
 
 const renderTaskStatusIndicator = <Msg>(h: Html.H<Msg>, status: TaskStatus) => {
 	switch (status) {

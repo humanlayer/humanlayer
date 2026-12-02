@@ -17,14 +17,16 @@ import type { LauncherV3DraftPersistence } from '@/modules/launcher-v3/launcher-
 import type { LauncherV3Command } from '@/modules/launcher-v3/launcher-v3-form'
 import { persistLauncherAgentDefaults } from '@/modules/launcher-v3/persist-agent-defaults'
 
-import type { LauncherV3DraftController, LauncherV3DraftLifecycle } from './drafts/useLauncherV3DraftController'
+import type { LauncherV3DraftController, LauncherV3DraftLifecycle } from './drafts/useLauncherV3DraftController.ui'
 import { createLauncherV3DraftController } from './drafts/useLauncherV3DraftController.ui'
 import { LauncherV3Form, LauncherV3FormProps } from './LauncherV3Form.ui'
-import type { LauncherV3Operations } from './progress/LauncherProgress'
-import { type AdapterState, IDLE_STATE, type LauncherV3LaunchAdapterDependencies } from './useLauncherV3LaunchAdapter'
+import type { LauncherV3Operations } from './progress/LauncherProgress.shared'
 import {
+	type AdapterState,
 	createLauncherV3LaunchAdapter,
+	IDLE_STATE,
 	type LauncherV3LaunchAdapter,
+	type LauncherV3LaunchAdapterDependencies,
 	launcherV3LaunchAdapterAttachedStream,
 	launcherV3LaunchProgressStream,
 } from './useLauncherV3LaunchAdapter.ui'

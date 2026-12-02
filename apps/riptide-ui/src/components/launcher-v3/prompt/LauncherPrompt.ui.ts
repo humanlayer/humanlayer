@@ -1,6 +1,6 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor'
+import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor.ui'
 import { RichTextEditor } from '@humanlayer/ui/components/rich-text-editor.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema, Stream } from 'effect'
@@ -10,7 +10,15 @@ import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import type { LauncherV3FormValues } from '@/modules/launcher-v3/launcher-v3-form'
 
 import { LAUNCHER_FALLBACK_SLASH_COMMANDS } from './launcher-slash-commands'
-import { NOOP_FILE_MENTION_SUGGESTION } from './LauncherPrompt'
+
+export const NOOP_FILE_MENTION_SUGGESTION = {
+	render: () => ({
+		onStart: () => {},
+		onUpdate: () => {},
+		onExit: () => {},
+		onKeyDown: () => false,
+	}),
+}
 
 type LauncherPromptValue = LauncherV3FormValues['prompt']
 

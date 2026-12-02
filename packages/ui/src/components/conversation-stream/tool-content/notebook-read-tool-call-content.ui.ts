@@ -1,8 +1,12 @@
 import type { Html } from '@effect/ui/html'
 
 import { StatusBadge } from '../status-badge.ui'
+import type { NotebookReadToolInput, ToolCallContentProps } from '../types'
 import { formatFilePath, formatToolResult, getApprovalStatusColor } from '../utils/formatters'
-import type { NotebookReadToolCallContentProps } from './notebook-read-tool-call-content'
+
+export interface NotebookReadToolCallContentProps extends ToolCallContentProps<NotebookReadToolInput> {
+  workingDir?: string
+}
 
 export const NotebookReadToolCallContent = <Msg>(h: Html.H<Msg>, input: NotebookReadToolCallContentProps) => {
   const { toolInput, approvalStatus, toolResultContent, isFocused, isGroupItem, isCompleted, workingDir } = input

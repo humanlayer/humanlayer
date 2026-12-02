@@ -4,10 +4,38 @@ import { GitMerge, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraf
 
 import { cn } from '@/lib/utils'
 
-import { PULL_REQUEST_LIFECYCLES, pullRequestLifecycleOf, type PullRequestLifecycle } from './pull-request-lifecycle'
 import { type PillIcon, StatusPill } from './StatusPill.ui'
 
-// The icons of `PULL_REQUEST_LIFECYCLES` as the name lucide-react exports plus lucide's node, as `Icon` takes them.
+export type PullRequestLifecycle = 'draft' | 'ready' | 'merged' | 'closed'
+
+export interface PullRequestLifecycleStyle {
+	readonly label: string
+	readonly className: string
+}
+
+// `--terminal-success` has no `@theme` alias, so it stays an arbitrary value.
+export const PULL_REQUEST_LIFECYCLES: Record<PullRequestLifecycle, PullRequestLifecycleStyle> = {
+	draft: {
+		label: 'Draft',
+		className: 'border-dashed text-muted-foreground border-muted-foreground/50',
+	},
+	ready: {
+		label: 'Ready',
+		className: 'text-[var(--terminal-success)] border-[var(--terminal-success)]/50',
+	},
+	merged: { label: 'Merged', className: 'text-accent border-accent/50' },
+	closed: { label: 'Closed', className: 'text-destructive border-destructive/50' },
+}
+
+export const pullRequestLifecycleOf = (
+	pullRequest: Pick<PullRequestRowType, 'state' | 'isDraft'>,
+): PullRequestLifecycle => {
+	if (pullRequest.state === 'merged') return 'merged'
+	if (pullRequest.state === 'closed') return 'closed'
+	return pullRequest.isDraft ? 'draft' : 'ready'
+}
+
+// The icon of each lifecycle as the name lucide-react exports plus lucide's node, as `Icon` takes them.
 const LIFECYCLE_ICONS: Readonly<Record<PullRequestLifecycle, PillIcon>> = {
 	draft: ['GitPullRequestDraft', GitPullRequestDraft],
 	ready: ['GitPullRequestArrow', GitPullRequestArrow],

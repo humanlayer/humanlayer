@@ -1,5 +1,4 @@
-import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import type { View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type {
@@ -28,7 +27,7 @@ import {
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { Check, ChevronRight, GitBranch, MessageSquare, X } from 'lucide'
 
-import type { TaskDiffResource } from '@/components/diffs/task-diff-context'
+import type { TaskDiffResource } from '@/components/diffs/task-diff-context.ui'
 import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import {
 	type TaskDiffCommentsRead,
@@ -36,7 +35,7 @@ import {
 	taskDiffCommentsStream,
 } from '@/hooks/diffs/useTaskDiffComments.ui'
 import { taskDiffComparisons } from '@/hooks/diffs/useTaskDiffComparisons.ui'
-import type { TaskDiffFilesResult } from '@/hooks/diffs/useTaskDiffFiles'
+import type { TaskDiffFilesResult } from '@/hooks/diffs/useTaskDiffFiles.ui'
 import { taskDiffFileRowsStream, taskDiffFilesResult } from '@/hooks/diffs/useTaskDiffFiles.ui'
 import {
 	setTaskDiffComparison,
@@ -60,38 +59,105 @@ import {
 } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
-import { type DiffLinePoint, diffLineDraftKey, draftedDiffLines } from '@/minimalist/lib/comment-drafts'
-import { taskBranch } from '@/minimalist/lib/data'
-import { sessionOf, sessionStream } from '@/minimalist/lib/data.ui'
+import { type DiffLinePoint, diffLineDraftKey, draftedDiffLines } from '@/minimalist/lib/comment-drafts.shared'
+import { sessionOf, sessionStream, taskBranch } from '@/minimalist/lib/data.ui'
 import {
+	authorPerson,
 	type DiffThread,
+	type DiffWriteIdentity,
+	deleteDiffComment,
 	diffCommentsMessage,
+	diffThreadsOf,
 	fileThreads,
+	type LineTarget,
 	lineThreads,
+	resolveDiffThreads,
+	saveDiffComment,
 	threadFileId,
 	threadOf,
 	threadPlace,
-	authorPerson,
-	type LineTarget,
-} from '@/minimalist/lib/diff-comments'
-import {
-	type DiffWriteIdentity,
-	deleteDiffComment,
-	diffThreadsOf,
-	resolveDiffThreads,
-	saveDiffComment,
 } from '@/minimalist/lib/diff-comments.ui'
 import { plural } from '@/minimalist/lib/format'
-import type { PanelFocus } from '@/minimalist/lib/thread-panel'
+import type { PanelFocus } from '@/minimalist/lib/thread-panel.ui'
 import { ScrollOnce } from '@/minimalist/lib/thread-panel.ui'
 import { ActionState, canRunAction, idleAction, settledAction, startedAction } from '@/minimalist/lib/use-action.ui'
 
 import { Byline } from './Avatar.ui'
 import { ChangedFileTree } from './ChangedFileTree.ui'
 import { askAgent, runningOf } from './PullRequestPanel.ui'
-import { COMPARISONS, FOLD_AFTER, findTarget, MARK, PATCH_CSS, PATCH_THEME, patchNote, SCOPES } from './ReviewPanel'
 import { Segmented } from './SettingsControls.ui'
 import { ShipActions } from './ShipActions.ui'
+
+export const MARK: Record<TaskDiffFileRowType['changeType'], string> = {
+	modified: 'M',
+	added: 'A',
+	deleted: 'D',
+	renamed: 'R',
+}
+export const SCOPES: Array<{ value: 'task' | 'session'; label: string }> = [
+	{ value: 'task', label: 'Whole task' },
+	{ value: 'session', label: 'This session' },
+]
+/** What each file's diff starts from, shared with the standard review. */
+export const COMPARISONS: Array<{ value: DiffComparison; label: string }> = [
+	{ value: 'since-last-review', label: 'Since last review' },
+	{ value: 'since-task-start', label: 'Since task start' },
+]
+/** Past this many files, each one starts folded so the panel reads as a list. */
+export const FOLD_AFTER = 8
+
+/**
+ * The file a request names: a diff file ID from a link, or a path from the
+ * transcript, which is absolute where diff rows are relative to the repository.
+ */
+export function findTarget(files: readonly TaskDiffFileRowType[], name: string | undefined) {
+	if (!name) return undefined
+	return files.find((file) => name === file.id || name === file.path || name.endsWith(`/${file.path}`))
+}
+
+/** GitHub's palettes, matching the code colors in documents. */
+export const PATCH_THEME = { light: 'github-light', dark: 'github-dark' } as const
+/** Pierre draws in its own shadow root; this trims its chrome to the panel's. */
+export const PATCH_CSS = `
+	:host {
+		--diffs-gap-block: 0px;
+		--diffs-gap-fallback: 0px;
+	}
+	[data-code] {
+		padding-top: 0 !important;
+		padding-bottom: 2px !important;
+	}
+	[data-code] span {
+		font-style: normal !important;
+	}
+	[data-separator-content],
+	[data-separator-wrapper],
+	[data-utility-button] {
+		border-radius: 0 !important;
+	}
+	[data-utility-button] {
+		background-color: var(--fg) !important;
+		color: var(--bg) !important;
+		border-radius: 4px !important;
+	}
+`
+
+/** Why a file shows a note in place of its lines, if it does. */
+export function patchNote(
+	file: TaskDiffFileRowType,
+	comparison: DiffReviewComparison | undefined,
+	omitted: boolean,
+	loading: boolean,
+	hunkCount: number,
+): string | null {
+	if (file.binary) return 'Binary file'
+	if (omitted) return 'This diff is too large to show here.'
+	if (!comparison) return loading ? 'Loading…' : 'The diff for this file is not available yet.'
+	if (hunkCount > 0) return null
+	if (file.changeType === 'added') return 'Empty file'
+	if (file.changeType === 'renamed') return 'Renamed with no line changes'
+	return 'No line changes'
+}
 
 // -- Reads and derived values ----------------------------------------------------------------------------------------
 

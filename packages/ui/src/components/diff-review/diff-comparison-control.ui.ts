@@ -12,7 +12,30 @@ import {
   type DropdownMenuParts,
   DropdownMenuTrigger,
 } from '../dropdown-menu.ui'
-import { COMPARISON_LABELS, COMPARISON_OPTIONS, type DiffComparison } from './diff-comparison-control'
+
+/**
+ * What the left side of every diff in the review is. `since-last-review` starts each file at
+ * the version last marked reviewed, or at task start when there is none.
+ */
+export type DiffComparison = 'since-last-review' | 'since-task-start'
+
+export const COMPARISON_LABELS: Record<DiffComparison, string> = {
+  'since-last-review': 'Since last review',
+  'since-task-start': 'Since task start',
+}
+
+export const COMPARISON_OPTIONS: readonly { value: DiffComparison; label: string; description: string }[] = [
+  {
+    value: 'since-last-review',
+    label: COMPARISON_LABELS['since-last-review'],
+    description: "Each file starts from the version you last reviewed, or from task start if you haven't reviewed it.",
+  },
+  {
+    value: 'since-task-start',
+    label: COMPARISON_LABELS['since-task-start'],
+    description: 'Every file shows all changes made during the task.',
+  },
+]
 
 type DivElement<Msg> = Html.Element<Msg, never, Html.EventsOf<'div'>, HTMLDivElement, 'div'>
 

@@ -11,7 +11,7 @@ import { appHotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import {
 	getRightSidebarSizeForMode,

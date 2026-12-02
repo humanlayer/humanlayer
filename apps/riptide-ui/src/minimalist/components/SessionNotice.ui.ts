@@ -18,11 +18,16 @@ import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { localHostIdStream, readLocalHostIdState } from '@/hooks/use-colocated.ui'
 import { orgMembersStream, type OrgMembersState } from '@/hooks/useOrgMembers.ui'
 import { memberNameIn } from '@/minimalist/lib/access.ui'
-import { DAEMON_START_COMMAND, type HostView, hostViewsOf } from '@/minimalist/lib/data'
-import { onlineHostsStream, resumeCheckStream, taskRowStream } from '@/minimalist/lib/data.ui'
+import {
+	DAEMON_START_COMMAND,
+	type HostView,
+	hostViewsOf,
+	onlineHostsStream,
+	resumeCheckStream,
+	taskRowStream,
+} from '@/minimalist/lib/data.ui'
 import { formatAgo } from '@/minimalist/lib/format'
-import { type HostClock, readHostClock } from '@/minimalist/lib/host-clock'
-import { hostClockStream } from '@/minimalist/lib/host-clock.ui'
+import { type HostClock, hostClockStream, readHostClock } from '@/minimalist/lib/host-clock.ui'
 import { stopReason } from '@/minimalist/lib/status'
 
 type TaskRead = Stream.Success<ReturnType<typeof taskRowStream>>

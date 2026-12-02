@@ -3,7 +3,23 @@ import { Data, Stream } from 'effect'
 import type { TableSession } from '@/components/session-table/types'
 import { type HotkeyOptions, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 
-import type { UseSessionTableHotkeysOptions } from './use-session-table-hotkeys'
+export interface UseSessionTableHotkeysOptions {
+	sessions: TableSession[]
+	focusedSessionId: string | null
+	editingSessionId: string | null
+	scope: string
+	enabled?: boolean
+
+	// Navigation
+	onFocusNext: () => void
+	onFocusPrevious: () => void
+
+	// Actions
+	onActivateSession: (session: TableSession) => void
+	onStartEdit: (session: TableSession) => void
+	onArchiveOrDiscard: (session: TableSession) => void
+	onBypassPermissions: (sessionId: string) => void
+}
 
 // What a table hotkey asked for. The hook resolved the session itself; resolve it from the Model with `sessionTableHotkeyState`.
 export type SessionTableHotkeyAction = Data.TaggedEnum<{

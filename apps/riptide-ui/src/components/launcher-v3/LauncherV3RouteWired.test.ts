@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { resolveInitialProjectId } from './LauncherV3RouteWired'
+import { resolveInitialProjectId } from './LauncherV3RouteWired.ui'
 
 test('uses a URL projectId only when it is present in the readable list', () => {
 	const projectId = '00000000-0000-4000-8000-000000000001'

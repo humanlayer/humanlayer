@@ -1,10 +1,14 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import {
+	type ArtifactCommentPersistence,
+	type ArtifactCommentProjectionRow,
 	type ArtifactDeliveryCapability,
 	type ArtifactOutlinePreference,
 	type ArtifactPresentationHandle,
+	type ArtifactReviewIdentity,
 	type ArtifactScrollSnapshot,
+	type CommentProjectionIdentity,
 	type CommentThreadBucket,
 	type Editor,
 	type ProjectedCommentThread,
@@ -52,8 +56,7 @@ import { leaveRightPaneForMain } from '@/components/keyboard-focus-transfer'
 import { riptideLanguageRenderersUi } from '@/components/markdown-viewer/MarkdownViewerWithTaskArtifact.ui'
 import { appHotkeyStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { pathParamStream, searchParamStream } from '@/effect-ui/router.ui'
-import { editableHasDomFocus } from '@/hooks/hotkeys/editable-focus'
-import { editableFocusStream } from '@/hooks/hotkeys/editable-focus.ui'
+import { editableFocusStream, editableHasDomFocus } from '@/hooks/hotkeys/editable-focus.ui'
 import { recordHotkeyDebugEvent } from '@/hooks/hotkeys/focus-debug'
 import { HOTKEY_SCOPES, type HotkeyScope } from '@/hooks/hotkeys/scopes'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
@@ -71,13 +74,6 @@ import {
 } from '@/lib/artifact-side-panel-trace'
 
 import { ArtifactVersionSelectors } from './ArtifactVersionSelectors.ui'
-import {
-	type ArtifactReview,
-	EMPTY_AUTHORS,
-	EMPTY_FOLDED_HEADING_IDS,
-	EMPTY_ROWS,
-	READ_ONLY_PERSISTENCE,
-} from './ArtifactViewerV2'
 import { ArtifactCommentComposer } from './comments/ArtifactCommentComposer.ui'
 import { ArtifactCommentDocumentLayer } from './comments/ArtifactCommentDocumentLayer.ui'
 import { ArtifactCommentRail } from './comments/ArtifactCommentRail.ui'
@@ -113,6 +109,49 @@ import {
 	initialCommentDeepLinkState,
 	requestRailOpen,
 } from './useCommentDeepLink.ui'
+
+export const EMPTY_FOLDED_HEADING_IDS: ReadonlySet<string> = new Set()
+
+export type ResolveArtifactCommentBatch = (input: { artifactId: string; rootCommentIds: string[] }) => Promise<unknown>
+
+/** Agent feedback delivery for a task-owned review. */
+export interface ArtifactReviewDelivery {
+	capability: ArtifactDeliveryCapability
+	resolveBatch: ResolveArtifactCommentBatch
+}
+
+/**
+ * Everything the viewer needs to show and write comments. The signed-in app
+ * builds it from Electric sync (`useSyncedArtifactReview`); a share link builds
+ * it from the share-link collections (`useShareLinkArtifactReview`).
+ */
+export interface ArtifactReview {
+	/** Artifact-scoped rows, unprojected. May include optimistic rows. */
+	rows: ArtifactCommentProjectionRow[]
+	authors: ReadonlyMap<string, CommentProjectionIdentity>
+	commentsReady: boolean
+	/** Null: read-only. No composer, selection toolbar, reply, edit or delete. */
+	persistence: ArtifactCommentPersistence | null
+	identity: Omit<ArtifactReviewIdentity, 'artifactId'>
+	/** The viewer's own name when `authors` does not know it (share-link guests). */
+	currentUserDisplayName?: string
+	canModeratePublicComments: boolean
+	onInspectGuestIdentity?: (commentId: string) => void
+	/**
+	 * Null: no send-to-agent, bulk delivery, tray, per-thread delivery, or
+	 * resolve controls. Resolved threads then accept replies directly.
+	 */
+	delivery: ArtifactReviewDelivery | null
+}
+
+export const EMPTY_ROWS: ArtifactCommentProjectionRow[] = []
+export const EMPTY_AUTHORS: ReadonlyMap<string, CommentProjectionIdentity> = new Map()
+export const READ_ONLY_PERSISTENCE: ArtifactCommentPersistence = {
+	createComment: () => {},
+	deleteComment: () => {},
+	createReply: () => {},
+	resolveComment: () => {},
+}
 
 // The port of `ArtifactViewerV2`, the Riptide UI wired leaf for Artifact Viewer V2 (the signed-in app and public share links).
 //

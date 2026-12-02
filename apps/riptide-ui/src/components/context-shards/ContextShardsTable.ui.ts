@@ -31,13 +31,32 @@ import { ChevronRight, RotateCcw, Search, Trash2 } from 'lucide'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-import {
-	type ShardSort,
-	type ShardStatusFilter,
-	sortLabels,
-	sortShards,
-	statusFilterLabels,
-} from './ContextShardsTable'
+export type ShardSort = 'newest' | 'oldest'
+export type ShardStatusFilter = 'all' | UserContextShardRow['state']
+
+export const sortLabels: Record<ShardSort, string> = {
+	newest: 'Newest first',
+	oldest: 'Oldest first',
+}
+
+export const statusFilterLabels: Record<ShardStatusFilter, string> = {
+	all: 'All statuses',
+	enabled: 'Enabled',
+	disabled: 'Disabled',
+	dismissed: 'Dismissed',
+}
+
+export function sortShards(rows: UserContextShardRow[], sort: ShardSort) {
+	return [...rows].sort((left, right) => {
+		switch (sort) {
+			case 'oldest':
+				return left.createdAt - right.createdAt
+			case 'newest':
+			default:
+				return right.createdAt - left.createdAt
+		}
+	})
+}
 
 export const ContextShardsTableProps = Schema.Struct({
 	rows: opaque<UserContextShardRow[]>(),

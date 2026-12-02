@@ -11,7 +11,34 @@ import {
 	useTaskDiffReviewMarksStore,
 } from '@/hooks/stores/taskDiffReviewMarksStore'
 
-import type { TaskDiffReviewedFile } from './useTaskDiffReviewedState'
+/** A current file row, enough to find its review marks. */
+export interface TaskDiffReviewedFile {
+	readonly repoId: string
+	readonly path: string
+	readonly prevPath?: string
+	readonly versionId?: string
+}
+
+export interface TaskDiffReviewedState {
+	/** fileKey -> the version marked reviewed and the one marked before it. */
+	entries: Record<string, TaskDiffReviewMark>
+	/** fileKey -> a mark the reader removed, kept for its review history. */
+	unmarkedEntries: Record<string, TaskDiffReviewMark>
+	/** fileKey -> collapse choice for one version. */
+	collapsedEntries: Record<string, TaskDiffCollapsedMark>
+	comparison: DiffComparison
+	setComparison: (comparison: DiffComparison) => void
+	setReviewed: (file: TaskDiffReviewedFile, reviewed: boolean) => void
+	setCollapsed: (file: TaskDiffReviewedFile, collapsed: boolean) => void
+	reviewActions: {
+		markAllReviewed: () => void
+		markAllUnreviewed: () => void
+		collapseAll: () => void
+		expandAll: () => void
+		/** Forgets every review mark and expands every current file; keeps the comparison mode. */
+		resetReview: () => void
+	}
+}
 
 // `useTaskDiffReviewedState(taskId, files)` as streams of the store's slices and Command bodies for its actions. The
 // store is the hook's own (`useTaskDiffReviewMarksStore`), so there is one copy of the marks.

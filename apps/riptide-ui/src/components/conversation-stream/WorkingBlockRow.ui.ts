@@ -1,5 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
 import { AgentPreview } from '@humanlayer/ui/components/conversation-stream/agent-preview.ui'
 import { StatusBadge } from '@humanlayer/ui/components/conversation-stream/status-badge.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
@@ -12,7 +13,26 @@ import { ChevronDown } from 'lucide'
 import { useExpansionStore } from '@/hooks/stores/expansionStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 
-import type { WorkingBlock, WorkingBlockAgentLine } from './WorkingBlockRow'
+/** One subagent launched inside a working block, rendered as a tree line under the header. */
+export interface WorkingBlockAgentLine {
+	eventId: string
+	name: string
+	description: string
+	isCompleted: boolean
+	hasPendingApproval: boolean
+}
+
+/** A contiguous run of thinking/tool-call root events collapsed into one row. */
+export interface WorkingBlock {
+	/** Stable id (`work-<first event id>`); also used as the focus/navigation id. */
+	id: string
+	events: ConversationEvent[]
+	toolCallCount: number
+	durationMs: number
+	latestToolCall: ConversationEvent | null
+	agentLines: WorkingBlockAgentLine[]
+	hasPendingApproval: boolean
+}
 
 function formatWorkedDuration(ms: number): string {
 	const totalSeconds = Math.max(1, Math.round(ms / 1000))

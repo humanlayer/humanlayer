@@ -2,7 +2,7 @@ import type { SessionStatus } from '@humanlayer/db/tables/sessions'
 import { describe, expect, it } from 'vitest'
 
 import { attentionSections } from '@/minimalist/lib/attention'
-import type { TaskRow } from '@/minimalist/lib/data'
+import type { TaskRow } from '@/minimalist/lib/data.ui'
 import { rollupAttention } from '@/minimalist/lib/status'
 
 const NOON = new Date(2026, 8, 27, 12).getTime()

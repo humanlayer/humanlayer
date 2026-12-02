@@ -39,13 +39,24 @@ import {
 	projectWorkspaceLaunch,
 	resolveRememberedRepositorySelection,
 	resolveWorkspaceReadState,
+	type LauncherRepositorySelection,
 	type LauncherRepositorySelectionPreference,
+	type LauncherWorkspaceLaunchProjection,
+	type LauncherWorkspaceReadState,
 } from '@/modules/launcher-v3/launcher-v3-workspace'
 
-import type { useLauncherV3Workspace } from './LauncherWorktreeTimingControlWired'
-
-// `useLauncherV3Workspace(control)`: what it returns, and the pieces it was made of.
-export type LauncherV3Workspace = ReturnType<typeof useLauncherV3Workspace>
+// What the workspace resolution returns, and the pieces it was made of.
+export interface LauncherV3Workspace {
+	readonly directory: LauncherV3FormValues['directory']
+	readonly hostId: LauncherV3FormValues['hostId']
+	readonly isColocated: boolean
+	readonly isInsideGitRepository: boolean | null
+	readonly timing: LauncherV3FormValues['worktreeTiming']
+	readonly readState: LauncherWorkspaceReadState
+	readonly selection: LauncherRepositorySelection
+	readonly projection: LauncherWorkspaceLaunchProjection
+	readonly projectForTaskSlug: (taskSlug: string) => LauncherWorkspaceLaunchProjection
+}
 
 const readWorkspaceSnapshot = async (directory: string) => {
 	const [repo, local] = await Promise.all([

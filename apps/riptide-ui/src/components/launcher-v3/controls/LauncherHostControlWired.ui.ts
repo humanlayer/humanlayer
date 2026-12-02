@@ -1,5 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import type { OnlineHost } from '@humanlayer/db/tables/online-hosts'
+import { usageLimitsForAgent } from '@humanlayer/schemas/zod/host/usage-limits'
 import type { AgentOption } from '@humanlayer/ui/constants/agents'
 import type { ProviderOption } from '@humanlayer/ui/constants/providers'
 import { bridgeStream, hasBridge, readBridge } from '@humanlayer/ui/effect-ui/bridge'
@@ -12,19 +14,94 @@ import { buildNavigationDeepLink } from '@/domains/deep-links/handler'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { navigate } from '@/effect-ui/router.ui'
-import { type LocalDaemonLaunchPhase, useLocalDaemonLaunchStore } from '@/hooks/stores/localDaemonLaunchStore'
+import {
+	isLocalDaemonStarting,
+	type LocalDaemonLaunchPhase,
+	useLocalDaemonLaunchStore,
+} from '@/hooks/stores/localDaemonLaunchStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { guardCodingAgentSetup } from '@/hooks/use-coding-agent-setup-guard.ui'
 import { localHostIdStream, readLocalHostIdState } from '@/hooks/use-colocated.ui'
 import { hostAliasesStream } from '@/hooks/use-host-aliases.ui'
+import { isAttachedSessionsOnly } from '@/lib/daemon-version'
+import { deriveHostState, sortHostsByState } from '@/lib/host-state'
+import { getHostPressure } from '@/lib/host-stats'
 import { hostStatsClockStream } from '@/lib/host-stats.ui'
 import { openCloudUrl } from '@/lib/url-opener'
 import { isTauri } from '@/lib/utils'
+import type { LauncherV3FormValues } from '@/modules/launcher-v3/launcher-v3-form'
 import { getCloudOrigin } from '@/utils/artifact-links'
 
-import type { LauncherHostControlState, LauncherHostOption } from './LauncherHostControl'
-import { LauncherHostControl } from './LauncherHostControl.ui'
-import { launcherHostOptionsOf } from './LauncherHostControlWired'
+import { LauncherHostControl, type LauncherHostControlState, type LauncherHostOption } from './LauncherHostControl.ui'
+
+export type LauncherHostRow = Pick<
+	OnlineHost,
+	| 'host_id'
+	| 'host_name'
+	| 'last_seen'
+	| 'status'
+	| 'update_state'
+	| 'machine'
+	| 'stats'
+	| 'coding_agent_usage_limits'
+	| 'capabilities'
+>
+
+/** The hosts the control offers: the online hosts of the user with their state, pressure and the least pressured marked. */
+export function launcherHostOptionsOf({
+	rows,
+	aliases,
+	agent,
+	localHostId,
+	localPhase,
+	nowMs,
+	hostStatsEnabled,
+}: {
+	rows: readonly LauncherHostRow[]
+	aliases: ReadonlyArray<{ hostId: string; displayName: string }> | undefined
+	agent: LauncherV3FormValues['agent']
+	localHostId: string | null
+	localPhase: LocalDaemonLaunchPhase
+	nowMs: number
+	hostStatsEnabled: boolean
+}): LauncherHostOption[] {
+	const options: LauncherHostOption[] = rows.flatMap((host) =>
+		host.host_id && !isAttachedSessionsOnly(host)
+			? [
+					{
+						id: host.host_id,
+						label:
+							aliases?.find((alias) => alias.hostId === host.host_id)?.displayName ??
+							host.host_name ??
+							host.host_id.substring(0, 6),
+						isLocal: host.host_id === localHostId,
+						usageLimits: usageLimitsForAgent(agent, host.coding_agent_usage_limits),
+						state: deriveHostState({ host, isLocal: host.host_id === localHostId, localPhase, nowMs }),
+						registered: true,
+						recommended: false,
+						pressure: hostStatsEnabled ? getHostPressure(host.stats, host.machine, nowMs) : null,
+					},
+				]
+			: [],
+	)
+	if (localHostId && isLocalDaemonStarting(localPhase) && !rows.some((host) => host.host_id === localHostId)) {
+		options.push({
+			id: localHostId,
+			label: 'This device',
+			isLocal: true,
+			state: 'starting',
+			registered: false,
+		})
+	}
+	const measured = options.filter((option) => option.state === 'online' && option.pressure)
+	const leastPressured =
+		measured.length > 1
+			? measured.reduce((best, option) =>
+					(option.pressure?.memPct ?? 100) < (best.pressure?.memPct ?? 100) ? option : best,
+				)
+			: undefined
+	return sortHostsByState(options.map((option) => ({ ...option, recommended: option.id === leastPressured?.id })))
+}
 
 const hostsStream = (userId: string | null) =>
 	syncLiveQueryStream((q, { onlineHostsCollection }) => {

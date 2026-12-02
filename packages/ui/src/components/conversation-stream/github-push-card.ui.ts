@@ -4,7 +4,21 @@ import { cn } from '../../lib/utils'
 import { Icon } from '../../effect-ui/icon'
 import { Button } from '../button.ui'
 import { GitBranch } from 'lucide'
-import type { GitHubPushCardState } from './github-push-card'
+
+export type GitHubPushCardState =
+  | {
+      kind: 'not_connected'
+      branch: string
+      repoFullName: string
+    }
+  | {
+      kind: 'pull_request'
+      branch: string
+      number: number
+      isDraft: boolean
+      /** Null when the checks have not been counted; the body then names the capability only. */
+      checkCount: number | null
+    }
 
 const Code = <Msg>(h: Html.H<Msg>, text: string) => h.code.class('font-mono text-accent').children(text)
 

@@ -2,6 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { NotificationToast } from '@humanlayer/ui/components/notifications/NotificationToast.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
+import type { ParsedLocation } from '@tanstack/react-router'
 import { Clock, Effect, Exit, Fiber, Option, Schema, Scope, Stream } from 'effect'
 import { createElement } from 'react'
 import { toast } from 'sonner'
@@ -12,15 +13,42 @@ import { NOTIFICATION_ARRIVAL_TOAST_ID, useNotificationInboxStore } from '@/hook
 import { openNotification } from '@/hooks/useOpenNotification.ui'
 import { orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { formatShortcut, hotkeysCatalog } from '@/hotkeysCatalog'
-import type { NotificationRow as Row } from '@/lib/notifications/notification-row'
+import { createCommentNotificationSoundPlayer } from '@/lib/comment-notification-sound'
+import type {
+	NotificationDestination,
+	NotificationKind,
+	NotificationRow as Row,
+} from '@/lib/notifications/notification-row'
 
-import {
-	ARRIVAL_TOAST_DURATION_MS,
-	isViewingDestination,
-	type NotificationArrival,
-	playArrivalSound,
-	SOUNDED_KINDS,
-} from './NotificationArrivals'
+export const ARRIVAL_TOAST_DURATION_MS = 6_000
+export const SOUNDED_KINDS = new Set<NotificationKind>([
+	'approval',
+	'prompt_invite',
+	'artifact_comment',
+	'thread_reply',
+	'diff_comment',
+])
+
+export const playArrivalSound = createCommentNotificationSoundPlayer()
+
+export interface NotificationArrival {
+	id: number
+	rows: Row[]
+}
+
+export function isViewingDestination(destination: NotificationDestination, location: ParsedLocation): boolean {
+	const search = location.search as Record<string, unknown>
+	switch (destination.kind) {
+		case 'session':
+			return location.pathname === `/sessions/${destination.sessionId}`
+		case 'workspace-setup':
+			return location.pathname === `/tasks/${destination.taskId}`
+		case 'artifact-comment':
+			return search.artifactId === destination.artifactId
+		case 'diff-comment':
+			return false
+	}
+}
 
 // `useLatestArrival(rows, synced)`: its two `useState` values, for a Model. Start from `initialArrivalState(rows)` and
 // replace the state with `advanceArrival(state, rows, synced)` whenever the rows or `synced` change, as the hook did in

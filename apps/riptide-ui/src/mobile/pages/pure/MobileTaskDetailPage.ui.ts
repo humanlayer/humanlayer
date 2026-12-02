@@ -1,17 +1,28 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Button } from '@humanlayer/ui/components/button.ui'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { Plus } from 'lucide'
 
-import type { MobileBreadcrumbDetail } from '@/mobile/components/pure/MobileBreadcrumb'
+import type { SessionStatus } from '@/components/session-table/types'
+import type { MobileBreadcrumbDetail } from '@/mobile/components/pure/MobileBreadcrumb.ui'
 import { MobileBreadcrumb } from '@/mobile/components/pure/MobileBreadcrumb.ui'
 import { MobileSessionRow } from '@/mobile/components/pure/MobileSessionRow.ui'
-import type { MobileWorkspaceSetupSummaryProps } from '@/mobile/components/pure/MobileWorkspaceSetupSummary'
-import { MobileWorkspaceSetupSummary } from '@/mobile/components/pure/MobileWorkspaceSetupSummary.ui'
+import {
+	MobileWorkspaceSetupSummary,
+	type MobileWorkspaceSetupSummaryProps,
+} from '@/mobile/components/pure/MobileWorkspaceSetupSummary.ui'
 import { MobileAppLayout } from '@/mobile/layouts/MobileAppLayout.ui'
 
-import type { MobileTaskDetailSession } from './MobileTaskDetailPage'
+export interface MobileTaskDetailSession {
+	sessionId: string
+	title: string
+	status?: SessionStatus
+	label?: SessionLabel
+	createdAt?: string
+	archived?: boolean
+}
 
 // Mobile task detail page: layout + breadcrumb + scrollable session rows + new session button. `artifactTrigger` goes in the
 // breadcrumb's right slot, `artifactSheet` at the root, and `children` between the breadcrumb and the setup summary.

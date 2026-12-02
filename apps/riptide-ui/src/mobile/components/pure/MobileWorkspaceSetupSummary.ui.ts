@@ -5,6 +5,13 @@ import { CircleCheck, CirclePause, LoaderCircle, TriangleAlert } from 'lucide'
 
 type MobileWorkspaceSetupState = 'queued' | 'running' | 'failed' | 'ready' | 'waiting'
 
+export interface MobileWorkspaceSetupSummaryProps {
+	readonly state: MobileWorkspaceSetupState
+	readonly stage?: WorkspaceSetupStage | undefined
+	readonly message?: string | undefined
+	readonly hostName?: string | null | undefined
+}
+
 const COPY = new Map<MobileWorkspaceSetupState, { title: string; detail: string }>([
 	['queued', { title: 'Workspace setup queued', detail: 'The daemon will start repository setup shortly.' }],
 	['running', { title: 'Preparing workspace', detail: 'Repository setup is running on your host.' }],
@@ -35,15 +42,7 @@ const ICONS = {
 } as const
 
 // `MobileWorkspaceSetupSummary(h, { state, stage?, message?, hostName? })`: a status card for workspace setup.
-export const MobileWorkspaceSetupSummary = <Msg>(
-	h: Html.H<Msg>,
-	input: {
-		readonly state: MobileWorkspaceSetupState
-		readonly stage?: WorkspaceSetupStage | undefined
-		readonly message?: string | undefined
-		readonly hostName?: string | null | undefined
-	},
-) => {
+export const MobileWorkspaceSetupSummary = <Msg>(h: Html.H<Msg>, input: MobileWorkspaceSetupSummaryProps) => {
 	const { state, stage, message, hostName } = input
 	const copy = COPY.get(state)
 	const [iconName, iconNode] = ICONS[state]

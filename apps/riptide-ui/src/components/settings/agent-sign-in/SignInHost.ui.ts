@@ -2,7 +2,14 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { cn } from '@humanlayer/ui/lib/utils'
 
-import { STATUS_TONE_CLASS, type SignInStatusTone } from './SignInHost'
+export type SignInStatusTone = 'ready' | 'failed' | 'active' | 'idle'
+
+export const STATUS_TONE_CLASS: Record<SignInStatusTone, string> = {
+	ready: 'text-[var(--terminal-success)]',
+	failed: 'text-destructive',
+	active: 'text-accent',
+	idle: 'text-muted-foreground',
+}
 
 // `SignInHost(h, { dimmed }).children(header, ...rows)`.
 export const SignInHost = <Msg>(h: Html.H<Msg>, input: { readonly dimmed?: boolean | undefined } = {}) =>

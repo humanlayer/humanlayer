@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react'
-import type { SessionLabel } from '../session-label-badge'
+import type { SessionLabel } from '../session-label-badge.ui'
 import type { TaskStatus } from '../sidebar/types'
 
 export interface KanbanCommenter {
@@ -89,17 +88,4 @@ export interface KanbanCardProps {
    * menu (same as `onForceArchiveTask`).
    */
   onForceRenameTask: ((taskId: string) => void) | null
-}
-
-export interface KanbanBoardProps {
-  /** Column shells (and their cards) to lay out horizontally. */
-  children: ReactNode
-}
-
-export interface KanbanColumnProps {
-  title: string
-  /** Card count shown in the column header badge. */
-  count: number
-  /** The cards rendered into the column's scrollable stack. */
-  children: ReactNode
 }

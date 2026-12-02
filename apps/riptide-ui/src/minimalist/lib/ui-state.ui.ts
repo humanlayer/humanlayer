@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 
 import { setWindowAppearance } from '@/integrations/desktop/theme'
 
-import type { ThemePreference } from './ui-state'
+export type ThemePreference = 'system' | 'light' | 'dark'
 
 const ToastAction = Schema.Struct({ label: Schema.String, run: opaque<() => void>() })
 

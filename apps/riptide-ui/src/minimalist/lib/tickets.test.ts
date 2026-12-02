@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { generatePrefixedTaskSlug, TASK_SLUG_MAX_LENGTH } from '@/lib/task-slug'
-import { githubFullName, parseJiraKey, type Ticket, ticketFields, withTicket } from '@/minimalist/lib/tickets'
+import { githubFullName, parseJiraKey, type Ticket, ticketFields, withTicket } from '@/minimalist/lib/tickets.ui'
 
 describe('parseJiraKey', () => {
 	it('reads a key or a browse link', () => {

@@ -2,8 +2,16 @@ import type { Html } from '@effect/ui/html'
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '@humanlayer/ui/components/avatar.ui'
 import type { ConversationSender } from '@humanlayer/ui/components/conversation-stream'
 
+import { getArtifactDisplayName, TASK_ARTIFACT_MENTION_PATTERN } from '@/lib/task-artifact-path'
+
 import { MarkdownRenderer } from '../MarkdownRenderer.ui'
-import { shortenArtifactMentions } from './UserMessageContent'
+
+export function shortenArtifactMentions(content: string): string {
+	return content.replace(
+		TASK_ARTIFACT_MENTION_PATTERN,
+		(_mention, path: string) => `@${getArtifactDisplayName(path)}`,
+	)
+}
 
 /**
  * A user's message, with the sender's avatar and name when there is one. Draw it as

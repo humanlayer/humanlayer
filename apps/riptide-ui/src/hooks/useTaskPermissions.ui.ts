@@ -10,7 +10,19 @@ import { SyncBridge } from '@/effect-ui/bridge-keys'
 import { liveQueryStream } from '@/effect-ui/live-query.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 
-import { type AclPermissionLevel, maxPermission } from './useTaskPermissions'
+export type AclPermissionLevel = 'read' | 'edit' | 'comment'
+
+const PERMISSION_RANK: Record<AclPermissionLevel, number> = {
+	read: 1,
+	comment: 2,
+	edit: 3,
+}
+
+export function maxPermission(a: AclPermissionLevel | null, b: AclPermissionLevel | null): AclPermissionLevel | null {
+	if (!a) return b
+	if (!b) return a
+	return PERMISSION_RANK[a] >= PERMISSION_RANK[b] ? a : b
+}
 
 // `useTaskPermissions` as two live-query Streams and a pure step. Hold each read in the Model
 // (`opaque<LiveQueryRead<...>>()`, initial `noLiveQueryRead()`), then compute with `taskPermissionsOf` in `view`:

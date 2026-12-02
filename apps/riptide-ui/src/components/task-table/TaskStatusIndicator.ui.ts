@@ -7,9 +7,9 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema, Stream } from 'effect'
 import { ArrowRight, MessageCircleQuestion, TriangleAlert } from 'lucide'
 
-import type { TaskHasNextStepResult } from '@/hooks/live-queries/useTaskHasNextStep'
+import type { TaskHasNextStepResult } from '@/hooks/live-queries/useTaskHasNextStep.ui'
 import { taskHasNextStepStream } from '@/hooks/live-queries/useTaskHasNextStep.ui'
-import type { TaskStatuses } from '@/hooks/live-queries/useTaskStatuses'
+import type { TaskStatuses } from '@/hooks/live-queries/useTaskStatuses.ui'
 import { taskStatusesStream } from '@/hooks/live-queries/useTaskStatuses.ui'
 
 export const TaskStatusIndicatorProps = Schema.Struct({ taskId: Schema.String })

@@ -26,9 +26,9 @@ import { Effect, Schema, Stream } from 'effect'
 import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-import type { ArtifactReviewDelivery } from '../ArtifactViewerV2'
+import type { ArtifactReviewDelivery } from '../ArtifactViewerV2.ui'
 import { ArtifactThreadDelivery } from '../delivery/ArtifactThreadDelivery.ui'
-import type { RailDeepLinkReveal } from '../useCommentDeepLink'
+import type { RailDeepLinkReveal } from '../useCommentDeepLink.ui'
 
 type SubmitReply = (rootCommentId: string, contentText: string) => Promise<boolean>
 type EditComment = (input: ArtifactCommentEditInput) => unknown

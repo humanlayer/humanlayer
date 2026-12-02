@@ -1,4 +1,5 @@
 import { Subscription } from '@effect/ui'
+import type { NextStepSuggestion } from '@humanlayer/db/zodschemas/next-step'
 import { parseSuggestions } from '@humanlayer/db/zodschemas/permission-update'
 import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
 import { isPreviewableFile } from '@humanlayer/ui/lib/file-types'
@@ -9,8 +10,8 @@ import { focusMainAndReleaseSpatialDomFocus } from '@/components/keyboard-focus-
 import { appHotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { navigate } from '@/effect-ui/router.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import type { SessionDetailSession } from '@/hooks/session-detail/useSessionDetailData'
-import type { useSessionNextStep } from '@/hooks/session-detail/useSessionNextStep'
+import type { SessionDetailSession } from '@/hooks/session-detail/useSessionDetailData.ui'
+import type { lastNextStepSuggestionOf } from '@/hooks/session-detail/useSessionNextStep.ui'
 import { useApprovalStore } from '@/hooks/stores/approvalStore'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import { useDismissedNextStepStore } from '@/hooks/stores/dismissedNextStepStore'
@@ -89,8 +90,6 @@ export interface SessionHotkeyState {
 	readonly hasSelectedArtifact: boolean
 }
 
-type NextStep = ReturnType<typeof useSessionNextStep>
-
 export interface SessionHotkeyContext {
 	readonly session: SessionDetailSession | undefined
 	readonly events: ReadonlyArray<ConversationEvent>
@@ -106,12 +105,12 @@ export interface SessionHotkeyContext {
 	readonly siblingSessionId: string | null | undefined
 	readonly lastNextStepEventId: string | null | undefined
 	readonly lastNextStepEventInViewport: boolean
-	readonly lastNextStepSuggestion: NextStep['lastNextStepSuggestion']
+	readonly lastNextStepSuggestion: ReturnType<typeof lastNextStepSuggestionOf>
 	readonly setFocusedEventId: (id: string, source: 'mouse' | 'keyboard') => void
 	readonly scrollToPendingApprovalEvent: (eventId: string) => void
 	readonly scrollToNextStepEvent: (eventId: string) => void
 	readonly handleNavigateToSibling: () => void
-	readonly handleRowProceedToNextStep: NextStep['handleRowProceedToNextStep']
+	readonly handleRowProceedToNextStep: (eventId: string, suggestion: NextStepSuggestion) => void
 	readonly handleBypassPermissions: () => void
 	readonly handleAutoAcceptToggle: () => void
 	readonly handleAutoAdvanceToggle: () => void

@@ -3,7 +3,12 @@ import type { Html } from '@effect/ui/html'
 import { StatusBadge } from '../status-badge.ui'
 import type { ToolCallContentProps } from '../types'
 import { getApprovalStatusColor, truncateText } from '../utils/formatters'
-import type { CommentReplyToolInput } from './comment-reply-tool-call-content'
+
+export interface CommentReplyToolInput {
+  artifact_filename: string
+  comment_id: string
+  content: string
+}
 
 export const CommentReplyToolCallContent = <Msg>(
   h: Html.H<Msg>,

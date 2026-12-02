@@ -1,5 +1,5 @@
 import type { ArtifactPublicPermission } from '@humanlayer/db/artifact-public-permission'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactsMetadataCollection } from '@/collections/electric/artifacts-metadata'
 import type { TaskOrganizationAclsCollection } from '@/collections/electric/task-organization-acls'
@@ -9,7 +9,7 @@ import type { QueryArtifactsMetadataCollection } from '@/collections/query/artif
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTaskUserAclsCollection } from '@/collections/query/task-user-acls'
 import type { QueryTasksCollection } from '@/collections/query/tasks'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 interface UpdateOrgSharingParams {

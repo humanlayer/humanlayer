@@ -1,29 +1,12 @@
 import { createTaskActions } from '@/actions/tasks'
-import {
-	type SyncContextValue,
-	type SyncInternalContextValue,
-	useSync,
-	useSyncInternal,
-} from '@/components/providers/SyncProvider'
-import { useRiptideApi } from '@/orpc/client'
+import type { SyncContextValue, SyncInternalContextValue } from '@/components/providers/SyncProvider.ui'
+import type { RiptideApiClient } from '@/orpc/client'
 
-/**
- * Hook to access task mutation actions with optimistic updates.
- * Provides actions like updateTaskName, archiveTask, etc.
- */
-export function useTaskActions() {
-	const sync = useSync()
-	const syncInternal = useSyncInternal()
-	const { client } = useRiptideApi()
-
-	return buildTaskActions(sync, syncInternal, client)
-}
-
-/** The hook's body over plain values, for code that reads them from the bridges instead of React contexts. */
+/** Task mutation actions with optimistic updates, built from the sync collections and the API client. */
 export function buildTaskActions(
 	{ tasksCollection, sessionsCollection, taskOrganizationAclsCollection }: SyncContextValue,
 	{ confirmTx }: SyncInternalContextValue,
-	client: ReturnType<typeof useRiptideApi>['client'],
+	client: RiptideApiClient,
 ) {
 	return createTaskActions(
 		tasksCollection,

@@ -3,7 +3,20 @@ import { Stream } from 'effect'
 
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 
-import type { TaskDraft } from './useDraftTasks'
+/**
+ * Represents a task draft for display in the Drafts tab
+ */
+export interface TaskDraft {
+	id: string
+	name: string
+	slug: string | null
+	default_working_directory: string | null
+	ticket_id: string | null
+	ticket_description: string | null
+	ticket_provider: string | null
+	created_at: bigint | null
+	updated_at: bigint | null
+}
 
 // `useDraftTasks(userId)` as a Stream of the draft rows, newest update first. Key the Subscription on `userId`.
 // Ownership filter is intentional: not syncing other users' draft tasks.

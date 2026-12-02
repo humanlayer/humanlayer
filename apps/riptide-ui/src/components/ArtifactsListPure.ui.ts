@@ -14,7 +14,61 @@ import { groupArtifactsByDocumentType } from '@/utils/artifact-document-type'
 import { getArtifactIconNode } from '@/utils/artifact-icon.ui'
 import type { ArtifactCategory, SessionArtifact } from '@/utils/sidebar-transforms'
 
-import { categoryConfig, getArtifactDisplayPath } from './ArtifactsListPure'
+export const categoryConfig: Record<
+	ArtifactCategory,
+	{
+		label: string
+		borderColor: string
+		hoverBg: string
+		hoverBorder: string
+		focusedBg: string
+		focusedBorder: string
+		focusedBar: string
+	}
+> = {
+	source: {
+		label: 'Source',
+		borderColor: 'border-[var(--terminal-accent)]/40',
+		hoverBg: 'hover:bg-[var(--terminal-accent)]/10',
+		hoverBorder: 'hover:border-[var(--terminal-accent)]/70',
+		focusedBg: 'bg-[var(--terminal-accent)]/10',
+		focusedBorder: 'border-[var(--terminal-accent)]/70',
+		focusedBar: 'before:bg-[var(--terminal-accent)]',
+	},
+	edited: {
+		label: 'Edited',
+		borderColor: 'border-[var(--terminal-warning)]/40',
+		hoverBg: 'hover:bg-[var(--terminal-warning)]/10',
+		hoverBorder: 'hover:border-[var(--terminal-warning)]/70',
+		focusedBg: 'bg-[var(--terminal-warning)]/10',
+		focusedBorder: 'border-[var(--terminal-warning)]/70',
+		focusedBar: 'before:bg-[var(--terminal-warning)]',
+	},
+	new: {
+		label: 'New',
+		borderColor: 'border-[var(--terminal-success)]/40',
+		hoverBg: 'hover:bg-[var(--terminal-success)]/10',
+		hoverBorder: 'hover:border-[var(--terminal-success)]/70',
+		focusedBg: 'bg-[var(--terminal-success)]/10',
+		focusedBorder: 'border-[var(--terminal-success)]/70',
+		focusedBar: 'before:bg-[var(--terminal-success)]',
+	},
+	unreferenced: {
+		label: 'Unreferenced',
+		borderColor: 'border-[var(--terminal-fg-dim)]/40',
+		hoverBg: 'hover:bg-[var(--terminal-fg-dim)]/10',
+		hoverBorder: 'hover:border-[var(--terminal-fg-dim)]/70',
+		focusedBg: 'bg-[var(--terminal-fg-dim)]/10',
+		focusedBorder: 'border-[var(--terminal-fg-dim)]/70',
+		focusedBar: 'before:bg-[var(--terminal-fg-dim)]',
+	},
+}
+
+export function getArtifactDisplayPath(path: string): string {
+	const normalizedPath = path.replace(/^\.\//, '')
+	const taskPathMatch = normalizedPath.match(/(?:^|\/)\.humanlayer\/tasks\/[^/]+\/(.+)$/)
+	return taskPathMatch?.[1] ?? normalizedPath
+}
 
 const ArtifactListFocusMessage = UiSchema.TaggedEnum({
 	ChangedRightPaneFocus: { focused: Schema.Boolean },

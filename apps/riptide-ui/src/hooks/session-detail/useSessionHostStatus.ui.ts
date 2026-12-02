@@ -8,11 +8,11 @@ import { deriveSessionHostView } from '@/lib/session-host-state'
 import type { SessionStatusHost } from '@/lib/session-status-label'
 
 import { hostUsageLimitsStream } from '../live-queries/use-host-usage-limits.ui'
-import type { SessionHostSnapshot } from '../live-queries/use-session-host-state'
+import type { SessionHostSnapshot } from '../live-queries/use-session-host-state.ui'
 import { sessionHostStateStream } from '../live-queries/use-session-host-state.ui'
 import { useSettingsStore } from '../stores/settingsStore'
-import type { UseLaunchDaemonOptions } from '../use-launch-daemon'
-import type { SessionDetailSession } from './useSessionDetailData'
+import type { UseLaunchDaemonOptions } from '../use-launch-daemon.ui'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
 
 // `useSessionHostStatus(session)` as three Subscriptions, one pure function and one options builder. The owner's
 // Model holds `snapshot: opaque<SessionHostSnapshot>()`, `usageLimits`, `auth` (`opaque<SessionHostAuth>()`),

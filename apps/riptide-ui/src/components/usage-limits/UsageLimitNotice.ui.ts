@@ -10,7 +10,46 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Gauge, OctagonPause, X } from 'lucide'
 
 import { formatUsagePercent, formatUsageReset } from './format-usage-reset'
-import { dismissToneClass, limitReachedCopy } from './UsageLimitNotice'
+import { lastResetUsedUpWindow } from './usage-limit-presentation'
+
+export const dismissToneClass = {
+	warning: 'text-[var(--terminal-warning)] hover:text-[var(--terminal-warning)]',
+	error: 'text-[var(--terminal-error)] hover:text-[var(--terminal-error)]',
+} as const
+
+export function limitReachedCopy({
+	limits,
+	parked,
+	where,
+	now = Date.now(),
+}: {
+	limits: ClaudeUsageLimits | null | undefined
+	parked: boolean
+	where: string
+	now?: number
+}): { title: string; body: string } {
+	const worst = mostConstrainedUsageWindow(limits, now)
+	const passed = parked && !worst ? lastResetUsedUpWindow(limits, now) : undefined
+	if (passed) {
+		const resetAt = formatUsageReset(passed.resetsAt, now)
+		return {
+			title: `Usage limit reset${where}`,
+			body: `The ${usageWindowLabel(passed.id)} limit reset${resetAt ? ` at ${resetAt}` : ''}. Messages you send now are queued until the agent continues.`,
+		}
+	}
+	const window = worst ? usageWindowLabel(worst.id) : null
+	const reset = formatUsageReset(worst?.window.resets_at, now)
+	const until = reset ? 'until then' : `until ${window ? 'it' : 'the limit'} resets`
+	const consequence = parked
+		? `Messages you send now are queued ${until}.`
+		: `The agent can continue only on extra usage ${until}.`
+	return {
+		title: `Usage limit reached${where}`,
+		body: [window ? `The ${window} limit is used up.` : null, reset ? `It resets at ${reset}.` : null, consequence]
+			.filter((part) => part !== null)
+			.join(' '),
+	}
+}
 
 const DismissButton = <Msg>(
 	h: Html.H<Msg>,

@@ -4,7 +4,7 @@ import { bridgeStream, hasBridge, readBridge } from '@humanlayer/ui/effect-ui/br
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { isMobileStream, readIsMobileNow } from '@humanlayer/ui/hooks/use-mobile.ui'
 import { Effect, Schema, Stream } from 'effect'
-import type z from 'zod/v4'
+import z from 'zod/v4'
 
 import { DesktopTaskDetailPage } from '@/components/task-detail/DesktopTaskDetailPage.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
@@ -12,10 +12,28 @@ import { pathParamStream, readRouter, routerStateStream } from '@/effect-ui/rout
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { minimalistLayoutOf, minimalistLayoutStream } from '@/hooks/use-minimalist-layout.ui'
 import { openInNativeApp, planDeepLinkHandoff } from '@/hooks/useDeepLinkHandoff.ui'
+import { optionalBooleanSearchParam } from '@/lib/search-params'
 import { MinimalistTaskPage } from '@/minimalist/components/TaskPage.ui'
 import { WiredMobileTaskDetailPage } from '@/mobile/pages/wired/WiredMobileTaskDetailPage.ui'
 
-import { taskDetailSearchSchema } from './$taskId'
+export const taskDetailSearchSchema = z.object({
+	session: z.string().optional(),
+	view: z.literal('changes').optional(),
+	pr: optionalBooleanSearchParam,
+	from: z.enum(['archive-tasks']).optional(),
+	artifactId: z.string().optional(),
+	commentId: z.string().optional(),
+	/** V2 comment deep link: one-shot reveal of a root/reply ID (with artifactId). */
+	comment: z.string().optional(),
+	headingId: z.string().optional(),
+	focus: z.literal('workspace').optional(),
+	/** With artifactId: open the artifact viewer fullscreen on load. */
+	fullscreen: optionalBooleanSearchParam,
+	diffFileId: z.string().optional(),
+	diffCommentId: z.string().optional(),
+	diffPresentation: z.enum(['sidebar', 'primary', 'fullscreen']).optional(),
+	deep: z.boolean().optional(),
+})
 
 type TaskDetailSearch = z.infer<typeof taskDetailSearchSchema>
 

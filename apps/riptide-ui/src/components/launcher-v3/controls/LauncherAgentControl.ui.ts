@@ -17,7 +17,26 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 import { ChevronDown } from 'lucide'
 
-import type { LauncherAgentProviderOption, LauncherAgentSelection } from './LauncherAgentControl'
+export interface LauncherAgentModelOption {
+	value: string
+	label: string
+	effortLevels: readonly string[]
+	defaultEffort: string | null
+}
+
+export interface LauncherAgentProviderOption {
+	agent: AgentOption
+	agentLabel: string
+	provider: ProviderOption
+	models: readonly LauncherAgentModelOption[]
+}
+
+export interface LauncherAgentSelection {
+	agent: AgentOption
+	provider: ProviderOption
+	model: string
+	effort: string | null
+}
 
 const MENU_LABEL_CLASS = 'font-mono text-[10px] font-normal uppercase tracking-wider text-muted-foreground'
 const MENU_ITEM_CLASS = 'font-mono text-xs uppercase tracking-wider'

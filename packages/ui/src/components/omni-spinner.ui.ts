@@ -5,7 +5,71 @@ import { LoaderCircle } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
 import { cn } from '../lib/utils'
-import { DEFAULT_VERBS } from './omni-spinner'
+
+export const DEFAULT_VERBS = [
+  'accelerating',
+  'actuating',
+  'adhering',
+  'aggregating',
+  'amplifying',
+  'anthropomorphizing',
+  'attending',
+  'balancing',
+  'bamboozling',
+  'capacitizing',
+  'clauding',
+  'collapsing',
+  'conducting',
+  'defragmenting',
+  'densifying',
+  'diffusing',
+  'enchanting',
+  'enshrining',
+  'extrapolating',
+  'finagling',
+  'fixating',
+  'frolicking',
+  'fusing',
+  'generating',
+  'gravitating',
+  'harmonizing',
+  'hyperthreading',
+  'hypothecating',
+  'ideating',
+  'inducting',
+  'ionizing',
+  'layering',
+  'mechanizing',
+  'overclocking',
+  'overcomplicating',
+  'philosophizing',
+  'photosynthesizing',
+  'potentiating',
+  'proliferating',
+  'propagating',
+  'prototyping',
+  'quantizing',
+  'radiating',
+  'recalibrating',
+  'receiving',
+  'reflecting',
+  'riffing',
+  'schlepping',
+  'shapeshifting',
+  'simplifying',
+  'sublimating',
+  'superconducting',
+  'synergizing',
+  'thriving',
+  'transcribing',
+  'transisting',
+  'triangulating',
+  'vibing',
+  'zooming',
+]
+
+/** Single-verb list for callers who want a plain "Thinking" instead of the rotating verbs. */
+export const PLAIN_VERBS = ['thinking']
 
 const SPINNER_TYPES = 4
 

@@ -3,7 +3,7 @@ import type { Task } from '@humanlayer/db/tables/tasks'
 import { Effect, type Scope } from 'effect'
 import { beforeAll, expect, it, vi } from 'vitest'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 
 import { SidePanel, SidePanelEvents, SidePanelMessage } from './SidePanel.ui'
 

@@ -10,10 +10,8 @@ import { Effect, Stream } from 'effect'
 import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { readApi } from '@/effect-ui/query.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { isThreadUnread, useCommentSeenStore } from '@/mobile/hooks/commentSeenStore'
-
-import { compareComments, mobileThreadRootId } from './useMobileTaskComments'
 
 type Threads = Parameters<typeof formatAllThreadsForLlm>[0]['threads']
 
@@ -230,3 +228,19 @@ export const resolveAllMobileTaskComments = (threadsByArtifactId: MobileTaskComm
 		},
 		{ concurrency: 'unbounded', discard: true },
 	)
+
+export function compareComments(a: ArtifactComment, b: ArtifactComment): number {
+	return Number(a.created_at - b.created_at) || a.id.localeCompare(b.id)
+}
+
+export function mobileThreadRootId(row: ArtifactComment, byId: ReadonlyMap<string, ArtifactComment>): string | null {
+	let current = row
+	const seen = new Set([row.id])
+	while (current.reply_to_comment_id) {
+		const parent = byId.get(current.reply_to_comment_id)
+		if (!parent || seen.has(parent.id)) return null
+		seen.add(parent.id)
+		current = parent
+	}
+	return current.id === row.id ? null : current.id
+}

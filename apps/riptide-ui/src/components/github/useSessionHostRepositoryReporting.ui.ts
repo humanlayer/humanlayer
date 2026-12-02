@@ -4,7 +4,11 @@ import { Stream } from 'effect'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { daemonSupports } from '@/lib/daemon-version'
 
-import type { SessionHostRepositoryReporting } from './useSessionHostRepositoryReporting'
+export interface SessionHostRepositoryReporting {
+	/** `unknown` while the session or its host row has not synced: never a reason to explain anything. */
+	readonly state: 'unknown' | 'reports' | 'cannot_report'
+	readonly hostName: string | null
+}
 
 const UNKNOWN: SessionHostRepositoryReporting = { state: 'unknown', hostName: null }
 

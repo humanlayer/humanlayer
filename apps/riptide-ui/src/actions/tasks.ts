@@ -1,6 +1,6 @@
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
 import { WorkspaceSpecSchema } from '@humanlayer/schemas/zod/workspace'
-import { createOptimisticAction, createTransaction } from '@tanstack/react-db'
+import { createOptimisticAction, createTransaction } from '@tanstack/db'
 
 import type { EventsCollection } from '@/collections/electric/conversation-events'
 import type { SessionsCollection } from '@/collections/electric/sessions'
@@ -10,7 +10,7 @@ import type { QueryEventsCollection } from '@/collections/query/conversation-eve
 import type { QuerySessionsCollection } from '@/collections/query/sessions'
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTasksCollection } from '@/collections/query/tasks'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 import { buildOptimisticSessionRow, insertOptimisticInitialUserEvent } from './sessions'

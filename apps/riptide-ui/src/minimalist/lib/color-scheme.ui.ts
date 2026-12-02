@@ -5,8 +5,13 @@ import { Effect, type Stream } from 'effect'
 
 import { setWindowAppearance } from '@/integrations/desktop/theme'
 
-import { subscribeScheme } from './color-scheme'
-import type { ThemePreference } from './ui-state'
+import type { ThemePreference } from './ui-state.ui'
+
+export function subscribeScheme(onChange: () => void) {
+	const media = matchMedia('(prefers-color-scheme: dark)')
+	media.addEventListener('change', onChange)
+	return () => media.removeEventListener('change', onChange)
+}
 
 // `useMinimalistDark()` in two parts. The preference is `h.reads.ui.theme` from the `UiProvider` in `./ui-state.ui`;
 // the system side is this Stream (the Model field starts at `false`, as the hook's server snapshot did):

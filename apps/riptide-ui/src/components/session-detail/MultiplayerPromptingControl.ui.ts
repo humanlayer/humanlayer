@@ -25,14 +25,17 @@ import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
 import { readApi } from '@/effect-ui/query.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import type { ResponsePresenceSnapshot } from '@/hooks/session-detail/response-editor-presence'
-import type { SessionDetailSession } from '@/hooks/session-detail/useSessionDetailData'
+import type { SessionDetailSession } from '@/hooks/session-detail/useSessionDetailData.ui'
 import { type MultiplayerPromptingDuration, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { readMultiplayerPromptingActions } from '@/hooks/useMultiplayerPromptingActions.ui'
-import { formatMultiplayerPromptingCountdown, isMultiplayerPromptingActive } from '@/hooks/useMultiplayerPromptingNow'
+import {
+	formatMultiplayerPromptingCountdown,
+	isMultiplayerPromptingActive,
+} from '@/hooks/useMultiplayerPromptingNow.ui'
 import { multiplayerPromptingNowStream } from '@/hooks/useMultiplayerPromptingNow.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
+import { captureException } from '@/integrations/sentry/sentry'
 
-import { reportMultiplayerPromptingMutationError } from './MultiplayerPromptingControl'
 import { MultiplayerPromptingDialog } from './MultiplayerPromptingDialog.ui'
 import { MultiplayerPromptingStatus } from './MultiplayerPromptingStatus.ui'
 import {
@@ -40,6 +43,19 @@ import {
 	projectMultiplayerPresence,
 	type ResponsePresenceStore,
 } from './response-editor-presence-context.ui'
+
+export function reportMultiplayerPromptingMutationError(
+	error: unknown,
+	message: string,
+	errorType: string,
+	sessionId: string,
+) {
+	toast.error(message)
+	captureException(error instanceof Error ? error : new Error(String(error)), {
+		tags: { error_type: errorType },
+		extra: { sessionId },
+	})
+}
 
 // `MultiplayerPromptingControl` drew a fragment: the status or the invite button, then the dialog. A view is one node,
 // so the port is two components the caller draws side by side, in this order:

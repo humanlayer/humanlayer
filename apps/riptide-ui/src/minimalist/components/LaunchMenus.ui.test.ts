@@ -4,7 +4,7 @@ import { Story } from '@effect/ui/testing'
 import { Effect, type Scope } from 'effect'
 import { expect, it } from 'vitest'
 
-import type { HostView } from '@/minimalist/lib/data'
+import type { HostView } from '@/minimalist/lib/data.ui'
 
 import {
 	DirectoryMenu,

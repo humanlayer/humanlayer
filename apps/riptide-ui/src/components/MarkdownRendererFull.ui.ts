@@ -35,8 +35,6 @@ import {
 } from '@/lib/task-artifact-remark'
 import { isDesktop } from '@/lib/utils'
 
-import { preserveRawNodeLineBreaks } from './MarkdownRendererFull'
-
 // Streamdown, remark-rehype, rehype-raw, rehype-sanitize, rehype-harden and rehype-katex are React or unified packages the app
 // does not depend on directly, so the body is parsed to mdast with the app's own `mdast-util-from-markdown` (the parser
 // `doc-anchors` uses), the remark plugins the React file ran are applied to that tree, and the DOM that remark-rehype, the
@@ -213,6 +211,32 @@ const collectDefinitions = (
 			collectDefinitions(child, definitions, footnotes)
 		}
 	}
+}
+
+export const preserveRawNodeLineBreaks = () => (tree: MarkdownNode) => {
+	const visit = (node: MarkdownNode) => {
+		if (!node.children) return
+
+		for (let index = 0; index < node.children.length; index += 1) {
+			const child = node.children[index]
+			if (!child) continue
+			if (child.type !== 'html' || !child.value?.includes('\n')) {
+				visit(child)
+				continue
+			}
+
+			const lines = child.value.split('\n')
+			const replacement: MarkdownNode[] = []
+			for (const [lineIndex, line] of lines.entries()) {
+				if (lineIndex > 0) replacement.push({ type: 'break' })
+				if (line) replacement.push({ type: 'text', value: line })
+			}
+			node.children.splice(index, 1, ...replacement)
+			index += replacement.length - 1
+		}
+	}
+
+	visit(tree)
 }
 
 // Streamdown's `Go` plugin: without rehype-raw, a raw HTML node is its source as text.

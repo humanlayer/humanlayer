@@ -4,7 +4,7 @@ import {
 	getTaskDiffReviewedIds,
 	getTaskDiffSelectionFallback,
 	getVisibleTaskDiffFiles,
-} from '@/hooks/diffs/useTaskDiffFileVisibility'
+} from '@/hooks/diffs/useTaskDiffFileVisibility.ui'
 
 const files = [
 	{ id: 'a', repoId: 'repo-1', path: 'a.ts', versionId: 'hash-a' },

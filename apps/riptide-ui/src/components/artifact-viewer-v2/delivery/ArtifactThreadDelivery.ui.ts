@@ -5,7 +5,7 @@ import { ThreadDeliveryControl } from '@humanlayer/ui/artifact-viewer-v2/deliver
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema } from 'effect'
 
-import type { ArtifactReviewDelivery } from '../ArtifactViewerV2'
+import type { ArtifactReviewDelivery } from '../ArtifactViewerV2.ui'
 import {
 	type ArtifactFeedbackDeliveryOutcome,
 	type ArtifactFeedbackDeliveryProgress,

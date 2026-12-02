@@ -17,7 +17,13 @@ import { ChevronDown, Clock3 } from 'lucide'
 
 import { participantStatus, type CollaborationParticipant } from '@/hooks/session-detail/response-editor-presence'
 
-import type { MultiplayerPromptingParticipant } from './MultiplayerPromptingStatus'
+export interface MultiplayerPromptingParticipant {
+	id: string
+	email: string
+	firstName?: string
+	lastName?: string
+	profilePictureUrl?: string
+}
 
 export const MultiplayerPromptingStatusProps = Schema.Struct({
 	participants: opaque<MultiplayerPromptingParticipant[]>(),

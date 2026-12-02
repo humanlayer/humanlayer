@@ -21,26 +21,27 @@ import { HostStatBar } from '@/components/host-stats/HostStatsMeters.ui'
 import { HostTopProcesses } from '@/components/host-stats/HostTopProcesses.ui'
 import { LaunchDaemonEntryPoint } from '@/components/launch-daemon/LaunchDaemonEntryPoint.ui'
 import { LaunchDaemonModal } from '@/components/launch-daemon/LaunchDaemonModal.ui'
-import type { SyncContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import { UsageLimitBars } from '@/components/usage-limits/UsageLimitBars.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { type LiveQueryRead, noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { mutate, readApi } from '@/effect-ui/query.ui'
 import { isHostOnlineStream } from '@/hooks/live-queries/use-is-host-online.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { getDeleteHostErrorDescription } from '@/hooks/use-delete-host'
-import { deleteHost } from '@/hooks/use-delete-host.ui'
+import { deleteHost, getDeleteHostErrorDescription } from '@/hooks/use-delete-host.ui'
 import { type HostAliasesResult, hostAliasesStream, upsertHostAlias } from '@/hooks/use-host-aliases.ui'
-import { createInitialLaunchDaemonState, expireHostWait, type LaunchDaemonState } from '@/hooks/use-launch-daemon'
 import {
 	applyLaunchEvent,
 	beginLaunch,
 	canLaunchDaemon,
+	createInitialLaunchDaemonState,
+	expireHostWait,
 	hostOnlineIdentity,
 	hostWaitExpiryStream,
 	isLaunchDaemonRunning,
 	launchDaemon,
 	LaunchDaemonEvent,
+	type LaunchDaemonState,
 	launchDaemonView,
 	verifiedClaudePathStream,
 } from '@/hooks/use-launch-daemon.ui'

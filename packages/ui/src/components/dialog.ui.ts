@@ -148,6 +148,14 @@ export const DialogContent = <Msg, C extends View.Children<Msg>>(
           ),
         ), input.style),
       )
+      // The kit names the portal element; Radix names the `role="dialog"` content. The kit's ids are `<base>-popup`,
+      // `<base>-title` and `<base>-description`, so the content points at its own title and description.
+      .forward((node) => {
+        const base = node.elementAttrs.id?.replace(/-popup$/, '')
+        return base === undefined
+          ? node
+          : node.attrs({ 'aria-labelledby': `${base}-title`, 'aria-describedby': `${base}-description` })
+      })
       .children(
         input.children,
         (input.showCloseButton ?? true) &&

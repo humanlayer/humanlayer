@@ -13,10 +13,10 @@ import { DiffFullscreenReview } from '@/components/diffs/DiffFullscreenReview.ui
 import { InterruptConfirmDialog } from '@/components/InterruptConfirmDialog.ui'
 import { LaunchDaemonModal } from '@/components/launch-daemon/LaunchDaemonModal.ui'
 import { deriveSessionArtifactHost } from '@/components/session-detail/session-artifact-host'
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 import { WiredToolResultModal } from '@/components/WiredToolResultModal.ui'
 import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 

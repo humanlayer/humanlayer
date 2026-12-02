@@ -3,12 +3,36 @@ import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Clock, Duration, Effect, Stream } from 'effect'
 
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { formatMultiplayerPromptingCountdown, isMultiplayerPromptingActive } from '@/hooks/useMultiplayerPromptingNow'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import {
+	formatMultiplayerPromptingCountdown,
+	isMultiplayerPromptingActive,
+} from '@/hooks/useMultiplayerPromptingNow.ui'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { sessionPermissionsOf } from '@/hooks/useSessionPermissions.ui'
 import { signedInTaskPermissionsStream, type TaskPermissions } from '@/hooks/useTaskPermissions.ui'
 
-import { memberName } from './access'
+/**
+ * A session is multiplayer once its owner has shared prompting, even after sharing ends, or once
+ * more than one person has written in it. Its messages then show who sent them.
+ */
+export function isMultiplayerThread(
+	session: Pick<Session, 'multiplayer_prompting_started_at'>,
+	authorIds: readonly (string | null | undefined)[],
+): boolean {
+	if (session.multiplayer_prompting_started_at !== null) return true
+	return new Set(authorIds.filter(Boolean)).size > 1
+}
+
+/** "Ada Lovelace", else the email, else "Someone" for a member this org doesn't list. */
+export function memberName(member: Pick<OrgMember, 'firstName' | 'lastName' | 'email'> | undefined): string {
+	if (!member) return 'Someone'
+	return [member.firstName, member.lastName].filter(Boolean).join(' ') || member.email || 'Someone'
+}
+
+/** "Ada", else the part of the email before the @: for tight spots like the thread header. */
+export function memberFirstName(member: Pick<OrgMember, 'firstName' | 'email'> | undefined): string {
+	return member?.firstName || member?.email.split('@')[0] || 'Someone'
+}
 
 // `useSessionAccess(session)` as streams and pure steps. The Model holds what each stream reads, `view` and `update`
 // derive the access with `sessionAccessOf`:

@@ -6,8 +6,7 @@ import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
 import { Effect, Schema, Stream } from 'effect'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
-import { shouldUseSystemBrowser } from '@/hooks/use-browser-auth'
-import { browserSignIn } from '@/hooks/use-browser-auth.ui'
+import { browserSignIn, shouldUseSystemBrowser } from '@/hooks/use-browser-auth.ui'
 import { captureException } from '@/integrations/sentry/sentry'
 import { logger } from '@/lib/logger'
 

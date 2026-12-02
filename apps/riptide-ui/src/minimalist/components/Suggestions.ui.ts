@@ -6,12 +6,17 @@ import { matchSlashCommands } from '@humanlayer/ui/lib/slash-command-match'
 import { Effect, Schema, Stream } from 'effect'
 import { File, FileText, Folder } from 'lucide'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import type { FileMatch } from '@/integrations/desktop/filesystem'
-import type { SlashCommand } from '@/minimalist/lib/data'
-import { artifactsOfTaskStream } from '@/minimalist/lib/data.ui'
-import { insertMention, type Mention, mentionAt, mentionsOf } from '@/minimalist/lib/mentions'
-import { debouncedMentionQueryStream, mentionFilesStream } from '@/minimalist/lib/mentions.ui'
+import { artifactsOfTaskStream, type SlashCommand } from '@/minimalist/lib/data.ui'
+import {
+	debouncedMentionQueryStream,
+	insertMention,
+	type Mention,
+	mentionAt,
+	mentionFilesStream,
+	mentionsOf,
+} from '@/minimalist/lib/mentions.ui'
 import { getTextFromContent } from '@/utils/tiptap-content'
 
 export type Suggestion = { kind: 'command'; command: SlashCommand } | { kind: 'mention'; mention: Mention }

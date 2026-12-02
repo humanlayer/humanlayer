@@ -1,3 +1,4 @@
+import type { NextStepSuggestion } from '@humanlayer/db/zodschemas/next-step'
 import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Data, type Stream } from 'effect'
@@ -24,11 +25,10 @@ import {
 } from 'lucide'
 import { toast } from 'sonner'
 
-import type { useSessionAutoAdvance } from '@/hooks/session-detail/useSessionAutoAdvance'
-import type { useSessionForkMode } from '@/hooks/session-detail/useSessionForkMode'
-import type { useSessionNextStep } from '@/hooks/session-detail/useSessionNextStep'
+import type { autoAdvanceConfigOf, iterateSlashCommandOf } from '@/hooks/session-detail/useSessionAutoAdvance.ui'
+import type { lastNextStepSuggestionOf } from '@/hooks/session-detail/useSessionNextStep.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import { hotkeysCatalog, type KeybindingDisplays } from '@/hotkeysCatalog'
 import type { ArtifactViewerMode } from '@/lib/artifact-viewer-mode'
 import { getContextWarningThreshold } from '@/lib/context-warning'
@@ -136,26 +136,25 @@ export interface SessionCommandPaletteActionsInput {
 	readonly handleBypassPermissions: () => void
 	readonly handleAutoAcceptToggle: () => void
 	readonly handleInterrupt: () => unknown
-	readonly autoAdvance: Pick<
-		ReturnType<typeof useSessionAutoAdvance>,
-		| 'isAutoAdvanceEnabled'
-		| 'autoAdvanceConfig'
-		| 'iterateSlashCommand'
-		| 'handleAutoAdvanceToggle'
-		| 'handleIterateInNewSession'
-	>
-	readonly fork: Pick<
-		ReturnType<typeof useSessionForkMode>,
-		'isForkMode' | 'userMessageCount' | 'handleEnterForkMode'
-	>
-	readonly nextStep: Pick<
-		ReturnType<typeof useSessionNextStep>,
-		| 'siblingSessionId'
-		| 'handleNavigateToSibling'
-		| 'lastNextStepEventId'
-		| 'lastNextStepSuggestion'
-		| 'handleRowProceedToNextStep'
-	>
+	readonly autoAdvance: {
+		readonly isAutoAdvanceEnabled: boolean
+		readonly autoAdvanceConfig: ReturnType<typeof autoAdvanceConfigOf>
+		readonly iterateSlashCommand: ReturnType<typeof iterateSlashCommandOf>
+		readonly handleAutoAdvanceToggle: () => void
+		readonly handleIterateInNewSession: () => void
+	}
+	readonly fork: {
+		readonly isForkMode: boolean
+		readonly userMessageCount: number
+		readonly handleEnterForkMode: () => void
+	}
+	readonly nextStep: {
+		readonly siblingSessionId: string | null
+		readonly handleNavigateToSibling: () => void
+		readonly lastNextStepEventId: string | null
+		readonly lastNextStepSuggestion: ReturnType<typeof lastNextStepSuggestionOf>
+		readonly handleRowProceedToNextStep: (eventId: string, suggestion: NextStepSuggestion) => void
+	}
 }
 
 // The ids this file registers, in order, for the owner's tokens.

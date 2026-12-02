@@ -7,7 +7,7 @@ import { beforeEach, expect, it } from 'vitest'
 
 import { RouterBridge } from '@/effect-ui/bridge-keys'
 
-import { type ArtifactReview, READ_ONLY_PERSISTENCE } from './ArtifactViewerV2'
+import { type ArtifactReview, READ_ONLY_PERSISTENCE } from './ArtifactViewerV2.ui'
 import { ArtifactViewerV2 } from './ArtifactViewerV2.ui'
 
 const Message = UiSchema.TaggedEnum({ Noted: {} })

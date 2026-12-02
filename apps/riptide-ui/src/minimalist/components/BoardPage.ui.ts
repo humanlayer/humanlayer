@@ -11,11 +11,14 @@ import { GoToTask } from '@/minimalist/components/AttentionList.ui'
 import { WiredUserAvatar } from '@/minimalist/components/Avatar.ui'
 import { Segmented } from '@/minimalist/components/SettingsControls.ui'
 import { TaskMark } from '@/minimalist/components/TaskItem.ui'
-import { buildTaskTree, settingUpTaskIds, type TaskRow, type TaskTreeScope } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
+	buildTaskTree,
 	projectsStream,
+	settingUpTaskIds,
+	type TaskRow,
+	type TaskTreeScope,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,

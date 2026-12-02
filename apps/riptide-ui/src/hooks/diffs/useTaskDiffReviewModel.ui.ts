@@ -1,6 +1,7 @@
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
+import type { DiffReviewComparison } from '@humanlayer/ui/lib/diff-review/build-code-view-items'
 import { createDiffHeaderNavigationTarget } from '@humanlayer/ui/lib/diff-review/build-diff-navigation-index'
-import { projectDiffComments } from '@humanlayer/ui/lib/diff-review/project-diff-comments'
+import { projectDiffComments, type ProjectedDiffComments } from '@humanlayer/ui/lib/diff-review/project-diff-comments'
 import { eq } from '@tanstack/db'
 import { Effect, Stream } from 'effect'
 
@@ -14,23 +15,27 @@ import {
 } from '@/hooks/stores/taskDiffReviewMarksStore'
 import {
 	type DiffReviewPlacement,
+	type DiffReviewPresentation,
 	type DiffReviewPresentationState,
 	useTaskDiffReviewStore,
 } from '@/hooks/stores/taskDiffReviewStore'
 import type { TaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 
-import type { TaskDiffComment } from './useTaskDiffComments'
+import type { TaskDiffComment } from './useTaskDiffComments.ui'
 import { taskDiffComparisons } from './useTaskDiffComparisons.ui'
 import {
 	type TaskDiffDeepLinkSearch,
 	type TaskDiffDeepLinkTarget,
 	useTaskDiffDeepLinkTarget,
 } from './useTaskDiffDeepLinkTarget'
-import type { TaskDiffFilesResult } from './useTaskDiffFiles'
-import { getTaskDiffReviewedIds } from './useTaskDiffFileVisibility'
-import { markAllTaskDiffReviewed } from './useTaskDiffReviewedState.ui'
-import type { TaskDiffReviewModel } from './useTaskDiffReviewModel'
-import type { TaskDiffVersionsResult } from './useTaskDiffVersions'
+import type { TaskDiffFilesResult } from './useTaskDiffFiles.ui'
+import { getTaskDiffReviewedIds } from './useTaskDiffFileVisibility.ui'
+import {
+	markAllTaskDiffReviewed,
+	type TaskDiffReviewedFile,
+	type TaskDiffReviewedState,
+} from './useTaskDiffReviewedState.ui'
+import type { TaskDiffVersionsResult } from './useTaskDiffVersions.ui'
 
 // `useTaskDiffReviewModel(taskId, options)` as streams, one pure function and Effects. The hook composed other hooks; the page
 // that owns the review keeps what each of them gives, in its Model, and derives the model in `view`:
@@ -87,6 +92,61 @@ type ActionKey =
 	| 'setCollapsed'
 	| 'openFileInEditor'
 	| 'copyFilePath'
+
+export interface TaskDiffReviewModel {
+	taskId: string
+	organizationId: string
+	resourceOwnerUserId: string
+	files: TaskDiffFilesResult
+	versions: TaskDiffVersionsResult
+	/** The two bodies each current text file is compared across, per `comparison`. */
+	comparisons: readonly DiffReviewComparison[]
+	/** What each diff's left side is; saved per task. */
+	comparison: DiffComparison
+	setComparison: (comparison: DiffComparison) => void
+	/** Files with a side too large to publish. */
+	omittedFileIds: ReadonlySet<string>
+	comments: ProjectedDiffComments
+	commentsLoading: boolean
+	mode: 'conversation' | 'diff'
+	activePresentation: DiffReviewPresentation | null
+	activePlacement: DiffReviewPlacement | null
+	preferredPlacement: DiffReviewPlacement
+	canOpenPrimary: boolean
+	selectedFileId: string | null
+	reviewedIds: ReadonlySet<string>
+	collapsedIds: ReadonlySet<string>
+	reviewedLines: number
+	totalLines: number
+	reviewActions: TaskDiffReviewedState['reviewActions']
+	selectFile: (fileId: string) => void
+	openFile: (fileId: string) => DiffReviewPlacement
+	openIn: (placement: DiffReviewPlacement, fileId?: string) => void
+	openSidebar: (fileId?: string) => void
+	openFullscreen: () => void
+	closeFullscreen: () => void
+	closePrimary: () => void
+	closeSidebar: () => void
+	setPreferredPlacement: (placement: DiffReviewPlacement) => void
+	setReviewed: (file: TaskDiffReviewedFile, reviewed: boolean) => void
+	setCollapsed: (file: TaskDiffReviewedFile, collapsed: boolean) => void
+	openFileInEditor?: (file: TaskDiffEditorFile) => void
+	copyFilePath?: (file: TaskDiffEditorFile) => void
+	deepLinkTarget: TaskDiffDeepLinkTarget | null
+}
+
+export interface TaskDiffEditorFile {
+	readonly repoId: string
+	readonly path: string
+}
+
+export interface UseTaskDiffReviewModelOptions {
+	readonly allowPrimary?: boolean
+	readonly openFileInEditor?: (file: TaskDiffEditorFile) => void
+	/** Copies the path `openFileInEditor` would open. */
+	readonly copyFilePath?: (file: TaskDiffEditorFile) => void
+	readonly deepLinkSearch?: TaskDiffDeepLinkSearch | null
+}
 
 // The hook's `TaskDiffReviewModel` without its callbacks. They are the Effects below, and `setComparison`, `setReviewed`,
 // `setCollapsed` and `reviewActions` are in `useTaskDiffReviewedState.ui` (`reviewActions.markAllReviewed` is

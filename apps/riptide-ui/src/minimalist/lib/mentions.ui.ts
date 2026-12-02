@@ -2,12 +2,59 @@ import { keepPreviousData } from '@tanstack/query-core'
 import { Effect, Stream } from 'effect'
 
 import { queryStream } from '@/effect-ui/query.ui'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { isColocatedHost, localHostIdStream } from '@/hooks/use-colocated.ui'
 import { type FileMatch, fuzzySearchFiles } from '@/integrations/desktop/filesystem'
+import { artifactName, isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
 
-import { MAX } from './mentions'
+/** Where `@` looks: the task's documents, and the working directory when this machine runs the host. */
+export type MentionScope = { taskId: string | null; hostId: string | null; directory: string | null }
 
-// `useMentions(query, scope)` as pieces. `mentionAt` and `insertMention` are plain functions in `./mentions`. The Model
+export type Mention = { key: string; label: string; detail: string; insert: string; kind: 'doc' | 'file' | 'dir' }
+
+/** The `@word` being typed at the caret, or null. An @ inside a word (an email) is not a mention. */
+export function mentionAt(value: string, caret: number): { start: number; query: string } | null {
+	const query = /(?:^|\s)@([^\s@]*)$/.exec(value.slice(0, caret))?.[1]
+	return query === undefined ? null : { start: caret - query.length - 1, query }
+}
+
+/** Replaces the `@word` with the chosen mention and a space, returning where the caret goes. */
+export function insertMention(
+	value: string,
+	at: { start: number; query: string },
+	text: string,
+): { value: string; caret: number } {
+	const rest = value.slice(at.start + 1 + at.query.length)
+	return { value: `${value.slice(0, at.start)}${text} ${rest.replace(/^ /, '')}`, caret: at.start + text.length + 1 }
+}
+
+export const MAX = 10
+
+/** The task documents and file matches `@query` offers: matching documents first, then files. */
+export function mentionsOf(query: string, artifacts: readonly TaskArtifact[], found: readonly FileMatch[]): Mention[] {
+	const needle = query.toLowerCase()
+	const docs: Mention[] = artifacts
+		.filter((artifact) => artifact.task_slug && !isPromptArtifact(artifact) && !isAttachment(artifact))
+		.filter((artifact) => artifactName(artifact.file_name).toLowerCase().includes(needle))
+		.slice(0, 6)
+		.map((artifact) => ({
+			key: artifact.id,
+			label: artifactName(artifact.file_name),
+			detail: 'Task document',
+			insert: `@.humanlayer/tasks/${artifact.task_slug}/${artifact.file_name}`,
+			kind: 'doc',
+		}))
+	const files: Mention[] = (query ? found : []).map((match) => ({
+		key: match.path,
+		label: match.display_path.slice(match.display_path.lastIndexOf('/') + 1) || match.display_path,
+		detail: match.display_path,
+		insert: `@${match.path}`,
+		kind: match.is_directory ? 'dir' : 'file',
+	}))
+	return [...docs, ...files].slice(0, MAX)
+}
+
+// `useMentions(query, scope)` as pieces. `mentionAt` and `insertMention` are plain functions above. The Model
 // holds `query` (the `@word` at the caret, or null), `debounced` (initially `query ?? ''`), `files` (initially `[]`) and
 // the task's artifacts, and wires three Subscriptions:
 //   Subscription.make('mention-query', [query ?? ''], ([query]) =>
@@ -17,7 +64,7 @@ import { MAX } from './mentions'
 //       mentionFilesStream(hostId, directory, debounced, active).pipe(Stream.map((files) => ChangedMentionFiles({ files }))))
 //   Subscription.make('mention-docs', [scope?.taskId ?? null], ([taskId]) =>
 //     artifactsOfTaskStream(taskId).pipe(Stream.map((artifacts) => ChangedMentionDocs({ artifacts }))))   (`./data.ui`)
-// The list is `query === null ? [] : mentionsOf(query, artifacts, files)` (`mentionsOf` is in `./mentions`).
+// The list is `query === null ? [] : mentionsOf(query, artifacts, files)` (`mentionsOf` is above).
 
 const DEBOUNCE = '120 millis'
 

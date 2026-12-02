@@ -1,9 +1,9 @@
 import type { DiffCommentAnchor } from '@humanlayer/db/zodschemas/diff-comment-anchor'
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { DiffCommentsCollection } from '@/collections/electric/diff-comments'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 type CreateInput = RiptideApiInputs['diffComments']['create'] & OptimisticIdentity

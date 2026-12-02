@@ -3,7 +3,12 @@ import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { CloudOff, LoaderCircle } from 'lucide'
 
-import type { LauncherHostStateNoticeProps } from './LauncherHostStateNotice'
+import type { HostState } from '@/lib/host-state'
+
+export interface LauncherHostStateNoticeProps {
+	state: HostState
+	message: string
+}
 
 export const LauncherHostStateNotice = <Msg>(h: Html.H<Msg>, input: LauncherHostStateNoticeProps) => {
 	const isUnreachable = input.state === 'offline' || input.state === 'removed'

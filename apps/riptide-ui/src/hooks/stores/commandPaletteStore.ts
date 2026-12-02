@@ -1,4 +1,3 @@
-import type React from 'react'
 import { create } from 'zustand'
 
 import type { ShortcutDisplay } from '@/hotkeysCatalog'
@@ -6,7 +5,9 @@ import type { ShortcutDisplay } from '@/hotkeysCatalog'
 export interface CommandPaletteAction {
 	id: string
 	label: string
-	icon?: React.ComponentType<{ className?: string }>
+	// A component the palette draws with `{ className }`; its return type is left open so no React type is needed here.
+	// oxlint-disable-next-line typescript/no-explicit-any
+	icon?: (props: { className?: string }) => any
 	shortcut?: string | ShortcutDisplay
 	enabled?: boolean
 	onSelect: () => void

@@ -10,8 +10,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { MarkdownRenderer } from '@/components/MarkdownRenderer.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { UpdateProvider, UpdateProviderMessage } from '@/hooks/use-update.ui'
-import { readCachedAppVersion } from '@/hooks/useAppVersion'
-import { appVersionStream } from '@/hooks/useAppVersion.ui'
+import { appVersionStream, readCachedAppVersion } from '@/hooks/useAppVersion.ui'
 import { buildConfig } from '@/lib/config'
 
 const UpdatesSettingsSectionMessage = UiSchema.TaggedEnum({

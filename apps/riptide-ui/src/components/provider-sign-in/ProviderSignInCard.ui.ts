@@ -12,9 +12,8 @@ import { toast } from 'sonner'
 import { hasProviderSignIn } from '@/services/coding-agent-auth'
 
 import { hostBlockedMessage, providerSignInStatusLabel } from './provider-sign-in-labels'
-import { ICON_SIZE, PROVIDER_SIGN_IN_LABELS, STATUS_TONES } from './ProviderSignInCard'
 
-const ProviderSignInProvider = Schema.Literals(['claude', 'codex'])
+const ProviderSignInProviderSchema = Schema.Literals(['claude', 'codex'])
 const SignInButtonSize = Schema.Literals(['sm', 'xs'])
 
 export const ProviderSignInHostSchema = Schema.Union([
@@ -35,6 +34,43 @@ export const ProviderSignInRequestSchema = Schema.Struct({
 
 type RequestType = typeof ProviderSignInRequestSchema.Type
 type SizeType = typeof SignInButtonSize.Type
+
+export type ProviderSignInProvider = 'claude' | 'codex'
+
+/** Whether the selected host can run a sign-in: it must be online and its daemon new enough to pick one up. */
+export type ProviderSignInHost =
+	| { readonly state: 'ready' }
+	| { readonly state: 'offline' }
+	| { readonly state: 'outdated'; readonly daemonVersion: string }
+
+export interface ProviderSignInRequest {
+	readonly id: string
+	readonly status: ProviderLoginStatus
+	readonly url: string | null
+	readonly userCode: string | null
+	readonly submittedCode: string | null
+	readonly error: string | null
+	readonly accountLabel: string | null
+}
+
+export const PROVIDER_SIGN_IN_LABELS: Record<ProviderSignInProvider, { name: string; signIn: string }> = {
+	claude: { name: 'Claude Code', signIn: 'Sign in to Claude' },
+	codex: { name: 'Codex', signIn: 'Sign in to ChatGPT' },
+}
+
+export const STATUS_TONES: Record<ProviderLoginStatus | 'idle', { badge: string; panel: string }> = {
+	idle: { badge: 'text-muted-foreground', panel: 'border-border' },
+	requested: { badge: 'text-accent', panel: 'border-accent' },
+	awaiting_approval: { badge: 'text-accent', panel: 'border-accent' },
+	succeeded: {
+		badge: 'text-[var(--terminal-success)]',
+		panel: 'border-[var(--terminal-success)]/40 bg-[var(--terminal-success)]/5',
+	},
+	failed: { badge: 'text-muted-foreground', panel: 'border-border' },
+	cancelled: { badge: 'text-muted-foreground', panel: 'border-border' },
+}
+
+export const ICON_SIZE: Record<SizeType, string> = { sm: 'size-3.5', xs: 'size-3' }
 
 // The events every piece reports: the caller owns the sign-in itself and the app's window.
 export const ProviderSignInCardEvents = UiSchema.TaggedEnum({
@@ -247,7 +283,7 @@ const ActionMessage = UiSchema.TaggedEnum({
 })
 
 export const ProviderSignInActionProps = Schema.Struct({
-	provider: ProviderSignInProvider,
+	provider: ProviderSignInProviderSchema,
 	request: Schema.NullOr(ProviderSignInRequestSchema),
 	host: ProviderSignInHostSchema,
 	isStarting: Schema.Boolean,
@@ -303,7 +339,7 @@ export const ProviderSignInAction = Html.component({
 })
 
 export const ProviderSignInCardProps = Schema.Struct({
-	provider: ProviderSignInProvider,
+	provider: ProviderSignInProviderSchema,
 	request: Schema.NullOr(ProviderSignInRequestSchema),
 	// Card draws its own border, name and status. Inline renders only the body for a host panel.
 	variant: Schema.Literals(['card', 'inline']),

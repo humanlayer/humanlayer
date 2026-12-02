@@ -16,7 +16,10 @@ import {
 } from '../alert-dialog.ui'
 import { Button } from '../button.ui'
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
-import { isMac } from './reset-review-dialog'
+
+export function isMac(): boolean {
+  return typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
+}
 
 type FocusTarget = () => HTMLElement | null | undefined
 

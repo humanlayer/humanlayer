@@ -2,13 +2,13 @@ import { Effect } from 'effect'
 import type { IconNode } from 'lucide'
 
 import { useNavigationHistoryStore } from '@/hooks/stores/navigationHistoryStore'
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import type { KeybindingDisplays } from '@/hotkeysCatalog'
 
 import { archiveTaskAction } from './useTaskArchiveAction.ui'
 import { copyTaskUrlAction } from './useTaskCopyUrlAction.ui'
 import { createSessionInTaskAction } from './useTaskCreateSessionAction.ui'
-import type { TaskDetailTask } from './useTaskDetailData'
+import type { TaskDetailTask, taskDetailDataOf } from './useTaskDetailData.ui'
 import { taskEditActions } from './useTaskEditActions.ui'
 import { openWorkingDirectoryAction, toggleTerminalAction } from './useTaskTerminal.ui'
 
@@ -22,7 +22,10 @@ import { openWorkingDirectoryAction, toggleTerminalAction } from './useTaskTermi
 //   - `useTaskArchive.ui`: `archiveTask({ task, sessions })` is `onArchiveTask` (`handleArchiveTask`).
 //   - `taskDetailPaletteActions(...)` below: the seven palette actions the hooks registered, in their registration order.
 // The hook's `taskSummaryRef` has no port: the owner's `startEditName` and `startEditDirectory` are what the actions run (see
-// `useTaskEditActions.ui`). `TaskDetailPageState` and `LoadedTaskDetailPageState` stay in `useTaskDetailPageState.ts` as types.
+// `useTaskEditActions.ui`). `TaskDetailData` is the type of `data` (`LoadedTaskDetailPageState['data']`).
+
+// The type of the page's `data`: what `taskDetailDataOf` returns.
+export type TaskDetailData = ReturnType<typeof taskDetailDataOf>
 
 // `useRecordNavigationVisit(taskId, 'task')`: a mount effect, so a Command body run once.
 export const recordTaskVisitEffect = (taskId: string): Effect.Effect<void> =>

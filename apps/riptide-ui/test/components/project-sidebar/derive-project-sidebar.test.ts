@@ -9,7 +9,7 @@ import {
 	type WorkspaceStatus,
 	type WorkspaceRead,
 } from '@/components/project-sidebar/derive-project-sidebar'
-import type { SidebarSessionRow } from '@/components/sidebar-task-tree/useSidebarTaskTreeQuery'
+import type { SidebarSessionRow } from '@/components/sidebar-task-tree/useSidebarTaskTreeQuery.ui'
 import { emptyProjectSidebarOrder } from '@/hooks/stores/projectSidebarStore'
 
 export const project = (id: string, overrides: Partial<SidebarProject> = {}): SidebarProject => ({

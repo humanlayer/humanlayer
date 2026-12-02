@@ -19,7 +19,10 @@ import { Check, ChevronsUpDown, X } from 'lucide'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-import type { TaskOption } from './TaskSelector'
+export interface TaskOption {
+	id: string
+	name: string
+}
 
 const TaskSelectorMessage = UiSchema.TaggedEnum({
 	ChangedPopoverOpen: { open: Schema.Boolean },

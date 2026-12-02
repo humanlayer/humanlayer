@@ -3,9 +3,12 @@ import { eq } from '@tanstack/db'
 import type { Stream } from 'effect'
 
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import type { OrgMembersState } from '@/hooks/useOrgMembers.ui'
 
-import type { TaskDiffComment } from './useTaskDiffComments'
+export type TaskDiffComment = DiffComment & {
+	author: OrgMember | undefined
+}
 
 // `useTaskDiffComments(taskId)` as a live-query Stream plus the function that joins it with the org members. The Model holds
 //   read: opaque<TaskDiffCommentsRead>() (initial `noLiveQueryRead()`), members: opaque<OrgMembersState>() (from `orgMembersStream()`).

@@ -4,8 +4,21 @@ import { ChevronDown, Minimize2 } from 'lucide'
 import { Icon } from '../../effect-ui/icon'
 import { cn } from '../../lib/utils'
 import { MarkdownRenderer } from '../markdown-renderer.ui'
-import type { ContextCompactionRowProps } from './context-compaction-row'
 import { contextCompactionTokensLabel, type ContextCompactionPayload } from './utils/context-compaction'
+
+export interface ContextCompactionRowProps {
+  payload: ContextCompactionPayload
+  eventId?: string
+  isFocused?: boolean
+  /** While the composer owns focus the accent bar hides, matching the other row types. */
+  isEditorFocused?: boolean
+  /** Summary the agent carried across the boundary; when present the row expands to show it. */
+  summary?: string
+  isSummaryExpanded?: boolean
+  onToggleSummary?: () => void
+  onMouseEnter?: () => void
+  onMouseLeave?: () => void
+}
 
 function rowClassName(input: { isFocused: boolean; isEditorFocused: boolean; isExpandable: boolean }): string {
   const focusClasses = input.isFocused

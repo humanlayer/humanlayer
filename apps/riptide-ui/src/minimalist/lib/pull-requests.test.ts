@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { pullRequestBadge } from '@/minimalist/lib/pull-requests'
+import { pullRequestBadge } from '@/minimalist/lib/pull-requests.ui'
 
 const open = { state: 'open', isDraft: false, reviewDecision: null }
 const checks = (failed = 0, running = 0, passed = 0) => ({

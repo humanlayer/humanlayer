@@ -1,9 +1,7 @@
 import type { FileMatch, FilesystemDirectory, PathStat } from '@humanlayer/riptide-electron-rpc'
 import { invoke } from '@tauri-apps/api/core'
 import { homeDir } from '@tauri-apps/api/path'
-import type { DirEntry } from '@tauri-apps/plugin-fs'
 import { readDir, readFile as readTauriFile, readTextFile as readTauriTextFile, stat } from '@tauri-apps/plugin-fs'
-import { useCallback, useRef, useState } from 'react'
 
 import { logger } from '@/lib/logger'
 import { isTauri } from '@/lib/utils'
@@ -31,93 +29,6 @@ export async function browseDirectories(path: string): Promise<FilesystemDirecto
 		}
 		return directories
 	}, [])
-}
-
-export interface UseFilesystemBrowserResult {
-	directories: FilesystemDirectory[]
-	isLoading: boolean
-	error: string | null
-	basePath: string
-	browse: (searchPath: string) => Promise<void>
-}
-
-/**
- * Hook for browsing filesystem directories in Tauri environment.
- * Returns empty results in web mode (graceful degradation).
- */
-export function useFilesystemBrowser(): UseFilesystemBrowserResult {
-	const [directories, setDirectories] = useState<FilesystemDirectory[]>([])
-	const [isLoading, setIsLoading] = useState(false)
-	const [error, setError] = useState<string | null>(null)
-	const [basePath, setBasePath] = useState('')
-
-	// Cache to avoid repeated directory reads
-	const cacheRef = useRef<Map<string, FilesystemDirectory[]>>(new Map())
-
-	const browse = useCallback(async (searchPath: string) => {
-		// No-op in web mode
-		if (!isTauri()) {
-			setDirectories([])
-			return
-		}
-
-		try {
-			let expandedPath = searchPath
-
-			// Handle tilde expansion
-			if (expandedPath.startsWith('~')) {
-				const home = await homeDir()
-				expandedPath = expandedPath.replace(/^~(?=$|\/|\\)/, home)
-			}
-
-			// Parse path into base directory + search term
-			const lastSlashIdx = expandedPath.lastIndexOf('/')
-			const currentBasePath = lastSlashIdx === -1 ? '' : expandedPath.substring(0, lastSlashIdx + 1)
-
-			setBasePath(currentBasePath)
-
-			// Check cache
-			if (cacheRef.current.has(currentBasePath)) {
-				const cached = cacheRef.current.get(currentBasePath)
-				if (cached) setDirectories(cached)
-				return
-			}
-
-			setIsLoading(true)
-			setError(null)
-
-			try {
-				const pathToRead = currentBasePath || '/'
-				const entries = await readDir(pathToRead)
-
-				const dirs: FilesystemDirectory[] = entries
-					.filter((entry: DirEntry) => entry.isDirectory)
-					.map((entry: DirEntry) => ({
-						name: entry.name || '',
-						path: currentBasePath + (entry.name || ''),
-					}))
-
-				// Update cache
-				cacheRef.current.set(currentBasePath, dirs)
-				setDirectories(dirs)
-			} catch {
-				// Keep showing last valid directories on read error
-				setError(`Could not read directory: ${currentBasePath}`)
-			}
-		} catch {
-			setError('Filesystem browsing not available')
-		} finally {
-			setIsLoading(false)
-		}
-	}, [])
-
-	return {
-		directories,
-		isLoading,
-		error,
-		basePath,
-		browse,
-	}
 }
 
 export interface DirectoryValidationResult {

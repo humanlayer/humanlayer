@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { type SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import { type SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { SessionLabelBadge } from '@humanlayer/ui/components/session-label-badge.ui'
 import { SyncGridAnimation } from '@humanlayer/ui/components/sync-grid-animation.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'

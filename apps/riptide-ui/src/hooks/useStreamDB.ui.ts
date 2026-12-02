@@ -4,17 +4,38 @@ import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
 import { Effect, Stream } from 'effect'
 
 import { VITE_PUBLIC_SYNC_ORIGIN } from '@/collections/config'
-import { streamSchema } from '@/collections/stream'
+import { type RiptideStreamDB, streamSchema } from '@/collections/stream'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { queryStream, readApi } from '@/effect-ui/query.ui'
 import { logger } from '@/lib/logger'
 
-import type { StreamDBState } from './useStreamDB'
-import { isNotFoundError, streamDBStatus } from './useStreamDB'
+export type StreamDBStatus = 'idle' | 'hydrating' | 'preloading' | 'ready' | 'error'
+
+export type StreamDBState = {
+	db: RiptideStreamDB
+	status: StreamDBStatus
+	error: unknown
+}
 
 const HYDRATION_MAX_ATTEMPTS = 10
 const HYDRATION_INITIAL_DELAY_MS = 150
 const HYDRATION_MAX_DELAY_MS = 500
+
+export const isNotFoundError = (error: unknown) =>
+	error !== null && typeof error === 'object' && 'code' in error && error.code === 'NOT_FOUND'
+
+export function streamDBStatus(queryStatus: string): StreamDBStatus {
+	switch (queryStatus) {
+		case 'pending':
+			return 'hydrating'
+		case 'success':
+			return 'ready'
+		case 'error':
+			return 'error'
+		default:
+			return 'idle'
+	}
+}
 
 // `useStreamDB(sessionId)` as a Stream of `StreamDBState` (schema: `opaque<StreamDBState>()`). Key the Subscription on
 // the session id. The db is closed when the Subscription stops or the AuthKit `getAccessToken` changes.

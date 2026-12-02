@@ -19,7 +19,20 @@ import {
 } from 'lucide'
 
 import { Icon } from '../../effect-ui/icon'
-import { type EventIconProps, type IconSize } from './event-icon'
+import type { ConversationEventType, ConversationRole } from './types'
+
+export type IconSize = 'sm' | 'md' | 'lg'
+
+export interface EventIconProps {
+  type: ConversationEventType
+  role?: ConversationRole
+  toolName?: string
+  isCompleted?: boolean
+  isThinking?: boolean
+  isNamedSubagent?: boolean
+  size?: IconSize
+  skillColor?: string
+}
 
 const SIZE_CLASSES = {
   sm: 'w-3 h-3',

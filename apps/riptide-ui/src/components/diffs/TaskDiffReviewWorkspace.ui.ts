@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactDeliveryCapability, ArtifactDeliveryMode } from '@humanlayer/ui/artifact-viewer-v2'
-import type { CodeViewStackHandle } from '@humanlayer/ui/components/diff-review/code-view-stack'
+import type { CodeViewStackHandle } from '@humanlayer/ui/components/diff-review/code-view-stack.ui'
 import {
 	type CodeViewStackAction,
 	CodeViewStackCommand,
@@ -38,7 +38,7 @@ import { taskDiffDisplayPath } from '@humanlayer/ui/lib/diff-review/task-diff-di
 import { Data, Effect, Match, Predicate, Queue, Schema, Stream } from 'effect'
 
 import { deliveryModeStream, setDeliveryMode } from '@/components/comment-delivery/useDeliveryPreference.ui'
-import type { DiffFeedbackDeliveryTarget } from '@/components/diffs/delivery/use-diff-feedback-delivery'
+import type { DiffFeedbackDeliveryTarget } from '@/components/diffs/delivery/use-diff-feedback-delivery.ui'
 import {
 	beginDiffCommentResolution,
 	beginDiffFeedbackDelivery,
@@ -65,10 +65,10 @@ import {
 	resolveDiffCommentWrite,
 } from '@/hooks/diffs/useDiffCommentActions.ui'
 import { fittedDiffStyle, MeasureDiffPane } from '@/hooks/diffs/useFittedDiffStyle.ui'
-import type { FullscreenDiffPane } from '@/hooks/diffs/useFullscreenDiffPaneNavigation'
 import {
 	createFullscreenPanes,
 	focusFullscreenPane,
+	type FullscreenDiffPane,
 	fullscreenCommentsStep,
 	fullscreenPaneFocusPlan,
 	fullscreenPaneHotkeyStream,
@@ -79,7 +79,7 @@ import {
 	stepFullscreenComments,
 	TrackFullscreenPane,
 } from '@/hooks/diffs/useFullscreenDiffPaneNavigation.ui'
-import { getTaskDiffAnchorComparison, withOmittedReasons } from '@/hooks/diffs/useTaskDiffComparisons'
+import { getTaskDiffAnchorComparison, withOmittedReasons } from '@/hooks/diffs/useTaskDiffComparisons.ui'
 import type { TaskDiffDeepLinkTarget } from '@/hooks/diffs/useTaskDiffDeepLinkTarget'
 import {
 	revealTaskDiffFileEffect,
@@ -109,7 +109,7 @@ import {
 	taskDiffReviewHotkeyStream,
 	TaskDiffReviewRequest,
 } from '@/hooks/diffs/useTaskDiffNavigationController.ui'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES, type HotkeyScope } from '@/hooks/hotkeys/scopes'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useTaskDiffFocusStore } from '@/hooks/stores/taskDiffFocusStore'
@@ -122,7 +122,21 @@ import { hasMacWindowControls, hasTauriChrome, MAC_WINDOW_CONTROLS_INSET_CLASS }
 import { copySessionDeepLink, copyTaskDeepLink, type DiffShareSearch } from '@/utils/sharing-links'
 
 import { registerTaskDiffFileNavigator } from './task-diff-navigation-registry'
-import { getReviewBody } from './TaskDiffReviewWorkspace'
+
+export type ReviewBody = 'update-required' | 'all-reviewed' | 'selection-unavailable' | 'stack'
+
+export function getReviewBody(state: {
+	updateRequired: boolean
+	hasFiles: boolean
+	hasVisibleFiles: boolean
+	hasSelectedFile: boolean
+	hasMissingFiles: boolean
+}): ReviewBody {
+	if (state.updateRequired) return 'update-required'
+	if (state.hasFiles && !state.hasVisibleFiles && !state.hasMissingFiles) return 'all-reviewed'
+	if (!state.hasSelectedFile && !state.hasMissingFiles) return 'selection-unavailable'
+	return 'stack'
+}
 
 // The port of `TaskDiffReviewWorkspace`: owns the interaction between the optional file tree and the mounted diff pane.
 // Draw it as `TaskDiffReviewWorkspace(h, { props: { model, visibilityStore, isFullscreen?, showFileTree?, deliveryTarget? }, onEmit: { RequestedClose, RequestedToggleFullscreen } })`.

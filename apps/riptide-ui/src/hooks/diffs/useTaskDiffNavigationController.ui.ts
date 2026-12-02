@@ -1,9 +1,10 @@
 import type {
+	CodeViewStackComparison,
 	CodeViewStackFile,
 	CodeViewStackHandle,
 	DiffPointerTargetOptions,
 	DiffSelectedLineRange,
-} from '@humanlayer/ui/components/diff-review/code-view-stack'
+} from '@humanlayer/ui/components/diff-review/code-view-stack.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { buildCodeViewItems } from '@humanlayer/ui/lib/diff-review/build-code-view-items'
 import {
@@ -23,18 +24,92 @@ import { appHotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { FOCUSED_AREAS } from '@/hooks/stores/focus-areas'
 import { useTaskDiffFocusStore } from '@/hooks/stores/taskDiffFocusStore'
-import { type DiffReviewPlacement, useTaskDiffReviewStore } from '@/hooks/stores/taskDiffReviewStore'
-
-import { withOmittedReasons } from './useTaskDiffComparisons'
-import type { TaskDiffDeepLinkTarget } from './useTaskDiffDeepLinkTarget'
 import {
-	createDeepLinkFocusTarget,
-	INLINE_REVIEW_HOTKEY_SCOPES,
-	POINTER_TAKEOVER_DISTANCE,
-	scrollToTarget,
-	shouldIgnoreReviewCommand,
-	type TaskDiffNavigationModel,
-} from './useTaskDiffNavigationController'
+	type DiffReviewPlacement,
+	type DiffReviewPresentation,
+	useTaskDiffReviewStore,
+} from '@/hooks/stores/taskDiffReviewStore'
+
+import { withOmittedReasons } from './useTaskDiffComparisons.ui'
+import type { TaskDiffDeepLinkTarget } from './useTaskDiffDeepLinkTarget'
+
+export const INLINE_REVIEW_HOTKEY_SCOPES = [
+	HOTKEY_SCOPES.SESSION_DETAIL,
+	HOTKEY_SCOPES.SESSION_DIFF_REVIEW,
+	HOTKEY_SCOPES.TASK_DETAIL,
+]
+
+export const POINTER_TAKEOVER_DISTANCE = 5
+
+export function shouldIgnoreReviewCommand(event: KeyboardEvent): boolean {
+	const target = event.target
+	if (!(target instanceof Element)) return false
+	if (target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]')) return true
+	const dialog = target.closest('[role="dialog"], [role="alertdialog"]')
+	return dialog !== null && !dialog.hasAttribute('data-diff-review-root')
+}
+
+export function scrollToTarget(
+	handle: CodeViewStackHandle | null,
+	target: DiffNavigationTarget,
+	direction?: 1 | -1,
+): void {
+	if (target.kind === 'line') {
+		handle?.scrollTo(
+			{
+				type: 'line',
+				id: target.fileId,
+				lineNumber: target.lineNumber,
+				side: target.side,
+				align: 'nearest',
+				behavior: 'instant',
+			},
+			direction,
+		)
+		return
+	}
+	handle?.scrollTo({ type: 'item', id: target.fileId, align: 'start', behavior: 'instant' })
+}
+
+export function createDeepLinkFocusTarget(
+	fileId: string,
+	scrollTarget: Extract<TaskDiffDeepLinkTarget, { status: 'ready' }>['scrollTarget'],
+): DiffNavigationTarget {
+	return scrollTarget?.type === 'line'
+		? createDiffLineNavigationTarget(fileId, scrollTarget.lineNumber, scrollTarget.side ?? 'additions')
+		: createDiffHeaderNavigationTarget(fileId)
+}
+
+export interface TaskDiffNavigationController {
+	setCodeViewHandle: (handle: CodeViewStackHandle | null) => void
+	navigateToFile: (fileId: string) => void
+	navigateToThread: (thread: ProjectedDiffThread) => void
+	applyDeepLinkTarget: (target: Extract<TaskDiffDeepLinkTarget, { status: 'ready' }>) => void
+	onPointerMove: (event: { clientX: number; clientY: number; target?: EventTarget | null }) => void
+	onPointerTarget: (target: DiffNavigationTarget, options?: DiffPointerTargetOptions) => void
+	onPointerRangeChange: (fileId: string, range: DiffSelectedLineRange | null) => void
+	onPointerReviewAction: () => void
+	onReviewedChange: (file: CodeViewStackFile, reviewed: boolean) => void
+}
+
+export interface TaskDiffNavigationModel {
+	taskId: string
+	files: { rows: readonly CodeViewStackFile[] }
+	comparisons: readonly CodeViewStackComparison[]
+	omittedFileIds: ReadonlySet<string>
+	collapsedIds: ReadonlySet<string>
+	selectedFileId: string | null
+	activePresentation: DiffReviewPresentation | null
+	activePlacement: DiffReviewPlacement | null
+	selectFile: (fileId: string) => void
+	setReviewed: (file: CodeViewStackFile, reviewed: boolean) => void
+	setCollapsed: (file: CodeViewStackFile, collapsed: boolean) => void
+	openFullscreen: () => void
+	closeFullscreen: () => void
+	closePrimary: () => void
+	closeSidebar: () => void
+	openFileInEditor?: (file: { repoId: string; path: string }) => void
+}
 
 // `useTaskDiffNavigationController(model, diffStyle, requestedFileId, options)` as pieces. The hook's refs become one
 // object the page makes in `init` (`createTaskDiffNavigationRefs()`, held as `TaskDiffNavigationRefsSchema`); its

@@ -13,7 +13,11 @@ import {
 } from '@/components/comment-delivery/useSessionDelivery.ui'
 
 import { executeBulkArtifactDelivery } from './executeBulkArtifactDelivery'
-import { MESSAGES } from './useArtifactFeedbackDelivery'
+
+export const MESSAGES = {
+	sent: 'Your comments have been sent to the agent.',
+	queued: 'Agent is currently working. Your comments have been queued.',
+} as const
 
 // `useArtifactFeedbackDelivery(...)` as plain state transitions and Effects for Command bodies. The hook's three
 // `useState`s and its `pendingRef` are one value in the consumer's Model (`ArtifactFeedbackDeliveryProgress`):

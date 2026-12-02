@@ -2,8 +2,7 @@ import { HtmlServer } from '@effect/ui/html'
 import { Effect } from 'effect'
 import { expect, it } from 'vitest'
 
-import type { TaskSummaryTask } from './TaskSummary'
-import { TaskSummaryPure } from './TaskSummary.ui'
+import { TaskSummaryPure, type TaskSummaryTask } from './TaskSummary.ui'
 
 const TASK: TaskSummaryTask = {
 	id: 'task-1',

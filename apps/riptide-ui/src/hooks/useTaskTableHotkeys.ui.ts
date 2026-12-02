@@ -1,7 +1,7 @@
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Data, Effect, Stream } from 'effect'
 
-import type { TableTask } from '@/components/task-table/TaskTable'
+import type { TableTask } from '@/components/task-table/TaskTable.ui'
 import { type HotkeyOptions, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import {

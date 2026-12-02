@@ -11,7 +11,28 @@ import { Ellipsis, LoaderCircle, Send } from 'lucide'
 
 import { formatShortcut, hotkeysCatalog } from '@/hotkeysCatalog'
 
-import { type LauncherV3StatusProps, type LauncherV3SubmitProps, TRAY_OVERFLOW_KEYS } from './LauncherV3View'
+export const TRAY_OVERFLOW_KEYS = [
+	'attachments',
+	'permission',
+	'auto-advance',
+	'host',
+	'directory',
+	'workflow',
+	'worktree',
+]
+
+export interface LauncherV3SubmitProps {
+	disabled?: boolean
+	submitting?: boolean
+	waiting?: boolean
+	/** Platform-aware label for the active Send-message binding. */
+	submitShortcutLabel?: string
+}
+
+export interface LauncherV3StatusProps {
+	message: string | null
+	waiting?: boolean
+}
 
 type SectionName =
 	| 'identity'

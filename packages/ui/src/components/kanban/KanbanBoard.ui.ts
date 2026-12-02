@@ -6,11 +6,36 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem } from '../context-men
 import { SessionLabelBadge } from '../session-label-badge.ui'
 import { renderTaskStatusIndicator, UnreadBullet } from '../sidebar/status-indicators.ui'
 import { Tooltip, TooltipContent, TooltipSpanTrigger } from '../tooltip.ui'
-import { formatKanbanCardAge, formatKanbanCardAgeLong } from './KanbanBoard'
 import type { KanbanCard as KanbanCardModel, KanbanOwner } from './types'
 
-const OLD_TASK_AGE_MS = 14 * 24 * 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
+const MONTH_MS = 30 * DAY_MS
+const OLD_TASK_AGE_MS = 14 * DAY_MS
 const MONO_FONT = '"IBM Plex Mono", monospace'
+
+export function formatKanbanCardAge(createdAtMs: number, nowMs = Date.now()): string {
+  const ageMs = Math.max(0, nowMs - createdAtMs)
+
+  if (ageMs < HOUR_MS) return `${Math.max(1, Math.floor(ageMs / MINUTE_MS))}m`
+  if (ageMs < DAY_MS) return `${Math.floor(ageMs / HOUR_MS)}h`
+  if (ageMs < MONTH_MS) return `${Math.floor(ageMs / DAY_MS)}d`
+  return `${Math.floor(ageMs / MONTH_MS)}mo`
+}
+
+export function formatKanbanCardAgeLong(createdAtMs: number, nowMs = Date.now()): string {
+  const ageMs = Math.max(0, nowMs - createdAtMs)
+
+  if (ageMs < HOUR_MS) return formatAgeUnit(Math.max(1, Math.floor(ageMs / MINUTE_MS)), 'minute')
+  if (ageMs < DAY_MS) return formatAgeUnit(Math.floor(ageMs / HOUR_MS), 'hour')
+  if (ageMs < MONTH_MS) return formatAgeUnit(Math.floor(ageMs / DAY_MS), 'day')
+  return formatAgeUnit(Math.floor(ageMs / MONTH_MS), 'month')
+}
+
+function formatAgeUnit(value: number, unit: string): string {
+  return `${value} ${unit}${value === 1 ? '' : 's'}`
+}
 
 // React's `useMountEffect` on the card: a card that mounts focused scrolls into view.
 // The caller keys the card by focus state (this port does, in `KanbanCard`), so that gaining focus draws the card again.

@@ -1,4 +1,4 @@
-import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
 export const IN_APP_SIGN_IN_FLAGS = {

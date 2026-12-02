@@ -47,7 +47,7 @@ import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
 import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { navigate, readRouter } from '@/effect-ui/router.ui'
 import type { TaskDiffDeepLinkSearch } from '@/hooks/diffs/useTaskDiffDeepLinkTarget'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES, type HotkeyScope } from '@/hooks/hotkeys/scopes'
 import {
 	archiveBindingStream,
@@ -56,7 +56,7 @@ import {
 } from '@/hooks/hotkeys/useArchiveHotkey.ui'
 import { artifactContentStream } from '@/hooks/live-queries/useArtifactContent.ui'
 import { artifactDownloadUrlsStream } from '@/hooks/live-queries/useArtifactDownloadUrls.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { deletedTaskArtifactsStream, taskArtifactsStream } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { taskArtifactsPrefetchStream } from '@/hooks/live-queries/useTaskArtifactsPrefetch.ui'
 import {
@@ -100,7 +100,7 @@ import {
 	toggleArtifactFullscreen,
 	ArtifactPanelHotkeyPress,
 } from '@/hooks/task-detail/useTaskArtifactPanel.ui'
-import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData'
+import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData.ui'
 import {
 	hasWorkflowGraphOf,
 	taskDetailDataOf,
@@ -147,7 +147,7 @@ import {
 	toggleTerminalEffect,
 	toggleTerminalFromPaletteEffect,
 } from '@/hooks/task-detail/useTaskTerminal.ui'
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import { commandPaletteSelectionStream } from '@/hooks/useCommandPaletteAction.ui'
 import { keybindingDisplaysStream, readKeybindingDisplays } from '@/hooks/useKeybindingDisplays.ui'
 import { taskUserSettingsStream } from '@/hooks/useTaskSettings.ui'
@@ -156,11 +156,20 @@ import type { KeybindingDisplays } from '@/hotkeysCatalog'
 import { copyFilePath, openFileInEditor } from '@/lib/file-opener'
 import { isDesktop } from '@/lib/utils'
 
-import {
-	getDiffDeepLinkApplicationKey,
-	hasResolvedDiffDeepLinkTarget,
-	type ResolvedTaskDiffDeepLinkTarget,
-} from './DesktopTaskDetailPage'
+export type ResolvedTaskDiffDeepLinkTarget = Exclude<
+	NonNullable<TaskDiffReviewModel['deepLinkTarget']>,
+	{ status: 'pending' }
+>
+
+export function hasResolvedDiffDeepLinkTarget(
+	target: TaskDiffReviewModel['deepLinkTarget'],
+): target is ResolvedTaskDiffDeepLinkTarget {
+	return target !== null && target.status !== 'pending'
+}
+
+export function getDiffDeepLinkApplicationKey(target: ResolvedTaskDiffDeepLinkTarget): string {
+	return [target.presentation, target.requestedFileId ?? '', target.requestedCommentId ?? '', target.status].join(':')
+}
 
 // -- Shared with the session page -------------------------------------------------------------------------------------
 

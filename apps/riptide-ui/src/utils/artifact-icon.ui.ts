@@ -4,7 +4,13 @@ import { isImageFile } from '@humanlayer/ui/lib/file-types'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { FileEdit, FilePlus, FileText, FileUp, Image } from 'lucide'
 
-import type { ArtifactIconInput } from './artifact-icon'
+import type { ArtifactCategory } from './sidebar-transforms'
+
+export interface ArtifactIconInput {
+	fileName: string
+	category?: ArtifactCategory
+	storageType?: string | null
+}
 
 const DEFAULT_SIZE = 'w-4 h-4'
 

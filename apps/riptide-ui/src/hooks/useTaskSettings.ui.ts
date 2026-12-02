@@ -10,7 +10,17 @@ import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
-import type { TaskLike } from './useTaskSettings'
+export interface TaskLike {
+	id: string
+	organization_id: string
+	resource_owner_user_id?: string | null
+	auto_advance_questions_to_research: boolean
+	auto_advance_research_to_design: boolean
+	auto_advance_plan_to_worktree: boolean
+	auto_advance_worktree_to_implementation: boolean
+	auto_advance_implementation_to_pr: boolean
+	slack_notifications_muted: boolean
+}
 
 // The current user's task_user_settings for this task, as a live-query Stream (Model field:
 // `opaque<LiveQueryRead<...>>()`, initial `noLiveQueryRead()`). It reads the sync context's collection, which is the one

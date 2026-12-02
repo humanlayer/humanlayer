@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
-import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { eq, and } from '@tanstack/db'
 import { Effect, Schema, Stream } from 'effect'
@@ -20,9 +20,9 @@ import {
 import { userInfoStream } from '@/hooks/useUserInfo.ui'
 import type { UserInfoState } from '@/hooks/useUserInfo.ui'
 import { compareSessionsByActivityMinute } from '@/lib/activitySorting'
-import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet'
-import type { MobileBreadcrumbDetail } from '@/mobile/components/pure/MobileBreadcrumb'
-import type { MobileWorkspaceSetupSummaryProps } from '@/mobile/components/pure/MobileWorkspaceSetupSummary'
+import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet.ui'
+import type { MobileBreadcrumbDetail } from '@/mobile/components/pure/MobileBreadcrumb.ui'
+import type { MobileWorkspaceSetupSummaryProps } from '@/mobile/components/pure/MobileWorkspaceSetupSummary.ui'
 import {
 	type ArtifactsControllerState,
 	closedArtifact,
@@ -39,7 +39,7 @@ import {
 	mobileTaskCommentRowsStream,
 	mobileTaskCommentsOf,
 } from '@/mobile/hooks/useMobileTaskComments.ui'
-import type { MobileTaskDetailSession } from '@/mobile/pages/pure/MobileTaskDetailPage'
+import type { MobileTaskDetailSession } from '@/mobile/pages/pure/MobileTaskDetailPage.ui'
 import { MobileTaskDetailPage } from '@/mobile/pages/pure/MobileTaskDetailPage.ui'
 import { formatTimestamp } from '@/utils/formatting'
 import { timestampToISOString } from '@/utils/session-transforms'

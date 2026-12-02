@@ -7,7 +7,7 @@ import { areOptionsEqual, DIFFS_TAG_NAME, File as PierreFile, type SupportedLang
 import { getOrCreateWorkerPoolSingleton } from '@pierre/diffs/worker'
 import { Effect, Schema, Stream } from 'effect'
 
-import { POOL_OPTIONS } from '@/components/diffs/WiredDiffWorkerPoolProvider'
+import { POOL_OPTIONS } from '@/components/diffs/WiredDiffWorkerPoolProvider.ui'
 
 const codeFenceOptions = {
 	disableFileHeader: true,

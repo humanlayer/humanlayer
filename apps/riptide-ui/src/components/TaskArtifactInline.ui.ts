@@ -26,7 +26,12 @@ import {
 	toTaskArtifactReference,
 } from '@/lib/task-artifact-path'
 
-import { chipClassName, resolvedChipClassName } from './TaskArtifactInline'
+export const chipClassName =
+	'mx-0.5 inline-flex max-w-full items-center gap-1 border px-1.5 py-0.5 align-middle font-mono text-[0.875em] font-medium'
+export const resolvedChipClassName = cn(
+	chipClassName,
+	'cursor-pointer border-accent bg-accent/10 text-accent hover:bg-accent/20',
+)
 
 const isPlainLeftClick = (click: {
 	readonly button: number

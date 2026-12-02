@@ -5,7 +5,7 @@ import { Effect } from 'effect'
 import { it } from 'vitest'
 
 import { MobileCommentComposer, MobileCommentComposerEvents } from './MobileCommentComposer.ui'
-import type { MobileCommentUserInfo } from './MobileCommentThread'
+import type { MobileCommentUserInfo } from './MobileCommentThread.ui'
 import {
 	ClearReplyDraft,
 	FocusEditTextareaAtEnd,

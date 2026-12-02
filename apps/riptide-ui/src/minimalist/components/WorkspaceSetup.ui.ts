@@ -19,7 +19,7 @@ import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { taskOf, taskRowStream, taskSessionsStream } from '@/minimalist/lib/data.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 import { ActionState, canRunAction, idleAction, RunAction, startedAction } from '@/minimalist/lib/use-action.ui'
-import type { SetupRepository as Repository } from '@/minimalist/lib/workspace-setup'
+import type { SetupRepository as Repository } from '@/minimalist/lib/workspace-setup.ui'
 import {
 	checkWorkspaceSetup,
 	workspaceSetupOf,

@@ -18,7 +18,7 @@ import {
 	discoverWorkspaceAgentCommandsStream,
 	settleWorkspacePath,
 } from '@/hooks/live-queries/use-agent-slash-commands.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { sharedResponseOptionsOf } from '@/hooks/session-detail/use-response-editor-collaboration.ui'
 import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
@@ -43,9 +43,9 @@ import { SidePanel } from '@/minimalist/components/SidePanel.ui'
 import { ThreadActions } from '@/minimalist/components/ThreadActions.ui'
 import { Transcript } from '@/minimalist/components/Transcript.ui'
 import { WorkspaceSetup } from '@/minimalist/components/WorkspaceSetup.ui'
-import { isMultiplayerThread } from '@/minimalist/lib/access'
 import {
 	isGrantedPrompter,
+	isMultiplayerThread,
 	multiplayerPromptingEnabledStream,
 	promptSharingKeys,
 	promptSharingOf,
@@ -55,10 +55,11 @@ import {
 	sharingWindowKeys,
 } from '@/minimalist/lib/access.ui'
 import { withAttachments } from '@/minimalist/lib/attachments'
-import { canReview, type HostView } from '@/minimalist/lib/data'
 import {
 	artifactsOfTaskStream,
+	canReview,
 	hostRowStream,
+	type HostView,
 	hostViewOf,
 	resumeCheckStream,
 	sessionThreadFrom,
@@ -84,24 +85,22 @@ import { sessionName } from '@/minimalist/lib/session-name'
 import { changeSessionSettings, sessionHandoffBlocked } from '@/minimalist/lib/session-settings.ui'
 import { shortcutHint } from '@/minimalist/lib/shortcuts'
 import { isBusy, statusAnnouncement } from '@/minimalist/lib/status'
-import type { TaskNavigationSearch } from '@/minimalist/lib/task-navigation'
-import { openTaskTab, taskNavigationSearchStream } from '@/minimalist/lib/task-navigation.ui'
-import type { PanelTab } from '@/minimalist/lib/thread-panel'
-import { freshWork } from '@/minimalist/lib/thread-panel'
+import { openTaskTab, type TaskNavigationSearch, taskNavigationSearchStream } from '@/minimalist/lib/task-navigation.ui'
 import {
+	freshWork,
 	initialThreadPanel,
 	openThreadPanel,
+	type PanelTab,
 	syncThreadPanel,
-	threadPanelRouteStream,
-	toggleThreadPanel,
 	type ThreadPanelRoute,
+	threadPanelRouteStream,
 	ThreadPanelState,
+	toggleThreadPanel,
 } from '@/minimalist/lib/thread-panel.ui'
-import type { ThreadRequest } from '@/minimalist/lib/thread-requests'
-import { threadRequestStream } from '@/minimalist/lib/thread-requests.ui'
+import { type ThreadRequest, threadRequestStream } from '@/minimalist/lib/thread-requests.ui'
 import { buildTurns, type EventRow, type Turn } from '@/minimalist/lib/transcript'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
-import type { Attachment } from '@/minimalist/lib/use-attachments'
+import type { Attachment } from '@/minimalist/lib/use-attachments.ui'
 import {
 	AttachmentList,
 	attachmentsBlocked,

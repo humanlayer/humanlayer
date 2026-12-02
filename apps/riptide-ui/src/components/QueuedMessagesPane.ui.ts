@@ -6,7 +6,13 @@ import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { ChevronDown, ChevronUp } from 'lucide'
 
 import { QueuedMessageBubble } from './QueuedMessageBubble.ui'
-import type { QueuedMessagesCapabilities } from './QueuedMessagesPane'
+
+export interface QueuedMessagesCapabilities {
+	canDelete: boolean
+	canSendNow: boolean
+	canEdit: boolean
+	canChangeBatchPreference: boolean
+}
 
 interface QueuedMessageRow {
 	readonly id: string

@@ -7,7 +7,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 import { ArrowLeft } from 'lucide'
 
-import type { ArtifactVersionOption } from './useArtifactVersions'
+import type { ArtifactVersionOption } from './useArtifactVersions.ui'
 import type { ArtifactVersionsState } from './useArtifactVersions.ui'
 
 export const compactVersionLabel = (label: string) => label.replace(/^Version\s+/i, 'V')

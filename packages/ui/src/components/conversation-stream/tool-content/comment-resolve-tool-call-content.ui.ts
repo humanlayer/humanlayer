@@ -3,7 +3,13 @@ import type { Html } from '@effect/ui/html'
 import { StatusBadge } from '../status-badge.ui'
 import type { ToolCallContentProps } from '../types'
 import { getApprovalStatusColor, parseMcpTextContent } from '../utils/formatters'
-import type { CommentResolveToolInput } from './comment-resolve-tool-call-content'
+
+export interface CommentResolveToolInput {
+  artifact_filename: string
+  comment_ids: string[]
+  resolved?: boolean
+  deleted?: boolean
+}
 
 const resultTextOf = (detail: string, isCompleted: boolean | undefined, toolResultContent: string | undefined) => {
   if (!isCompleted || !toolResultContent) {

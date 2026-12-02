@@ -1,8 +1,17 @@
+import { eq, type InitialQueryBuilder } from '@tanstack/db'
 import { Stream } from 'effect'
 
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 
-import { taskArtifactsPrefetchQuery } from './useTaskArtifactsPrefetch'
+export const taskArtifactsPrefetchQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsCollection }: SyncContextValue,
+	taskId: string | null | undefined,
+) =>
+	taskId
+		? q.from({ artifacts: artifactsCollection }).where(({ artifacts }) => eq(artifacts.task_id, taskId))
+		: undefined
 
 // `useTaskArtifactsPrefetch(taskId)`: keeps the full-content query subscribed while the Subscription is declared and
 // emits nothing. Key the Subscription on taskId:

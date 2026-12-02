@@ -12,7 +12,7 @@ import { heldStream, zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { isMobileStream, readIsMobileNow } from '@humanlayer/ui/hooks/use-mobile.ui'
 import { Effect, Schema, Stream } from 'effect'
 import type { PanelImperativeHandle } from 'react-resizable-panels'
-import type z from 'zod/v4'
+import z from 'zod/v4'
 
 import { AppBreadcrumb } from '@/components/AppBreadcrumb.ui'
 import { DeepLinkArtifactApplier } from '@/components/DeepLinkArtifactApplier.ui'
@@ -21,7 +21,7 @@ import { TaskDiffReviewWorkspace } from '@/components/diffs/TaskDiffReviewWorksp
 import { TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
 import { SessionArtifactReconciler } from '@/components/session-detail/SessionArtifactReconciler.ui'
 import { SessionConversationPanel } from '@/components/session-detail/SessionConversationPanel.ui'
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 import {
 	Fragment,
 	makeOutbox,
@@ -52,7 +52,7 @@ import { WiredPhaseTipModal } from '@/components/WiredPhaseTipModal.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { pathParamStream, readRouter, routerStateStream } from '@/effect-ui/router.ui'
 import type { TaskDiffDeepLinkTarget } from '@/hooks/diffs/useTaskDiffDeepLinkTarget'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { SessionUiStoreSchema, sessionUiStream } from '@/hooks/stores/sessionUiStore.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
@@ -60,10 +60,23 @@ import { useTaskDiffReviewStore } from '@/hooks/stores/taskDiffReviewStore'
 import { TaskDiffVisibilityStoreSchema } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 import { minimalistLayoutOf, minimalistLayoutStream } from '@/hooks/use-minimalist-layout.ui'
 import { openInNativeApp, planDeepLinkHandoff } from '@/hooks/useDeepLinkHandoff.ui'
+import { optionalBooleanSearchParam } from '@/lib/search-params'
 import { MinimalistSessionPage } from '@/minimalist/components/SessionPage.ui'
 import { WiredMobileSessionDetailPage } from '@/mobile/pages/wired/WiredMobileSessionDetailPage.ui'
 
-import { sessionDetailSearchSchema } from './$sessionId'
+export const sessionDetailSearchSchema = z.object({
+	from: z.enum(['archive-sessions', 'archive-tasks']).optional(),
+	artifactId: z.string().optional(),
+	commentId: z.string().optional(),
+	/** V2 comment deep link: one-shot reveal of a root/reply ID (with artifactId). */
+	comment: z.string().optional(),
+	diffFileId: z.string().optional(),
+	diffCommentId: z.string().optional(),
+	diffPresentation: z.enum(['sidebar', 'primary', 'fullscreen']).optional(),
+	headingId: z.string().optional(),
+	fullscreen: optionalBooleanSearchParam,
+	deep: z.boolean().optional(),
+})
 
 type SessionDetailSearch = z.infer<typeof sessionDetailSearchSchema>
 

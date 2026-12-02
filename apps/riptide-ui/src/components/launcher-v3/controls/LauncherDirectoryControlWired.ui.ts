@@ -17,8 +17,11 @@ import { setLastTaskLauncherLocation, type TaskLauncherLocation } from '@/lib/pr
 import { isDesktop } from '@/lib/utils'
 import { projectsV2ListQuery } from '@/queries/projects-v2'
 
-import type { LauncherDirectoryControlState, LauncherDirectoryProjectOption } from './LauncherDirectoryControl'
-import { LauncherDirectoryControl } from './LauncherDirectoryControl.ui'
+import {
+	LauncherDirectoryControl,
+	type LauncherDirectoryControlState,
+	type LauncherDirectoryProjectOption,
+} from './LauncherDirectoryControl.ui'
 
 type RecentDirectoriesRead = Stream.Success<ReturnType<typeof recentDirectoriesStream>>
 

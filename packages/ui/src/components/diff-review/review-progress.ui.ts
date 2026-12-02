@@ -1,6 +1,10 @@
 import type { Html } from '@effect/ui/html'
 
-import type { ReviewProgressProps } from './review-progress'
+export interface ReviewProgressProps {
+  reviewed: number
+  total: number
+  className?: string
+}
 
 export interface ReviewProgressInput extends Omit<ReviewProgressProps, 'className'> {
   readonly class?: string | undefined

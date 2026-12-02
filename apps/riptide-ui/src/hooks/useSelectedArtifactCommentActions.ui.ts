@@ -3,15 +3,22 @@ import { Effect } from 'effect'
 
 import { useSessionInputStore } from './stores/sessionInputStore'
 import { resolveAllComments as resolveAllCommentsForArtifact } from './useCommentActions.ui'
-import type { OrgMember } from './useOrgMembers'
-import type { SelectedArtifactCommentActionsResult } from './useSelectedArtifactCommentActions'
-import type { SelectedArtifactCommentsResult } from './useSelectedArtifactComments'
+import type { OrgMember } from './useOrgMembers.ui'
+import type { SelectedArtifactCommentsResult } from './useSelectedArtifactComments.ui'
 
 // `useSelectedArtifactCommentActions()` as pure functions and Command bodies. The owner's Model holds what the hook
 // read: `selectedArtifactComments(...)` (`./useSelectedArtifactComments.ui`, run in `view` over the three
 // Subscriptions that file documents) and `orgMembersStream()` (`./useOrgMembers.ui`, `opaque<OrgMembersState>()`).
 // `selectedArtifactCommentActions(input)` is the hook's return value; `sendAll`, `sendAllAndResolve` and
 // `resolveAllSelectedComments` are the three functions that act, as Commands.
+
+export interface SelectedArtifactCommentActionsResult {
+	artifactFilename: string | null
+	/** Whether there are comments that can be sent */
+	canSendAll: boolean
+	/** Number of unresolved comment threads */
+	unresolvedCount: number
+}
 
 export interface SelectedArtifactCommentActionsInput {
 	readonly comments: SelectedArtifactCommentsResult
@@ -53,7 +60,7 @@ export const getFormattedCommentsWithResolvedNote = (input: SelectedArtifactComm
 // The hook's return value, without the functions that act.
 export const selectedArtifactCommentActions = (
 	input: SelectedArtifactCommentActionsInput,
-): Pick<SelectedArtifactCommentActionsResult, 'artifactFilename' | 'canSendAll' | 'unresolvedCount'> => ({
+): SelectedArtifactCommentActionsResult => ({
 	artifactFilename: input.comments.artifactFilename,
 	canSendAll: input.comments.unresolvedThreads.length > 0,
 	unresolvedCount: input.comments.unresolvedThreads.length,

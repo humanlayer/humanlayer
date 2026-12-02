@@ -1,7 +1,7 @@
 import { Mount } from '@effect/ui'
 import { Effect, Stream } from 'effect'
 
-import { AT_BOTTOM_THRESHOLD_PX } from './useMobileStickToBottom'
+export const AT_BOTTOM_THRESHOLD_PX = 80
 
 // `useMobileStickToBottom()` as one mount on the scroll container: `scrollRef` and `contentRef` were two refs, and an
 // element takes one mount, so this observes the container's children instead (the content element is one of them, and

@@ -3,23 +3,126 @@ import { Stream } from 'effect'
 import { toast } from 'sonner'
 
 import { isRepositorySourcesRequiredError } from '@/lib/repository-sources'
+import { getTaskCreationError } from '@/lib/task-creation-error'
 import type { LauncherV3Command } from '@/modules/launcher-v3/launcher-v3-form'
 import {
 	launchTask,
+	type LauncherV3LaunchDependencies,
 	type LauncherV3LaunchResult,
+	type LauncherV3NavigationTarget,
 	type LauncherV3Operation,
 } from '@/modules/launcher-v3/launcher-v3-launch'
 
-import {
-	definiteFailureState,
-	IDLE_STATE,
-	stateForOperation,
-	waitForRecoveryAction,
-	type ActiveAttempt,
-	type AdapterState,
-	type LauncherV3LaunchAdapterDependencies,
-	type RecoveryAction,
-} from './useLauncherV3LaunchAdapter'
+import type { LauncherV3DraftLifecycle } from './drafts/useLauncherV3DraftController.ui'
+import type {
+	LauncherProgressOperation,
+	LauncherProgressOperationStatus,
+	LauncherProgressRecovery,
+} from './progress/LauncherProgress.shared'
+
+type LaunchExecutionDependencies = Omit<LauncherV3LaunchDependencies, 'operations'>
+
+export interface LauncherV3LaunchAdapterDependencies extends LaunchExecutionDependencies {
+	draftLifecycle: LauncherV3DraftLifecycle
+	/** Resolves true when the project's repository sources still need setup. */
+	repositorySourcesMissing?: (command: LauncherV3Command) => Promise<boolean>
+	onRepositorySourcesRequired?: (command: LauncherV3Command) => void
+	success: {
+		applyOptimisticLaunch(
+			command: LauncherV3Command,
+			result: LauncherV3LaunchResult,
+			confirmation: Promise<void>,
+		): void
+		rememberLaunch(command: LauncherV3Command): void
+		navigate(target: LauncherV3NavigationTarget): void | Promise<void>
+	}
+}
+
+export interface AdapterState {
+	steps: readonly LauncherProgressOperation[]
+	recovery: LauncherProgressRecovery | null
+}
+
+export type RecoveryAction = 'retry' | 'skip' | 'reset'
+
+interface PendingRecoveryAction {
+	allowed: ReadonlySet<RecoveryAction>
+	resolve(action: RecoveryAction): void
+}
+
+export interface ActiveAttempt {
+	command: LauncherV3Command
+	ids: {
+		taskId: string
+		firstSessionId: string
+		firstEventId: string
+	}
+	cancelled: boolean
+	detachedFromLauncher: boolean
+	lastOperation: LauncherV3Operation | null
+	pendingAction: PendingRecoveryAction | null
+}
+
+const STEP_DEFINITIONS = [
+	{ id: 'building-request', name: 'Prepare launch' },
+	{ id: 'creating-task', name: 'Create task' },
+	{ id: 'confirming-sync', name: 'Confirm task and session sync' },
+] as const
+
+export const IDLE_STATE: AdapterState = { steps: [], recovery: null }
+
+function stepsWithStatuses(
+	buildingRequest: LauncherProgressOperationStatus,
+	creatingTask: LauncherProgressOperationStatus,
+	confirmingSync: LauncherProgressOperationStatus,
+): readonly LauncherProgressOperation[] {
+	const [buildingStep, creatingStep, confirmingStep] = STEP_DEFINITIONS
+	return [
+		{ ...buildingStep, status: buildingRequest },
+		{ ...creatingStep, status: creatingTask },
+		{ ...confirmingStep, status: confirmingSync },
+	]
+}
+
+export function stateForOperation(operation: LauncherV3Operation): AdapterState {
+	switch (operation.phase) {
+		case 'building-request':
+			return { steps: stepsWithStatuses('running', 'pending', 'pending'), recovery: null }
+		case 'creating-task':
+			return { steps: stepsWithStatuses('success', 'running', 'pending'), recovery: null }
+		case 'confirming-sync':
+			return { steps: stepsWithStatuses('success', 'success', 'running'), recovery: null }
+		case 'complete':
+			return { steps: stepsWithStatuses('success', 'success', 'success'), recovery: null }
+	}
+}
+
+export function definiteFailureState(operation: LauncherV3Operation | null, error: unknown): AdapterState {
+	const failureIndex = operation?.phase === 'creating-task' ? 1 : operation?.phase === 'confirming-sync' ? 2 : 0
+	const statuses: [
+		LauncherProgressOperationStatus,
+		LauncherProgressOperationStatus,
+		LauncherProgressOperationStatus,
+	] = ['pending', 'pending', 'pending']
+	for (let index = 0; index < failureIndex; index += 1) statuses[index] = 'success'
+	statuses[failureIndex] = 'error'
+	return {
+		steps: stepsWithStatuses(statuses[0], statuses[1], statuses[2]),
+		recovery: {
+			kind: 'definite-failure',
+			message: getTaskCreationError(error, 'Task creation failed.').errorMessage,
+		},
+	}
+}
+
+export function waitForRecoveryAction(
+	attempt: ActiveAttempt,
+	allowed: readonly RecoveryAction[],
+): Promise<RecoveryAction> {
+	return new Promise((resolve) => {
+		attempt.pendingAction = { allowed: new Set(allowed), resolve }
+	})
+}
 
 // What `useLauncherV3LaunchAdapter(dependencies)` returned, as one object built once (in a component's `init`, kept in the Model with `opaque<LauncherV3LaunchAdapter>()`), the way `createLauncherV3DraftController` is.
 //   `read` / `subscribe`: the progress state (`steps`, `recovery`), the hook's `operations` without its callbacks.

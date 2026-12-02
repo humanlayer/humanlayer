@@ -2,18 +2,18 @@ import { Effect } from 'effect'
 
 import { navigate } from '@/effect-ui/router.ui'
 import { useTerminalStore } from '@/hooks/stores/terminalStore'
-import type { useSessionActions } from '@/hooks/useSessionActions'
+import type { sessionActions } from '@/hooks/useSessionActions.ui'
 import { cleanupPtyForSession } from '@/integrations/desktop/pty'
 import { showUndoToast } from '@/utils/undoToast'
 
-import type { SessionDetailSession } from './useSessionDetailData'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
 
 // `useSessionArchiveAndTask(...)` as one Command body. `isTaskAssignmentOpen` was a `useState`: keep it in the Model
 // (initially `false`) and flip it with a message. `handleToggleArchive` is `toggleSessionArchiveEffect`: run it from the
 // message the archive control and the page hotkey send.
 export const toggleSessionArchiveEffect = (input: {
 	readonly session: SessionDetailSession | undefined
-	readonly archiveSession: ReturnType<typeof useSessionActions>['archiveSession']
+	readonly archiveSession: ReturnType<typeof sessionActions>['archiveSession']
 }): Effect.Effect<void> =>
 	Effect.suspend(() => {
 		const { session, archiveSession } = input

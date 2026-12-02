@@ -7,7 +7,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 
 import { ArchivedTasksTab } from '@/components/sessions-page/ArchivedTasksTab.ui'
-import type { TableTask } from '@/components/task-table/TaskTable'
+import type { TableTask } from '@/components/task-table/TaskTable.ui'
 import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { readApi } from '@/effect-ui/query.ui'

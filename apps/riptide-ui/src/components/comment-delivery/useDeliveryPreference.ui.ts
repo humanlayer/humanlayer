@@ -2,7 +2,7 @@ import type { ArtifactDeliveryMode } from '@humanlayer/ui/artifact-viewer-v2'
 import { storeStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Stream } from 'effect'
 
-import { ARTIFACT_DELIVERY_MODE_KEY } from './useDeliveryPreference'
+export const ARTIFACT_DELIVERY_MODE_KEY = 'riptide-artifact-v2-delivery-mode'
 
 const DEFAULT_MODE: ArtifactDeliveryMode = 'send-and-resolve'
 

@@ -47,7 +47,7 @@ import {
 import type { IconNode } from 'lucide'
 import { createElement } from 'react'
 
-import type { SyncContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import type { TableSession } from '@/components/session-table/types'
 import { DEFAULT_SETTINGS_SECTION, SETTINGS_SECTION_PATHS } from '@/components/settings/settings-sections'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
@@ -65,13 +65,46 @@ import { NAVIGATION_PAGE_METADATA } from '@/lib/navigation-page-metadata'
 import { isElectron } from '@/lib/utils'
 import { toTableSession } from '@/utils/session-transforms'
 
-import {
-	buildSessionCommandKeywords,
-	buildSessionCommandValue,
-	buildTaskCommandKeywords,
-	buildTaskCommandValue,
-	PALETTE_ITEM_STYLES,
-} from './CommandPalette'
+// Every palette row gets the focus treatment used by the session table: a soft tint and a 2px
+// accent bar on the left, instead of cmdk's default full-contrast flip. These are scoped to the
+// dialog so the comboboxes that share CommandItem keep the default styling.
+export const PALETTE_ITEM_STYLES = [
+	'[&_[data-slot=command-item]]:rounded-none',
+	'[&_[data-slot=command-item]]:border-l-2',
+	'[&_[data-slot=command-item]]:border-l-transparent',
+	'[&_[data-slot=command-item][data-selected=true]]:border-l-[var(--terminal-accent)]',
+	'[&_[data-slot=command-item][data-selected=true]]:bg-accent/10',
+	'[&_[data-slot=command-item][data-selected=true]]:text-foreground',
+	"[&_[data-slot=command-item][data-selected=true]_svg:not([class*='text-'])]:text-muted-foreground",
+].join(' ')
+
+export function buildTaskCommandValue(task: { id: string }) {
+	return task.id
+}
+
+export function buildTaskCommandKeywords(task: { name: string | null | undefined }) {
+	return [task.name ?? '']
+}
+
+export function buildSessionCommandValue(session: { id: string }) {
+	return session.id
+}
+
+export function buildSessionCommandKeywords(session: {
+	title?: string
+	summary?: string
+	taskName?: string
+	workingDirectory?: string
+	model?: string
+}) {
+	return [
+		session.title ?? '',
+		session.summary ?? '',
+		session.taskName ?? '',
+		session.workingDirectory ?? '',
+		session.model ?? '',
+	]
+}
 
 type RowOf<Q> =
 	Q extends QueryBuilder<infer C> ? (InferResultType<C> extends ReadonlyArray<infer R> ? R : never) : never
@@ -189,7 +222,7 @@ const BOT_ICON: IconEntry = ['Bot', Bot]
 const REFRESH_ICON: IconEntry = ['RefreshCw', RefreshCw]
 const LAYOUT_TEMPLATE_ICON: IconEntry = ['LayoutTemplate', LayoutTemplate]
 const KEYBOARD_ICON: IconEntry = ['Keyboard', Keyboard]
-// The `Icon` of each `NAVIGATION_PAGE_METADATA` entry, which holds lucide-react components.
+// The icon of each `NAVIGATION_PAGE_METADATA` entry, as lucide data.
 const TASKS_ICON: IconEntry = ['FolderKanban', FolderKanban]
 const SESSIONS_ICON: IconEntry = ['List', List]
 const DRAFTS_ICON: IconEntry = ['FileText', FileText]

@@ -3,12 +3,12 @@ import { storeStream } from '@humanlayer/ui/effect-ui/store'
 import { QueriesObserver, type QueryObserverResult } from '@tanstack/query-core'
 import { Effect, Stream } from 'effect'
 
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { ApiBridge } from '@/effect-ui/bridge-keys'
 import { apiQueryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { parseGitHubIssueInput } from '@/lib/github-issue-input'
 
-import { LAST_GITHUB_REPOSITORY_KEY } from './useGitHubIssuePreviewSource'
+export const LAST_GITHUB_REPOSITORY_KEY = 'riptide:lastUsedGitHubRepository'
 
 // `useGitHubIssuePreviewSource(input)` as streams, a few Effects and pure functions over what they read. The component
 // that used the hook keeps these in its Model:

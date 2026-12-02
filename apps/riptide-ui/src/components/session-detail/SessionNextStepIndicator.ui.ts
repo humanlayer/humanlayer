@@ -1,7 +1,7 @@
 import type { Html } from '@effect/ui/html'
 
 import { NextStepIndicator, NextStepIndicatorProps } from '@/components/NextStepIndicator.ui'
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 
 type NextStep = SessionDetailContextValue['nextStep']
 type IndicatorProps = typeof NextStepIndicatorProps.Type

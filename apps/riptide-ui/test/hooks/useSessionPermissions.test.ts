@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { computeSessionPermissions, type SessionLike } from '../../src/hooks/useSessionPermissions'
+import { computeSessionPermissions, type SessionLike } from '../../src/hooks/useSessionPermissions.ui'
 
 const TASK_OWNER_ID = 'user-task-owner'
 const SESSION_CREATOR_ID = 'user-session-creator'

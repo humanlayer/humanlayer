@@ -2,7 +2,7 @@ import { PHASE_LABEL_TO_ITERATE_SLASH_COMMAND } from '@humanlayer/ui/constants/r
 import { readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { storeStream } from '@humanlayer/ui/effect-ui/store'
 import { eq } from '@tanstack/db'
-import { Data, Effect, Stream } from 'effect'
+import { Data, Effect, Option, Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 
 import { SyncBridge } from '@/effect-ui/bridge-keys'
@@ -18,8 +18,29 @@ import {
 } from '@/lib/auto-advance-policy'
 import { ITERATE_DIALOG_SILENCED_KEY } from '@/lib/preferences'
 
-import { findIterablePhaseLabel } from './useSessionAutoAdvance'
-import type { SessionDetailSession } from './useSessionDetailData'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
+
+const ITERABLE_PHASE_LABELS = [
+	'rpi:research-questions',
+	'rpi:research',
+	'rpi:design',
+	'rpi:design-prd',
+	'rpi:design-tdd',
+	'rpi:structure',
+	'rpi:plan',
+	'rpi:implementation',
+] as const
+const IterablePhaseLabel = Schema.Literals(ITERABLE_PHASE_LABELS)
+const IterableSessionLabel = Schema.Struct({ name: IterablePhaseLabel })
+
+export function findIterablePhaseLabel(labels: unknown): typeof IterablePhaseLabel.Type | undefined {
+	if (!Array.isArray(labels)) return undefined
+	for (const label of labels) {
+		const parsed = Option.getOrUndefined(Schema.decodeUnknownOption(IterableSessionLabel)(label))
+		if (parsed) return parsed.name
+	}
+	return undefined
+}
 
 class AutoAdvancePersistError extends Data.TaggedError('AutoAdvancePersistError')<{ readonly cause: unknown }> {}
 

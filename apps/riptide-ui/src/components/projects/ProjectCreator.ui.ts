@@ -15,15 +15,31 @@ import { getHostId as getDesktopHostId } from '@/integrations/desktop/host'
 import { discoverGitRepositories as discoverGitRepositoriesOnDesktop } from '@/integrations/desktop/repository-discovery'
 import { isDesktop } from '@/lib/utils'
 
-import type { ProjectCreatorSubmission } from './ProjectCreator'
 import { ProjectRepositoryEditor, ProjectRepositoryEditorProps } from './ProjectRepositoryEditor.ui'
-import type { ProjectRepositorySelection } from './ProjectRepositoryPicker'
 import {
 	ProjectRepositoryPicker,
 	ProjectRepositoryPickerContent,
 	ProjectRepositoryPickerProps,
 	ProjectRepositoryPickerTrigger,
+	type ProjectRepositorySelection,
 } from './ProjectRepositoryPicker.ui'
+
+export interface ProjectCreatorSubmission {
+	readonly name: string
+	readonly description: string | null
+	readonly private: boolean
+	readonly hostId?: string
+	readonly repositoryPaths?: Record<string, string>
+	readonly repositories: Array<{
+		remoteUrl: string
+		repositoryIdentity: string
+		defaultBranch: string
+		default: boolean
+		autoPushBranch: boolean
+		copyGlobs: string[]
+		setupCommand?: string
+	}>
+}
 
 type Discover = (directory: string) => Promise<ReadonlyArray<DiscoveredGitRepository>>
 

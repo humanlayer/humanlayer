@@ -1,25 +1,39 @@
+import type { TextDelta, ThinkingDelta } from '@humanlayer/streams/events'
 import { Effect, Queue, Stream } from 'effect'
 
 import type { RiptideStreamDB } from '@/collections/stream'
 
-import {
-	type DeltaCollection,
-	DEFAULT_CHARS_PER_SECOND,
-	FAST_FORWARD_CHARS_PER_SECOND,
-	FAST_FORWARD_THRESHOLD,
-	FRAME_MS,
-	HISTORICAL_INSTANT_APPEND_AGE_MS,
-	MAX_CHARS_PER_SECOND,
-	MAX_TARGET_BUFFER_CHARS,
-	MIN_CHARS_PER_SECOND,
-	MIN_STARVATION_MULTIPLIER,
-	MIN_TARGET_BUFFER_CHARS,
-	type QueuedDelta,
-	REVEAL_TICK_MS,
-	STARVATION_RECOVERY_PER_FRAME,
-	TARGET_BUFFER_MS,
-	bufferFullnessMultiplier,
-} from './useSmoothAccumulatedTextContent'
+export const FRAME_MS = 33
+// Commit cadence for revealing buffered text. Each tick is one commit (markdown
+// re-render + resize + pin-to-bottom scroll + a full WebKit composite), so this is the
+// main knob for streaming render cost. ~15Hz still reads as continuous typing.
+export const REVEAL_TICK_MS = 66
+export const DEFAULT_CHARS_PER_SECOND = 180
+export const MIN_CHARS_PER_SECOND = 55
+export const MAX_CHARS_PER_SECOND = 280
+export const FAST_FORWARD_THRESHOLD = 1200
+export const FAST_FORWARD_CHARS_PER_SECOND = 900
+export const TARGET_BUFFER_MS = 900
+export const MIN_TARGET_BUFFER_CHARS = 40
+export const MAX_TARGET_BUFFER_CHARS = 220
+export const MIN_STARVATION_MULTIPLIER = 0.45
+export const STARVATION_RECOVERY_PER_FRAME = 0.006
+export const HISTORICAL_INSTANT_APPEND_AGE_MS = 5000
+
+export type QueuedDelta = Pick<
+	TextDelta | ThinkingDelta,
+	'delta_seq' | 'content' | 'conversation_event_id' | 'timestamp'
+>
+export type DeltaCollection =
+	| RiptideStreamDB['collections']['textDeltas']
+	| RiptideStreamDB['collections']['thinkingDeltas']
+
+export function bufferFullnessMultiplier(bufferFullness: number): number {
+	if (bufferFullness < 0.35) return 0.5
+	if (bufferFullness < 0.75) return 0.72
+	if (bufferFullness > 1.5) return 1.25
+	return 1
+}
 
 type PendingDelta = Pick<QueuedDelta, 'content' | 'timestamp'>
 

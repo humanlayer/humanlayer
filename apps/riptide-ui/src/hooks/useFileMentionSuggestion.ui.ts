@@ -1,11 +1,58 @@
+import type { Editor, Range } from '@tiptap/core'
 import { Effect } from 'effect'
 
-import {
-	computePosition,
-	continueFileMentionQuery,
-	type FileMentionSuggestionProps,
-	insertFileMention,
-} from './useFileMentionSuggestion'
+export interface FileMentionSuggestionProps {
+	query: string
+	clientRect: (() => DOMRect | null) | null
+	command: (item: { id: string; label: string; isDirectory: boolean; isArtifact: boolean }) => void
+	editor: Editor
+	range: Range
+	props: { id: string; label: string; isDirectory?: boolean; isArtifact?: boolean }
+}
+
+const VIEWPORT_MARGIN = 16
+
+export function computePosition(rect: DOMRect) {
+	const spaceBelow = window.innerHeight - rect.bottom
+	const direction: 'up' | 'down' = spaceBelow < 200 ? 'up' : 'down'
+	const top = direction === 'up' ? rect.top - 4 : rect.bottom + 4
+
+	// Flip the dropdown toward the center of the window so long options grow
+	// inward and stay confined: anchor from whichever side leaves more room.
+	const horizontal: 'left' | 'right' = rect.left > window.innerWidth / 2 ? 'right' : 'left'
+	const left = rect.left
+	const right = Math.max(VIEWPORT_MARGIN, window.innerWidth - rect.right)
+	// Cap the width to the available space on the anchored side so the dropdown
+	// never extends past the viewport edge.
+	const maxWidth =
+		horizontal === 'left' ? window.innerWidth - rect.left - VIEWPORT_MARGIN : rect.right - VIEWPORT_MARGIN
+
+	return { top, left, right, direction, horizontal, maxWidth }
+}
+
+export function insertFileMention({ editor, range, props }: FileMentionSuggestionProps) {
+	editor
+		.chain()
+		.focus()
+		.deleteRange(range)
+		.insertContent([
+			{
+				type: 'file-mention',
+				attrs: {
+					id: props.id,
+					label: props.label,
+					isDirectory: props.isDirectory ?? false,
+					isArtifact: props.isArtifact ?? false,
+				},
+			},
+			{ type: 'text', text: ' ' },
+		])
+		.run()
+}
+
+export function continueFileMentionQuery(props: FileMentionSuggestionProps, text: string) {
+	props.editor.chain().focus().insertContentAt(props.range, `@${text}`).run()
+}
 
 // `useFileMentionSuggestion(enabled)` as plain functions. The hook's state (`fileMentionOpen`, `fileMentionPosition`,
 // `fileMentionQuery`) is the owner's Model; the ref to the latest tiptap suggestion props is a Model field holding

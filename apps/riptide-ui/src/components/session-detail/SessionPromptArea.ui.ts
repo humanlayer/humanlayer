@@ -18,7 +18,7 @@ import { multiplayerPromptingNowStream } from '@/hooks/useMultiplayerPromptingNo
 import { sessionQueuedMessagesStream } from '@/hooks/useSessionQueuedMessages.ui'
 import { userInfoStream } from '@/hooks/useUserInfo.ui'
 
-import type { SessionDetailContextValue } from './SessionDetailProvider'
+import type { SessionDetailContextValue } from './SessionDetailProvider.ui'
 import { SessionQueuedMessages } from './SessionQueuedMessages.ui'
 
 type AuthUser = Stream.Success<ReturnType<typeof authUserStream>>

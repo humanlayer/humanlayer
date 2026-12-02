@@ -8,9 +8,14 @@ import { isColocatedHost, localHostIdStream } from '@/hooks/use-colocated.ui'
 import { type HostAliasesResult, hostAliasesStream } from '@/hooks/use-host-aliases.ui'
 import { hostStatsClockStream } from '@/lib/host-stats.ui'
 import { getSessionHostRegistrationIdentity, type SessionHostIdentitySource } from '@/lib/session-host-identity'
-import { deriveSessionHostState } from '@/lib/session-host-state'
+import { deriveSessionHostState, type SessionHostState } from '@/lib/session-host-state'
 
-import type { SessionHostSnapshot } from './use-session-host-state'
+export interface SessionHostSnapshot {
+	state: SessionHostState | null
+	isLocal: boolean
+	hostLabel: string | null
+	shortHostId: string | null
+}
 
 type HostRow = (NonNullable<Parameters<typeof deriveSessionHostState>[0]['host']> & { host_name: string | null }) | null
 

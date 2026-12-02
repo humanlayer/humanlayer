@@ -1,5 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import type { UpdateInfo } from '@humanlayer/riptide-electron-rpc'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Data, Effect, Schema, Stream } from 'effect'
@@ -8,17 +9,35 @@ import { toast } from 'sonner'
 import { mutate, queryStream, readQueryClient } from '@/effect-ui/query.ui'
 import { checkForUpdate, downloadUpdate, installAndRelaunch } from '@/integrations/desktop/updater'
 import { captureException } from '@/integrations/sentry/sentry'
+import { buildConfig } from '@/lib/config'
 import { logger } from '@/lib/logger'
 import { isDesktop } from '@/lib/utils'
 
 import { useSettingsStore } from './stores/settingsStore'
-import {
-	type AvailableUpdate,
-	CHECK_INTERVAL_MS,
-	mapUpdateInfoToAvailableUpdate,
-	UPDATE_CHECK_QUERY_KEY,
-	UPDATE_INSTALL_MUTATION_KEY,
-} from './use-update'
+
+export type AvailableUpdate = {
+	version: string
+	body: string
+	currentVersion: string
+	urgency: 'normal' | 'critical'
+	rawJson: Record<string, unknown>
+	changelogUrl: string | null
+}
+
+export function mapUpdateInfoToAvailableUpdate(info: UpdateInfo): AvailableUpdate {
+	return {
+		version: info.version,
+		body: info.notes,
+		currentVersion: buildConfig.version,
+		urgency: info.urgency,
+		rawJson: info.rawJson,
+		changelogUrl: 'https://docs.humanlayer.com/release-notes',
+	}
+}
+
+export const UPDATE_CHECK_QUERY_KEY = ['desktop-update-check'] as const
+export const UPDATE_INSTALL_MUTATION_KEY = ['desktop-update-install'] as const
+export const CHECK_INTERVAL_MS = 5 * 60_000
 
 export const UpdateProviderMessage = UiSchema.TaggedEnum({
 	ChangedAutoUpdateEnabled: { enabled: Schema.Boolean },

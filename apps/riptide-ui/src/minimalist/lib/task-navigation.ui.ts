@@ -1,9 +1,55 @@
+import type { Session } from '@humanlayer/db/tables/sessions'
 import { Effect, Stream } from 'effect'
 
 import { navigate, routerStateStream } from '@/effect-ui/router.ui'
+import { toMs } from '@/minimalist/lib/format'
 
-import type { TaskNavigationSearch } from './task-navigation'
-import type { PanelTab } from './thread-panel'
+import type { PanelTab } from './thread-panel.ui'
+
+export type TaskNavigationSearch = {
+	session?: string
+	artifactId?: string
+	commentId?: string
+	comment?: string
+	diffFileId?: string
+	diffCommentId?: string
+	focus?: 'workspace'
+	view?: 'changes'
+	pr?: boolean
+}
+
+const SESSION_KEY = 'hl-min-task-session:'
+
+export function rememberedSession(taskId: string): string | null {
+	try {
+		return localStorage.getItem(`${SESSION_KEY}${taskId}`)
+	} catch {
+		return null
+	}
+}
+
+export function rememberSession(taskId: string, sessionId: string) {
+	try {
+		localStorage.setItem(`${SESSION_KEY}${taskId}`, sessionId)
+	} catch {
+		// Navigation still works when storage is unavailable.
+	}
+}
+
+/** Explicit history links may name an archived session; ordinary landing never does. */
+export function chooseTaskSession(sessions: readonly Session[], explicit?: string, remembered?: string | null) {
+	if (explicit) return sessions.find((session) => session.id === explicit) ?? null
+	const active = sessions.filter((session) => !session.archived && session.status !== 'draft')
+	return (
+		active.find((session) => session.id === remembered) ??
+		[...active].sort(
+			(a, b) =>
+				Math.max(toMs(b.last_activity_at), toMs(b.updated_at), toMs(b.created_at)) -
+				Math.max(toMs(a.last_activity_at), toMs(a.updated_at), toMs(a.created_at)),
+		)[0] ??
+		null
+	)
+}
 
 // `useTaskNavigation(...).search` as a Stream: the location's search, as the router parsed it.
 export const taskNavigationSearchStream = (): Stream.Stream<TaskNavigationSearch> =>

@@ -9,13 +9,37 @@ import {
 } from '@humanlayer/schemas/zod/host/usage-limits'
 import { cn } from '@humanlayer/ui/lib/utils'
 
+import { formatUsagePercent, formatUsageReset } from './format-usage-reset'
 import {
 	orderedUsageWindows,
 	severityFillClass,
 	severityTextClass,
 	USAGE_LIMITS_UNSUPPORTED_COPY,
 } from './usage-limit-presentation'
-import { describeWindow, shortLabel } from './UsageLimitBars'
+
+// Usage is only observed on SDK events, so a window past its reset still carries its old percent.
+export function describeWindow(window: UsageLimitWindow): { percent: string; detail: string } {
+	const reset = formatUsageReset(window.resets_at)
+	if (usageWindowHasReset(window)) return { percent: 'reset', detail: reset ? `at ${reset}` : '' }
+	return { percent: formatUsagePercent(window.used_percent), detail: reset ? `resets ${reset}` : '' }
+}
+
+export function shortLabel(id: string): string {
+	switch (id) {
+		case 'five_hour':
+			return '5h'
+		case 'seven_day':
+			return '7d'
+		case 'seven_day_opus':
+			return '7d op'
+		case 'seven_day_sonnet':
+			return '7d so'
+		case 'seven_day_oauth_apps':
+			return '7d oa'
+		default:
+			return id.startsWith('model:') ? `7d ${id.slice('model:'.length, 'model:'.length + 2).toLowerCase()}` : id
+	}
+}
 
 export const UsageLimitBar = <Msg>(
 	h: Html.H<Msg>,

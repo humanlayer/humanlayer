@@ -37,13 +37,13 @@ import { riptideLanguageRenderersUi } from '@/components/markdown-viewer/Markdow
 import { SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { readApi } from '@/effect-ui/query.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { userInfoStream } from '@/hooks/useUserInfo.ui'
-import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet'
+import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet.ui'
 import { MobileArtifactSheet } from '@/mobile/components/pure/MobileArtifactSheet.ui'
 import { MobileCommentComposer } from '@/mobile/components/pure/MobileCommentComposer.ui'
-import type { MobileCommentUserInfo } from '@/mobile/components/pure/MobileCommentThread'
+import type { MobileCommentUserInfo } from '@/mobile/components/pure/MobileCommentThread.ui'
 import { MobileCommentThread } from '@/mobile/components/pure/MobileCommentThread.ui'
 import { isThreadUnread, useCommentSeenStore } from '@/mobile/hooks/commentSeenStore'
 import { mobileCommentSeenStream } from '@/mobile/hooks/useMobileTaskComments.ui'
@@ -54,7 +54,29 @@ import {
 	type MobileArtifactCommentV2Projection,
 	type MobileArtifactCommentV2Thread as ArtifactCommentThread,
 } from './mobile-artifact-comment-v2-threads'
-import { emptyMobileProjection, scrollToPlacement, threadActionButtonClass } from './WiredMobileArtifactSheet'
+
+/** Subtle labeled thread action: icon + text on a faint accent wash, no border.
+ * `min-h-8!` overrides the sheet's blanket 44px button rule so the visible pill
+ * stays compact; the invisible after: overlay keeps the real tap target 44px. */
+export const threadActionButtonClass =
+	'relative flex min-h-8! shrink-0 items-center gap-1.5 bg-accent/10 px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground active:bg-accent/20 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[""]'
+
+export function emptyMobileProjection(): ReturnType<typeof projectMobileArtifactCommentV2Threads> {
+	return {
+		projection: { threads: [], resolvedThreads: [], highlights: [], rootIds: new Set() },
+		threads: [],
+	}
+}
+
+export function scrollToPlacement(editor: Editor, placement: Extract<AnchorPlacement, { status: 'resolved' }>): void {
+	const node = editor.view.nodeDOM(placement.from)
+	const directElement = node instanceof HTMLElement ? node : null
+	const domAtPos = directElement ? null : editor.view.domAtPos(placement.from).node
+	const target =
+		directElement ??
+		(domAtPos instanceof HTMLElement ? domAtPos : domAtPos instanceof Node ? domAtPos.parentElement : null)
+	target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 
 type SendToSession = (text: string) => 'queued' | 'sent' | false
 type ResolvedPlacement = Extract<AnchorPlacement, { status: 'resolved' }>

@@ -7,7 +7,7 @@ import {
 	createSharedResponseOwner,
 	isSharedResponseEligible,
 	type SharedResponseOptions,
-} from '@/hooks/session-detail/use-response-editor-collaboration'
+} from '@/hooks/session-detail/use-response-editor-collaboration.ui'
 import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { readRetainedResponse, retainSharedResponse } from '@/hooks/stores/shared-response-retention-store'
 

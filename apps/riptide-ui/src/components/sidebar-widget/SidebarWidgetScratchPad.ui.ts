@@ -1,11 +1,61 @@
 import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Editor } from '@tiptap/core'
+import { Editor, Extension, type JSONContent } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { Effect, Queue, Schema, Stream } from 'effect'
+import { Plugin } from 'prosemirror-state'
+import { Decoration, DecorationSet } from 'prosemirror-view'
 import { getVimMode, VimMode } from 'vim-prose/tiptap'
 
-import { plainTextToDocument, ScratchPadVimBehavior } from './SidebarWidgetScratchPad'
+import 'vim-prose/style.css'
+
+import { focusMainAndReleaseSpatialDomFocus } from '@/components/keyboard-focus-transfer'
+
+export function plainTextToDocument(value: string): JSONContent {
+	return {
+		type: 'doc',
+		content: value.split('\n').map((line) => {
+			const paragraph: JSONContent = { type: 'paragraph' }
+			if (line) paragraph.content = [{ type: 'text', text: line }]
+			return paragraph
+		}),
+	}
+}
+
+export const ScratchPadVimBehavior = Extension.create({
+	name: 'scratchPadVimBehavior',
+	priority: 1_000,
+
+	addKeyboardShortcuts() {
+		return {
+			Escape: () => {
+				if (getVimMode(this.editor) !== 'normal') return false
+				this.editor.view.dom.blur()
+				focusMainAndReleaseSpatialDomFocus()
+				return true
+			},
+		}
+	},
+
+	addProseMirrorPlugins() {
+		return [
+			new Plugin({
+				props: {
+					decorations(state) {
+						const { $head } = state.selection
+						if ($head.depth === 0) return DecorationSet.empty
+
+						return DecorationSet.create(state.doc, [
+							Decoration.node($head.before($head.depth), $head.after($head.depth), {
+								class: 'scratch-pad-active-line',
+							}),
+						])
+					},
+				},
+			}),
+		]
+	},
+})
 
 const EDITOR_CLASS =
 	'h-full min-h-full whitespace-pre-wrap break-words px-2 py-1 font-mono text-sm outline-none focus:outline-none'

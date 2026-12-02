@@ -1,13 +1,32 @@
 import { Effect } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
-import {
-	type AccountUser,
-	fingerprint,
-	type GuestArtifactIdentity,
-	readStoredIdentity,
-	storageKey,
-} from './useGuestArtifactIdentity'
+export interface GuestArtifactIdentity {
+	anonymousAuthorId: string
+	guestName: string
+	guestEmail?: string
+}
+
+export function fingerprint(value: string): string {
+	let hash = 5381
+	for (const character of value) hash = (hash * 33) ^ character.charCodeAt(0)
+	return (hash >>> 0).toString(36)
+}
+
+export function storageKey(artifactId: string, shareKey: string) {
+	return `humanlayer:shared-artifact-commenter:${artifactId}:${fingerprint(shareKey)}`
+}
+
+export function readStoredIdentity(key: string): GuestArtifactIdentity | null {
+	try {
+		const raw = localStorage.getItem(key)
+		return raw ? (JSON.parse(raw) as GuestArtifactIdentity) : null
+	} catch {
+		return null
+	}
+}
+
+export type AccountUser = { id: string; email: string; firstName?: string | null; lastName?: string | null }
 
 // `useGuestArtifactIdentity(artifactId, shareKey)` as plain pieces for an owner component. The owner's Model holds
 //   guestIdentity: opaque<GuestArtifactIdentity | null>() (init: `initialGuestIdentity(artifactId, shareKey)`),

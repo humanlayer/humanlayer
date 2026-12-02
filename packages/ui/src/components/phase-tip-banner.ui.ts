@@ -3,7 +3,6 @@ import type { Html } from '@effect/ui/html'
 import { cn } from '../lib/utils'
 import { Button } from './button.ui'
 import { MarkdownRenderer } from './markdown-renderer.ui'
-import { hasPhaseTip } from './phase-tip-banner'
 import { SessionLabelBadge } from './session-label-badge.ui'
 
 const RESEARCH_QUESTIONS_TIP =
@@ -82,6 +81,11 @@ When the description is ready, check:
 - **Ask the agent** to adjust the description, modify the test plan, or add caveats`,
   ],
 ])
+
+/** True when the phase has written tip content — use this to decide whether to
+ * surface a Tips affordance at all, so we never show an empty tab or modal. */
+export const hasPhaseTip = (phase: string | null | undefined): boolean =>
+  !!phase && (phase === 'research-questions' || PHASE_TIP_MARKDOWN.has(phase))
 
 // `PhaseTipRoot(phase, children)` returns the children, or none when the phase has no tip: spread it into the caller's `.children(...)`.
 export const PhaseTipRoot = <C>(phase: string, children: ReadonlyArray<C>): ReadonlyArray<C> =>

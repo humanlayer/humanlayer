@@ -6,7 +6,11 @@ import { apiQueryStream } from '@/effect-ui/query.ui'
 import { useGitHubPushCardStore } from '@/hooks/stores/githubPushCardStore'
 import { gitHubStatusStream } from '@/hooks/useGitHubStatus.ui'
 
-import type { GitHubPushCardInput } from './useGitHubPushCardState'
+export interface GitHubPushCardInput {
+	sessionId: string
+	/** The push tool call the card sits under; Later and the GitHub tab are remembered per push. */
+	toolCallId: string
+}
 
 type GitHubStatus = Stream.Success<ReturnType<typeof gitHubStatusStream>>
 

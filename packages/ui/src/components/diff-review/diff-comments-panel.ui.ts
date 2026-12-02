@@ -6,7 +6,8 @@ import { Icon } from '../../effect-ui/icon'
 import { cn } from '../../lib/utils'
 import { Button } from '../button.ui'
 import { Tabs, TabsList, TabsRoot, TabsTrigger } from '../tabs.ui'
-import type { DiffCommentsPanelFilter } from './diff-comments-panel'
+
+export type DiffCommentsPanelFilter = 'unresolved' | 'all'
 
 const FILTER_TABS = [{ value: 'unresolved' }, { value: 'all' }]
 

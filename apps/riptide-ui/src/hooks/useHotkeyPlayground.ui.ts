@@ -1,4 +1,4 @@
-import { playgroundActionForKeyEvent, type PlaygroundAction } from '@humanlayer/ui/components/hotkey-playground'
+import { playgroundActionForKeyEvent, type PlaygroundAction } from '@humanlayer/ui/components/hotkey-playground.ui'
 import { Effect, Queue, Stream } from 'effect'
 
 import { appHotkeyStream } from '@/effect-ui/hotkeys.ui'

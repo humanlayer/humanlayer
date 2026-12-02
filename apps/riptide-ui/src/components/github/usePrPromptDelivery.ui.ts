@@ -9,8 +9,7 @@ import {
 	dispatchSessionDelivery,
 } from '@/components/comment-delivery/useSessionDelivery.ui'
 
-import type { CheckSelection } from './usePrPromptDelivery'
-import { MESSAGES, selectFailing } from './usePrPromptDelivery'
+import { groupChecks } from './check-groups'
 
 // `usePrPromptDelivery({ sessionId, pullRequest, checks })` as a progress value, one pure request step and one Effect.
 //   kind:     `sessionDeliveryCapabilityStream(sessionId ?? undefined)` from `useSessionDeliveryCapability.ui`; the
@@ -19,6 +18,22 @@ import { MESSAGES, selectFailing } from './usePrPromptDelivery'
 //             `step.progress` in the Model and, when `step.text` is not null, run
 //             `sendPrPrompt({ capability, text: step.text })`; put its result in the Model.
 //   the value: `prPromptDeliveryViewOf(progress, sessionId, capability.kind)`; null without a session.
+
+/** Which checks a send is about: every failing one, or the ones named. */
+export type CheckSelection = readonly string[] | null
+
+export const MESSAGES = {
+	sent: 'The failing checks have been sent to the agent.',
+	queued: 'Agent is currently working. The failing checks have been queued.',
+	copied: 'Prompt copied. Paste it into a session to fix the checks.',
+} as const
+
+export const selectFailing = (checks: readonly CheckRowType[], selection: CheckSelection): CheckRowType[] => {
+	const failing = groupChecks(checks).failed
+	if (selection === null) return failing
+	const wanted = new Set(selection)
+	return failing.filter((check) => wanted.has(check.name))
+}
 
 export type PrPromptDeliveryKind = ArtifactDeliveryCapability['kind']
 

@@ -11,26 +11,20 @@ import { apiQueryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { hrefOf, navigate, searchParamStream } from '@/effect-ui/router.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { Menu, MenuItem } from '@/minimalist/components/Menu.ui'
-import {
-	COLLAPSED_KEY,
-	isProject,
-	isShared,
-	newTaskSearch,
-	readCollapsed,
-	STANDALONE_SESSIONS,
-	TASKS_PER_PROJECT,
-} from '@/minimalist/components/ProjectList'
 import { TaskItem } from '@/minimalist/components/TaskItem.ui'
-import { buildTaskTree, type ProjectGroup, repoName, settingUpTaskIds } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
-	type OpenTaskRoute,
+	buildTaskTree,
 	openTaskIdFromRoute,
+	type OpenTaskRoute,
 	openTaskRouteStream,
+	type ProjectGroup,
 	projectsStream,
+	repoName,
 	sessionOf,
 	sessionStream,
+	settingUpTaskIds,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,
@@ -40,6 +34,38 @@ import { formatAge, toMs } from '@/minimalist/lib/format'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 import { failedSetupsKey, failedSetupsStream } from '@/minimalist/lib/workspace-setup.ui'
+
+export const TASKS_PER_PROJECT = 5
+export const STANDALONE_SESSIONS = 8
+
+/** A HumanLayer project, including one whose workspace is still loading; the rest group by directory. */
+export function isProject(group: ProjectGroup): boolean {
+	return group.projectId !== null || group.key.startsWith('workspace:')
+}
+
+/** Someone else's project, listed because it holds one of your tasks. */
+export function isShared(group: ProjectGroup): boolean {
+	return group.projectId !== null && !group.mine
+}
+
+export const COLLAPSED_KEY = 'hl-min-collapsed-projects'
+
+export function readCollapsed(): string[] {
+	try {
+		const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+		return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string') : []
+	} catch {
+		return []
+	}
+}
+
+/** Home, preset to this project, or to the directory its latest task ran in. */
+export function newTaskSearch(group: ProjectGroup): { project?: string; dir?: string } {
+	if (group.projectId) return { project: group.projectId }
+	const latest = group.tasks[0]
+	const dir = latest?.task.default_working_directory ?? latest?.latest?.working_directory
+	return dir ? { dir } : {}
+}
 
 type TasksRead = Stream.Success<ReturnType<typeof taskTreeTasksStream>>
 type SessionsRead = Stream.Success<ReturnType<typeof allSessionsStream>>

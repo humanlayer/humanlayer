@@ -1,6 +1,16 @@
 import { buildAgentGroups, type ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
 
-import type { ExpansionState } from './useAgentGrouping'
+/**
+ * Combined state for agent expansion.
+ * By combining these into a single state object, we can make atomic updates
+ * and avoid circular dependencies in the update that auto-expands.
+ */
+export interface ExpansionState {
+	/** Currently expanded agent IDs */
+	expanded: Set<string>
+	/** Saved expansion state from before auto-expanding for approvals (null if not in auto-expand mode) */
+	savedBeforeApproval: Set<string> | null
+}
 
 // `useAgentGrouping(events, toolResultsByKey)` as pure functions over the owner's Model. The Model holds an
 // `opaque<ExpansionState>()` (start from `initialExpansionState()`). `view` calls `agentGrouping(events, toolResults)`;

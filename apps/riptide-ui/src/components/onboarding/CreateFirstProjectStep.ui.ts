@@ -22,7 +22,17 @@ import { mutate, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { navigate } from '@/effect-ui/router.ui'
 import { invalidateProjectsV2 } from '@/queries/projects-v2'
 
-import type { ProjectOnboardingState } from './CreateFirstProjectStep'
+/**
+ * Project onboarding completion is intentionally derived from the readable,
+ * non-archived project list. It is not a historical user-settings milestone.
+ */
+export interface ProjectOnboardingState {
+	readonly enabled: boolean
+	readonly hasUsableProject: boolean
+	readonly projectCount: number
+	readonly loading: boolean
+	readonly projects: readonly ProjectV2[]
+}
 
 const PROJECT_MENU = [
 	{ value: 'configure', label: 'Configure project' },

@@ -6,7 +6,7 @@ import { ApiBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-ke
 import { navigate } from '@/effect-ui/router.ui'
 import { useTaskDiffReviewMarksStore } from '@/hooks/stores/taskDiffReviewMarksStore'
 import { useTerminalStore } from '@/hooks/stores/terminalStore'
-import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData'
+import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData.ui'
 import { buildTaskActions } from '@/hooks/useTaskActions'
 import { cleanupPtyForSession } from '@/integrations/desktop/pty'
 import { showUndoToast } from '@/utils/undoToast'

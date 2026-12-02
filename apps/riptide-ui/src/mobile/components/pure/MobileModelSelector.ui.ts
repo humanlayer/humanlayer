@@ -6,6 +6,11 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Schema } from 'effect'
 import { Check } from 'lucide'
 
+export interface MobileModelOption {
+	value: string
+	label: string
+}
+
 export const MobileModelSelectorProps = Schema.Struct({
 	open: Schema.Boolean,
 	value: Schema.String,

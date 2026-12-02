@@ -11,16 +11,17 @@ import { noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { apiQueryStream, readApi } from '@/effect-ui/query.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { localHostIdStream } from '@/hooks/use-colocated.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { taskSettingsOf, taskUserSettingsStream } from '@/hooks/useTaskSettings.ui'
 import { autoAdvanceFlags } from '@/minimalist/lib/auto-advance'
-import { type HostView, taskBranch } from '@/minimalist/lib/data'
 import {
 	hostRowStream,
+	type HostView,
 	hostViewOf,
 	projectsStream,
 	resumeCheckStream,
+	taskBranch,
 	taskOf,
 	taskRowStream,
 	taskSessionsStream,

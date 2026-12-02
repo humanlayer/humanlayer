@@ -1,9 +1,10 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '@humanlayer/ui/components/avatar.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { SyncGridAnimation } from '@humanlayer/ui/components/sync-grid-animation.ui'
-import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure'
+import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure.ui'
 import { WorkspaceTabPure } from '@humanlayer/ui/components/workspace-tab-pure.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { AlertTriangle, Check, CircleDashed, Clock3, Monitor } from 'lucide'
@@ -11,15 +12,63 @@ import { AlertTriangle, Check, CircleDashed, Clock3, Monitor } from 'lucide'
 import type { WorkspaceOwnerDisplay } from '@/components/workspace-owner-display'
 
 import { projectWorkspaceRepositoryKey } from './project-workspace-repository-key'
-import type { DisplayState, Repository, SetupStage, WorkspaceStatus } from './ProjectWorkspaceTab'
-import {
-	operationState,
-	repositoryDisplayName,
-	stageLabels,
-	stateLabels,
-	stateStyles,
-	withTrailingSlash,
-} from './ProjectWorkspaceTab'
+
+export type WorkspaceStatus = RiptideApiOutputs['projectWorkspaces']['getStatus']
+type Materialization = WorkspaceStatus['materializations'][number]
+export type Repository = Materialization['repositories'][number]
+export type SetupStage = Repository['status']['status']
+export type DisplayState = 'success' | 'running' | 'queued' | 'failed' | 'skipped' | 'warning'
+
+const setupStages: SetupStage[] = [
+	'setup_requested',
+	'checking_source',
+	'cloning_source',
+	'refreshing_source',
+	'resolving_commit',
+	'materializing',
+	'publishing_branch',
+	'copying_files',
+	'running_setup_command',
+	'done',
+]
+
+export const stageLabels: Record<SetupStage, string> = {
+	setup_requested: 'Queued',
+	checking_source: 'Check source',
+	cloning_source: 'Clone source',
+	refreshing_source: 'Refresh source',
+	resolving_commit: 'Resolve commit',
+	materializing: 'Worktree',
+	publishing_branch: 'Publish branch',
+	copying_files: 'Copy files',
+	running_setup_command: 'Setup command',
+	done: 'Ready',
+}
+
+export const stateStyles: Record<DisplayState, string> = {
+	success: 'text-[var(--terminal-success)]',
+	running: 'text-[var(--terminal-success)]',
+	queued: 'text-muted-foreground',
+	failed: 'text-destructive',
+	skipped: 'text-amber-500',
+	warning: 'text-[var(--terminal-warning)]',
+}
+
+export const stateLabels: Record<DisplayState, string> = {
+	success: 'Success',
+	running: 'Running',
+	queued: 'Queued',
+	failed: 'Failed',
+	skipped: 'Skipped',
+	warning: 'Warning',
+}
+
+export const withTrailingSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)
+
+export function repositoryDisplayName(repositoryIdentity: string): string {
+	const parts = repositoryIdentity.replace(/^\/+|\/+$/g, '').split('/')
+	return parts.length > 2 ? parts.slice(1).join('/') : parts.join('/')
+}
 
 type OperationDetail = string | { readonly kind: 'source'; readonly preference: string; readonly selected: string }
 
@@ -31,6 +80,20 @@ interface SetupOperation {
 	readonly detail: OperationDetail
 	readonly skippableStage?: 'copying_files' | 'running_setup_command'
 	readonly warning?: boolean
+}
+
+export function operationState(
+	repository: Repository,
+	operation: Pick<SetupOperation, 'stages' | 'completionStage' | 'skippableStage' | 'warning'>,
+): DisplayState {
+	const setup = repository.status
+	if (operation.skippableStage && setup.acceptedSkips.some((skip) => skip.stage === operation.skippableStage)) {
+		return 'skipped'
+	}
+	if (setup.error && operation.stages.includes(setup.error.stage)) return 'failed'
+	if (operation.warning) return 'warning'
+	if (operation.stages.includes(setup.status)) return 'running'
+	return setupStages.indexOf(setup.status) > setupStages.indexOf(operation.completionStage) ? 'success' : 'queued'
 }
 
 const repositoryOperations = (repository: Repository): readonly SetupOperation[] => {

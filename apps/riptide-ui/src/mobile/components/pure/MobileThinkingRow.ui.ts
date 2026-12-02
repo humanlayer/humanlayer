@@ -5,7 +5,15 @@ import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { ChevronDown } from 'lucide'
 
-import { getThinkingText } from './MobileThinkingRow'
+export function getThinkingText(event: ConversationEvent): string {
+	const content = event.content ?? ''
+	if (content.startsWith('<thinking>')) {
+		const end = content.indexOf('</thinking>')
+		const body = end === -1 ? content.slice('<thinking>'.length) : content.slice('<thinking>'.length, end)
+		return body.trim()
+	}
+	return content.trim()
+}
 
 // A single "Thinking for N seconds" line whose header matches the MobileToolGroup header typography. Tapping toggles the
 // full thinking content, which stays deliberately dimmer than assistant text.

@@ -2,8 +2,15 @@ import type { ConversationEvent } from '@humanlayer/ui/components/conversation-s
 import { Effect } from 'effect'
 
 import { useApprovalStore } from '@/hooks/stores/approvalStore'
+import type { ModelType } from '@/hooks/stores/settingsStore'
+import type { ResponseEditorSubmission } from '@/hooks/use-response-editor-content-port'
 
-import type { SessionSubmitParams } from './useSessionSubmitWithApprovalCheck'
+export interface SessionSubmitParams {
+	text: string
+	sharedSubmission?: ResponseEditorSubmission
+	model: ModelType
+	permissionsMode: 'default' | 'accept_edits' | 'bypass' | 'auto'
+}
 
 // `useSessionSubmitWithApprovalCheck({...})(params)` as an Effect for a Command body. Pending approvals enter denying
 // mode instead of submitting; otherwise `handleContinueSubmit(params)` runs (the owner's own submit Effect).

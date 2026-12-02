@@ -3,7 +3,9 @@ import { ArrowUpDown } from 'lucide'
 
 import { Icon } from '../../effect-ui/icon'
 import { Button } from '../button.ui'
-import type { DiffFileSort } from './diff-file-sort-toggle'
+
+/** `path` groups the review by location; `recent` puts the agent's latest change first. */
+export type DiffFileSort = 'path' | 'recent'
 
 // `DiffFileSortToggle(h, { sort, onSortChange: (sort) => Msg, class? })`: the icon never changes and the text names the order in use now.
 export const DiffFileSortToggle = <Msg>(

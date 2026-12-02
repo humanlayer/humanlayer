@@ -7,7 +7,14 @@ import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { useTargetDaemonVersion } from '@/hooks/use-target-daemon-version'
 import { getHostUpdateState, hasOldSelfUpdater, isHostUpdatable } from '@/lib/host-update'
 
-import type { OutdatedHost } from './use-outdated-hosts'
+export type OutdatedHost = {
+	hostId: string
+	hostName: string | null
+	daemonVersion: string | null
+	isUpdatable: boolean
+	hasOldSelfUpdater: boolean
+	runningSessionCount: number
+}
 
 export interface OutdatedHosts {
 	outdatedHosts: OutdatedHost[]

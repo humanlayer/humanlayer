@@ -3,7 +3,10 @@ import type { Html } from '@effect/ui/html'
 import { StatusBadge } from '../status-badge.ui'
 import type { ToolCallContentProps } from '../types'
 import { getApprovalStatusColor, parseMcpToolName, truncateText } from '../utils/formatters'
-import type { MCPToolCallContentProps } from './mcp-tool-call-content'
+
+export interface MCPToolCallContentProps extends ToolCallContentProps<Record<string, unknown>> {
+  toolName: string
+}
 
 const formatToolInput = (toolInput: ToolCallContentProps<Record<string, unknown>>['toolInput']) => {
   if (!toolInput || Object.keys(toolInput).length === 0) {

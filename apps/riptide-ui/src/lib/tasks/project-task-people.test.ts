@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { projectTaskSessionCreators } from '@/lib/tasks/project-task-people'
 
 describe('projectTaskSessionCreators', () => {

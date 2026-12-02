@@ -1,6 +1,6 @@
 import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
-import type { Todo } from '@humanlayer/ui/components/todo-widget'
-import type { MinimapEvent } from '@humanlayer/ui/components/vertical-minimap'
+import type { Todo } from '@humanlayer/ui/components/todo-widget.ui'
+import type { MinimapEvent } from '@humanlayer/ui/components/vertical-minimap.ui'
 import {
 	isApplyPatchTool,
 	isFileOperationTool,

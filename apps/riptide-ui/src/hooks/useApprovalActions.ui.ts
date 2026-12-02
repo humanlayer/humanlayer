@@ -6,9 +6,11 @@ import { createApprovalActions } from '@/actions/approvals'
 import { SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
 
-import { resolvingApprovalIds } from './useApprovalActions'
+// Approval resolution can be initiated by several independently mounted surfaces (row controls, hotkeys, desktop
+// composer, and mobile). Keep the guard at module scope so those callers cannot resolve the same approval concurrently.
+export const resolvingApprovalIds = new Set<string>()
 
-// The hook's `resolveOnce`. The in-flight guard is the hook file's own module-level set, so there is one copy of it.
+// The hook's `resolveOnce`.
 export class ApprovalNotPersistedError extends Data.TaggedError('ApprovalNotPersistedError')<{
 	readonly cause: unknown
 }> {}

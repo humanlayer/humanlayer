@@ -1,12 +1,51 @@
 import { heldStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Queue, Stream } from 'effect'
 
-import type { CommandPaletteAction } from './stores/commandPaletteStore'
-import { registerOrUpdate, unregister } from './useCommandPaletteAction'
+import { type CommandPaletteAction, useCommandPaletteStore } from './stores/commandPaletteStore'
+
+export type { CommandPaletteAction }
+
+type ActionRegistration = {
+	token: symbol
+	action: CommandPaletteAction
+}
+
+const registrationsById = new Map<string, ActionRegistration[]>()
+
+function syncActiveRegistration(id: string) {
+	const registrations = registrationsById.get(id)
+	const active = registrations?.[registrations.length - 1]
+	const store = useCommandPaletteStore.getState()
+
+	if (active) store.registerAction(active.action)
+	else store.unregisterAction(id)
+}
+
+export function registerOrUpdate(token: symbol, action: CommandPaletteAction) {
+	const registrations = registrationsById.get(action.id) ?? []
+	const existingIndex = registrations.findIndex((registration) => registration.token === token)
+	const registration = { token, action }
+
+	if (existingIndex >= 0) registrations[existingIndex] = registration
+	else registrations.push(registration)
+
+	registrationsById.set(action.id, registrations)
+	syncActiveRegistration(action.id)
+}
+
+export function unregister(token: symbol, id: string) {
+	const registrations = registrationsById.get(id)
+	if (!registrations) return
+
+	const remaining = registrations.filter((registration) => registration.token !== token)
+	if (remaining.length > 0) registrationsById.set(id, remaining)
+	else registrationsById.delete(id)
+	syncActiveRegistration(id)
+}
 
 // `useCommandPaletteAction(action)`, which had two effects, as a token, a held Stream and a Command.
 //
-// The registry is the hook's own (`useCommandPaletteAction.ts`), so ported and React registrations stack in one list.
+// The registry (token stacks per action id) lives here, so every registration stacks in one list.
 // An action's `icon` is a React component: until the palette is ported, register actions that have none, or add the
 // icon through a React component.
 export type CommandPaletteActionToken = symbol

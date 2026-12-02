@@ -1,5 +1,5 @@
 import type { SlashCommand } from '../components/slash-command-list'
-import type { SessionLabel } from '../components/session-label-badge'
+import type { SessionLabel } from '../components/session-label-badge.ui'
 
 /**
  * RPI Skill definition - single source of truth for skill metadata

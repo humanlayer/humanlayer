@@ -65,11 +65,10 @@ import {
 } from './controls/useLauncherV3Project.ui'
 import { CreateProjectDialog } from './CreateProjectDialog.ui'
 import { LauncherRecentDraftsWired } from './drafts/LauncherRecentDraftsWired.ui'
-import type { LauncherV3DraftController } from './drafts/useLauncherV3DraftController'
+import type { LauncherV3DraftController } from './drafts/useLauncherV3DraftController.ui'
 import { LauncherIdentityWired } from './identity/LauncherIdentityWired.ui'
-import type { LauncherV3FormProps as LauncherV3FormReactProps } from './LauncherV3Form'
 import { LauncherTrayView, LauncherV3Status, LauncherV3Submit, LauncherV3View } from './LauncherV3View.ui'
-import type { LauncherV3Operations } from './progress/LauncherProgress'
+import type { LauncherV3Operations } from './progress/LauncherProgress.shared'
 import { LauncherProgressWired } from './progress/LauncherProgressWired.ui'
 import { LauncherAttachmentChipsWired } from './prompt/LauncherAttachmentChipsWired.ui'
 import { LauncherAttachmentControlWired } from './prompt/LauncherAttachmentControlWired.ui'
@@ -87,7 +86,21 @@ type Values = LauncherV3FormValues
 type SendMessageKeybinding = ReturnType<typeof useSettingsStore.getState>['sendMessageKeybinding']
 type HostAlias = { readonly hostId: string; readonly displayName: string }
 
-// `LauncherV3FormProps` of the React file, with its callbacks as opaque values the Commands call: the latest props are read when a Command is issued.
+interface LauncherV3FormReactProps {
+	defaultValues?: Partial<LauncherV3FormValues>
+	onSubmit: (command: LauncherV3Command) => void | Promise<void>
+	operations: LauncherV3Operations
+	onBack: () => void
+	disabled?: boolean
+	getPresignedUploadUrl: (input: {
+		taskId: string
+		fileName: string
+		contentType: string
+	}) => Promise<{ uploadUrl: string }>
+	draftController: LauncherV3DraftController
+}
+
+// `LauncherV3FormReactProps`, with its callbacks as opaque values the Commands call: the latest props are read when a Command is issued.
 export const LauncherV3FormProps = Schema.Struct({
 	defaultValues: opaque<LauncherV3FormReactProps['defaultValues']>(),
 	onSubmit: opaque<LauncherV3FormReactProps['onSubmit']>(),

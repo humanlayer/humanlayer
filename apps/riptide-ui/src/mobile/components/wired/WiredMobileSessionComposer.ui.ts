@@ -2,10 +2,12 @@ import type { Html } from '@effect/ui/html'
 
 import { FastModeWarningDialog } from '@/components/FastModeWarningDialog.ui'
 import { MobileEffortSelector } from '@/mobile/components/pure/MobileEffortSelector.ui'
-import type { MobileInputAttachment } from '@/mobile/components/pure/MobileInput'
-import { MobileInput } from '@/mobile/components/pure/MobileInput.ui'
+import {
+	MobileInput,
+	type MobileInputAttachment,
+	type MobileInputStatusTone,
+} from '@/mobile/components/pure/MobileInput.ui'
 import { MobileModelSelector } from '@/mobile/components/pure/MobileModelSelector.ui'
-import type { SessionLike } from '@/mobile/hooks/useMobileSessionControls'
 import {
 	type MobileActionButtonsMessages,
 	type MobileInfoRowMessages,
@@ -13,9 +15,30 @@ import {
 	mobileContextCounter,
 	mobileInputActionButtons,
 	mobileInputInfoRow,
+	type SessionLike,
 } from '@/mobile/hooks/useMobileSessionControls.ui'
 
-import { getStatusTone } from './WiredMobileSessionComposer'
+export function getStatusTone(status?: string | null): MobileInputStatusTone {
+	switch (status) {
+		case 'launching':
+		case 'resuming':
+			return 'accent'
+		case 'running':
+		case 'ready_for_input':
+			return 'success'
+		case 'needs_approval':
+		case 'interrupt_requested':
+		case 'interrupted':
+		case 'lost':
+			return 'warning'
+		case 'failed':
+			return 'error'
+		case 'draft':
+			return 'muted'
+		default:
+			return 'default'
+	}
+}
 
 // What `useMobileSessionControls` kept as state, which the page that draws the composer keeps in its Model.
 export interface WiredMobileSessionComposerState {

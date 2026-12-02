@@ -1,8 +1,12 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { DiffFileSortToggle } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle.ui'
-import { getDiffFileTreeMessage, uniqueFilesByPath } from '@humanlayer/ui/components/diff-review/DiffFileTree'
-import { DiffFileTree, DiffFileTreeCommand } from '@humanlayer/ui/components/diff-review/DiffFileTree.ui'
+import {
+	DiffFileTree,
+	DiffFileTreeCommand,
+	getDiffFileTreeMessage,
+	uniqueFilesByPath,
+} from '@humanlayer/ui/components/diff-review/DiffFileTree.ui'
 import { ReviewScopeControl } from '@humanlayer/ui/components/diff-review/review-scope-control.ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@humanlayer/ui/components/select.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
@@ -10,7 +14,7 @@ import { taskDiffDisplayPath } from '@humanlayer/ui/lib/diff-review/task-diff-di
 import { Effect, Schema, Stream } from 'effect'
 
 import { appHotkeyStream } from '@/effect-ui/hotkeys.ui'
-import type { TaskDiffFilesResult } from '@/hooks/diffs/useTaskDiffFiles'
+import type { TaskDiffFilesResult } from '@/hooks/diffs/useTaskDiffFiles.ui'
 import {
 	seedTaskDiffFileOrderEffect,
 	setTaskDiffFileSortEffect,
@@ -18,7 +22,7 @@ import {
 	taskDiffFileVisibility,
 	taskDiffReviewedEntriesStream,
 } from '@/hooks/diffs/useTaskDiffFileVisibility.ui'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { FOCUSED_AREAS } from '@/hooks/stores/focus-areas'
 import { useFocusStore } from '@/hooks/stores/focusStore'

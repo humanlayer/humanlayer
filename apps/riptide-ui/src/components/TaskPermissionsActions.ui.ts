@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
-import { type CommandPaletteAction, registerOrUpdate, unregister } from '@/hooks/useCommandPaletteAction'
+import { type CommandPaletteAction, registerOrUpdate, unregister } from '@/hooks/useCommandPaletteAction.ui'
 import { commandPaletteActionToken } from '@/hooks/useCommandPaletteAction.ui'
 import { type SharingActions, sharingActionsStream } from '@/hooks/useSharingActions.ui'
 

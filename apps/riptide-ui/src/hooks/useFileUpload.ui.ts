@@ -1,17 +1,118 @@
+import type { Editor } from '@tiptap/core'
 import { Data, Effect } from 'effect'
 import { toast } from 'sonner'
 
 import { readApi } from '@/effect-ui/query.ui'
+import { getResponseEditorContentPort, insertIntoCurrentResponseEditor } from '@/hooks/use-response-editor-content-port'
 import { logger } from '@/lib/logger'
 import { createUniqueUploadFileNames } from '@/lib/unique-upload-file-names'
+import type { RiptideApiClient } from '@/orpc/client'
 
-import {
-	captureAttachmentInsertion,
-	insertCompletedAttachment,
-	MAX_UPLOAD_SIZE_BYTES,
-	uploadFileToTask,
-	type UseFileUploadOptions,
-} from './useFileUpload'
+export const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
+export const TEXT_EXTENSIONS = /\.(md|mdx|txt)$/i
+
+async function computeSha256(file: File): Promise<string> {
+	const buffer = await file.arrayBuffer()
+	const hashBuffer = await crypto.subtle.digest('SHA-256', buffer)
+	const hashArray = Array.from(new Uint8Array(hashBuffer))
+	return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export interface UseFileUploadOptions {
+	taskId: string
+	taskSlug: string
+	/**
+	 * TipTap editor ref for the desktop composer. When provided, the uploaded
+	 * file's mention is inserted inline into the editor. Optional so surfaces
+	 * without a TipTap editor (e.g. the mobile composer, which uses a plain
+	 * textarea) can reuse the exact same upload path.
+	 */
+	editorRef?: { current: { editor: Editor | null } | null }
+	/**
+	 * Called after a successful upload with the file-mention id and the file.
+	 * Used by surfaces without a TipTap editor to track the attachment (e.g. the
+	 * mobile composer renders it as a removable chip and appends the mention id
+	 * to the outgoing message text). The mention id format is identical to what
+	 * the editor inserts, so the daemon receives the same reference either way.
+	 */
+	onUploaded?: (params: { mentionId: string; file: File }) => void
+}
+
+export interface CompletedAttachment {
+	mentionId: string
+	fileName: string
+}
+
+/** The upload may outlive its component. Completion returns a candidate when
+ * its insertion lease has expired; explicit insertion resolves a new target. */
+export function captureAttachmentInsertion(editorRef: UseFileUploadOptions['editorRef']) {
+	const editor = editorRef?.current?.editor
+	const insertIfCurrent = getResponseEditorContentPort(editor)?.captureInsertion()
+	return (candidate: CompletedAttachment) => {
+		const content = attachmentContent(candidate)
+		if (insertIfCurrent) return insertIfCurrent(content)
+		if (!editor || editorRef?.current?.editor !== editor || editor.isDestroyed || !editor.isEditable) return false
+		return editor.chain().focus().insertContent(content).run()
+	}
+}
+
+function attachmentContent(candidate: CompletedAttachment) {
+	return [
+		{
+			type: 'file-mention',
+			attrs: { id: candidate.mentionId, label: candidate.fileName, isDirectory: false, isArtifact: true },
+		},
+		{ type: 'text', text: ' ' },
+	]
+}
+
+export function insertCompletedAttachment(candidate: CompletedAttachment) {
+	return insertIntoCurrentResponseEditor(attachmentContent(candidate))
+}
+
+/** Sends one file to the task: text files through the postgres artifact pipeline, the rest to S3 and then a row. */
+export async function uploadFileToTask(client: RiptideApiClient, taskId: string, uploadedFile: File): Promise<void> {
+	if (TEXT_EXTENSIONS.test(uploadedFile.name)) {
+		// Route text files through the postgres artifact pipeline instead of S3
+		const text = await uploadedFile.text()
+		await client.uploads.upsertText({
+			taskId,
+			fileName: uploadedFile.name,
+			content: text,
+		})
+	} else {
+		const contentHash = await computeSha256(uploadedFile)
+
+		// Step 1: Get presigned URL (no DB write)
+		const { uploadUrl } = await client.uploads.getPresignedUrl({
+			taskId,
+			fileName: uploadedFile.name,
+			contentType: uploadedFile.type || 'application/octet-stream',
+		})
+
+		// Step 2: Upload directly to S3
+		const response = await fetch(uploadUrl, {
+			method: 'PUT',
+			body: uploadedFile,
+			headers: {
+				'Content-Type': uploadedFile.type || 'application/octet-stream',
+			},
+		})
+
+		if (!response.ok) {
+			throw new Error(`S3 upload failed: ${response.status} ${response.statusText}`)
+		}
+
+		// Step 3: Create artifact row (S3 object already exists)
+		await client.uploads.create({
+			taskId,
+			fileName: uploadedFile.name,
+			contentType: uploadedFile.type || 'application/octet-stream',
+			contentHash,
+			fileSizeBytes: uploadedFile.size,
+		})
+	}
+}
 
 // `useFileUpload({ taskId, taskSlug, editorRef, onUploaded })`, as pure planning plus one Command per file. The
 // Model holds what the hook's state and ref held:
@@ -20,7 +121,7 @@ import {
 //   - the reserved file names of the task (`reservedFileNames`, below), kept per task id.
 // The task's artifacts for planning are `taskArtifactsStream(taskId)` (from `./live-queries/useTaskArtifacts.ui`).
 // `editorRef` is the hook's own ref object: carry it as `opaque<UseFileUploadOptions['editorRef']>()`.
-// `captureAttachmentInsertion` and `insertCompletedAttachment` stay the hook file's.
+// `captureAttachmentInsertion` and `insertCompletedAttachment` are below.
 
 interface UploadTarget {
 	readonly taskId: string

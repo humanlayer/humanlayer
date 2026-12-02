@@ -1,6 +1,6 @@
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
 
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 export type UpdateMultiplayerPromptingParams = RiptideApiInputs['sessions']['multiplayerPrompting']['update']

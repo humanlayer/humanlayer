@@ -1,7 +1,13 @@
-import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { hostLiveness, RESUME_GRACE_MS, resetHostClockForTests, STALE_AFTER_MS, useHostClock } from './host-clock'
+import {
+	hostLiveness,
+	readHostClock,
+	RESUME_GRACE_MS,
+	resetHostClockForTests,
+	STALE_AFTER_MS,
+	subscribe,
+} from './host-clock.ui'
 
 const now = 1_800_000_000_000
 
@@ -41,7 +47,19 @@ describe('hostLiveness', () => {
 	})
 })
 
-describe('useHostClock', () => {
+describe('the host clock', () => {
+	let unsubscribe: (() => void) | undefined
+
+	// What a subscriber sees: the clock as read after each notification.
+	const watch = () => {
+		const seen = { current: readHostClock() }
+		unsubscribe = subscribe(() => {
+			seen.current = readHostClock()
+		})
+		seen.current = readHostClock()
+		return seen
+	}
+
 	beforeEach(() => {
 		vi.useFakeTimers()
 		vi.setSystemTime(now)
@@ -49,27 +67,28 @@ describe('useHostClock', () => {
 	})
 
 	afterEach(() => {
-		cleanup()
+		unsubscribe?.()
+		unsubscribe = undefined
 		vi.useRealTimers()
 	})
 
 	it('ticks every 15 seconds', () => {
-		const { result } = renderHook(() => useHostClock())
+		const result = watch()
 		expect(result.current.now).toBe(now)
 
-		act(() => void vi.advanceTimersByTime(10_000))
+		vi.advanceTimersByTime(10_000)
 		expect(result.current.now).toBe(now)
-		act(() => void vi.advanceTimersByTime(5_000))
+		vi.advanceTimersByTime(5_000)
 		expect(result.current.now).toBe(now + 15_000)
 		expect(result.current.resumedAt).toBe(0)
 	})
 
 	it('notes a wake when a check lands long after the last one', () => {
-		const { result } = renderHook(() => useHostClock())
-		act(() => void vi.advanceTimersByTime(5_000))
+		const result = watch()
+		vi.advanceTimersByTime(5_000)
 
 		vi.setSystemTime(now + 30 * 60_000)
-		act(() => void vi.advanceTimersByTime(5_000))
+		vi.advanceTimersByTime(5_000)
 
 		expect(result.current).toEqual({
 			now: now + 30 * 60_000 + 5_000,
@@ -80,13 +99,13 @@ describe('useHostClock', () => {
 
 	it('notes when the window hides and comes back', () => {
 		const visibility = vi.spyOn(document, 'visibilityState', 'get')
-		const { result } = renderHook(() => useHostClock())
+		const result = watch()
 
 		visibility.mockReturnValue('hidden')
-		act(() => void document.dispatchEvent(new Event('visibilitychange')))
-		act(() => void vi.advanceTimersByTime(10 * 60_000))
+		document.dispatchEvent(new Event('visibilitychange'))
+		vi.advanceTimersByTime(10 * 60_000)
 		visibility.mockReturnValue('visible')
-		act(() => void document.dispatchEvent(new Event('visibilitychange')))
+		document.dispatchEvent(new Event('visibilitychange'))
 
 		expect(result.current).toEqual({ now: now + 10 * 60_000, pausedAt: now, resumedAt: now + 10 * 60_000 })
 		visibility.mockRestore()

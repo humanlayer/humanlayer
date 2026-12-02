@@ -6,7 +6,15 @@ import type { ResolveDiffCommentInput } from '@humanlayer/riptide-api-contract/a
 import { Effect } from 'effect'
 import { toast } from 'sonner'
 
-import { type DiffCommentDeliveryMode, isRejected, payloadSummary } from './useDiffCommentInteractionCallbacks'
+export type DiffCommentDeliveryMode = 'send' | 'send-and-resolve'
+
+export function payloadSummary(input: unknown): string {
+	return JSON.stringify(input, null, 2)
+}
+
+export function isRejected(contentText: string): boolean {
+	return contentText.trimStart().toLowerCase().startsWith('[reject]')
+}
 
 // `useDiffCommentInteractionCallbacks()` as Command bodies: each returns an Effect that toasts as the hook's callback
 // did. `createDiffComment`, `replyToDiffComment` and `editDiffComment` resolve to whether the write was accepted.

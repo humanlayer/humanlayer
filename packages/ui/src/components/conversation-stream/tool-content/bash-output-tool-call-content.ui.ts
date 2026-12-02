@@ -1,7 +1,38 @@
 import type { Html } from '@effect/ui/html'
 
 import type { ToolCallContentProps } from '../types'
-import { type BashOutputToolInput, parseToolResultContent } from './bash-output-tool-call-content'
+export interface BashOutputToolInput {
+  bash_id?: string
+}
+
+interface ParsedBashOutput {
+  status?: string
+  exitCode: number
+  stdout?: string
+  stderr?: string
+  timestamp?: string
+}
+
+export function parseToolResultContent(toolResultContent: string): ParsedBashOutput {
+  // Wrap in a root element since XML requires one
+  const wrapped = `<response>${toolResultContent}</response>`
+  const parser = new DOMParser()
+  const xmlDoc = parser.parseFromString(wrapped, 'text/xml')
+
+  const status = xmlDoc.querySelector('status')?.textContent || undefined
+  const exitCode = Number.parseInt(xmlDoc.querySelector('exit_code')?.textContent || '-10000', 10)
+  const stdout = xmlDoc.querySelector('stdout')?.textContent || undefined
+  const stderr = xmlDoc.querySelector('stderr')?.textContent || undefined
+  const timestamp = xmlDoc.querySelector('timestamp')?.textContent || undefined
+
+  return {
+    status,
+    exitCode,
+    stdout,
+    stderr,
+    timestamp,
+  }
+}
 
 const expandHint = <Msg>(h: Html.H<Msg>) =>
   h.span

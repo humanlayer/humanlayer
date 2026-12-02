@@ -7,7 +7,17 @@ import { uuidv7 } from 'uuidv7'
 import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
 
-import type { SessionDeliveryAcceptance, SessionDeliveryMessages } from './useSessionDelivery'
+export type SessionDeliveryAcceptance =
+	| { kind: 'queued'; transactionId: string }
+	| { kind: 'continued'; transactionId: string }
+	| { kind: 'rejected'; reason: string }
+
+export interface SessionDeliveryMessages {
+	/** Toasted on the server's answer, never on the client's intent. */
+	readonly sent: string
+	readonly queued: string
+	readonly copied?: string
+}
 
 // What the server or the sync layer rejected a delivery with.
 export class SessionDeliveryError extends Data.TaggedError('SessionDeliveryError')<{ readonly cause: unknown }> {}
@@ -17,7 +27,7 @@ type AcceptedDelivery = Exclude<SessionDeliveryAcceptance, { kind: 'rejected' }>
 const TOAST_DURATION_MS = 3000
 
 // `useSessionDelivery(capability, messages)` as three Effects for Command bodies; the hook's `capability` and `messages`
-// are the arguments. The types and the messages' shape stay in `useSessionDelivery.ts`.
+// are the arguments. The types and the messages' shape are above.
 
 // `dispatch(text)`: hands the text to the session, queued behind a running agent or sent to an idle one.
 export const dispatchSessionDelivery = (

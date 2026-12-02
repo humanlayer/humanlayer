@@ -11,35 +11,32 @@ import type { UseFormReturn } from 'react-hook-form'
 
 import { LaunchDaemonEntryPoint } from '@/components/launch-daemon/LaunchDaemonEntryPoint.ui'
 import { LaunchDaemonModal } from '@/components/launch-daemon/LaunchDaemonModal.ui'
-import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2'
+import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
 import { OperationStatusRow } from '@/components/OperationStatusRow.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
 import { isHostOnlineStream } from '@/hooks/live-queries/use-is-host-online.ui'
 import { type SubmitOperation, type SubmitState, useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { UseEffectiveHostResult } from '@/hooks/use-effective-host'
-import { effectiveHostStream } from '@/hooks/use-effective-host.ui'
-import {
-	createInitialLaunchDaemonState,
-	expireHostWait,
-	type LaunchDaemonState,
-	type UseLaunchDaemonOptions,
-} from '@/hooks/use-launch-daemon'
+import { effectiveHostStream, type UseEffectiveHostResult } from '@/hooks/use-effective-host.ui'
 import {
 	applyLaunchEvent,
 	beginLaunch,
 	canLaunchDaemon,
+	createInitialLaunchDaemonState,
+	expireHostWait,
 	hostOnlineIdentity,
 	hostWaitExpiryStream,
 	isLaunchDaemonRunning,
 	launchDaemon,
 	LaunchDaemonEvent,
+	type LaunchDaemonState,
 	launchDaemonView,
+	type UseLaunchDaemonOptions,
 	verifiedClaudePathStream,
 } from '@/hooks/use-launch-daemon.ui'
-import { LOADING_STATE } from '@/hooks/use-workspace-config-state'
 import {
+	LOADING_STATE,
 	repoSelectionOf,
 	storedRepoExclusionsStream,
 	workspaceConfigLoadStateStream,

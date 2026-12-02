@@ -16,7 +16,7 @@ import {
 	resolveComment,
 	unresolveComment,
 } from '@/hooks/useCommentActions.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
 

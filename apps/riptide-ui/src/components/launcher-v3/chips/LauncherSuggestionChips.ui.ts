@@ -2,7 +2,13 @@ import type { Html } from '@effect/ui/html'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { Plug, Server, X } from 'lucide'
 
-import type { LauncherSuggestionChipKind, LauncherSuggestionChipsProps } from './LauncherSuggestionChips'
+export type LauncherSuggestionChipKind = 'integration' | 'host'
+
+export interface LauncherSuggestionChip {
+	id: string
+	label: string
+	kind: LauncherSuggestionChipKind
+}
 
 const ChipIcon = <Msg>(h: Html.H<Msg>, kind: LauncherSuggestionChipKind) =>
 	kind === 'host'
@@ -13,7 +19,7 @@ const ChipIcon = <Msg>(h: Html.H<Msg>, kind: LauncherSuggestionChipKind) =>
 export const LauncherSuggestionChips = <Msg>(
 	h: Html.H<Msg>,
 	input: {
-		readonly chips: LauncherSuggestionChipsProps['chips']
+		readonly chips: readonly LauncherSuggestionChip[]
 		readonly disabled?: boolean | undefined
 		readonly onSelectChip: (chipId: string) => Msg
 		readonly onDismissChip: (chipId: string) => Msg

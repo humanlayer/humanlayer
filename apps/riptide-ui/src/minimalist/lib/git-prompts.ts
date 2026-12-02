@@ -1,4 +1,4 @@
-import { readGitPrefs } from '@/minimalist/lib/git-prefs'
+import { readGitPrefs } from '@/minimalist/lib/git-prefs.ui'
 
 /** Settings → Git instructions ride along under their own heading so the agent can tell them from the request. */
 function withStanding(base: string, standing: string): string {

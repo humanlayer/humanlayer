@@ -4,13 +4,22 @@ import { eq } from '@tanstack/db'
 import { Data, Effect, Stream } from 'effect'
 import { toast } from 'sonner'
 
-import type { ProviderSignInHost } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInHost } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { readApi } from '@/effect-ui/query.ui'
+import { type DaemonCapabilityFields, daemonSupports } from '@/lib/daemon-version'
 import { latestProviderLogins } from '@/services/coding-agent-auth'
 
-import { hostReadiness } from './useProviderLogin'
+export function hostReadiness(
+	host: (DaemonCapabilityFields & { status: 'online' | 'offline' }) | undefined,
+): ProviderSignInHost {
+	if (!host || host.status !== 'online') return { state: 'offline' }
+	if (host.daemon_version && daemonSupports(host, 'providerLogin') === 'unsupported') {
+		return { state: 'outdated', daemonVersion: host.daemon_version }
+	}
+	return { state: 'ready' }
+}
 
 // `useProviderLogin(hostId)`, split by what it read. Key the Subscriptions on the host id:
 //   Subscription.make('providerHost', [hostId], ([hostId]) => providerLoginHostStream(hostId).pipe(Stream.map(toMessage)))

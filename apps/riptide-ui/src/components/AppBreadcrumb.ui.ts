@@ -23,7 +23,6 @@ import { Check, Link as LinkIcon, Pencil, X } from 'lucide'
 import { toast } from 'sonner'
 
 import { LeftSidebarToggleButton } from '@/components/app/LeftSidebarToggleButton.ui'
-import { parseBreadcrumbRoute } from '@/components/AppBreadcrumb'
 import { HorizontalTabChromeKey } from '@/components/horizontal-tabs/horizontalTabChromeKey'
 import { NewHorizontalTabButton } from '@/components/horizontal-tabs/NewHorizontalTabButton.ui'
 import { WiredNotificationBell } from '@/components/notifications/WiredNotificationBell.ui'
@@ -39,13 +38,38 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useSidebarStore } from '@/hooks/stores/sidebarStore'
 import { multiplayerPromptingNowStream } from '@/hooks/useMultiplayerPromptingNow.ui'
 import { sessionActions } from '@/hooks/useSessionActions.ui'
-import type { SessionLike } from '@/hooks/useSessionPermissions'
+import type { SessionLike } from '@/hooks/useSessionPermissions.ui'
 import { sessionPermissionsOf } from '@/hooks/useSessionPermissions.ui'
 import { taskPermissionsStream } from '@/hooks/useTaskPermissions.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
 import { formatShortcut, hotkeysCatalog } from '@/hotkeysCatalog'
 import { hasMacWindowControls } from '@/lib/tauri-chrome'
 import { copySessionDeepLink } from '@/utils/sharing-links'
+
+export function parseBreadcrumbRoute(pathname: string, taskId: string | undefined) {
+	const segments = pathname.split('/').filter(Boolean)
+	const isSessionsRoute = segments[0] === 'sessions'
+	const isTasksRoute = segments[0] === 'tasks'
+	const isDraft = isSessionsRoute && segments[1] === 'draft'
+	const isNewTask = isTasksRoute && segments[1] === 'new'
+	const isTaskDetail = isTasksRoute && taskId
+	const isArchiveRoute = segments[0] === 'archive'
+	const isArchiveTasks = isArchiveRoute && segments[1] === 'tasks'
+	const isArchiveSessions = isArchiveRoute && segments[1] === 'sessions'
+	const isSessionsRoot = segments.length === 0 || (isSessionsRoute && segments.length === 1)
+	const isSettingsRoute = segments[0] === 'settings'
+
+	return {
+		isSessionsRoute,
+		isDraft,
+		isNewTask,
+		isTaskDetail,
+		isArchiveTasks,
+		isArchiveSessions,
+		isSessionsRoot,
+		isSettingsRoute,
+	}
+}
 
 // The `tab` values of the sessions route's search schema.
 const SESSION_TABS = ['tasks', 'kanban', 'sessions', 'drafts', 'context-shards', 'shared-tasks'] as const

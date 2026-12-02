@@ -20,27 +20,101 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 import { Check, Folder, GitBranch, Search } from 'lucide'
 
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { queryStream, readQueryClient } from '@/effect-ui/query.ui'
 import { isPathLikeQuery, searchPathQuery } from '@/integrations/desktop/filesystem'
 import { isDesktop } from '@/lib/utils'
 import { getOrgSettingsUrl } from '@/utils/artifact-links'
 
 import {
-	directorySelection,
-	localRepositoryRows,
-	type ProjectGitHubRepository,
-	type ProjectRepositorySelection,
-	repositoryRemoteChoices,
-	repositoryStatus,
-} from './ProjectRepositoryPicker'
-import { discoverRepositoryDirectory, type RepositoryDiscoveryResult } from './useRepositoryDiscovery'
-import {
 	debouncedDirectoryStream,
+	discoverRepositoryDirectory,
 	type RepositoryDiscoveryQuery,
+	type RepositoryDiscoveryResult,
 	repositoryDiscoveryQueryStream,
 	repositoryDiscoveryState,
 	retryRepositoryDiscovery,
 } from './useRepositoryDiscovery.ui'
+
+export interface ProjectGitHubRepository extends GitHubRepositoryOption {
+	readonly defaultBranch: string
+}
+
+export interface ProjectRepositorySelection {
+	readonly path: string | null
+	readonly remoteUrl: string
+	readonly defaultBranch: string
+	readonly remotes: ReadonlyArray<{ name: string; url: string }>
+}
+
+export function repositoryRemoteChoices(repository: DiscoveredGitRepository, identities?: ReadonlySet<string>) {
+	const choices = new Map<string, { name: string; url: string }>()
+	for (const remote of repository.remotes) {
+		const identity = normalizeRepositoryIdentity(remote.url)
+		if (!identity || (identities && !identities.has(identity))) continue
+		const existing = choices.get(identity)
+		if (existing) existing.name += ` / ${remote.name}`
+		else choices.set(identity, { ...remote })
+	}
+	return [...choices.values()]
+}
+
+export function repositoryStatus(repository: ProjectGitHubRepository, added: boolean) {
+	if (repository.archived) return 'Archived'
+	if (added) return 'Added'
+	return repository.defaultBranch
+}
+
+/** Resolve only the clicked directory; discovered children remain browseable results. */
+export function directorySelection(
+	selectedPath: string,
+	result: Awaited<ReturnType<typeof discoverRepositoryDirectory>>,
+	identities?: ReadonlySet<string>,
+): ProjectRepositorySelection | string {
+	if (result.status === 'invalid') return result.message
+	const repository = result.repositories.find((entry) => (entry.path.replace(/\/+$/, '') || '/') === selectedPath)
+	if (!repository) return `${selectedPath} is not a Git repository. Choose a repository below or browse its children.`
+	if (repository.remotes.length === 0)
+		return `${selectedPath} is a Git repository with no remote configured. Add a Git remote, then retry discovery.`
+	const choices = repositoryRemoteChoices(repository, identities)
+	if (choices.length > 1)
+		return `${selectedPath} has multiple remotes. Choose a remote in the repository row, then select that repository.`
+	const remoteUrl = choices[0]?.url
+	if (!remoteUrl) return `${selectedPath} has no supported remote matching this project.`
+	return { ...repository, remoteUrl }
+}
+
+export function localRepositoryRows(
+	result: RepositoryDiscoveryResult | undefined,
+	remoteByPath: Readonly<Record<string, string>>,
+	stagedIdentities: ReadonlySet<string>,
+	locationRepositoryIdentities?: ReadonlySet<string>,
+) {
+	const selectedRemote = (repository: DiscoveredGitRepository) => {
+		const choices = repositoryRemoteChoices(repository, locationRepositoryIdentities)
+		const available = choices.filter(
+			(remote) => !stagedIdentities.has(normalizeRepositoryIdentity(remote.url) ?? ''),
+		)
+		return (
+			available.find((remote) => remote.url === remoteByPath[repository.path]) ??
+			available.find((remote) => remote.name.split(' / ').includes('origin')) ??
+			available[0] ??
+			choices[0]
+		)?.url
+	}
+	return (result?.status === 'ok' ? result.repositories : [])
+		.filter((repository) => selectedRemote(repository) !== undefined)
+		.map((repository) => {
+			const remoteUrl = selectedRemote(repository) ?? ''
+			const displayName = normalizeRepositoryIdentity(remoteUrl)?.split('/').slice(1).join('/') ?? repository.name
+			return { ...repository, remoteUrl, displayName }
+		})
+		.sort(
+			(left, right) =>
+				left.displayName.localeCompare(right.displayName, undefined, { sensitivity: 'base' }) ||
+				left.path.localeCompare(right.path),
+		)
+}
 
 type Discover = (directory: string) => Promise<ReadonlyArray<DiscoveredGitRepository>>
 

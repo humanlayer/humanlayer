@@ -10,7 +10,12 @@ import { Bot, User, X } from 'lucide'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-import type { ForkableMessage } from './ForkSelectorPanel'
+export interface ForkableMessage {
+	id: string
+	role: 'user' | 'assistant'
+	content: string | null
+	createdAt: Date
+}
 
 export const ForkSelectorPanelProps = Schema.Struct({
 	events: opaque<ForkableMessage[]>(),

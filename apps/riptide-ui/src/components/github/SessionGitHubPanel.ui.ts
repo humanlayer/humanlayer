@@ -4,10 +4,9 @@ import type { PullRequestScope } from '@humanlayer/riptide-api-contract/api/inte
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
-import type { PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream'
+import type { PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream.ui'
 
-import type { EarlierPullRequest } from './EarlierPullRequests'
-import { EarlierPullRequests } from './EarlierPullRequests.ui'
+import { type EarlierPullRequest, EarlierPullRequests } from './EarlierPullRequests.ui'
 import { offersOpenPullRequestInPanel } from './open-pull-request'
 import { githubPanelStateOf } from './panel-state'
 import { CheckDeliveryProps } from './PullRequestChecksBlock.ui'

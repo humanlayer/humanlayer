@@ -9,7 +9,7 @@ import {
 	type LauncherProgressOperation,
 	type LauncherProgressOperationStatus,
 	type LauncherProgressRecovery,
-} from './LauncherProgress'
+} from './LauncherProgress.shared'
 
 const OperationIcon = <Msg>(h: Html.H<Msg>, status: LauncherProgressOperationStatus) => {
 	if (status === 'running') {

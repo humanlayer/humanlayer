@@ -2,7 +2,7 @@ import { matchCodelayerAuthError } from '@humanlayer/ai/config'
 import type { PermissionsMode, Session, SessionStatus } from '@humanlayer/db/tables/sessions'
 
 import { CLAUDE_SIGN_IN_VARIANT } from '@/lib/coding-agent-setup'
-import type { TaskRow } from '@/minimalist/lib/data'
+import type { TaskRow } from '@/minimalist/lib/data.ui'
 import { AGENT_NAMES, agentOf, CODEX_SIGN_IN } from '@/minimalist/lib/models'
 import { resolveSessionErrorReason } from '@/utils/session-error-messages'
 

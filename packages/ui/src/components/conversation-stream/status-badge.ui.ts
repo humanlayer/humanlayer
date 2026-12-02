@@ -2,7 +2,11 @@ import type { Html } from '@effect/ui/html'
 
 import { Badge } from '../badge.ui'
 import { SyncGridAnimation } from '../sync-grid-animation.ui'
-import type { StatusBadgeProps } from './status-badge'
+import type { ApprovalStatus } from './types'
+
+export interface StatusBadgeProps {
+  status?: ApprovalStatus | 'groupRunning' | 'interrupted'
+}
 
 // `StatusBadge(h, { status })`: only pending and the special states draw anything; the rest is `null`, a hole in the caller's children.
 export const StatusBadge = <Msg>(h: Html.H<Msg>, input: StatusBadgeProps) => {

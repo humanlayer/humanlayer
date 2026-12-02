@@ -20,7 +20,6 @@ import type { HotkeyScope } from '@/hooks/hotkeys/scopes'
 
 import { executeDiffFeedbackDelivery } from './executeDiffFeedbackDelivery'
 import { exportDiffFeedback } from './export-diff-feedback'
-import type { DiffFeedbackDeliveryTarget } from './use-diff-feedback-delivery'
 
 // `useDiffFeedbackDelivery({ taskId, threads, target, hotkeyScopes })` as plain state transitions, Streams and Effects.
 // The hook's `useState`s and `pendingRef` are one value in the consumer's Model (`DiffFeedbackDeliveryProgress`):
@@ -36,7 +35,11 @@ import type { DiffFeedbackDeliveryTarget } from './use-diff-feedback-delivery'
 //   Alt+C:      declare `diffFeedbackHotkeyStream(hotkeyScopes)` only while there are open threads; on a press do nothing
 //       when pending, else deliver every open thread in the Model's mode.
 // Every Effect never fails and ends with an outcome. A throw while exporting or sending settles as a failure, so `pending`
-// can't stay set. `DiffFeedbackDeliveryTarget` is still the type of `use-diff-feedback-delivery.ts`.
+// can't stay set.
+
+export type DiffFeedbackDeliveryTarget =
+	| { readonly kind: 'session'; readonly sessionId: string }
+	| { readonly kind: 'task' }
 
 export interface DiffFeedbackDeliveryProgress {
 	readonly pending: boolean

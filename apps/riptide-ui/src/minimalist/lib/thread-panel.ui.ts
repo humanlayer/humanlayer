@@ -3,23 +3,95 @@ import type { Task } from '@humanlayer/db/tables/tasks'
 import { readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { eq, queryOnce } from '@tanstack/db'
+import type { HistoryState } from '@tanstack/react-router'
 import { Effect, Schema, Stream } from 'effect'
 
 import { SyncBridge } from '@/effect-ui/bridge-keys'
 import { navigate, readRouter, routerStateStream } from '@/effect-ui/router.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
-import { canReview } from '@/minimalist/lib/data'
-import type { EventRow } from '@/minimalist/lib/transcript'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
+import { isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
+import { canReview } from '@/minimalist/lib/data.ui'
+import { toMs } from '@/minimalist/lib/format'
+import { changesFiles } from '@/minimalist/lib/tools'
+import { type EventRow, parseInput } from '@/minimalist/lib/transcript'
 
-import {
-	freshWork,
-	linkRequest,
-	type PanelFocus,
-	type PanelRequest,
-	type PanelTab,
-	relink,
-	scrollOnce,
-} from './thread-panel'
+export type PanelTab = 'review' | 'pr' | `artifact:${string}`
+
+/**
+ * A tab to switch to, optionally with a comment whose thread to show. For Review,
+ * also a file to scroll to (a path, or a diff file ID from a link).
+ */
+export type PanelRequest = { tab: PanelTab; file?: string; comment?: string }
+/** Where in a tab a link points. */
+export type PanelFocus = Pick<PanelRequest, 'file' | 'comment'>
+
+/**
+ * The tab to open for work the agent did after `since`: a document it wrote, or
+ * else Review when it changed files in a task that has a diff to review. A call
+ * still waiting on approval, or denied, changed nothing.
+ */
+export function freshWork(
+	events: readonly EventRow[],
+	artifacts: readonly TaskArtifact[],
+	since: number,
+	reviewable: boolean,
+): PanelTab | null {
+	const doc = artifacts.find(
+		(artifact) =>
+			!isPromptArtifact(artifact) && !isAttachment(artifact) && toMs(artifact.last_updated_at ?? 0) > since,
+	)
+	if (doc) return `artifact:${doc.id}`
+	const edited =
+		reviewable &&
+		events.some(
+			(event) =>
+				event.event_type === 'tool_call' &&
+				event.tool_name !== null &&
+				event.approval_status !== 'pending' &&
+				event.approval_status !== 'denied' &&
+				toMs(event.created_at) > since &&
+				changesFiles(event.tool_name, parseInput(event.tool_input_json)),
+		)
+	return edited ? 'review' : null
+}
+
+/** Navigation state that asks for the link again when the URL already names it (the same alert opened twice). */
+export function relink(): HistoryState {
+	return { relink: Date.now() } as HistoryState
+}
+
+/**
+ * What a link asks the side panel for: a document (and comment) it names, or else the diff
+ * comment or file it names. Notifications name a document comment with `commentId`; the
+ * standard UI's copied links and Slack use `comment`.
+ */
+export function linkRequest(
+	search: { artifactId?: string; commentId?: string; comment?: string; diffFileId?: string; diffCommentId?: string },
+	artifacts: readonly Pick<TaskArtifact, 'id'>[],
+	reviewable: boolean,
+): PanelRequest | null {
+	const comment = search.commentId ?? search.comment
+	if (search.artifactId && artifacts.some((artifact) => artifact.id === search.artifactId))
+		return comment ? { tab: `artifact:${search.artifactId}`, comment } : { tab: `artifact:${search.artifactId}` }
+	if (reviewable && (search.diffFileId || search.diffCommentId))
+		return { tab: 'review', file: search.diffFileId, comment: search.diffCommentId }
+	return null
+}
+
+const scrolled = new WeakSet<PanelFocus>()
+
+/**
+ * A ref that scrolls its element into view once per request, however often the
+ * element remounts after that (a file folded and opened, the agent editing the
+ * file or document, a tab switch). Each new link is a new request and scrolls again.
+ */
+export function scrollOnce(request: PanelFocus | null | undefined, block: ScrollLogicalPosition) {
+	return (element: HTMLElement | null) => {
+		if (!element || !request || scrolled.has(request)) return
+		scrolled.add(request)
+		element.scrollIntoView({ block })
+	}
+}
 
 type LinkSearch = Parameters<typeof linkRequest>[0]
 
@@ -161,7 +233,7 @@ export const openInTaskEffect = (
 const ScrollBlock = Schema.Literals(['start', 'center', 'end', 'nearest'])
 
 // `ref={scrollOnce(request, block)}`: scrolls the element into view once per request, however often it mounts again
-// (`scrollOnce` in `./thread-panel` keeps the record, one copy). A new request scrolls again without a new mount, as the ref's
+// (`scrollOnce` above keeps the record, one copy). A new request scrolls again without a new mount, as the ref's
 // changing identity did.
 //   h.div.onMount(ScrollOnce({ request, block: 'center' }))
 export const ScrollOnce = Mount.makeStream(

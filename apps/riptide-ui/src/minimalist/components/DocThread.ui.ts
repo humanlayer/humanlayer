@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
+import type { Task } from '@humanlayer/db/tables/tasks'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { clearDraftField, readDraft, writeDraftField } from '@humanlayer/ui/hooks/use-draft-field.ui'
@@ -13,13 +14,13 @@ import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
 import { type Thread, commentsMessage } from '@/minimalist/lib/artifact-comments'
-import { hasDraft } from '@/minimalist/lib/comment-drafts'
+import { hasDraft } from '@/minimalist/lib/comment-drafts.shared'
 import { sessionOf, sessionStream } from '@/minimalist/lib/data.ui'
 import { formatAge, plural, toMs } from '@/minimalist/lib/format'
 import type { CommentPerson } from '@/minimalist/lib/people'
 import { askAgentEffect } from '@/minimalist/lib/send.ui'
 import { isBusy } from '@/minimalist/lib/status'
-import type { PanelFocus } from '@/minimalist/lib/thread-panel'
+import type { PanelFocus } from '@/minimalist/lib/thread-panel.ui'
 import { ScrollOnce } from '@/minimalist/lib/thread-panel.ui'
 import {
 	commentAuthorOf,
@@ -33,8 +34,19 @@ import {
 } from '@/minimalist/lib/use-doc-comments.ui'
 
 import { Byline } from './Avatar.ui'
-import { type DocContext, UNSAVED_COMMENT } from './DocThread'
 import { Menu, MenuItem } from './Menu.ui'
+
+/** Saving fails at once only before the account has loaded; the box stays open with the text. */
+export const UNSAVED_COMMENT = 'Could not save the comment. Your account is still loading; try again in a moment.'
+
+/** What the thread card needs to know about the document it sits in. */
+export type DocContext = {
+	task: Pick<Task, 'id' | 'resource_owner_user_id'>
+	artifactId: string
+	fileName: string
+	/** Where "Send to the agent" posts the thread. */
+	sessionId: string | null
+}
 
 type SessionRead = Stream.Success<ReturnType<typeof sessionStream>>
 

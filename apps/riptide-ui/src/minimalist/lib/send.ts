@@ -5,11 +5,7 @@ import {
 } from '@humanlayer/schemas/effect/model-context'
 import { uuidv7 } from 'uuidv7'
 
-import { useSession } from '@/minimalist/lib/data'
-import { isBusy } from '@/minimalist/lib/status'
-import { useUi } from '@/minimalist/lib/ui-state'
-import { useAction } from '@/minimalist/lib/use-action'
-import { type RiptideApiClient, useRiptideApi } from '@/orpc/client'
+import type { RiptideApiClient } from '@/orpc/client'
 
 export type SendIntent = 'send' | 'queue' | 'interrupt_and_send'
 
@@ -23,36 +19,6 @@ export async function sendToSession(api: RiptideApiClient, sessionId: string, te
 		intent,
 	})
 	if (result.kind === 'rejected') throw new Error(result.reason)
-}
-
-/**
- * Buttons that ask the agent to do something (commit, open a PR, send comments). A busy session
- * queues the message so it never interrupts work, and the toast says which happened. `ask`
- * resolves to whether the message went out; a failure has already shown its own toast.
- */
-export function useAskAgent(sessionId: string | null) {
-	const { client: api } = useRiptideApi()
-	const { showToast } = useUi()
-	const action = useAction()
-	const session = useSession(sessionId)
-	const running = session ? isBusy(session.status) : false
-
-	const ask = async (text: string, toast: { sent: string; queued: string; failed?: string }) => {
-		const sent = await action.run(async () => {
-			if (!sessionId) throw new Error('No session to send to')
-			await sendToSession(api, sessionId, text, running ? 'queue' : 'send')
-		}, toast.failed ?? 'Could not send that to the agent. Try again.')
-		if (sent) showToast(running ? toast.queued : toast.sent)
-		return sent
-	}
-	const compact = () =>
-		ask('/compact', {
-			sent: 'Compacting the session',
-			queued: 'Compact queued. It runs when the agent finishes.',
-			failed: 'Could not compact the session. Try again when the agent finishes.',
-		})
-
-	return { ask, compact, running, pending: action.pending }
 }
 
 export type ContextUsage = { percent: number; tokens: number; limit: number }

@@ -4,7 +4,7 @@ import { Button } from '@humanlayer/ui/components/button.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
-import { RecentPlanDocumentsState } from '@/hooks/live-queries/useRecentPlanDocuments'
+import { RecentPlanDocumentsState } from '@/hooks/live-queries/useRecentPlanDocuments.ui'
 import { recentPlanDocumentsStream } from '@/hooks/live-queries/useRecentPlanDocuments.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
 

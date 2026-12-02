@@ -14,17 +14,26 @@ import { apiQueryStream, mutate, queryStream, readApi } from '@/effect-ui/query.
 import { getHostId as getDesktopHostId } from '@/integrations/desktop/host'
 import { discoverGitRepositories } from '@/integrations/desktop/repository-discovery'
 
-import { repositoryPathLabel } from './ProjectLocationEditor'
-import type { ProjectRepositorySelection } from './ProjectRepositoryPicker'
 import {
 	ProjectRepositoryPicker,
 	ProjectRepositoryPickerContent,
 	ProjectRepositoryPickerTrigger,
+	type ProjectRepositorySelection,
 } from './ProjectRepositoryPicker.ui'
 
 type Project = RiptideApiOutputs['projects']['v2']['list']['projects'][number]
 type ProjectDetail = RiptideApiOutputs['projects']['v2']['get']
 type Paths = Record<string, string>
+
+export function repositoryPathLabel(
+	identity: string,
+	paths: Record<string, string>,
+	initialPaths: Record<string, string>,
+) {
+	if (paths[identity]) return `Selected: ${paths[identity]}`
+	if (initialPaths[identity]) return `Remembered: ${initialPaths[identity]}`
+	return 'No folder selected'
+}
 
 export const ProjectLocationEditorProps = Schema.Struct({
 	project: opaque<Project>(),

@@ -29,18 +29,23 @@ import {
   type DiffReviewCommentPlacement,
   getComparisonDiff,
   getDiffLineCounts,
+  type DiffReviewComparison,
 } from '../../lib/diff-review/build-code-view-items'
 import type { DiffNavigationTarget } from '../../lib/diff-review/build-diff-navigation-index'
 import { selectedLineRangeToAnchorPoints } from '../../lib/diff-review/diff-comment-anchor'
 import { buildDiffCommentSelectedDiff } from '../../lib/diff-review/diff-comment-excerpt'
 import type { DiffKeyboardRange } from '../../lib/diff-review/diff-keyboard-range'
-import type { DiffReviewAnnotationMetadata, ProjectedDiffComments } from '../../lib/diff-review/project-diff-comments'
+import {
+  type DiffReviewAnnotationMetadata,
+  findFirstOverlappingDiffThread,
+  type ProjectedDiffComments,
+} from '../../lib/diff-review/project-diff-comments'
 import { canSpanSplitRow } from '../../lib/diff-review/split-annotation-rows'
 import { taskDiffDisplayPath } from '../../lib/diff-review/task-diff-display-path'
 import { themeToShiki } from '../../lib/shiki-theme-mapping'
 import { cn } from '../../lib/utils'
 import { Button } from '../button.ui'
-import { diffThemeStyleOverrides } from '../conversation-stream/diff-style-overrides'
+import { diffLayoutUnsafeCSS, diffThemeStyleOverrides } from '../conversation-stream/diff-style-overrides'
 import type { DiffCommentComposerSubmission } from './diff-comment-composer'
 import { DiffCommentComposer } from './diff-comment-composer.ui'
 import { DiffCommentFileSection } from './diff-comment-file-section.ui'
@@ -48,17 +53,195 @@ import { type DiffCommentThreadInteractions, DiffCommentThreadWith } from './dif
 import { DiffFileHeader } from './diff-file-header.ui'
 import { DiffLoadingSkeleton } from './diff-loading-skeleton.ui'
 import { DiffHotkeyFooter } from './DiffHotkeyFooter.ui'
-import {
-  CODE_VIEW_ITEM_METRICS,
-  CODE_VIEW_LAYOUT,
-  type CodeViewStackComparison,
-  type CodeViewStackFile,
-  getDirectionalLineScrollTarget,
-  getFocusedCommentRootId,
-  KEYBOARD_FOCUS_SCROLL_INSET_RATIO,
-  REVIEW_STACK_UNSAFE_CSS,
-  toSelectedLines,
-} from './code-view-stack'
+
+export const KEYBOARD_FOCUS_SCROLL_INSET_RATIO = 0.22
+
+// Pierre compares options key-by-key with `!==` and force-rerenders every
+// visible file when a key fails, so values passed into `options` must keep a
+// stable identity across renders that do not change them.
+// paddingTop offsets the sticky-header container, leaving a persistent gap
+// between the header bar above the stack and the first file block.
+export const CODE_VIEW_LAYOUT = { paddingTop: 12, paddingBottom: 0, gap: 16 }
+
+// Pierre measures wrapped lines and annotations, but not custom header, padding,
+// or border heights. Keep those fixed sizes in sync with the shadow-root CSS or
+// its sticky virtual stack can extend past the maximum scroll position.
+export const CODE_VIEW_ITEM_METRICS = {
+  lineHeight: 22,
+  diffHeaderHeight: 41, // 40px toolbar (including its bottom border) + 1px top border
+  // Pierre includes paddingTop even when collapsed. Keep the first code row
+  // flush with the toolbar; all body-only padding belongs at the bottom.
+  paddingTop: 0,
+  paddingBottom: 9, // 8px code inset + 1px bottom border
+}
+
+// Restyles every review file block without touching the conversation-stream diff
+// viewer. Files render as flat sibling pairs in one shadow root — a sticky
+// [data-diffs-header] followed by its [data-diff] code — so borders go on that
+// pair (joined into one box) rather than :host, which would wrap the whole
+// stack. Also taller lines, restored code padding, and upright (non-italic) type.
+export const REVIEW_STACK_UNSAFE_CSS = `${diffLayoutUnsafeCSS}
+	:host {
+		--diffs-line-height: ${CODE_VIEW_ITEM_METRICS.lineHeight}px;
+		--diffs-bg: var(--terminal-bg);
+		--diffs-dark-bg: var(--terminal-bg);
+		--diffs-light-bg: var(--terminal-bg);
+	}
+	[data-diffs-header] {
+		block-size: ${CODE_VIEW_ITEM_METRICS.diffHeaderHeight}px;
+		padding: 0;
+		border: 1px solid var(--terminal-border);
+		border-bottom: 0;
+		inline-size: 100%;
+		min-inline-size: 0;
+		max-inline-size: 100%;
+		overflow: hidden;
+	}
+	[data-diff],
+	[data-file] {
+		border: 1px solid var(--terminal-border);
+		border-top: 0;
+		inline-size: 100%;
+		min-inline-size: 0;
+		max-inline-size: 100%;
+	}
+	[data-code] {
+		min-inline-size: 0;
+		max-inline-size: 100%;
+		padding-top: 0 !important;
+		padding-bottom: ${CODE_VIEW_ITEM_METRICS.paddingBottom - 1}px !important;
+	}
+	/* The "N unmodified lines" hunk separator paints its own lighter band; flatten
+	 * it to the code surface so the block reads as one color. */
+	[data-separator],
+	[data-separator-content],
+	[data-separator-wrapper] {
+		background: var(--terminal-bg) !important;
+	}
+	/* Bundled Shiki themes italicize scopes like parameters and members via
+	 * inline token styles; upright type scans better in a review surface. */
+	[data-code] span {
+		font-style: normal !important;
+	}
+	/* Split view puts each side in its own column, so an annotation gets half the
+	 * diff. renderAnnotation widens comment cards into the other column by 50cqi of
+	 * this container (one code column plus one gutter, taking both gutters as equal). */
+	[data-diff-type='split'][data-overflow='wrap'] {
+		container-type: inline-size;
+	}
+	/* Rows holding a card sit above the other column's gutter (z-index 3), which the
+	 * widened card covers. Empty partner rows have no slot. */
+	[data-diff-type='split'][data-overflow='wrap'] [data-line-annotation]:has(slot) {
+		z-index: 4;
+	}
+`
+
+export interface DiffPointerTargetOptions {
+  immediate?: boolean
+  extendRange?: boolean
+}
+
+export type DiffSelectedLineRange = SelectedLineRange
+
+export interface CodeViewStackFile {
+  id: string
+  repoId: string
+  repoDisplayName?: string
+  path: string
+  /** Task-start path of a detected rename; with `repoId` it keys review marks. */
+  prevPath?: string
+  changeType: 'modified' | 'added' | 'deleted' | 'renamed'
+  additions: number
+  deletions: number
+  binary: boolean
+  generated: boolean
+  /** Right-side version; new comment anchors record it as `patchHash`. */
+  versionId?: string
+  /** A side is too large to publish; the stack shows a message instead of a diff. */
+  omittedReason?: 'too_large'
+}
+
+export type CodeViewStackComparison = DiffReviewComparison
+
+export interface CodeViewStackHandle {
+  scrollTo: (target: CodeViewScrollTarget, direction?: 1 | -1) => void
+  focusComment: (input: { rootCommentId: string; scrollTarget: CodeViewScrollTarget }) => void
+  setSelectedLines: (selection: { id: string; range: SelectedLineRange } | null) => void
+  clearSelectedLines: () => void
+  openCommentComposer: () => boolean
+  dismissCommentComposer: () => boolean
+}
+
+export function getDirectionalLineScrollTarget(
+  handle: { getInstance: () => CodeView<DiffReviewAnnotationMetadata> | undefined },
+  target: Extract<CodeViewScrollTarget, { type: 'line' }>,
+  direction: 1 | -1,
+  inset: number,
+): CodeViewScrollTarget | null | undefined {
+  const viewer = handle.getInstance()
+  if (!viewer) return undefined
+  const item = viewer.getRenderedItems().find((candidate) => candidate.id === target.id)
+  if (!item || item.type !== 'diff') return undefined
+  const itemTop = viewer.getTopForItem(target.id)
+  const line = item.instance.getLinePosition(target.lineNumber, target.side)
+  if (itemTop === undefined || !line) return undefined
+
+  const lineTop = itemTop + line.top
+  const scrollTop = viewer.getScrollTop()
+  if (direction === 1) {
+    if (lineTop + line.height <= scrollTop + viewer.getHeight() - inset) return null
+    return { ...target, align: 'end', offset: inset }
+  }
+
+  const stickyHeader = item.element.shadowRoot?.querySelector<HTMLElement>('[data-diffs-header][data-sticky]')
+  const topBoundary = scrollTop + (stickyHeader?.getBoundingClientRect().height ?? 0) + inset
+  if (lineTop >= topBoundary) return null
+  return { ...target, align: 'start', offset: inset }
+}
+
+export function getFocusedCommentRootId(
+  comments: ProjectedDiffComments | undefined,
+  selection: { id: string; range: SelectedLineRange } | null,
+): string | undefined {
+  const focusedElement = document.activeElement
+  let focusedRootId: string | undefined
+  if (focusedElement instanceof Element) {
+    focusedRootId = focusedElement.closest<HTMLElement>('[data-diff-comment-root-id]')?.dataset.diffCommentRootId
+  }
+  if (!selection || !comments) return focusedRootId
+  const focusedThread = focusedRootId
+    ? comments.threads.find((thread) => thread.root.id === focusedRootId)
+    : undefined
+  if (focusedThread && findFirstOverlappingDiffThread([focusedThread], selection)) return focusedRootId
+  return findFirstOverlappingDiffThread(comments.threads, selection)?.root.id
+}
+
+export function toSelectedLines(
+  focusedTarget: DiffNavigationTarget | null | undefined,
+  keyboardRange: DiffKeyboardRange | null | undefined,
+): { id: string; range: SelectedLineRange } | null {
+  if (keyboardRange) {
+    return {
+      id: keyboardRange.anchor.fileId,
+      range: {
+        start: keyboardRange.anchor.lineNumber,
+        side: keyboardRange.anchor.side,
+        end: keyboardRange.head.lineNumber,
+        endSide: keyboardRange.head.side,
+      },
+    }
+  }
+  if (focusedTarget?.kind !== 'line') return null
+  return {
+    id: focusedTarget.fileId,
+    range: {
+      start: focusedTarget.lineNumber,
+      side: focusedTarget.side,
+      end: focusedTarget.lineNumber,
+      endSide: focusedTarget.side,
+    },
+  }
+}
 
 type DeliveryMode = 'send' | 'send-and-resolve'
 const DeliveryModeSchema = Schema.Literals(['send', 'send-and-resolve'])

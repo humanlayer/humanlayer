@@ -4,11 +4,58 @@ import { Stream } from 'effect'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { activityMinute } from '@/lib/activitySorting'
 import type { KanbanSessionInput } from '@/lib/kanban/columnEngine'
-import { isTaskEligible, matchesTaskScope } from '@/lib/tasks/taskScope'
+import { isTaskEligible, matchesTaskScope, type TaskScope } from '@/lib/tasks/taskScope'
 
-import type { TaskWithActivity, UseTasksByRecencyOptions } from './useTasksByRecency'
-
+/** The three fields `assignColumn` reads. Structurally a `KanbanSessionInput`. */
 type WorkflowSessionInput = Pick<KanbanSessionInput, 'archived' | 'labels' | 'last_activity_at'>
+
+export interface TaskWithActivity {
+	id: string
+	name: string
+	created_at: bigint | null
+	updated_at: bigint | null
+	archived: boolean
+	is_draft: boolean
+	team_id: string | null
+	project_id: string | null
+	organization_id: string
+	default_working_directory: string | null
+	resource_owner_user_id: string | null
+	/** MAX(session.last_activity_at) if sessions exist, null otherwise */
+	latestSessionActivity: bigint | null
+	/** Number of sessions linked to this task */
+	sessionCount: number
+	/**
+	 * The minimal session history `assignColumn` needs to place this task in a
+	 * workflow group. Same inputs the Board uses, so Grouped List and Board agree.
+	 */
+	workflowSessions: WorkflowSessionInput[]
+}
+
+export interface UseTasksByRecencyOptions {
+	/** Maximum number of tasks to return. If undefined, returns all tasks. */
+	limit?: number
+	/** Filter by archived status. Defaults to false (non-archived). */
+	archived?: boolean
+	/**
+	 * If true, only return tasks owned by the current user (resource_owner_user_id === userId).
+	 * Requires userId to be provided. When false, includes tasks shared via ACL from other users.
+	 */
+	ownedOnly?: boolean
+	/** User ID for ownership filtering. Required when ownedOnly is true. */
+	userId?: string | null
+	/**
+	 * When set, returns owned tasks UNION shared tasks where any session was created by this user.
+	 * Takes precedence over ownedOnly when both are set.
+	 */
+	includeSessionsCreatedBy?: string | null
+	/**
+	 * The desktop Tasks scope. When set, the shared `taskScope` eligibility and
+	 * scope predicates replace `ownedOnly` / `includeSessionsCreatedBy`, so List
+	 * shows exactly what Board and the Tasks badge show.
+	 */
+	scope?: TaskScope
+}
 
 // A caller that asked for owned-only tasks without a user id wants nothing; keep the live query disabled rather than
 // briefly leaking the whole org.

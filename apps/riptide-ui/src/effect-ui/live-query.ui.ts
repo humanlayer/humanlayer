@@ -17,7 +17,7 @@ import {
 } from '@tanstack/db'
 import { Stream } from 'effect'
 
-import type { SyncContextValue } from '@/components/providers/SyncProvider'
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 
 import { SyncBridge } from './bridge-keys'
 

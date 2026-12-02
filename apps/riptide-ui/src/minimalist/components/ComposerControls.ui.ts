@@ -8,9 +8,9 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import type { ConnectIntegrationOutcome } from '@/hooks/useConnectIntegrationAction'
 import { connectIntegration } from '@/hooks/useConnectIntegrationAction.ui'
 import { formatTokens } from '@/minimalist/lib/format'
-import { PROVIDER_NAMES, type TicketProvider } from '@/minimalist/lib/tickets'
+import { PROVIDER_NAMES, type TicketProvider } from '@/minimalist/lib/tickets.ui'
 import { issueSourceConnectedStream } from '@/minimalist/lib/tickets.ui'
-import type { Attachment } from '@/minimalist/lib/use-attachments'
+import type { Attachment } from '@/minimalist/lib/use-attachments.ui'
 
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from './Menu.ui'
 

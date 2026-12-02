@@ -12,11 +12,11 @@ import { ViewportFileDrop } from '@/hooks/useViewportFileDrop.ui'
 import { AddButton, AttachmentChips, ContextMeter } from '@/minimalist/components/ComposerControls.ui'
 import { ModelPicker, PermissionPicker } from '@/minimalist/components/ModelPicker.ui'
 import { Suggestions, SuggestionList } from '@/minimalist/components/Suggestions.ui'
-import type { SlashCommand } from '@/minimalist/lib/data'
+import type { SlashCommand } from '@/minimalist/lib/data.ui'
 import type { ComposerSettings, ModelCatalog, ModelOption } from '@/minimalist/lib/models'
 import type { ContextUsage } from '@/minimalist/lib/send'
 import { enterAction } from '@/minimalist/lib/send-keys'
-import type { Attachment } from '@/minimalist/lib/use-attachments'
+import type { Attachment } from '@/minimalist/lib/use-attachments.ui'
 import { AttachmentList, attachmentsBlocked, attachmentsMetadata } from '@/minimalist/lib/use-attachments.ui'
 
 // How long the first Esc keeps the stop armed.

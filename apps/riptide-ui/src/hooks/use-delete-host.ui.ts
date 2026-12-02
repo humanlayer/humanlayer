@@ -3,8 +3,28 @@ import { Effect } from 'effect'
 import { mutate, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { logger } from '@/lib/logger'
 
-// `useDeleteHost()`'s `mutateAsync`, for a Command body. The error copy is the hook file's `getDeleteHostErrorDescription`
-// (import it from `./use-delete-host`); the surface that owns the copy shows it from this Effect's failure.
+export function getDeleteHostErrorDescription(error: unknown): string {
+	const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+	switch (code) {
+		case 'BAD_REQUEST':
+			return 'The host must be offline for at least 15 minutes since its last heartbeat. Check its status before retrying.'
+		case 'NOT_FOUND':
+			return 'The host is no longer in the list. Refresh the host list before retrying.'
+		case 'UNAUTHORIZED':
+			return 'Your session has expired. Sign in again before retrying.'
+		case 'ORGANIZATION_REQUIRED':
+			return 'Select an organization before retrying.'
+		case 'FORBIDDEN':
+			return "You don't have permission to delete this host. Only its owner can delete it."
+		case 'BILLING_REQUIRED':
+		case 'UPGRADE_REQUIRED':
+			return 'Billing must be updated before you can delete a host. Ask an organization admin.'
+		default:
+			return 'Deletion could not be confirmed. Check the host list before retrying.'
+	}
+}
+
+// `useDeleteHost()`'s `mutateAsync`, for a Command body. The error copy is `getDeleteHostErrorDescription` (below); the surface that owns the copy shows it from this Effect's failure.
 //   deleteHost({ hostId }).pipe(Effect.match({ onSuccess: ..., onFailure: (error) => ...getDeleteHostErrorDescription(error) }))
 export const deleteHost = (params: { hostId: string }) =>
 	Effect.suspend(() => {

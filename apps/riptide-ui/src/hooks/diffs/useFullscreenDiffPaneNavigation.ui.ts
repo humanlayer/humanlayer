@@ -6,7 +6,114 @@ import { Effect, Schema, Stream } from 'effect'
 import { type AppHotkeyOptions, appHotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-import { focusRelative, focusThreadRelative, type FullscreenDiffPane } from './useFullscreenDiffPaneNavigation'
+export type FullscreenDiffPane = 'tree' | 'editor' | 'comments'
+
+const COMMENT_SELECTOR = '[data-diff-comment-id]'
+const THREAD_SELECTOR = '[data-diff-comment-panel-root-id]'
+const COMMENTS_SCROLL_CONTAINER_SELECTOR = '[data-diff-comments-scroll-container]'
+
+function getCommentNavigationTargets(container: HTMLElement | null): HTMLElement[] {
+	if (!container) return []
+	return [...container.querySelectorAll<HTMLElement>(THREAD_SELECTOR)].flatMap((thread) => {
+		const comments = [...thread.querySelectorAll<HTMLElement>(COMMENT_SELECTOR)]
+		return comments.length > 0 ? comments : [thread]
+	})
+}
+
+function getCommentsScrollContainer(container: HTMLElement): HTMLElement | null {
+	if (container.matches(COMMENTS_SCROLL_CONTAINER_SELECTOR)) return container
+	return container.querySelector<HTMLElement>(COMMENTS_SCROLL_CONTAINER_SELECTOR)
+}
+
+function scrollTo(scrollContainer: HTMLElement, top: number): void {
+	scrollContainer.scrollTo({ top, behavior: 'instant' })
+}
+
+function scrollCommentTarget(
+	container: HTMLElement,
+	target: HTMLElement,
+	direction: 1 | -1,
+	boundary?: 'start' | 'end',
+): void {
+	const scrollContainer = getCommentsScrollContainer(container)
+	if (!scrollContainer) return
+	if (boundary === 'start') {
+		scrollTo(scrollContainer, 0)
+		return
+	}
+	if (boundary === 'end') {
+		scrollTo(scrollContainer, Math.max(0, scrollContainer.scrollHeight - scrollContainer.clientHeight))
+		return
+	}
+
+	const thread = target.closest<HTMLElement>(THREAD_SELECTOR)
+	if (!thread) return
+	const viewportRect = scrollContainer.getBoundingClientRect()
+	const viewportHeight = scrollContainer.clientHeight || viewportRect.height
+	const viewportTop = viewportRect.top
+	const viewportBottom = viewportTop + viewportHeight
+	const threadRect = thread.getBoundingClientRect()
+	const alignTop = (rect: DOMRect) => scrollTo(scrollContainer, scrollContainer.scrollTop + rect.top - viewportTop)
+	const alignBottom = (rect: DOMRect) =>
+		scrollTo(scrollContainer, scrollContainer.scrollTop + rect.bottom - viewportBottom)
+
+	if (threadRect.height <= viewportHeight) {
+		if (threadRect.top < viewportTop) alignTop(threadRect)
+		else if (threadRect.bottom > viewportBottom) alignBottom(threadRect)
+		return
+	}
+
+	const leaves = [...thread.querySelectorAll<HTMLElement>(COMMENT_SELECTOR)]
+	const firstLeaf = leaves[0] ?? thread
+	const lastLeaf = leaves.at(-1) ?? thread
+	if (direction === -1 && target === firstLeaf) {
+		alignTop(threadRect)
+		return
+	}
+	if (direction === 1 && target === lastLeaf) {
+		alignBottom(threadRect)
+		return
+	}
+
+	const targetRect = target.getBoundingClientRect()
+	if (direction === -1) {
+		if (targetRect.top < viewportTop) alignTop(targetRect)
+		else if (targetRect.bottom > viewportBottom) alignBottom(targetRect)
+	} else if (targetRect.bottom > viewportBottom) alignBottom(targetRect)
+	else if (targetRect.top < viewportTop) alignTop(targetRect)
+}
+
+export function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
+	if (!container) return
+	const targets = getCommentNavigationTargets(container)
+	if (targets.length === 0) return
+	const activeIndex = targets.findIndex(
+		(target) => target === document.activeElement || target.contains(document.activeElement),
+	)
+	const requestedIndex = activeIndex < 0 ? (direction === 1 ? 0 : targets.length - 1) : activeIndex + direction
+	const nextIndex = Math.max(0, Math.min(targets.length - 1, requestedIndex))
+	const target = targets[nextIndex]
+	target?.focus({ preventScroll: true })
+	if (target) {
+		const boundary = requestedIndex < 0 ? 'start' : requestedIndex >= targets.length ? 'end' : undefined
+		scrollCommentTarget(container, target, direction, boundary)
+	}
+}
+
+export function focusThreadRelative(container: HTMLElement | null, direction: 1 | -1): void {
+	if (!container) return
+	const roots = [...container.querySelectorAll<HTMLElement>(THREAD_SELECTOR)].flatMap((thread) => {
+		const root = thread.querySelector<HTMLElement>(COMMENT_SELECTOR)
+		return [root ?? thread]
+	})
+	if (roots.length === 0) return
+	const activeThread = document.activeElement?.closest<HTMLElement>(THREAD_SELECTOR)
+	const activeIndex = roots.findIndex((root) => root.closest(THREAD_SELECTOR) === activeThread)
+	const nextIndex = activeIndex < 0 ? (direction === 1 ? 0 : roots.length - 1) : activeIndex + direction
+	const rootComment = roots[Math.max(0, Math.min(roots.length - 1, nextIndex))]
+	rootComment?.focus({ preventScroll: true })
+	if (rootComment) scrollCommentTarget(container, rootComment, direction)
+}
 
 // `useFullscreenDiffPaneNavigation({ enabled, owner, setOwner, commentsOpen, openComments, editorPaneRef })` as pieces.
 // The owner, `commentsOpen` and the tree command counter live in the consumer's Model; `setOwner` is its message.

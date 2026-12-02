@@ -4,7 +4,8 @@ import type { ConversationEvent } from '@humanlayer/ui/components/conversation-s
 import { Schema } from 'effect'
 
 import { ConversationEventRow } from '../ConversationEventRow.ui'
-import type { CodeBlockAccentScenario } from './ConversationCodeBlockAccentShellDemo'
+
+export type CodeBlockAccentScenario = 'single-event' | 'mock-stream' | 'typescript-code'
 
 export const ConversationCodeBlockAccentShellDemoProps = Schema.Struct({
 	scenario: Schema.optional(Schema.Literals(['single-event', 'mock-stream', 'typescript-code'])),

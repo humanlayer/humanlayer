@@ -20,7 +20,7 @@ import {
 	writePty,
 } from '@/integrations/desktop/pty'
 
-import type { TerminalOpenError } from './useTerminalSession'
+export type TerminalOpenError = { kind: 'unavailable' } | { kind: 'failed'; message: string }
 
 // `useTerminalSession` as one Mount on the element the terminal fills (`h.div.onMount(TerminalSession({...}))`).
 // The hook's state (`isLoading`, `isConnecting`) and callbacks (`onExit`, `onOpenError`) arrive as events: map them

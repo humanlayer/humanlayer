@@ -16,7 +16,7 @@ import {
 	existingSessionForNextStepStream,
 	siblingSessionIdOf,
 } from '@/hooks/live-queries/useExistingSessionForNextStep.ui'
-import type { HostView } from '@/minimalist/lib/data'
+import type { HostView } from '@/minimalist/lib/data.ui'
 import { launchInTask } from '@/minimalist/lib/launch'
 import { sessionSettings } from '@/minimalist/lib/models'
 import { parseNextStep } from '@/minimalist/lib/next-step'

@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 
 import { type HotkeyPress, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 import { openWorkingDirectoryInEditor } from '@/lib/file-opener'
 import { isDesktop } from '@/lib/utils'

@@ -7,7 +7,7 @@ import {
 	executeLaunchDaemon,
 	expireHostWait,
 	type LaunchDaemonState,
-} from '@/hooks/use-launch-daemon'
+} from '@/hooks/use-launch-daemon.ui'
 
 const noDaemonRunning = {
 	isDaemonRunning: async () => false,

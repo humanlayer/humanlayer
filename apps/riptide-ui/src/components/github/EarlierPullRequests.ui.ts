@@ -1,7 +1,9 @@
 import type { Html } from '@effect/ui/html'
+import type { PullRequestRowType } from '@humanlayer/streams/pr-status'
 
-import type { EarlierPullRequest } from './EarlierPullRequests'
 import { PullRequestLifecyclePill } from './PullRequestLifecyclePill.ui'
+
+export type EarlierPullRequest = Pick<PullRequestRowType, 'number' | 'title' | 'url' | 'state' | 'isDraft'>
 
 /** The pull requests a reused branch had before the one above: one line each, linking to GitHub. Absent when there are none: the caller gets null. */
 export const EarlierPullRequests = <Msg>(

@@ -7,7 +7,7 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Schema, Stream } from 'effect'
 import { RefreshCw } from 'lucide'
 
-import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import type { AgentConnection } from '@/hooks/stores/agentConnectionsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { IN_APP_SIGN_IN_FLAGS } from '@/hooks/useInAppSignIn'

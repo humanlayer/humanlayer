@@ -11,7 +11,12 @@ import type { LauncherV3FormValues, LauncherV3TicketAttachment } from '@/modules
 import { getTextFromContent } from '@/utils/tiptap-content'
 
 import { LauncherIdentity } from './LauncherIdentity.ui'
-import { initialGeneratedSlug } from './LauncherIdentityWired'
+
+/** Recognize generated initial values without drawing randomness during render. */
+export function initialGeneratedSlug(title: string, slug: string): string | null {
+	const suffix = slug.slice(-6)
+	return /^[a-z0-9]{6}$/.test(suffix) && slug === generateLauncherTaskSlug(title, () => suffix) ? slug : null
+}
 
 // `useQuery` of the title generation: its options carry the text the answer is for.
 const generatedTitleStream = (text: string, enabled: boolean) =>

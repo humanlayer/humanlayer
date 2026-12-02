@@ -19,22 +19,11 @@ import {
 	formatMemory,
 	formatProcessGroupName,
 	formatProcessShare,
-	type PressureLevel,
 	type ProcessGroupSort,
 	sortProcessGroups,
 } from '@/lib/host-stats'
 
-const LEVEL_TEXT: Record<PressureLevel, string> = {
-	ok: 'text-foreground',
-	warn: 'text-[var(--terminal-warning)]',
-	crit: 'text-[var(--terminal-error)]',
-}
-
-const LEVEL_FILL: Record<PressureLevel, string> = {
-	ok: 'bg-[var(--terminal-success)]',
-	warn: 'bg-[var(--terminal-warning)]',
-	crit: 'bg-[var(--terminal-error)]',
-}
+import { LEVEL_FILL, LEVEL_TEXT } from './HostStatsMeters.ui'
 
 const HEAD_CLASS = 'h-7 px-2 font-mono text-[10px] font-normal uppercase tracking-wider text-muted-foreground'
 const NUMERIC_HEAD_CLASS = cn(HEAD_CLASS, 'text-right')

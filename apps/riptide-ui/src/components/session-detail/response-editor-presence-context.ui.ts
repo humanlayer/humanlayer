@@ -6,7 +6,7 @@ import {
 	projectCollaborationParticipants,
 	resolveCollaborationIdentities,
 } from '@/hooks/session-detail/response-editor-presence'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 
 export type ResponsePresenceStore = ReturnType<typeof createResponsePresence>
 

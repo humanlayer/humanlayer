@@ -6,23 +6,56 @@ import { Effect, type Stream } from 'effect'
 import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
-import type { RunningSubAgent } from '@/components/InterruptConfirmDialog'
+import { requestResponseContinuation } from '@/actions/sessions'
+import type { RunningSubAgent } from '@/components/InterruptConfirmDialog.ui'
 import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
+import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { type ModelType, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { getResponseEditorContentPort, type ResponseEditorSubmission } from '@/hooks/use-response-editor-content-port'
 import { optimisticMutation } from '@/hooks/useOptimisticMutation.ui'
-import type { useSessionActions } from '@/hooks/useSessionActions'
+import type { sessionActions } from '@/hooks/useSessionActions.ui'
 import { captureException } from '@/integrations/sentry/sentry'
 import { logger } from '@/lib/logger'
 import { recordSendScrollDiagnostic, startSendScrollDiagnostic } from '@/lib/send-scroll-diagnostics'
+import type { RiptideApiClient } from '@/orpc/client'
 
-import type { SessionDetailSession } from './useSessionDetailData'
-import {
-	clearLocalInterruptResponse,
-	type PendingInterruptIntent,
-	requestInterruptAndSendAndAwaitSync,
-} from './useSessionSendControls'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
+export type PendingInterruptIntent =
+	| { kind: 'editor_interrupt_and_send' }
+	| { kind: 'queued_send_now'; queuedMessageId: string }
+
+export async function requestInterruptAndSendAndAwaitSync({
+	sessionId,
+	text,
+	sharedSubmission,
+	request,
+	confirmTx,
+}: {
+	sessionId: string
+	text: string
+	sharedSubmission?: ResponseEditorSubmission
+	request: RiptideApiClient['sessions']['v2']['continue']
+	confirmTx: (transactionId: string) => Promise<void>
+}) {
+	const response = await requestResponseContinuation({
+		input: { sessionId, text, intent: 'interrupt_and_send' },
+		request,
+		sharedSubmission,
+	})
+	if (response.kind === 'queued' && !sharedSubmission) throw new Error('interrupt and send unexpectedly queued')
+	await confirmTx(response.transactionId)
+	return response
+}
+
+export function clearLocalInterruptResponse(
+	sessionId: string,
+	editor: import('@tiptap/core').Editor | null | undefined,
+) {
+	const mode = getResponseEditorContentPort(editor)?.mode
+	if (!mode || mode === 'local') editor?.commands.clearContent()
+	useDraftsStore.getState().clearDraft(sessionId)
+}
 
 // `useSessionSendControls(...)` as pieces for the session-detail owner. The owner's Model holds
 // `isSubmittingContinue: Schema.Boolean` (false) and `pendingInterruptIntent` (it already owned it: it feeds `isModalOpen`).
@@ -32,7 +65,7 @@ import {
 //     the Command's result message sets it false once the optimistic transaction settled.
 //   handleInterruptConfirm: the update sets `pendingInterruptIntent` to null and runs `interruptConfirm` with the intent it held.
 
-type SessionActions = ReturnType<typeof useSessionActions>
+type SessionActions = ReturnType<typeof sessionActions>
 
 export interface SessionSubmitParams {
 	readonly text: string

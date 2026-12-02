@@ -6,7 +6,23 @@ import { Icon } from '../effect-ui/icon'
 import { cn } from '../lib/utils'
 import { Badge } from './badge.ui'
 import { Collapsible, CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from './collapsible.ui'
-import type { WorkspaceTreeNode } from './workspace-tab-pure'
+
+/**
+ * Presentation-agnostic node model for the Workspace sidebar tab. The wired
+ * container derives this from a task's `workspace_state` snapshot (root first,
+ * repos in config-declared order); the tree markup below is a private
+ * rendering detail, so swapping the renderer (e.g. for Pierre Trees) or adding
+ * per-node actions later changes only this file, not the data contract.
+ */
+export type WorkspaceTreeNode = {
+  id: string
+  label: string
+  /** User-provided repo description; omitted lines render the path only (never fabricated). */
+  description?: string
+  /** Marks the default launch / config repo. */
+  primary?: boolean
+  kind: 'root' | 'repo'
+}
 
 export interface WorkspaceTabPureInput<Msg> {
   /** Workspace root first, then repos in config-declared order. */

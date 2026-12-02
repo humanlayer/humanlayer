@@ -47,6 +47,7 @@ import {
 import {
 	destroyQueryQueuedMessagesCollection,
 	getQueryQueuedMessagesCollection,
+	type QueryQueuedMessagesCollection,
 } from '@/collections/query/queued-messages'
 import { destroyQuerySessionsCollection, getQuerySessionsCollection } from '@/collections/query/sessions'
 import {
@@ -69,7 +70,94 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { syncAuthReadyStream } from '@/hooks/use-sync-auth-ready.ui'
 import { tracker } from '@/services/tracker'
 
-import type { SyncContextValue, SyncInternalContextValue } from './SyncProvider'
+// ============================================================================
+// Context value types
+//
+// Two separate contexts exist to separate public from internal concerns:
+//
+// SyncContext (outer) — the public API for UI components.
+//   Exposes the active collection for each table (electric or query-backed).
+//   Components use `useSync()` to read/query data without caring which sync
+//   engine is currently active.
+//
+// SyncInternalContext (inner) — plumbing for the sync infrastructure.
+//   Exposes the CollectionHealthTracker (controls electric↔query failover),
+//   per-collection mode map, and `confirmTx` helpers (await electric txId or
+//   trigger a query refetch after writes). Only consumed by write-path code
+//   (actions, mutations) and sync-status UI (settings, footer indicators).
+//
+// Splitting them avoids re-rendering every collection consumer when only the
+// internal mode/tracker state changes, and keeps the public API surface small.
+// ============================================================================
+
+export type SyncContextValue = {
+	sessionsCollection: ReturnType<typeof getSessionsCollection> | ReturnType<typeof getQuerySessionsCollection>
+	tasksCollection: ReturnType<typeof getTasksCollection> | ReturnType<typeof getQueryTasksCollection>
+	eventsCollection: ReturnType<typeof getEventsCollection> | ReturnType<typeof getQueryEventsCollection>
+	onlineHostsCollection:
+		| ReturnType<typeof getOnlineHostsCollection>
+		| ReturnType<typeof getQueryOnlineHostsCollection>
+	approvalsCollection: ReturnType<typeof getApprovalsCollection> | ReturnType<typeof getQueryApprovalsCollection>
+	artifactCommentsCollection:
+		| ReturnType<typeof getArtifactCommentsCollection>
+		| ReturnType<typeof getQueryArtifactCommentsCollection>
+	diffCommentsCollection:
+		| ReturnType<typeof getDiffCommentsCollection>
+		| ReturnType<typeof getQueryDiffCommentsCollection>
+	artifactsCollection: ReturnType<typeof getArtifactsCollection> | ReturnType<typeof getQueryArtifactsCollection>
+	artifactsMetadataCollection:
+		| ReturnType<typeof getArtifactsMetadataCollection>
+		| ReturnType<typeof getQueryArtifactsMetadataCollection>
+	taskOrganizationAclsCollection:
+		| ReturnType<typeof getTaskOrganizationAclsCollection>
+		| ReturnType<typeof getQueryTaskOrganizationAclsCollection>
+	taskUserAclsCollection:
+		| ReturnType<typeof getTaskUserAclsCollection>
+		| ReturnType<typeof getQueryTaskUserAclsCollection>
+	taskUserSettingsCollection:
+		| ReturnType<typeof getTaskUserSettingsCollection>
+		| ReturnType<typeof getQueryTaskUserSettingsCollection>
+	taskWorkspaceSetupForHostCollection:
+		| ReturnType<typeof getTaskWorkspaceSetupForHostCollection>
+		| ReturnType<typeof getQueryTaskWorkspaceSetupForHostCollection>
+	queuedMessagesCollection: ReturnType<typeof getQueuedMessagesCollection> | QueryQueuedMessagesCollection
+	agentSlashCommandsCollection: ReturnType<typeof getAgentSlashCommandsCollection>
+	providerLoginRequestsCollection:
+		| ReturnType<typeof getProviderLoginRequestsCollection>
+		| ReturnType<typeof getQueryProviderLoginRequestsCollection>
+}
+
+/** Per-collection confirmTx function: awaits sync after a write operation. */
+export type ConfirmTxFn = (txId: string | number) => Promise<void>
+
+export type SyncInternalContextValue = {
+	tracker: CollectionHealthTracker
+	modes: Record<string, 'electric' | 'query'>
+	/**
+	 * True once auth has resolved *and* an access token was actually obtained, so
+	 * the collections can sync. Until then a collection's `isReady` means nothing:
+	 * Electric marks a shape ready on any error, including the token being absent,
+	 * which leaves the collection ready and empty. Pages that would otherwise
+	 * report "not found" must wait for this.
+	 */
+	syncAuthReady: boolean
+	confirmTx: {
+		sessions: ConfirmTxFn
+		tasks: ConfirmTxFn
+		conversationEvents: ConfirmTxFn
+		approvals: ConfirmTxFn
+		artifactComments: ConfirmTxFn
+		diffComments: ConfirmTxFn
+		artifacts: ConfirmTxFn
+		artifactsMetadata: ConfirmTxFn
+		taskOrganizationAcls: ConfirmTxFn
+		taskUserAcls: ConfirmTxFn
+		taskUserSettings: ConfirmTxFn
+		workspaceSetup: ConfirmTxFn
+		queuedMessages: ConfirmTxFn
+		providerLoginRequests: ConfirmTxFn
+	}
+}
 
 const QUERY_COLLECTION_CLEANUP_DELAY_MS = 1_000
 const NUDGE_DEBOUNCE_MS = 2000

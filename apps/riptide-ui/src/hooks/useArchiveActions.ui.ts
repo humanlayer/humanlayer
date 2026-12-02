@@ -7,9 +7,21 @@ import { useTerminalStore } from '@/hooks/stores/terminalStore'
 import { cleanupPtyForSession } from '@/integrations/desktop/pty'
 import { showUndoToast } from '@/utils/undoToast'
 
-import type { ArchiveSessionTarget, ArchiveTaskTarget } from './useArchiveActions'
 import { type SessionActionsUser, sessionActions } from './useSessionActions.ui'
 import { buildTaskActions } from './useTaskActions'
+
+export interface ArchiveTaskTarget {
+	id: string
+	name: string
+	ownerUserId?: string | null
+	sessionIds: string[]
+}
+
+export interface ArchiveSessionTarget {
+	id: string
+	name: string
+	ownerUserId?: string | null
+}
 
 // `useArchiveTaskAction()` and `useArchiveSessionAction()` as Command bodies. Each resolves `true` when the caller owns
 // the target and the archive ran, `false` when it did nothing: callers keep their own focus movement for `true`.

@@ -1,4 +1,4 @@
-import { isMultiplayerPromptingActive } from '@/hooks/useMultiplayerPromptingNow'
+import { isMultiplayerPromptingActive } from '@/hooks/useMultiplayerPromptingNow.ui'
 
 import type { NotificationRow } from '../notification-row'
 import type { RowContext } from './row-context'

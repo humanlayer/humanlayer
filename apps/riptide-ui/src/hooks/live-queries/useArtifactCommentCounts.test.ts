@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { countOpenCommentsByArtifact } from './useArtifactCommentCounts'
+import { countOpenCommentsByArtifact } from './useArtifactCommentCounts.ui'
 
 describe('countOpenCommentsByArtifact', () => {
 	test('omits every member of a fully tombstoned thread from the query result', () => {

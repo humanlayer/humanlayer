@@ -3,8 +3,7 @@ import { X } from 'lucide'
 
 import { Icon } from '../../effect-ui/icon'
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
-import { NotificationKindIcon } from './NotificationRow.ui'
-import type { NotificationRowKind } from './NotificationRow'
+import { NotificationKindIcon, type NotificationRowKind } from './NotificationRow.ui'
 
 // `NotificationToast(h, { kind, headline, subject, moreCount, shortcut, onOpen, onShowAll, onClose })`: the three callbacks are the messages the buttons send.
 export const NotificationToast = <Msg>(

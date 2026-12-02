@@ -17,7 +17,7 @@ import {
 	enableProjectsV2ForScope,
 	subscribeToProjectsV2Assignment,
 } from '@/integrations/posthog/projects-v2-assignment'
-import { subscribeToWorkflowSelectorAssignment } from '@/integrations/posthog/workflow-selector-assignment'
+import { subscribeToWorkflowSelectorAssignment } from '@/integrations/posthog/workflow-selector-assignment.ui'
 
 const ProjectsV2AssignmentSync = Html.component({
 	name: 'ProjectsV2AssignmentSync',

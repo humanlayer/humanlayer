@@ -5,7 +5,7 @@ import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { clampArtifactViewMode } from '@humanlayer/ui/lib/file-types'
 import { Menu } from 'lucide'
 
-import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet'
+import type { MobileArtifactItem } from '@/mobile/components/pure/MobileArtifactSheet.ui'
 
 import { WiredMobileArtifactSheet } from './WiredMobileArtifactSheet.ui'
 

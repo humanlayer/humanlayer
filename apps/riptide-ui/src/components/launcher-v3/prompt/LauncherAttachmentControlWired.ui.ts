@@ -4,7 +4,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
@@ -32,15 +32,41 @@ import {
 } from '@/hooks/useGitHubIssuePreviewSource.ui'
 import { deriveTicketAutoFetch } from '@/hooks/useTicketAutoFetch'
 import { ticketAutoFetchStream } from '@/hooks/useTicketAutoFetch.ui'
-import { formatShortcut } from '@/hotkeysCatalog'
+import { formatShortcut, hotkeysCatalog } from '@/hotkeysCatalog'
 import { parseLinearIssueInput } from '@/lib/linear-issue-input'
 import { generatePrefixedTaskSlug, generateTaskSlug } from '@/lib/task-slug'
 import type { LauncherV3TicketAttachment, LauncherV3TicketProvider } from '@/modules/launcher-v3/launcher-v3-form'
 
 import type { LauncherTicketIntegrationState } from './launcher-attachment-types'
 import { LauncherAttachmentControlWithDialog } from './LauncherAttachmentControl.ui'
-import { PROVIDER_SHORTCUTS, settingsIntegrationState } from './LauncherAttachmentControlWired'
 import { LauncherTicketDialog } from './LauncherTicketDialog.ui'
+
+export const PROVIDER_SHORTCUTS = {
+	linear: hotkeysCatalog.launcherV3.shortcuts.attachLinear,
+	github: hotkeysCatalog.launcherV3.shortcuts.attachGitHub,
+	jira: hotkeysCatalog.launcherV3.shortcuts.attachJira,
+} as const
+
+export function settingsIntegrationState({
+	provider,
+	enabled,
+	needsReauth,
+}: {
+	provider: 'Linear' | 'Jira'
+	enabled: boolean
+	needsReauth: boolean
+}): LauncherTicketIntegrationState {
+	if (needsReauth) {
+		return {
+			status: 'unavailable',
+			description: `Reconnect ${provider} to import issues`,
+			actionLabel: 'Reconnect',
+		}
+	}
+	return enabled
+		? { status: 'available', description: `Import from a ${provider} issue` }
+		: { status: 'unavailable', description: `Connect ${provider} to import issues`, actionLabel: 'Connect' }
+}
 
 const TicketProvider = Schema.Literals(['linear', 'github', 'jira'])
 const PROVIDERS = ['linear', 'github', 'jira'] as const

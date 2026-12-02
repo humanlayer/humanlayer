@@ -4,7 +4,7 @@ import { Button } from '@humanlayer/ui/components/button.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema } from 'effect'
 
-import type { RecentPlanDocument } from '@/hooks/live-queries/useRecentPlanDocuments'
+import type { RecentPlanDocument } from '@/hooks/live-queries/useRecentPlanDocuments.ui'
 import { openSharingDialog } from '@/hooks/useArtifactSharingDialog.ui'
 import { documentTypeLabel } from '@/utils/artifact-document-type'
 

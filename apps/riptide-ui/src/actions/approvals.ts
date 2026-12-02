@@ -1,8 +1,8 @@
 import type { PermissionUpdate } from '@humanlayer/db/zodschemas/permission-update'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ApprovalsCollection } from '@/collections/electric/approvals'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 interface ResolveApprovalParams {

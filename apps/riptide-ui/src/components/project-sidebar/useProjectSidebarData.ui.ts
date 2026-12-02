@@ -1,16 +1,21 @@
+import type { SidebarSession } from '@humanlayer/ui/components/sidebar/types'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Stream } from 'effect'
 
-import type { SidebarSessionRow } from '@/components/sidebar-task-tree/useSidebarTaskTreeQuery'
+import type { SidebarSessionRow } from '@/components/sidebar-task-tree/useSidebarTaskTreeQuery.ui'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 import { standaloneSessionsStream } from '@/hooks/useStandaloneSessions.ui'
 import { projectsV2ListQuery } from '@/queries/projects-v2'
 
-import { type ProjectTaskInput, selectProjectSidebarTasks, type WorkspaceRead } from './derive-project-sidebar'
+import {
+	type ProjectTaskInput,
+	type SidebarProject,
+	selectProjectSidebarTasks,
+	type WorkspaceRead,
+} from './derive-project-sidebar'
 import { readProjectMetadata, readWorkspace } from './project-sidebar-reads'
-import type { useProjectSidebarData } from './useProjectSidebarData'
 import { type ProjectSidebarWorkspaces, workspaceTaskIdsOf } from './useProjectSidebarWorkspaces.ui'
 
 // `useProjectSidebarData(userId)` as two pieces a component wires together, as its `useProjectSidebarWorkspaces` was
@@ -30,11 +35,24 @@ import { type ProjectSidebarWorkspaces, workspaceTaskIdsOf } from './useProjectS
 // (`projectSidebarWorkspacesStream` and `launchingTaskIdsOf` are `useProjectSidebarWorkspaces.ui`'s.) In `view`, the
 // hook's return value is `projectSidebarDataOf(model.base, model.workspaces)`.
 
-export type ProjectSidebarData = ReturnType<typeof useProjectSidebarData>
-
 // What the hook returned, but for what its `useProjectSidebarWorkspaces` call read.
-export type ProjectSidebarBase = Omit<ProjectSidebarData, 'workspaces' | 'workspaceError' | 'retry'> & {
+export interface ProjectSidebarBase {
+	readonly tasks: ProjectTaskInput[]
+	readonly sessions: SidebarSessionRow[]
+	readonly unread: Set<string>
+	readonly projects: SidebarProject[]
+	readonly projectsState: 'ready' | 'error' | 'pending'
+	readonly standaloneSessions: SidebarSession[]
+	readonly legacySetup: Set<string>
+	readonly isReady: boolean
+	readonly error: unknown
 	readonly retryProjects: () => void
+}
+
+export type ProjectSidebarData = Omit<ProjectSidebarBase, 'retryProjects'> & {
+	readonly workspaces: Map<string, WorkspaceRead>
+	readonly workspaceError: boolean
+	readonly retry: () => void
 }
 
 // Deliberately uncapped and independent of board scope. This includes historical session creators.

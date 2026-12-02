@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { isMobileStream, readIsMobileNow } from '@humanlayer/ui/hooks/use-mobile.ui'
+import type { HistoryState, RouterHistory } from '@tanstack/react-router'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 
@@ -14,11 +15,49 @@ import {
 	findHorizontalTabForNotification,
 	type HorizontalTabNotificationDestination,
 } from './horizontalTabNotificationDestination'
-import {
-	hasAuthorizationCallbackParams,
-	isAuthenticationRoute,
-	synchronizeHorizontalTabHistoryLocation,
-} from './HorizontalTabsProvider'
+
+export function hasAuthorizationCallbackParams(href: string): boolean {
+	const search = href.slice(href.indexOf('?') + 1).split('#', 1)[0]
+	if (!search || search === href) return false
+
+	const params = new URLSearchParams(search)
+	return params.has('code') || params.has('state') || params.has('error')
+}
+
+export function isAuthenticationRoute(href: string): boolean {
+	return /^\/auth(?:[/?#]|$)/.test(href)
+}
+
+function updateHorizontalTabFromHistory(tabId: string, href: string): void {
+	const { selectedTabId, tabs } = useHorizontalTabsStore.getState()
+	const tab = tabs.find((candidate) => candidate.id === tabId)
+	if (!tab || (selectedTabId === tabId && tab.href === href)) return
+
+	useHorizontalTabsStore.setState({
+		selectedTabId: tabId,
+		tabs: tabs.map((tab) => (tab.id === tabId && tab.href !== href ? { ...tab, href } : tab)),
+	})
+}
+
+export function synchronizeHorizontalTabHistoryLocation(
+	location: { href: string; state: HistoryState },
+	history: RouterHistory,
+): void {
+	if (isAuthenticationRoute(location.href)) return
+
+	const store = useHorizontalTabsStore.getState()
+	const historyTabId = location.state.nativeTabId
+	if (historyTabId && store.tabs.some((tab) => tab.id === historyTabId)) {
+		updateHorizontalTabFromHistory(historyTabId, location.href)
+		return
+	}
+
+	if (!store.selectedTabId) return
+	store.updateSelectedTabHref(location.href)
+	if (history.location.state.nativeTabId !== store.selectedTabId) {
+		history.replace(location.href, location.state, { ignoreBlocker: true })
+	}
+}
 
 const HorizontalTab = Schema.Struct({ id: Schema.String, href: Schema.String })
 

@@ -6,7 +6,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 import { syncLiveQueryStream, noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { useApprovalStore } from '@/hooks/stores/approvalStore'
 import { useExpansionStore } from '@/hooks/stores/expansionStore'

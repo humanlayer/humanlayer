@@ -19,8 +19,7 @@ import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui
 import { isDesktop } from '@/lib/utils'
 
 import { projectWorkspaceRepositoryKey } from './project-workspace-repository-key'
-import type { Repository, WorkspaceStatus } from './ProjectWorkspaceTab'
-import { ProjectWorkspaceTab } from './ProjectWorkspaceTab.ui'
+import { ProjectWorkspaceTab, type Repository, type WorkspaceStatus } from './ProjectWorkspaceTab.ui'
 
 type RecoveredSource = RiptideApiInputs['projectWorkspaces']['repositorySources']['recover']['source']
 

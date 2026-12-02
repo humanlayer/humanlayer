@@ -11,7 +11,7 @@ import {
 	getTaskDiffAnchorComparison,
 	getTaskDiffComparisons,
 	withOmittedReasons,
-} from '@/hooks/diffs/useTaskDiffComparisons'
+} from '@/hooks/diffs/useTaskDiffComparisons.ui'
 
 const blob = (digit: string) => digit.repeat(40)
 const updatedAt = '2026-09-25T00:00:00.000Z'

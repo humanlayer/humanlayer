@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 
 import { mutate, readApi, readQueryClient } from '@/effect-ui/query.ui'
 
-import { ONLINE_HOSTS_SYNC_QUERY_KEY } from './use-request-host-update'
+export const ONLINE_HOSTS_SYNC_QUERY_KEY = ['sync', 'onlineHosts'] as const
 
 // `useRequestHostUpdate()`'s `mutateAsync`, for a Command body. It refreshes the online hosts on success.
 export const requestHostUpdate = (params: { hostId: string; version: string }) =>

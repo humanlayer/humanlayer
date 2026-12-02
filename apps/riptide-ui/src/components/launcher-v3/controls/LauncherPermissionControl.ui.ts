@@ -2,11 +2,11 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { BypassButton } from '@humanlayer/ui/components/action-buttons/bypass-button.ui'
 import { PermissionModeButton } from '@humanlayer/ui/components/action-buttons/permission-mode-button.ui'
-import { PERMISSION_MODES } from '@humanlayer/ui/constants/permission-modes'
+import { PERMISSION_MODES, type PermissionsMode } from '@humanlayer/ui/constants/permission-modes'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
-import type { LauncherPermissionUnavailableReasons } from './LauncherPermissionControl'
+export type LauncherPermissionUnavailableReasons = Partial<Readonly<Record<PermissionsMode, string>>>
 
 export const LauncherPermissionControlProps = Schema.Struct({
 	permissionsMode: Schema.Literals(PERMISSION_MODES),

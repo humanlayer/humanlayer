@@ -1,4 +1,4 @@
-import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { and, eq, gt, not } from '@tanstack/db'
 
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'

@@ -1,14 +1,11 @@
 import { Html, HtmlServer } from '@effect/ui/html'
 import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import { Effect, Schema } from 'effect'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 
-import { UsageLimitBars as UsageLimitBarsReact } from './UsageLimitBars'
+import { USAGE_LIMITS_UNSUPPORTED_COPY } from './usage-limit-presentation'
 import { UsageLimitBars } from './UsageLimitBars.ui'
-import { UsageLimitNotice as UsageLimitNoticeReact } from './UsageLimitNotice'
-import { UsageLimitNotice } from './UsageLimitNotice.ui'
+import { limitReachedCopy, UsageLimitNotice } from './UsageLimitNotice.ui'
 
 const HOUR = 3_600_000
 
@@ -55,15 +52,22 @@ const mixed = limits({
 
 describe('UsageLimitBars', () => {
 	test.each([
-		['md rows', mixed, 'md'],
-		['sm rows', mixed, 'sm'],
-		['unsupported note', limits({}, false), 'md'],
-	] as const)('%s match the React markup', async (_name, input, size) => {
-		const html = await draw((h) => h.div.children(UsageLimitBars(h, { limits: input, size, class: 'extra' })))
-		const react = renderToStaticMarkup(
-			createElement('div', null, createElement(UsageLimitBarsReact, { limits: input, size, className: 'extra' })),
-		)
-		expect(normalize(html)).toBe(normalize(react))
+		['md rows', 'md', 'five_hour' as const],
+		['sm rows', 'sm', '5h' as const],
+	] as const)('%s draw one progress bar per window', async (_name, size, label) => {
+		const html = await draw((h) => h.div.children(UsageLimitBars(h, { limits: mixed, size, class: 'extra' })))
+		const dom = document.createElement('div')
+		dom.innerHTML = html
+		expect(dom.querySelectorAll('[role="progressbar"]')).toHaveLength(4)
+		expect(dom.querySelector('.extra')).not.toBeNull()
+		expect(dom.textContent).toContain(size === 'sm' ? label : '5-hour')
+		expect(dom.textContent).toContain('reset')
+	})
+
+	test('an unsupported host draws the unsupported note', async () => {
+		const html = await draw((h) => h.div.children(UsageLimitBars(h, { limits: limits({}, false), size: 'md' })))
+		expect(html).toContain(USAGE_LIMITS_UNSUPPORTED_COPY)
+		expect(html).not.toContain('progressbar')
 	})
 
 	test('draws nothing without limits or windows', async () => {
@@ -80,35 +84,37 @@ describe('UsageLimitNotice', () => {
 	const passed = limits({ five_hour: { used_percent: 100, resets_at: past, status: 'rejected' } })
 
 	test.each([
-		['a warning', warning, false, 'Mac'],
-		['a rejected window', rejected, false, null],
-		['a parked session', rejected, true, 'Mac'],
-		['a parked session whose limit reset', passed, true, null],
+		['a warning', warning, false, 'Mac', 'Approaching the'],
+		['a rejected window', rejected, false, null, 'Usage limit reached'],
+		['a parked session', rejected, true, 'Mac', 'Usage limit reached on Mac'],
+		['a parked session whose limit reset', passed, true, null, 'Usage limit reset'],
 	] as const)(
-		'%s matches the React markup, with and without a dismiss button',
-		async (_name, input, parked, hostName) => {
+		'%s draws its title, with and without a dismiss button',
+		async (_name, input, parked, hostName, title) => {
 			const html = await draw((h) =>
 				h.div.children(
-					UsageLimitNotice(h, { limits: input, hostName, parked, class: 'extra' }),
+					UsageLimitNotice(h, { limits: input, hostName, parked }),
 					UsageLimitNotice(h, { limits: input, hostName, parked, onDismiss: () => undefined as never }),
 				),
 			)
-			const react = renderToStaticMarkup(
-				createElement(
-					'div',
-					null,
-					createElement(UsageLimitNoticeReact, { limits: input, hostName, parked, className: 'extra' }),
-					createElement(UsageLimitNoticeReact, {
-						limits: input,
-						hostName,
-						parked,
-						onDismiss: () => undefined,
-					}),
-				),
-			)
-			expect(normalize(html)).toBe(normalize(react))
+			const dom = document.createElement('div')
+			dom.innerHTML = html
+			const notices = dom.querySelectorAll('[role="status"]')
+			expect(notices).toHaveLength(2)
+			for (const notice of notices) expect(notice.textContent).toContain(title)
+			expect(notices[0]?.querySelector('[aria-label="Dismiss"]')).toBeNull()
+			expect(notices[1]?.querySelector('[aria-label="Dismiss"]')).not.toBeNull()
 		},
 	)
+
+	test('a reached limit draws the copy of limitReachedCopy', async () => {
+		const copy = limitReachedCopy({ limits: rejected, parked: true, where: ' on Mac' })
+		const html = await draw((h) =>
+			h.div.children(UsageLimitNotice(h, { limits: rejected, hostName: 'Mac', parked: true })),
+		)
+		expect(html).toContain(copy.title)
+		expect(html).toContain(copy.body)
+	})
 
 	test('draws nothing when nothing is constrained and the session is not parked', async () => {
 		const html = await draw((h) => h.div.children(UsageLimitNotice(h, { limits: null, parked: false })))

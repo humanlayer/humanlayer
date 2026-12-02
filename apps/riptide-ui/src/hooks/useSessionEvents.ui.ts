@@ -6,9 +6,9 @@ import {
 } from '@humanlayer/ui/components/conversation-stream'
 import { Effect } from 'effect'
 
-import type { RunningSubAgent } from '@/components/InterruptConfirmDialog'
+import type { RunningSubAgent } from '@/components/InterruptConfirmDialog.ui'
 import { useExpansionStore } from '@/hooks/stores/expansionStore'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { getSenderPresentation, hasMultipleResolvedSenders } from '@/lib/sender-presentation'
 import { getCurrentTurnEventIds } from '@/utils/current-turn'
 import { getNextStepButtonLabel } from '@/utils/next-step-labels'
@@ -16,7 +16,34 @@ import { bigintToNumber } from '@/utils/session-transforms'
 import { isSyntheticSkillPromptMessage, mapSyntheticSkillPromptsToToolResults } from '@/utils/sidebar-transforms'
 
 import { agentGrouping } from './useAgentGrouping.ui'
-import type { ApprovalRow, EventRow } from './useSessionEvents'
+
+/**
+ * Minimal row shape for events coming from Electric SQL / TanStack DB useLiveQuery.
+ * Only includes fields accessed by the event transform and derived state.
+ */
+export interface EventRow {
+	id: string
+	session_id: string
+	event_type: string
+	role: string
+	content: string | null
+	tool_call_id: string | null
+	tool_name: string | null
+	tool_input_json: unknown
+	tool_result_for_id: string | null
+	tool_result_content: string | null
+	parent_tool_use_id: string | null
+	created_at: bigint | number | string | Date | null
+	next_step_suggestion?: unknown
+	user_id?: string | null
+}
+
+export interface ApprovalRow {
+	id: string
+	tool_use_id: string | null
+	status: string
+	suggestions: unknown
+}
 
 // `useSessionEvents(...)` as one pure function over the rows the owner holds in its Model (the events and approvals
 // live queries, the queued message user ids and the org members map). Call it in `view`; the hook's `useMemo`s were

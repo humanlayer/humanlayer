@@ -5,7 +5,7 @@ import { Effect, Option, Schema, type Stream } from 'effect'
 import { type HotkeyPress, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { navigate } from '@/effect-ui/router.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import type { NextStepData } from '@/hooks/live-queries/useTaskHasNextStep'
+import type { NextStepData } from '@/hooks/live-queries/useTaskHasNextStep.ui'
 import { bigintToNumber } from '@/utils/session-transforms'
 
 type DraftSearch = (typeof import('@/routes/_app/sessions/draft').Route)['types']['fullSearchSchema']

@@ -4,10 +4,31 @@ import type {
 	ProviderSignInHost,
 	ProviderSignInProvider,
 	ProviderSignInRequest,
-} from '@/components/provider-sign-in/ProviderSignInCard'
+} from '@/components/provider-sign-in/ProviderSignInCard.ui'
+import type { ProviderLoginRow } from '@/services/coding-agent-auth'
 
 import { providerLoginHostStream, providerLoginLatestStream } from './useProviderLogin.ui'
-import { toProviderSignInRequest } from './useProviderSignIn'
+
+export function toProviderSignInRequest(
+	row: ProviderLoginRow | undefined,
+	host: ProviderSignInHost,
+): ProviderSignInRequest | null {
+	const requestIsStranded = row?.status === 'requested' && host.state !== 'ready'
+	if (!row || requestIsStranded) return null
+	return {
+		id: row.id,
+		status: row.status,
+		url: row.url,
+		userCode: row.user_code,
+		submittedCode: row.submitted_code,
+		error: row.error,
+		accountLabel: row.account_label,
+	}
+}
+
+export function isSignInActive(request: ProviderSignInRequest | null): boolean {
+	return request?.status === 'requested' || request?.status === 'awaiting_approval'
+}
 
 // `useProviderSignIn(hostId, provider, onSignedIn)`, split by what it read and what it did.
 //
@@ -21,7 +42,7 @@ import { toProviderSignInRequest } from './useProviderSignIn'
 // `cancel(requestId)` is `cancelProviderLogin`, `submitCode(requestId, code)` is `submitProviderLoginCode`, and
 // `isStarting` is the Model's (set it before running `startProviderLogin`, clear it when that Command finishes).
 //
-// `isSignInActive(request)` is the hook file's own: import it from `./useProviderSignIn`.
+// `isSignInActive(request)` is the hook file's own: import it from `./useProviderSignIn.ui`.
 export interface ProviderSignInRead {
 	readonly host: ProviderSignInHost
 	readonly request: ProviderSignInRequest | null

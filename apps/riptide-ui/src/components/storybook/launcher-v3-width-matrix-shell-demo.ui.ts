@@ -4,15 +4,16 @@ import { PERMISSION_MODES, type PermissionsMode } from '@humanlayer/ui/constants
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
-import type {
-	LauncherAgentProviderOption,
-	LauncherAgentSelection,
-} from '@/components/launcher-v3/controls/LauncherAgentControl'
-import { LauncherAgentControl } from '@/components/launcher-v3/controls/LauncherAgentControl.ui'
-import type { LauncherDirectoryControlState } from '@/components/launcher-v3/controls/LauncherDirectoryControl'
-import { LauncherDirectoryControl } from '@/components/launcher-v3/controls/LauncherDirectoryControl.ui'
-import type { LauncherHostOption } from '@/components/launcher-v3/controls/LauncherHostControl'
-import { LauncherHostControl } from '@/components/launcher-v3/controls/LauncherHostControl.ui'
+import {
+	LauncherAgentControl,
+	type LauncherAgentProviderOption,
+	type LauncherAgentSelection,
+} from '@/components/launcher-v3/controls/LauncherAgentControl.ui'
+import {
+	LauncherDirectoryControl,
+	type LauncherDirectoryControlState,
+} from '@/components/launcher-v3/controls/LauncherDirectoryControl.ui'
+import { LauncherHostControl, type LauncherHostOption } from '@/components/launcher-v3/controls/LauncherHostControl.ui'
 import { LauncherPermissionControl } from '@/components/launcher-v3/controls/LauncherPermissionControl.ui'
 import { LauncherIdentity } from '@/components/launcher-v3/identity/LauncherIdentity.ui'
 import {

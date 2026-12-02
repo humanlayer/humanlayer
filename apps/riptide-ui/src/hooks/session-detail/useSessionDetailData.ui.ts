@@ -6,7 +6,7 @@ import { Stream } from 'effect'
 import { SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { sessionEvents } from '@/hooks/useSessionEvents.ui'
 import { sessionPermissionsOf } from '@/hooks/useSessionPermissions.ui'
 import type { TaskPermissions } from '@/hooks/useTaskPermissions.ui'
@@ -118,3 +118,6 @@ export const sessionDetailDataOf = (input: SessionDetailDataInput) => {
 		conversation,
 	}
 }
+
+export type SessionDetailSession = NonNullable<ReturnType<typeof sessionDetailDataOf>['session']>
+export type SessionConversation = ReturnType<typeof sessionDetailDataOf>['conversation']

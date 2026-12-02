@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import type { ArtifactPresentationHandle } from '@humanlayer/ui/artifact-viewer-v2'
 import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
-import type { RichTextEditorRef } from '@humanlayer/ui/components/rich-text-editor'
+import type { RichTextEditorRef } from '@humanlayer/ui/components/rich-text-editor.ui'
 import type { PermissionsModeNoBypass } from '@humanlayer/ui/constants/permission-modes'
 import { bridgeStream, hasBridge, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
@@ -14,16 +14,19 @@ import type { SetStateAction } from 'react'
 import type { PanelImperativeHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
 
-import { readExpandedAgentsFromStore } from '@/components/conversation-stream/hooks/useConversationNavigation'
+import { readExpandedAgentsFromStore } from '@/components/conversation-stream/hooks/useConversationNavigation.ui'
 import {
 	conversationNavigationScrollStream,
 	type ConversationNavigationState,
 	makeConversationNavigationController,
 	makeConversationNavigationState,
 } from '@/components/conversation-stream/hooks/useConversationNavigation.ui'
-import type { VirtualStreamItem, VisibleNavigationItem } from '@/components/conversation-stream/WiredConversationStream'
+import type {
+	VirtualStreamItem,
+	VisibleNavigationItem,
+} from '@/components/conversation-stream/WiredConversationStream.ui'
 import { DetailPageLoading, DetailPageNotFound } from '@/components/DetailPageStatus.ui'
-import type { TaskDiffResource } from '@/components/diffs/task-diff-context'
+import type { TaskDiffResource } from '@/components/diffs/task-diff-context.ui'
 import { TaskDiffReads, TaskDiffScope } from '@/components/diffs/TaskDiffScope.ui'
 import type { SidebarTab } from '@/components/sidebar-widget/sidebar-tabs'
 import { TaskPermissionsActions } from '@/components/TaskPermissionsActions.ui'
@@ -49,7 +52,7 @@ import {
 	taskDiffReviewedEntriesStream,
 	taskDiffUnmarkedEntriesStream,
 } from '@/hooks/diffs/useTaskDiffReviewedState.ui'
-import type { TaskDiffReviewModel, UseTaskDiffReviewModelOptions } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel, UseTaskDiffReviewModelOptions } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import {
 	closeTaskDiffReviewFullscreen,
 	closeTaskDiffReviewPrimary,
@@ -76,7 +79,7 @@ import {
 	taskDiffVersionsResult,
 } from '@/hooks/diffs/useTaskDiffVersions.ui'
 import { isHostOnlineStream } from '@/hooks/live-queries/use-is-host-online.ui'
-import type { SessionHostSnapshot } from '@/hooks/live-queries/use-session-host-state'
+import type { SessionHostSnapshot } from '@/hooks/live-queries/use-session-host-state.ui'
 import { artifactContentStream } from '@/hooks/live-queries/useArtifactContent.ui'
 import { artifactDownloadUrlsStream } from '@/hooks/live-queries/useArtifactDownloadUrls.ui'
 import {
@@ -128,6 +131,7 @@ import {
 	sessionDetailEventsStream,
 	sessionDetailQueuedMessagesStream,
 	sessionDetailSessionStream,
+	type SessionDetailSession,
 	syncAuthReadyStream,
 	taskForPermissionCheckOf,
 } from '@/hooks/session-detail/useSessionDetailData.ui'
@@ -179,7 +183,7 @@ import {
 	disableBypassPermissions,
 	setBypassNudgeSilenced,
 } from '@/hooks/session-detail/useSessionPermissionControls.ui'
-import type { PendingInterruptIntent } from '@/hooks/session-detail/useSessionSendControls'
+import type { PendingInterruptIntent } from '@/hooks/session-detail/useSessionSendControls.ui'
 import {
 	confirmBeforeInterruptingSubAgentsStream,
 	continueSubmit,
@@ -192,8 +196,11 @@ import {
 	sendQueuedMessageNow,
 	type SessionSubmitParams,
 } from '@/hooks/session-detail/useSessionSendControls.ui'
-import type { SessionSidebarState } from '@/hooks/session-detail/useSessionSidebarState'
-import { sessionSidebarStoredStateStream, setSessionSidebarTab } from '@/hooks/session-detail/useSessionSidebarState.ui'
+import {
+	sessionSidebarStoredStateStream,
+	type SessionSidebarState,
+	setSessionSidebarTab,
+} from '@/hooks/session-detail/useSessionSidebarState.ui'
 import { submitWithApprovalCheck } from '@/hooks/session-detail/useSessionSubmitWithApprovalCheck.ui'
 import { workspaceBaseDirectoryStream } from '@/hooks/session-detail/useWorkspaceBaseDirectory.ui'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
@@ -202,7 +209,7 @@ import { useFocusStore } from '@/hooks/stores/focusStore'
 import { useNavigationHistoryStore } from '@/hooks/stores/navigationHistoryStore'
 import { useRightSidebarSizeStore } from '@/hooks/stores/rightSidebarSizeStore'
 import type { RightSidebarMode } from '@/hooks/stores/rightSidebarSizeStore'
-import { createSessionUiStore } from '@/hooks/stores/sessionUiStore'
+import { createSessionUiStore } from '@/hooks/stores/sessionUiStore.ui'
 import { type SessionUiStore, SessionUiStoreSchema } from '@/hooks/stores/sessionUiStore.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import {
@@ -218,19 +225,21 @@ import {
 	useTaskDiffReviewStore,
 } from '@/hooks/stores/taskDiffReviewStore'
 import { type TaskDiffVisibilityStore, taskDiffVisibilityStream } from '@/hooks/stores/taskDiffVisibilityStore.ui'
-import { createInitialLaunchDaemonState, expireHostWait, type LaunchDaemonState } from '@/hooks/use-launch-daemon'
-import type { UseLaunchDaemonOptions } from '@/hooks/use-launch-daemon'
 import {
 	applyLaunchEvent,
 	beginLaunch,
 	canLaunchDaemon,
+	createInitialLaunchDaemonState,
+	expireHostWait,
 	hostOnlineIdentity,
 	hostWaitExpiryStream,
 	isLaunchDaemonRunning,
 	launchDaemon,
-	launchDaemonView,
 	type LaunchDaemonEvent,
+	type LaunchDaemonState,
+	launchDaemonView,
 	localDaemonEnabledStream,
+	type UseLaunchDaemonOptions,
 	verifiedClaudePathStream,
 } from '@/hooks/use-launch-daemon.ui'
 import { eventInViewportStream } from '@/hooks/useEventInViewport.ui'
@@ -238,7 +247,6 @@ import { markSessionRead } from '@/hooks/useMarkSessionRead.ui'
 import { multiplayerPromptingNowStream } from '@/hooks/useMultiplayerPromptingNow.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { dismissNudge, nudgeDismissedStream, readNudgeDismissed } from '@/hooks/usePermissionNudge.ui'
-import type { useSessionActions } from '@/hooks/useSessionActions'
 import { launchProjectSession, sessionActions } from '@/hooks/useSessionActions.ui'
 import type { PaletteIcon } from '@/hooks/useSessionCommandPaletteActions.ui'
 import { toggleAgentGroup } from '@/hooks/useSessionEvents.ui'
@@ -259,7 +267,6 @@ import { copyFilePath, openFileInEditor } from '@/lib/file-opener'
 import { bigintToNumber } from '@/utils/session-transforms'
 
 import { SessionKeyboardBindings, SessionPaletteBindings } from './SessionDetailBindings.ui'
-import type { SessionDetailBindingState, SessionDetailContextValue } from './SessionDetailProvider'
 import { SessionTaskAssignmentDialog } from './SessionTaskAssignmentDialog.ui'
 
 // -- Helpers ---------------------------------------------------------------------------------------------------------
@@ -811,7 +818,11 @@ type SiblingRead = Stream.Success<ReturnType<typeof existingSessionForNextStepSt
 type SelectedArtifactRead = Stream.Success<
 	ReturnType<typeof import('@/hooks/live-queries/useArtifactContent.ui').artifactContentStream>
 >
-type SessionActionsValue = ReturnType<typeof useSessionActions>
+// What `useSessionActions()` returned: the actions, plus the project launch entry point and its (never drawn) dialog.
+type SessionActionsValue = ReturnType<typeof sessionActions> & {
+	readonly launchProjectSession: (params: Parameters<typeof launchProjectSession>[1]) => Promise<void>
+	readonly repositorySourceSetupDialog: null
+}
 
 // What the hooks held in refs, kept as plain `{ current }` objects the consumers fill (`virtualizerRef.current = ...`).
 interface SessionRefs {
@@ -1679,7 +1690,7 @@ const stateOf = (model: Model, props: SessionDetailProviderProps, d: Derived) =>
 		? (conversation.toolResultsByKey[model.modalEvent.toolId] ?? null)
 		: null
 
-	const state: SessionDetailBindingState = {
+	const state = {
 		sessionId,
 		session,
 		conversation: { ...conversation, toggleAgentGroup: (id: string) => run(toggleAgentGroup(id)) },
@@ -1729,6 +1740,13 @@ const stateOf = (model: Model, props: SessionDetailProviderProps, d: Derived) =>
 		handleSubmitWithApprovalCheck,
 	}
 	return { state, navigation }
+}
+
+/** The context value before `session` is narrowed: what the bindings children read. */
+export type SessionDetailBindingState = ReturnType<typeof stateOf>['state']
+/** Context value with `session` narrowed: children only render once the session row exists. */
+export type SessionDetailContextValue = Omit<SessionDetailBindingState, 'session'> & {
+	session: SessionDetailSession
 }
 
 const makeRefs = (): SessionRefs => ({

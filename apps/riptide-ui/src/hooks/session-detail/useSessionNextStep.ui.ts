@@ -5,12 +5,12 @@ import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import type { Virtualizer } from '@tanstack/virtual-core'
 import { Effect, Stream } from 'effect'
 
-import type { VirtualStreamItem } from '@/components/conversation-stream/WiredConversationStream'
+import type { VirtualStreamItem } from '@/components/conversation-stream/WiredConversationStream.ui'
 import { navigate } from '@/effect-ui/router.ui'
 import { useDismissedNextStepStore } from '@/hooks/stores/dismissedNextStepStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 
-import type { SessionDetailSession } from './useSessionDetailData'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
 
 type DraftSearch = (typeof import('@/routes/_app/sessions/draft').Route)['types']['fullSearchSchema']
 

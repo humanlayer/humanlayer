@@ -3,7 +3,16 @@ import { Stream } from 'effect'
 
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 
-import type { EditableTask } from './useEditableTasks'
+export interface EditableTask {
+	id: string
+	name: string
+	created_at: bigint | null
+	updated_at: bigint | null
+	default_working_directory: string | null
+	resource_owner_user_id: string | null
+	/** MAX(session.last_activity_at) if sessions exist, null otherwise */
+	latestSessionActivity: bigint | null
+}
 
 export interface EditableTasksResult {
 	readonly tasks: EditableTask[]

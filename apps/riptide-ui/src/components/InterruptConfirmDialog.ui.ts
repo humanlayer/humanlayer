@@ -19,7 +19,14 @@ import { Send, TriangleAlert } from 'lucide'
 import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-const RunningSubAgent = Schema.Struct({
+export interface RunningSubAgent {
+	id: string
+	displayName: string
+	description: string
+	toolCallCount: number
+}
+
+const RunningSubAgentSchema = Schema.Struct({
 	id: Schema.String,
 	displayName: Schema.String,
 	description: Schema.String,
@@ -28,7 +35,7 @@ const RunningSubAgent = Schema.Struct({
 
 export const InterruptConfirmDialogProps = Schema.Struct({
 	open: Schema.Boolean,
-	runningSubAgents: Schema.Array(RunningSubAgent),
+	runningSubAgents: Schema.Array(RunningSubAgentSchema),
 	// Unused, as in the React component: the checkbox below is local state.
 	silenced: Schema.Boolean,
 })

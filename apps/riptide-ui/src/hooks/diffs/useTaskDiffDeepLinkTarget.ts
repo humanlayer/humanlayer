@@ -1,8 +1,8 @@
 import { parseTaskDiffFileId } from '@humanlayer/streams/diff'
 import type { CodeViewScrollTarget } from '@pierre/diffs'
 
-import type { TaskDiffComment } from './useTaskDiffComments'
-import type { TaskDiffFilesResult } from './useTaskDiffFiles'
+import type { TaskDiffComment } from './useTaskDiffComments.ui'
+import type { TaskDiffFilesResult } from './useTaskDiffFiles.ui'
 
 export type DiffDeepLinkPresentation = 'sidebar' | 'primary' | 'fullscreen'
 

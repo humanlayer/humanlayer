@@ -6,7 +6,16 @@ import { getInitials } from '../../lib/comment-utils'
 import { cn } from '../../lib/utils'
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '../avatar.ui'
 import { renderSessionStatusIndicator, UnreadBullet } from '../sidebar/status-indicators.ui'
-import type { NotificationRowKind } from './NotificationRow'
+
+export type NotificationRowKind =
+  | 'approval'
+  | 'ready_for_input'
+  | 'session_failed'
+  | 'workspace_setup_failed'
+  | 'prompt_invite'
+  | 'artifact_comment'
+  | 'thread_reply'
+  | 'diff_comment'
 
 const PERSON_ICON_CLASS = 'size-3.5 text-[var(--terminal-accent)]'
 

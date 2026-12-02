@@ -9,9 +9,11 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 
-import { getSessionDeliveryCapability } from '@/components/comment-delivery/useSessionDeliveryCapability'
-import { sessionDeliveryCapabilityStream } from '@/components/comment-delivery/useSessionDeliveryCapability.ui'
-import type { DiffFeedbackDeliveryTarget } from '@/components/diffs/delivery/use-diff-feedback-delivery'
+import {
+	getSessionDeliveryCapability,
+	sessionDeliveryCapabilityStream,
+} from '@/components/comment-delivery/useSessionDeliveryCapability.ui'
+import type { DiffFeedbackDeliveryTarget } from '@/components/diffs/delivery/use-diff-feedback-delivery.ui'
 import { offersOpenPullRequest } from '@/components/github/open-pull-request'
 import { githubPanelStateOf } from '@/components/github/panel-state'
 import { pullRequestBranchKey, withRecordedPullRequest } from '@/components/github/pull-request-branch'
@@ -22,7 +24,7 @@ import {
 	openPullRequest,
 } from '@/components/github/useOpenPullRequestDelivery.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
-import { buildPrStatusResult, NO_CHECKS, type PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream'
+import { buildPrStatusResult, NO_CHECKS, type PrStatusStreamResult } from '@/hooks/session-detail/usePrStatusStream.ui'
 import { prStatusStreamKey, prStatusStreamOfKey } from '@/hooks/session-detail/usePrStatusStream.ui'
 import { useOpenPullRequestBarStore } from '@/hooks/stores/openPullRequestBarStore'
 import { connectIntegration } from '@/hooks/useConnectIntegrationAction.ui'

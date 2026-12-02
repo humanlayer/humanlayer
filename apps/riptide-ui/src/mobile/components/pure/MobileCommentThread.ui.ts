@@ -14,7 +14,11 @@ import { Effect, Schema, Stream } from 'effect'
 import { ArrowUpRight, Pencil, Trash2 } from 'lucide'
 
 import { MobileCommentComposer } from './MobileCommentComposer.ui'
-import type { MobileCommentUserInfo } from './MobileCommentThread'
+
+export interface MobileCommentUserInfo {
+	displayName?: string
+	avatarUrl?: string
+}
 
 // Text action button with a >=44px tap target (mobile), used for edit-mode Save/Cancel.
 const actionButtonClass =

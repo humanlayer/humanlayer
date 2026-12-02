@@ -4,12 +4,14 @@ import { Effect } from 'effect'
 import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 import { navigate } from '@/effect-ui/router.ui'
 import { type SessionActionsUser, sessionActions } from '@/hooks/useSessionActions.ui'
 import { handoffBlockedReason, handoffTarget, handoffTitle, type HandoffTarget } from '@/lib/harness-handoff'
 
-import { agentDisplayName } from './useHarnessHandoff'
+export function agentDisplayName(agent: string): string {
+	return AGENT_LABELS[agent as HandoffTarget] ?? agent
+}
 
 // `useHarnessHandoff()`, split by what it derived and what it did. The dialog's `isOpen` and `pending` are Model state:
 //   - `harnessHandoffOf(...)` is everything the hook derived from the session detail (`useSessionDetail()`, passed in as

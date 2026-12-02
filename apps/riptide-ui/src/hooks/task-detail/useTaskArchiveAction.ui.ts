@@ -1,6 +1,6 @@
 import { FolderArchive, type IconNode } from 'lucide'
 
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import type { KeybindingDisplays } from '@/hotkeysCatalog'
 
 // `useTaskArchiveAction` as the action it registered. Build it in `view`/`update` from the live keybinding displays

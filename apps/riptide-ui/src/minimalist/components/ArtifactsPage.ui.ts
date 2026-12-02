@@ -10,13 +10,16 @@ import { noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { hrefOf, navigate } from '@/effect-ui/router.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
 import { artifactName, isImageArtifact, isListedArtifact, isPromptArtifact } from '@/minimalist/lib/artifacts'
-import { buildTaskTree, type RecentArtifact, settingUpTaskIds, type TaskRow } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
+	buildTaskTree,
 	projectsStream,
+	type RecentArtifact,
 	recentArtifactsOf,
 	recentArtifactsStream,
+	settingUpTaskIds,
+	type TaskRow,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,

@@ -16,7 +16,14 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Schema } from 'effect'
 import { Check, ChevronsUpDown, EyeOff } from 'lucide'
 
-import type { GitHubRepositoryOption } from './GitHubRepositoryPicker'
+export interface GitHubRepositoryOption {
+	readonly connectionId: string
+	readonly repositoryId: string
+	readonly fullName: string
+	readonly accountLogin: string
+	readonly private: boolean
+	readonly archived: boolean
+}
 
 const DEFAULT_LISTBOX_ID = 'github-repository-picker-listbox'
 const DEFAULT_ARIA_LABEL = 'Select an installed repository'

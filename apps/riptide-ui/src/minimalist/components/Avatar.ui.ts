@@ -5,9 +5,9 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { getInitials } from '@humanlayer/ui/lib/comment-utils'
 import { Schema, Stream } from 'effect'
 
-import type { useBrowserAuth } from '@/hooks/use-browser-auth'
+import type { BrowserAuthUser } from '@/hooks/use-browser-auth.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { type CommentPerson, personName } from '@/minimalist/lib/people'
 
@@ -66,7 +66,7 @@ export const Avatar = Html.component({
 	},
 })
 
-type AuthUser = ReturnType<typeof useBrowserAuth>['user']
+type AuthUser = BrowserAuthUser
 
 export const WiredUserAvatarProps = Schema.Struct({
 	userId: Schema.String,

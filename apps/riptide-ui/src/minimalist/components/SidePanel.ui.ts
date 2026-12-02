@@ -8,13 +8,13 @@ import { FileDiff, FileText, GitPullRequest, Image, Maximize2, Minimize2, PanelR
 
 import { TaskDiffProvider } from '@/components/diffs/task-diff-context.ui'
 import { TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { artifactName, isImageArtifact, isListedArtifact, isPromptArtifact } from '@/minimalist/lib/artifacts'
 import { isMinimalistDark, systemDarkStream } from '@/minimalist/lib/color-scheme.ui'
-import { canReview } from '@/minimalist/lib/data'
+import { canReview } from '@/minimalist/lib/data.ui'
 import { type TaskPullRequest, taskPullRequestStream } from '@/minimalist/lib/pull-requests.ui'
 import { shortcutHint } from '@/minimalist/lib/shortcuts'
-import type { PanelRequest, PanelTab } from '@/minimalist/lib/thread-panel'
+import type { PanelRequest, PanelTab } from '@/minimalist/lib/thread-panel.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 
 import { ArtifactView } from './ArtifactPanel.ui'

@@ -1,7 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '@humanlayer/ui/components/avatar.ui'
-import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure'
+import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure.ui'
 import { WorkspaceTabPure } from '@humanlayer/ui/components/workspace-tab-pure.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { Effect } from 'effect'
@@ -10,7 +10,7 @@ import { toast } from 'sonner'
 
 import { WorkspaceSetupRepoSuffix } from '@/components/task-detail/WorkspaceSetupCard.ui'
 import { workspaceOwnerDisplay } from '@/components/workspace-owner-display'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import type { WorkspaceHostGroup } from '@/lib/workspace-host-groups'
 
 const withTrailingSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)

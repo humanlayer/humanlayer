@@ -17,7 +17,6 @@ import { NewHorizontalTabButton } from '@/components/horizontal-tabs/NewHorizont
 import { WiredNotificationBell } from '@/components/notifications/WiredNotificationBell.ui'
 import { ActiveSessionsTab, type ActiveSessionsTabPaletteIcons } from '@/components/sessions-page/ActiveSessionsTab.ui'
 import { DraftsTab } from '@/components/sessions-page/DraftsTab.ui'
-import type { SessionsTab } from '@/components/sessions-page/SessionsPage'
 import type { SessionsRouteTab, SessionsRouteTo } from '@/components/sessions-page/sessionsRoute'
 import { TasksTab, type TasksTabPaletteIcons } from '@/components/sessions-page/TasksTab.ui'
 import type { TaskTablePaletteIcons } from '@/components/task-table/TaskTable.ui'
@@ -87,6 +86,8 @@ const SessionsPageMessage = UiSchema.TaggedEnum({
 })
 
 // The tab the page shows: Context Shards only while there is at least one shard.
+export type SessionsTab = 'tasks' | 'sessions' | 'drafts' | 'context-shards'
+
 const activeTabOf = (tab: SessionsRouteTab, contextShardCount: number): SessionsTab =>
 	tab === 'sessions' || tab === 'drafts' || (tab === 'context-shards' && contextShardCount > 0) ? tab : 'tasks'
 

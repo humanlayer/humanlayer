@@ -1,10 +1,8 @@
-export { formatKanbanCardAge, formatKanbanCardAgeLong, KanbanBoard, KanbanCard, KanbanColumn } from './KanbanBoard'
+export { formatKanbanCardAge, formatKanbanCardAgeLong, KanbanBoard, KanbanCard, KanbanColumn } from './KanbanBoard.ui'
 export type {
-  KanbanBoardProps,
   KanbanCard as KanbanCardModel,
   KanbanCardProps,
   KanbanColumn as KanbanColumnModel,
-  KanbanColumnProps,
   KanbanColumns,
   KanbanCommenter,
   KanbanOwner,

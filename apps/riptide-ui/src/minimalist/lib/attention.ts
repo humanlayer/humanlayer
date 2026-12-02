@@ -1,4 +1,4 @@
-import type { TaskRow } from '@/minimalist/lib/data'
+import type { TaskRow } from '@/minimalist/lib/data.ui'
 
 /** Task overview only. Needs you comes from the shared notification inbox, not task status. */
 export function attentionSections(rows: readonly TaskRow[], now = Date.now()) {

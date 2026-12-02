@@ -7,7 +7,9 @@ import { AutoAdvanceButton } from './action-buttons/auto-advance-button.ui'
 import { BypassButton } from './action-buttons/bypass-button.ui'
 import { ForkButton } from './action-buttons/fork-button.ui'
 import { PermissionModeButton } from './action-buttons/permission-mode-button.ui'
-import { ACTIVE_SESSION_STATUSES } from './session-action-buttons'
+
+// Session statuses that indicate an "active" session requiring confirmation to archive
+export const ACTIVE_SESSION_STATUSES = ['running', 'needs_approval', 'launching', 'resuming'] as const
 
 // The `on*` inputs are the messages each button's event sends. An owner control is drawn only when its message is given, as the React props were: `SessionActionButtons(h, { bypassEnabled, onToggleBypass: msg, permissionsMode, onPermissionModeChange: (mode) => msg, isArchived, sessionStatus, onToggleArchive: msg, ... })`.
 export const SessionActionButtons = <Msg>(

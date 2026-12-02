@@ -25,11 +25,43 @@ import { PROJECTS_V2_QUERY_KEY, projectsV2ListQuery } from '@/queries/projects-v
 
 import { AgentSetupStep } from './AgentSetupStep.ui'
 import { ConnectGitHubStep } from './ConnectGitHubStep.ui'
-import type { ProjectOnboardingState } from './CreateFirstProjectStep'
-import { CreateFirstProjectStep, OnboardingProjectPicker } from './CreateFirstProjectStep.ui'
+import {
+	CreateFirstProjectStep,
+	OnboardingProjectPicker,
+	type ProjectOnboardingState,
+} from './CreateFirstProjectStep.ui'
 import { type CollaborationProgress, GitHubProgress } from './onboarding-progress'
-import { getNextIncompleteStep } from './OnboardingChecklist'
 import { PlanDocumentCollaborationStep } from './PlanDocumentCollaborationStep.ui'
+
+export type OnboardingStep = 'agent' | 'project' | 'task' | 'workflow' | 'collaboration' | 'github'
+
+export function getNextIncompleteStep({
+	deviceSetupOnly,
+	hasReadyAgent,
+	firstTaskCompletedAt,
+	firstStructuredWorkflowCompletedAt,
+	projectsEnabled,
+	hasUsableProject,
+	collaboration,
+	github,
+}: {
+	deviceSetupOnly: boolean | undefined
+	hasReadyAgent: boolean
+	firstTaskCompletedAt: number | null
+	firstStructuredWorkflowCompletedAt: number | null
+	projectsEnabled: boolean
+	hasUsableProject: boolean
+	collaboration: CollaborationProgress
+	github: GitHubProgress
+}): OnboardingStep | null {
+	if (deviceSetupOnly || !hasReadyAgent) return 'agent'
+	if (projectsEnabled && !hasUsableProject) return 'project'
+	if (firstTaskCompletedAt === null) return 'task'
+	if (firstStructuredWorkflowCompletedAt === null) return 'workflow'
+	if (collaboration === 'incomplete') return 'collaboration'
+	if (github === 'incomplete') return 'github'
+	return null
+}
 
 export const OnboardingSettings = Schema.Struct({
 	firstTaskCompletedAt: Schema.NullOr(Schema.Number),

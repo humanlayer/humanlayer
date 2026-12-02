@@ -1,7 +1,10 @@
 import type { Html } from '@effect/ui/html'
 
 import { MarkdownRenderer } from '../../markdown-renderer.ui'
-import type { UserMessageContentProps } from './user-message-content'
+
+export interface UserMessageContentProps {
+  content: string
+}
 
 // `UserMessageContent(h, { content, key? })`. `key` names the markdown child when a view draws several.
 export const UserMessageContent = <Msg>(h: Html.H<Msg>, input: UserMessageContentProps & { readonly key?: string | undefined }) =>

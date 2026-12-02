@@ -1,10 +1,10 @@
 import { toast } from 'sonner'
 
-import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData'
-import type { useTaskSettings } from '@/hooks/useTaskSettings'
+import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData.ui'
+import type { taskSettingsActionsOf } from '@/hooks/useTaskSettings.ui'
 import { captureException } from '@/integrations/sentry/sentry'
 
-type UpdateAutoAdvance = ReturnType<typeof useTaskSettings>['updateAutoAdvance']
+type UpdateAutoAdvance = ReturnType<typeof taskSettingsActionsOf>['updateAutoAdvance']
 type AutoAdvanceField = keyof Omit<Parameters<UpdateAutoAdvance>[0], 'taskId'>
 
 // `useTaskAutoAdvanceToggles`: each handler optimistically updates the setting and toasts on failure. Call a handler inside a Command (`Effect.sync`), never in `update` or `view`.

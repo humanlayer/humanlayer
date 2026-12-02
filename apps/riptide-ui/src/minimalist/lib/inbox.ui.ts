@@ -8,7 +8,7 @@ import { openNotification } from '@/hooks/useOpenNotification.ui'
 import type { NotificationRow } from '@/lib/notifications/notification-row'
 import { openInTaskEffect } from '@/minimalist/lib/thread-panel.ui'
 
-// `useMinimalistInbox()` as its two parts. `dismissNotification` stays in `./inbox`, where the hook's file keeps it.
+// `useMinimalistInbox()` as its two parts, plus `dismissNotification`.
 //   rows and synced: `minimalistInboxStream()` is `useNotificationRows()`'s stream. The Model field holds
 //     `opaque<MinimalistInbox>()`:
 //       Subscription.make('inbox', minimalistInboxStream().pipe(Stream.map((inbox) => Message.ChangedInbox({ inbox }))))
@@ -43,4 +43,11 @@ export const openMinimalistNotification = (
 				: { diffCommentId: destination.diffCommentId },
 		)
 	})
+}
+
+/** Approvals stay until answered; other rows use the main inbox's persisted seen timestamp. */
+export function dismissNotification(row: NotificationRow): boolean {
+	if (!row.dismissible) return false
+	useNotificationInboxStore.getState().markSeen(row.key, Date.now())
+	return true
 }

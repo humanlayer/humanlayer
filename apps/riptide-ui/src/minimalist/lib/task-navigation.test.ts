@@ -1,7 +1,7 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { chooseTaskSession, rememberedSession, rememberSession } from './task-navigation'
+import { chooseTaskSession, rememberedSession, rememberSession } from './task-navigation.ui'
 
 const sessions = [
 	{ id: 'old', archived: false, status: 'ready_for_input', created_at: 1, updated_at: 50, last_activity_at: 50 },

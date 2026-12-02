@@ -19,8 +19,7 @@ import {
 	type GitHubRepositoriesResult,
 } from '@/hooks/useGitHubIssuePreviewSource.ui'
 
-import type { LauncherSuggestionChip } from './LauncherSuggestionChips'
-import { LauncherSuggestionChips } from './LauncherSuggestionChips.ui'
+import { type LauncherSuggestionChip, LauncherSuggestionChips } from './LauncherSuggestionChips.ui'
 
 export const CONNECT_CHIP_IDS = ['connect-linear', 'connect-github', 'connect-jira'] as const
 const ConnectChipId = Schema.Literals(CONNECT_CHIP_IDS)

@@ -1,6 +1,6 @@
 import { Data, Stream } from 'effect'
 
-import type { SessionsTab } from '@/components/sessions-page/SessionsPage'
+import type { SessionsTab } from '@/components/sessions-page/SessionsPage.ui'
 import { hotkeyStream } from '@/effect-ui/hotkeys.ui'
 
 import type { HotkeyScope } from './hotkeys/scopes'

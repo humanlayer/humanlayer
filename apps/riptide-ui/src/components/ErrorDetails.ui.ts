@@ -3,11 +3,47 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Check, Copy } from 'lucide'
 import { toast } from 'sonner'
 
-import { formatErrorForCopy, parseErrorDisplay } from './ErrorDetails'
+/**
+ * Formats error information into a structured string for copying.
+ */
+const ErrorDisplay = Schema.instanceOf(Error)
+
+export const parseErrorDisplay = (error: unknown) => {
+	const nativeError = Option.getOrUndefined(Schema.decodeUnknownOption(ErrorDisplay)(error))
+	if (nativeError) return { name: nativeError.name, message: nativeError.message, stack: nativeError.stack }
+
+	const message = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.String)(error))
+	return message
+		? { name: 'Error', message, stack: undefined }
+		: { name: 'Error', message: 'Unknown error', stack: undefined }
+}
+
+export function formatErrorForCopy(
+	error: ReturnType<typeof parseErrorDisplay>,
+	componentStack?: string | null,
+): string {
+	const lines: string[] = []
+
+	lines.push(`Error: ${error.name}`)
+	lines.push(`Message: ${error.message}`)
+	if (error.stack) {
+		lines.push('')
+		lines.push('Stack Trace:')
+		lines.push(error.stack)
+	}
+
+	if (componentStack) {
+		lines.push('')
+		lines.push('Component Stack:')
+		lines.push(componentStack)
+	}
+
+	return lines.join('\n')
+}
 
 const RESET_COPIED_DELAY = '2 seconds'
 

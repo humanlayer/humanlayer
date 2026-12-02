@@ -1,7 +1,11 @@
+import type { DaemonLifecycleEvent } from '@humanlayer/riptide-electron-rpc'
 import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
-import { Data, Effect, Stream } from 'effect'
+import { ORPCError } from '@orpc/client'
+import { Data, Effect, Match, Stream } from 'effect'
+import { createElement } from 'react'
 import { toast } from 'sonner'
 
+import { CodeLayerToastButtons } from '@/components/CodeLayerToastButtons'
 import { ApiBridge } from '@/effect-ui/bridge-keys'
 import type { readApi } from '@/effect-ui/query.ui'
 import { readRouter } from '@/effect-ui/router.ui'
@@ -13,15 +17,79 @@ import { getHostId } from '@/integrations/desktop/host'
 import { logger } from '@/lib/logger'
 import { isDesktop } from '@/lib/utils'
 
-import {
-	DAEMON_LAUNCH_FAILED_TOAST_ID,
-	handleDaemonLifecycleEvent,
-	isHandledElsewhere,
-	showDaemonLaunchFailedToast,
-} from './use-daemon-manager'
+export const DAEMON_LAUNCH_FAILED_TOAST_ID = 'daemon-launch-failed'
 
-// `useDaemonManager()`, which had three effects, as a Command and two Subscription streams. The toasts, the failure
-// classification and the stores are the hook's own, so there is one copy of each.
+const NATIVE_LAUNCH_CANCELLED_PREFIX = 'Daemon launch cancelled'
+const NATIVE_AUTH_FAILURE_PREFIX = 'Daemon authentication failed: '
+
+export function isHandledElsewhere(error: unknown): boolean {
+	if (error instanceof ORPCError) return error.code === 'UNAUTHORIZED'
+	const message = error instanceof Error ? error.message : String(error)
+	return message.startsWith(NATIVE_LAUNCH_CANCELLED_PREFIX) || message.startsWith(NATIVE_AUTH_FAILURE_PREFIX)
+}
+
+function retryDaemonLaunch() {
+	toast.dismiss(DAEMON_LAUNCH_FAILED_TOAST_ID)
+	useLocalDaemonLaunchStore.getState().retryLaunch()
+}
+
+// sonner is React, so the toast's buttons are the React `CodeLayerToastButtons`, made with `createElement`.
+export function showDaemonLaunchFailedToast() {
+	toast.error('Could not start the daemon on this device', {
+		id: DAEMON_LAUNCH_FAILED_TOAST_ID,
+		duration: Infinity,
+		description: 'Tasks on this device wait until the daemon starts.',
+		action: createElement(CodeLayerToastButtons, {
+			action: { label: 'Retry', onClick: () => retryDaemonLaunch() },
+			variant: 'error',
+			toastId: DAEMON_LAUNCH_FAILED_TOAST_ID,
+		}),
+	})
+}
+
+/** The toasts for a daemon that died or failed to authenticate. */
+export function handleDaemonLifecycleEvent(
+	event: DaemonLifecycleEvent,
+	navigate: (options: { to: '/auth/signin' }) => unknown,
+) {
+	logger.warn('Daemon died unexpectedly', event)
+
+	Match.value(event).pipe(
+		Match.tag('AuthenticationFailed', (event) => {
+			const toastId = `daemon-auth-failure-${Date.now()}`
+			toast.error('Daemon error', {
+				id: toastId,
+				duration: 8000,
+				description: event.message,
+				action: createElement(CodeLayerToastButtons, {
+					action: {
+						label: 'Sign in',
+						onClick: () => {
+							toast.dismiss(toastId)
+							navigate({ to: '/auth/signin' })
+						},
+					},
+					variant: 'error',
+					toastId,
+				}),
+			})
+		}),
+		Match.tag('UnexpectedExit', () => {
+			toast.warning('Coding agent stopped unexpectedly', {
+				description: 'Attempting to restart...',
+			})
+		}),
+		Match.tag('RestartFailed', () => {
+			toast.error('Coding agent stopped unexpectedly', {
+				description: 'Automatic restart failed. Please restart the app.',
+			})
+		}),
+		Match.orElse(() => undefined),
+	)
+}
+
+// `useDaemonManager()`, which had three effects, as a Command and two Subscription streams. The toasts and the failure
+// classification are this file's own.
 
 type RiptideApi = ReturnType<typeof readApi>
 

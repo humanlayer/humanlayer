@@ -3,7 +3,18 @@ import { type TabsParts, TabsList, TabsTrigger } from '@humanlayer/ui/components
 
 import { FailingCheckCountBadge } from '@/components/github/FailingCheckCountBadge.ui'
 
-import type { SidebarNavAttention, SidebarNavItem } from './SidebarWidgetTabsNav'
+/**
+ * What a tab trigger says about the tab while it is shut: a failing-check count, a warning dot
+ * (something needs GitHub), or an accent dot (the pull request the tab now shows is new).
+ */
+export type SidebarNavAttention = { kind: 'failing'; count: number } | { kind: 'warning' } | { kind: 'accent' }
+
+export type SidebarNavItem<TValue extends string> = {
+	value: TValue
+	label: string
+	show?: boolean
+	attention?: SidebarNavAttention
+}
 
 const DOT_LABELS = { warning: 'needs GitHub', accent: 'pull request opened' } as const
 

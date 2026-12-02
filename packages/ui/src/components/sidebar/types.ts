@@ -1,4 +1,4 @@
-import type { SessionLabel } from '../session-label-badge'
+import type { SessionLabel } from '../session-label-badge.ui'
 
 export type SidebarItem =
 	| { type: 'task'; id: string }

@@ -11,7 +11,7 @@ import { Pencil } from 'lucide'
 import { OwnerReassignmentDialog } from '@/components/OwnerReassignmentDialog.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { resolveTaskOwnerDisplay } from '@/hooks/task-detail/useTaskOwnerDisplay'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { canReassignTaskOwner } from '@/lib/tasks/can-reassign-task-owner'
 

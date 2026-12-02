@@ -4,7 +4,7 @@ import { Button } from '@humanlayer/ui/components/button.ui'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Schema, Stream } from 'effect'
 
-import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import { WiredProviderSignInCard } from '@/components/provider-sign-in/WiredProviderSignInCard.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { IN_APP_SIGN_IN_FLAGS } from '@/hooks/useInAppSignIn'

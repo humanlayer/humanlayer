@@ -1,8 +1,12 @@
 import type { Html } from '@effect/ui/html'
 
 import { StatusBadge } from '../status-badge.ui'
+import type { NotebookEditToolInput, ToolCallContentProps } from '../types'
 import { formatFilePath, getApprovalStatusColor, truncateText } from '../utils/formatters'
-import type { NotebookEditToolCallContentProps } from './notebook-edit-tool-call-content'
+
+export interface NotebookEditToolCallContentProps extends ToolCallContentProps<NotebookEditToolInput> {
+  workingDir?: string
+}
 
 const resultVerb = (editMode: string) => {
   if (editMode === 'delete') {

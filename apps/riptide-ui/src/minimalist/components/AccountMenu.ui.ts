@@ -9,16 +9,15 @@ import { Archive, Building2, LogOut, Settings } from 'lucide'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { navigate } from '@/effect-ui/router.ui'
-import type { useBrowserAuth } from '@/hooks/use-browser-auth'
+import type { BrowserAuthUser } from '@/hooks/use-browser-auth.ui'
 import { browserAuthStream, browserSwitchOrganization } from '@/hooks/use-browser-auth.ui'
 import { WiredUserAvatar } from '@/minimalist/components/Avatar.ui'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/minimalist/components/Menu.ui'
 import { UsageBars } from '@/minimalist/components/UsageBars.ui'
-import type { HostView } from '@/minimalist/lib/data'
-import { hostViewsStream } from '@/minimalist/lib/data.ui'
+import { type HostView, hostViewsStream } from '@/minimalist/lib/data.ui'
 import { shortcutHint } from '@/minimalist/lib/shortcuts'
 
-type AuthUser = ReturnType<typeof useBrowserAuth>['user']
+type AuthUser = BrowserAuthUser
 
 type Organization = { readonly organizationId: string; readonly organizationName: string }
 

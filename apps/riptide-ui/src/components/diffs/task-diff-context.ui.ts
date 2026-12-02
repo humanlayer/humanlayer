@@ -1,8 +1,27 @@
 import { Html } from '@effect/ui/html'
+import type { WorkspaceState } from '@humanlayer/schemas/effect/workspace'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
-import type { TaskDiffResource } from './task-diff-context'
+import type { TaskDiffDatabases, TaskDiffProtocol } from '@/collections/stream/task-diffs'
+
+export type TaskDiffDatabaseStatus = 'loading' | 'ready' | 'unavailable'
+
+/** `probing` until the first stream check answers. */
+export type TaskDiffProtocolState = TaskDiffProtocol | 'probing'
+
+export interface TaskDiffResource {
+	taskId: string
+	organizationId: string
+	workspaceId: string | null
+	workspaceState: WorkspaceState | null
+	databases: TaskDiffDatabases
+	filesStatus: TaskDiffDatabaseStatus
+	filesError: Error | null
+	protocol: TaskDiffProtocolState
+	versionsStatus: TaskDiffDatabaseStatus
+	versionsError: Error | null
+}
 
 // The port of `TaskDiffContext` and `useTaskDiffDatabases`: an owner that shares the resource with everything drawn in its closure.
 // Provide: `TaskDiffProvider(h, { props: { resource }, view: () => children })`.

@@ -69,7 +69,6 @@ import {
 } from '@/components/ArtifactActionsMenuItems.ui'
 import { ARTIFACT_ACTION_OVERFLOW_ORDER } from '@/components/ArtifactActionTray.types'
 import { ArtifactActionTray, type ArtifactActionTrayAction } from '@/components/ArtifactActionTray.ui'
-import type { ArtifactInfo } from '@/components/ArtifactFullscreenPanel'
 import { ArtifactSwitcherPopover } from '@/components/ArtifactSwitcherPopover.ui'
 import { ArtifactViewerSurface } from '@/components/ArtifactViewerSurface.ui'
 import {
@@ -133,6 +132,17 @@ const FIND_PREV_HOTKEY = IS_MAC ? 'shift+meta+g' : 'shift+ctrl+g'
 
 const SCOPE = HOTKEY_SCOPES.ARTIFACT_FULLSCREEN
 const AREA = FOCUSED_AREAS.RIGHT_PANE
+
+export interface ArtifactInfo {
+	id: string
+	content?: string | null
+	file_name?: string | null
+	task_slug?: string | null
+	storage_type?: string | null
+	last_updated_at?: bigint | null
+	share_key?: string | null
+	share_enabled?: boolean | null
+}
 
 type Threads = BulkActionsProps['threads']
 type UserLookup = NonNullable<BulkActionsProps['userLookup']>

@@ -5,7 +5,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
-import type { UpgradeAffectedSessionCount } from '@/hooks/live-queries/useUpgradeAffectedSessionCount'
+import type { UpgradeAffectedSessionCount } from '@/hooks/live-queries/useUpgradeAffectedSessionCount.ui'
 import { upgradeAffectedSessionCountStream } from '@/hooks/live-queries/useUpgradeAffectedSessionCount.ui'
 import { localHostIdStream, readLocalHostIdState } from '@/hooks/use-colocated.ui'
 import { UpdateProvider, UpdateProviderMessage } from '@/hooks/use-update.ui'
@@ -19,6 +19,7 @@ import {
 	type SafeUpdateEvent,
 	type SafeUpdateState,
 	safeUpdateView,
+	type SafeUpdateView,
 } from '@/hooks/useSafeUpdate.ui'
 import { type UserInfoState, userInfoStream } from '@/hooks/useUserInfo.ui'
 import { openExternalUrl } from '@/integrations/desktop/external-url'
@@ -26,7 +27,35 @@ import { Dialog } from '@/minimalist/components/Dialog.ui'
 import { Prose } from '@/minimalist/components/Prose.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 
-import { confirmLabel, errorLine, statusLine } from './UpdateDialog'
+/** The part of the safe-update view the lines read. */
+export type SafeUpdateLines = SafeUpdateView
+
+/** What the update is about to do, or why it can't. Errors go to the dialog's error line instead. */
+export function statusLine(state: SafeUpdateLines, isDownloading: boolean): string | null {
+	if (isDownloading) return 'Downloading and installing…'
+	if (state.isInterruptingSessions) return 'Stopping active sessions…'
+	if (state.shutdownError || state.installError || state.isError) return null
+	if (state.isLoading || !state.isReady) return 'Checking for active sessions…'
+	const count = state.affectedSessionCount
+	if (count > 0)
+		return `Updating stops ${count} active ${count === 1 ? 'session' : 'sessions'} on this computer. Finish your work first, or choose Later.`
+	return 'HumanLayer restarts after it updates.'
+}
+
+export function errorLine(state: SafeUpdateLines): string | null {
+	if (state.shutdownError)
+		return 'Could not stop active sessions, so the update did not start. Try again, or force the update to stop them anyway.'
+	if (state.installError) return 'Could not install the update. Try again later.'
+	if (state.isError) return 'Could not check for active sessions. Try again later.'
+	return null
+}
+
+export function confirmLabel(state: SafeUpdateLines, isDownloading: boolean): string {
+	if (isDownloading) return 'Installing…'
+	if (state.isInterruptingSessions) return 'Stopping sessions…'
+	if (state.affectedSessionCount > 0) return 'Stop sessions and update'
+	return 'Update and restart'
+}
 
 const UpdateDialogMessage = UiSchema.TaggedEnum({
 	ChangedAuthUserId: { userId: Schema.NullOr(Schema.String) },

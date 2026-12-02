@@ -18,7 +18,7 @@ import {
 import { captureException } from '@/integrations/sentry/sentry'
 import { getSenderPresentation } from '@/lib/sender-presentation'
 
-import type { SessionDetailContextValue } from './SessionDetailProvider'
+import type { SessionDetailContextValue } from './SessionDetailProvider.ui'
 
 type SessionActions = SessionDetailContextValue['sessionActions']
 type UpdateQueuedMessageAction = SessionActions['updateQueuedMessage']

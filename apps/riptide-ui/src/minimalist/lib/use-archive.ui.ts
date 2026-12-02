@@ -2,7 +2,7 @@ import { toast } from 'sonner'
 
 import { readApi } from '@/effect-ui/query.ui'
 
-import type { ArchiveTarget } from './use-archive'
+export type ArchiveTarget = { kind: 'task' | 'session'; id: string }
 
 // `useArchive().archive(target, archived)`: archive or restore a task or session, with an Undo toast either way.
 // Archiving a task leaves its sessions alone so restoring it brings the thread back as it was. Resolves to whether it

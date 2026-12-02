@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import {
 	type ClaudeUsageLimits,
+	mostConstrainedUsageWindow,
 	usageWindowHasReset,
 	usageWindowLabel,
 } from '@humanlayer/schemas/zod/host/usage-limits'
@@ -8,7 +9,7 @@ import {
 import { formatUsagePercent, formatUsageReset } from '@/components/usage-limits/format-usage-reset'
 import { orderedUsageWindows, USAGE_LIMITS_UNSUPPORTED_COPY } from '@/components/usage-limits/usage-limit-presentation'
 
-// A host's Claude usage windows as thin grey bars; amber past 80%. `usageSummary` stays in UsageBars.tsx.
+// A host's Claude usage windows as thin grey bars; amber past 80%.
 export const UsageBars = <Msg>(h: Html.H<Msg>, input: { readonly limits: ClaudeUsageLimits | null | undefined }) => {
 	const { limits } = input
 	if (!limits) {
@@ -34,4 +35,11 @@ export const UsageBars = <Msg>(h: Html.H<Msg>, input: { readonly limits: ClaudeU
 				)
 		}),
 	)
+}
+
+/** The tightest window in a few words, for pickers: "5-hour 42% used". */
+export function usageSummary(limits: ClaudeUsageLimits | null | undefined): string | null {
+	const worst = mostConstrainedUsageWindow(limits)
+	if (!worst || usageWindowHasReset(worst.window)) return null
+	return `${usageWindowLabel(worst.id)} ${formatUsagePercent(worst.window.used_percent)} used`
 }

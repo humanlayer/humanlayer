@@ -8,6 +8,7 @@ import { bridgeStream, hasBridge, readBridge } from '@humanlayer/ui/effect-ui/br
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { eq } from '@tanstack/db'
+import type { Content } from '@tiptap/core'
 import { Schema, Stream } from 'effect'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
@@ -19,8 +20,8 @@ import { isPostHogEnabled } from '@/integrations/posthog/posthog'
 import {
 	latestAssignment,
 	resolveWorkflowSelectorPresentation,
-} from '@/integrations/posthog/workflow-selector-assignment'
-import { workflowSelectorPresentationStream } from '@/integrations/posthog/workflow-selector-assignment.ui'
+	workflowSelectorPresentationStream,
+} from '@/integrations/posthog/workflow-selector-assignment.ui'
 import { getProcessCwd } from '@/integrations/tauri/filesystem'
 import { generateLauncherTaskSlug } from '@/lib/launcher-task-slug'
 import { supportsAutoMode } from '@/lib/model-permissions'
@@ -38,7 +39,18 @@ import type { WorkflowSelectorPresentation } from '@/modules/launcher-v3/launche
 import { projectsV2ListQuery } from '@/queries/projects-v2'
 
 import { LauncherV3LaunchWired } from './LauncherV3LaunchWired.ui'
-import type { LauncherV3RouteInitialValues } from './LauncherV3RouteWired'
+
+export interface LauncherV3RouteInitialValues {
+	name?: string
+	slug?: string
+	prompt?: Content
+	model?: string
+	permissionsMode?: LauncherV3FormValues['permissionsMode']
+	workflow?: LauncherV3FormValues['workflowType']
+	showWorkflow?: boolean
+	/** URL hint resolved against readable non-archived projects before form mount. */
+	projectId?: string
+}
 
 const PresentationSchema = Schema.Literals(['named', 'task-size'])
 

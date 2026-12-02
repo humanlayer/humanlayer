@@ -7,9 +7,31 @@ import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import { orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { getSenderPresentation } from '@/lib/sender-presentation'
 
-import type { ArtifactVersionDiffView, ArtifactVersionOption } from './useArtifactVersions'
-
 const VERSION_LIST_STALE_TIME_MS = 30_000
+
+export interface ArtifactVersionOption {
+	id: string
+	label: string
+	createdAt: number
+	createdBy: string
+	addedLines: number
+	removedLines: number
+}
+
+export interface ArtifactVersionDiffView {
+	options: readonly ArtifactVersionOption[]
+	sourceId: string | null
+	destinationId: string
+	onSourceChange: (id: string) => void
+	onDestinationChange: (id: string) => void
+	sourceLabel: string | null
+	destinationLabel: string
+	sourceText: string | null
+	destinationText: string | null
+	isLoading: boolean
+	error: Error | null
+	retry: () => void
+}
 
 // `useArtifactVersions(...)`'s value without its three callbacks, which are `selectVersionSource`,
 // `selectVersionDestination` and `retryArtifactVersions` below (Command bodies that take the ids from this state).

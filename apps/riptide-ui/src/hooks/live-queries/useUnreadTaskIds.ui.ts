@@ -6,7 +6,18 @@ import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 
 import { activeSessionsStream } from './useActiveSessions.ui'
-import { deriveUnreadTaskIds } from './useUnreadTaskIds'
+
+/** The unread owned sessions' task ids. */
+export function deriveUnreadTaskIds(
+	activeSessions: ReadonlyArray<{ id: string; task_id?: string | null }>,
+	unreadSessionIds: ReadonlySet<string>,
+): Set<string> {
+	const ids = new Set<string>()
+	for (const s of activeSessions) {
+		if (s.task_id && unreadSessionIds.has(s.id)) ids.add(s.task_id)
+	}
+	return ids
+}
 
 // `useUnreadTaskIds()` as a Stream of its value: the task ids with at least one unread owned session. The Model field holds
 // `opaque<Set<string>>()` (initial `new Set()`):

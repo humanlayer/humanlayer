@@ -6,7 +6,7 @@ import { eq } from '@tanstack/db'
 import { Schema, Stream } from 'effect'
 
 import { inAppSignInProviderStream } from '@/components/onboarding/agent-setup/AgentFailureDetails.ui'
-import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { localHostIdStream, readLocalHostIdState } from '@/hooks/use-colocated.ui'

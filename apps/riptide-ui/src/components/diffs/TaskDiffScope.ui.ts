@@ -16,19 +16,33 @@ import {
 } from '@/collections/stream/task-diffs'
 import { AuthBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'
+import { getMissingReviewVersionIds } from '@/hooks/diffs/useTaskDiffComparisons.ui'
+import { useTaskDiffReviewMarksStore } from '@/hooks/stores/taskDiffReviewMarksStore'
 import { useTaskDiffReviewStore } from '@/hooks/stores/taskDiffReviewStore'
-import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore'
+import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 import type { TaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
-import { isNotFoundError } from '@/hooks/useStreamLiveness'
+import { isNotFoundError } from '@/hooks/useStreamLiveness.ui'
 import { logger } from '@/lib/logger'
 
-import type { TaskDiffDatabaseStatus, TaskDiffProtocolState, TaskDiffResource } from './task-diff-context'
+import type { TaskDiffDatabaseStatus, TaskDiffProtocolState, TaskDiffResource } from './task-diff-context.ui'
 import { TaskDiffProvider } from './task-diff-context.ui'
-import {
-	dropMissingReviewMarks,
-	TASK_DIFF_FILES_RETRY_INTERVAL_MS,
-	TASK_DIFF_PROTOCOL_PROBE_INTERVAL_MS,
-} from './TaskDiffScope'
+
+/** How often a scope without the new payload stream checks again, e.g. after a daemon update. */
+export const TASK_DIFF_PROTOCOL_PROBE_INTERVAL_MS = 5_000
+export const TASK_DIFF_FILES_RETRY_INTERVAL_MS = 5_000
+
+/**
+ * Once the versions stream has replayed, a reviewed version it lacks will never arrive (the
+ * stream was rebuilt). Forget it so the file compares from task start again.
+ */
+export function dropMissingReviewMarks(taskId: string, database: TaskDiffVersionsStreamDB): void {
+	const marks = useTaskDiffReviewMarksStore.getState()
+	const missing = getMissingReviewVersionIds(
+		[marks.reviewedByTask[taskId] ?? {}, marks.unmarkedByTask[taskId] ?? {}],
+		database.collections.versions,
+	)
+	if (missing.length > 0) marks.dropReviewVersions(taskId, missing)
+}
 
 const DatabaseStatus = Schema.Literals(['loading', 'ready', 'unavailable'])
 const ProtocolState = Schema.Literals(['probing', 'versions', 'update-required', 'none'])

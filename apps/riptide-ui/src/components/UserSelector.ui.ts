@@ -17,7 +17,12 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Schema } from 'effect'
 import { Check, ChevronsUpDown } from 'lucide'
 
-import { getUserInitials } from './UserSelector'
+export function getUserInitials(firstName?: string, lastName?: string, email?: string): string {
+	if (firstName || lastName) {
+		return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase()
+	}
+	return email ? email.charAt(0).toUpperCase() : '?'
+}
 
 const UserSelectorMessage = UiSchema.TaggedEnum({
 	ChangedPopoverOpen: { open: Schema.Boolean },

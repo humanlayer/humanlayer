@@ -1,20 +1,46 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { Task } from '@humanlayer/db/tables/tasks'
-import { normalizePortablePath } from '@humanlayer/db/utils/repository-directory'
+import { deriveRepositoryPlacement, normalizePortablePath } from '@humanlayer/db/utils/repository-directory'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 import { TriangleAlert } from 'lucide'
 
-import type { TaskWorkspaceSetupRow, TaskWorkspaceSetupView } from '@/hooks/live-queries/useTaskWorkspaceSetup'
+import type { TaskWorkspaceSetupRow, TaskWorkspaceSetupView } from '@/hooks/live-queries/useTaskWorkspaceSetup.ui'
 import { signedInTaskPermissionsStream } from '@/hooks/useTaskPermissions.ui'
 import { hostViewsStream } from '@/minimalist/lib/data.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 import { ActionState, canRunAction, idleAction, RunAction, startedAction } from '@/minimalist/lib/use-action.ui'
 import { taskSetupActions } from '@/minimalist/lib/workspace-setup.ui'
 
-import { FAILURES, initialDirectory, STAGES } from './TaskWorkspaceSetup'
+export function initialDirectory(row: TaskWorkspaceSetupRow): string {
+	const spec = row.resolved_workspace_spec
+	if (!spec) return ''
+	try {
+		return spec.repos.length === 1 ? spec.directory : deriveRepositoryPlacement(spec).repositoryDirectory
+	} catch {
+		return ''
+	}
+}
+
+export const STAGES: Record<TaskWorkspaceSetupRow['status'], string> = {
+	setup_requested: 'Waiting for the host',
+	preflight: 'Preparing repositories',
+	worktree: 'Creating worktrees',
+	copy_globs: 'Copying files',
+	setup_command: 'Running the setup command',
+	done: 'Your workspace is ready',
+}
+
+export const FAILURES: Record<TaskWorkspaceSetupRow['status'], string> = {
+	setup_requested: 'Could not start workspace setup',
+	preflight: 'Could not prepare the repository',
+	worktree: 'Could not create the worktree',
+	copy_globs: 'Could not copy files',
+	setup_command: 'The setup command failed',
+	done: 'Could not finish workspace setup',
+}
 
 const RETRY_FAILURE = 'Could not retry workspace setup. Check the setup status and try again.'
 const SKIP_FAILURE = 'Could not skip this step. Check the setup status and try again.'

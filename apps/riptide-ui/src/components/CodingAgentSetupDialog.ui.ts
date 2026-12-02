@@ -22,12 +22,25 @@ import { hotkeyScopeStream, hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { useCodingAgentSetupStore } from '@/hooks/stores/codingAgentSetupStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { CodingAgentSetupTarget } from '@/lib/coding-agent-setup'
+import type { CodingAgentSetupTarget, CodingAgentSetupVariant } from '@/lib/coding-agent-setup'
 
 import { CodelayerDefaultsDisclosure } from './CodelayerDefaultsDisclosure.ui'
-import { getHostInstruction } from './CodingAgentSetupDialog'
 import { SetupCommandList } from './provider-sign-in/SetupCommandList.ui'
 import { WiredProviderSignInCard } from './provider-sign-in/WiredProviderSignInCard.ui'
+
+export function getHostInstruction(
+	signInProvider: CodingAgentSetupVariant['signInProvider'],
+	host: { name: string; isColocated: boolean },
+): string {
+	if (signInProvider) {
+		return host.isColocated
+			? 'This computer runs the sign-in and keeps the credentials.'
+			: `${host.name} runs the sign-in and keeps the credentials.`
+	}
+	return host.isColocated
+		? 'Run these commands on this computer before starting a session.'
+		: `Run these commands on ${host.name}. That daemon host will run this session.`
+}
 
 const CodingAgentSetupDialogMessage = UiSchema.TaggedEnum({
 	ChangedOpen: { isOpen: Schema.Boolean },

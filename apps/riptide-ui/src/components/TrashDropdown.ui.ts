@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@humanlayer/ui/componen
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { File, Trash2 } from 'lucide'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 
 type DivElement<Msg> = Html.Element<Msg, never, Html.EventsOf<'div'>, HTMLDivElement, 'div'>
 

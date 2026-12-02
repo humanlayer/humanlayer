@@ -3,8 +3,7 @@ import { Html } from '@effect/ui/html'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
-import type { TableTask } from '@/components/task-table/TaskTable'
-import { TaskTable, type TaskTablePaletteIcons } from '@/components/task-table/TaskTable.ui'
+import { type TableTask, TaskTable, type TaskTablePaletteIcons } from '@/components/task-table/TaskTable.ui'
 
 export const ArchivedTasksTabProps = Schema.Struct({
 	tasks: opaque<TableTask[]>(),

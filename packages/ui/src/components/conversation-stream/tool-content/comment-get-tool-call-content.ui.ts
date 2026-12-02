@@ -3,7 +3,13 @@ import type { Html } from '@effect/ui/html'
 import { StatusBadge } from '../status-badge.ui'
 import type { ToolCallContentProps } from '../types'
 import { getApprovalStatusColor, parseMcpTextContent } from '../utils/formatters'
-import type { CommentGetToolInput } from './comment-get-tool-call-content'
+
+export interface CommentGetToolInput {
+  artifact_filename: string
+  include_resolved?: boolean
+  limit?: number
+  offset?: number
+}
 
 const summarize = (toolResultContent: string | undefined, isCompleted: boolean | undefined): string | null => {
   if (!isCompleted || !toolResultContent) {

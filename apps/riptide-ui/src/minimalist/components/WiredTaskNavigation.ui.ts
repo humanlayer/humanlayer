@@ -20,7 +20,7 @@ import {
 	SquareTerminal,
 } from 'lucide'
 
-import type { TaskDiffResource } from '@/components/diffs/task-diff-context'
+import type { TaskDiffResource } from '@/components/diffs/task-diff-context.ui'
 import { TaskDiffProvider } from '@/components/diffs/task-diff-context.ui'
 import { TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
 import { groupChecks } from '@/components/github/check-groups'
@@ -28,8 +28,8 @@ import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { readApi } from '@/effect-ui/query.ui'
 import { hrefOf, navigate, pathnameStream, readRouter, searchParamStream } from '@/effect-ui/router.ui'
 import { taskDiffFilesResult } from '@/hooks/diffs/useTaskDiffFiles.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
-import { type PrStatusStreamResult, NO_CHECKS } from '@/hooks/session-detail/usePrStatusStream'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
+import { type PrStatusStreamResult, NO_CHECKS } from '@/hooks/session-detail/usePrStatusStream.ui'
 import { prStatusStreamKey, prStatusStreamOfKey } from '@/hooks/session-detail/usePrStatusStream.ui'
 import { type EditorType, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { TaskDiffVisibilityStoreSchema } from '@/hooks/stores/taskDiffVisibilityStore.ui'
@@ -45,27 +45,27 @@ import {
 	taskAutoAdvanceStream,
 	toggleAutoAdvance,
 } from '@/minimalist/lib/auto-advance.ui'
-import { canReview } from '@/minimalist/lib/data'
-import { artifactsOfTaskStream, taskOf, taskRowStream, taskSessionsStream } from '@/minimalist/lib/data.ui'
+import { artifactsOfTaskStream, canReview, taskOf, taskRowStream, taskSessionsStream } from '@/minimalist/lib/data.ui'
 import { phaseOf } from '@/minimalist/lib/phases'
-import { pullRequestBadge } from '@/minimalist/lib/pull-requests'
-import { type TaskPullRequest, taskPullRequestStream } from '@/minimalist/lib/pull-requests.ui'
+import { pullRequestBadge, type TaskPullRequest, taskPullRequestStream } from '@/minimalist/lib/pull-requests.ui'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { shortcutHint } from '@/minimalist/lib/shortcuts'
 import { isBusy, statusAnnouncement } from '@/minimalist/lib/status'
-import type { TaskNavigationSearch } from '@/minimalist/lib/task-navigation'
-import { openTaskTab, selectTaskSession, taskNavigationSearchStream } from '@/minimalist/lib/task-navigation.ui'
-import { taskTerminalOf } from '@/minimalist/lib/terminal'
-import { taskTerminalStream, toggleTaskTerminalEffect } from '@/minimalist/lib/terminal.ui'
-import type { PanelTab } from '@/minimalist/lib/thread-panel'
+import {
+	openTaskTab,
+	selectTaskSession,
+	type TaskNavigationSearch,
+	taskNavigationSearchStream,
+} from '@/minimalist/lib/task-navigation.ui'
+import { taskTerminalOf, taskTerminalStream, toggleTaskTerminalEffect } from '@/minimalist/lib/terminal.ui'
+import type { PanelTab } from '@/minimalist/lib/thread-panel.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 import { copyText } from '@/minimalist/lib/use-copy.ui'
 
 import { ResizeHandle } from './ResizeHandle.ui'
 import { diffTotalsOf, filesSubscriptions } from './ReviewPanel.ui'
 import { WiredTaskDetails } from './TaskDetails.ui'
-import type { SessionDialog } from './TaskNavMenus'
-import { ArtifactRowMenu, SessionRowDialog, SessionRowMenu } from './TaskNavMenus.ui'
+import { ArtifactRowMenu, SessionRowDialog, SessionRowMenu, type SessionDialog } from './TaskNavMenus.ui'
 
 type TaskRead = Stream.Success<ReturnType<typeof taskRowStream>>
 type SessionsRead = Stream.Success<ReturnType<typeof taskSessionsStream>>

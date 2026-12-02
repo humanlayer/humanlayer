@@ -4,7 +4,15 @@ import { Data, Effect, Stream } from 'effect'
 import type { SidebarTab } from '@/components/sidebar-widget/sidebar-tabs'
 import { SESSION_SIDEBAR_STATE_KEY_PREFIX } from '@/lib/preferences'
 
-import { DEFAULT_SESSION_SIDEBAR_STATE, type SessionSidebarState } from './useSessionSidebarState'
+export interface SessionSidebarState {
+	currentTab: SidebarTab
+	currentArtifactId: string | null
+}
+
+export const DEFAULT_SESSION_SIDEBAR_STATE: SessionSidebarState = {
+	currentTab: 'minimap',
+	currentArtifactId: null,
+}
 
 const keyOf = (sessionId: string) => `${SESSION_SIDEBAR_STATE_KEY_PREFIX}${sessionId}`
 

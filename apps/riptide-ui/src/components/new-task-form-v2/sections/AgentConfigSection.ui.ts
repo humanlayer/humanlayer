@@ -12,7 +12,7 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Data, Effect, Queue, Schema, Stream } from 'effect'
 import type { UseFormReturn } from 'react-hook-form'
 
-import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2'
+import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
 import { hostModelRegistryStream } from '@/hooks/live-queries/use-model-registry.ui'
 import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 import { type AgentType, type ModelType, type ProviderType, useSettingsStore } from '@/hooks/stores/settingsStore'

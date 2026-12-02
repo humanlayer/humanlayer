@@ -1,9 +1,9 @@
 import { taskWorkspaceSetupForHostSelectSchema } from '@humanlayer/db/tables/task-workspace-setup-for-host'
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 import type z from 'zod/v4'
 
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 type RetryInput = RiptideApiInputs['workspaceSetup']['retryStep']

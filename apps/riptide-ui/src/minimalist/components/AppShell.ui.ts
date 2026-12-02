@@ -22,16 +22,17 @@ import { Notifier } from '@/minimalist/components/Notifier.ui'
 import { SearchPalette } from '@/minimalist/components/SearchPalette.ui'
 import { Sidebar } from '@/minimalist/components/Sidebar.ui'
 import { Toast } from '@/minimalist/components/Toast.ui'
-import { buildTaskTree, settingUpTaskIds } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
-	type OpenTaskRoute,
+	buildTaskTree,
 	openTaskIdFromRoute,
+	type OpenTaskRoute,
 	openTaskRouteStream,
 	projectsStream,
 	sessionOf,
 	sessionStream,
+	settingUpTaskIds,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,
@@ -40,7 +41,7 @@ import {
 import { type MinimalistInbox, minimalistInboxStream, openMinimalistNotification } from '@/minimalist/lib/inbox.ui'
 import { matchShortcut, type ShortcutId } from '@/minimalist/lib/shortcuts'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
-import type { ArchiveTarget } from '@/minimalist/lib/use-archive'
+import type { ArchiveTarget } from '@/minimalist/lib/use-archive.ui'
 import { archiveTarget } from '@/minimalist/lib/use-archive.ui'
 import { markTaskUnreadEffect } from '@/minimalist/lib/use-unread.ui'
 import { failedSetupsKey, failedSetupsStream } from '@/minimalist/lib/workspace-setup.ui'

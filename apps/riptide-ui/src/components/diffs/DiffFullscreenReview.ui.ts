@@ -6,12 +6,12 @@ import { Effect, Schema } from 'effect'
 
 import { TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
 import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { FOCUSED_AREAS } from '@/hooks/stores/focus-areas'
 import { useTaskDiffReviewStore } from '@/hooks/stores/taskDiffReviewStore'
 
-import type { DiffFeedbackDeliveryTarget } from './delivery/use-diff-feedback-delivery'
+import type { DiffFeedbackDeliveryTarget } from './delivery/use-diff-feedback-delivery.ui'
 import { TaskDiffReviewWorkspace } from './TaskDiffReviewWorkspace.ui'
 
 export const DiffFullscreenReviewProps = Schema.Struct({

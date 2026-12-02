@@ -5,10 +5,10 @@ import { toast } from 'sonner'
 
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { nudgeOpen } from '@/hooks/usePermissionNudge.ui'
-import type { useSessionActions } from '@/hooks/useSessionActions'
+import type { sessionActions } from '@/hooks/useSessionActions.ui'
 import { captureException } from '@/integrations/sentry/sentry'
 
-import type { SessionDetailSession } from './useSessionDetailData'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
 
 // `useSessionPermissionControls(...)` as plain pieces for the session-detail owner. The Model holds
 // `bypassDialogOpen: Schema.Boolean` (false) and the owner keeps `bypassNudgeSilenced` from
@@ -16,7 +16,7 @@ import type { SessionDetailSession } from './useSessionDetailData'
 // and the session's nudge dismissal from `nudgeDismissedStream(sessionId)` (usePermissionNudge.ui).
 // `sessionActions` is the owner's `useSessionActions()` value, passed to the Effects below.
 
-type SessionActions = ReturnType<typeof useSessionActions>
+type SessionActions = ReturnType<typeof sessionActions>
 
 // `bypassNudgeOpen` / `dismissBypassNudge`: the nudge's `nudgeOpen` over this hook's inputs; the dismissal is `dismissNudge(sessionId)`.
 export const bypassNudgeOpenOf = (input: {

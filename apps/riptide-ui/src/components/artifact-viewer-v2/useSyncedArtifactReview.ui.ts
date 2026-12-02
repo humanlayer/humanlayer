@@ -15,7 +15,7 @@ import { orgMembersStream } from '@/hooks/useOrgMembers.ui'
 import { taskPermissionsStream } from '@/hooks/useTaskPermissions.ui'
 import { userInfoStream } from '@/hooks/useUserInfo.ui'
 
-import type { ArtifactReview } from './ArtifactViewerV2'
+import type { ArtifactReview } from './ArtifactViewerV2.ui'
 import { createArtifactCommentV2Actions } from './comments/commentActions'
 
 // `useSyncedArtifactReview({ artifactId, taskId, resourceOwnerUserId })` as a Stream of the review it returned (schema: `opaque<ArtifactReview>()`).

@@ -19,9 +19,21 @@ import { Clock3, Trash2, Users } from 'lucide'
 import { UserSelector } from '@/components/UserSelector.ui'
 import { appHotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { MultiplayerPromptingDuration } from '@/hooks/stores/settingsStore'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 
-import { DURATIONS, initials } from './MultiplayerPromptingDialog'
+export const DURATIONS: Array<{ value: MultiplayerPromptingDuration; label: string }> = [
+	{ value: '15m', label: '15m' },
+	{ value: '30m', label: '30m' },
+	{ value: '1h', label: '1h' },
+	{ value: '2h', label: '2h' },
+	{ value: '1d', label: '1d' },
+	{ value: 'unlimited', label: 'No limit' },
+]
+
+export function initials(member: OrgMember) {
+	return `${member.firstName?.[0] ?? ''}${member.lastName?.[0] ?? ''}` || member.email[0]?.toUpperCase() || '?'
+}
 
 const DurationSchema = Schema.Literals(['15m', '30m', '1h', '2h', '1d', 'unlimited'])
 

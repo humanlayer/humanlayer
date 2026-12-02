@@ -17,19 +17,19 @@ import {
 	batchQueueSaveFailedMessage,
 	setBatchQueueDelivery,
 } from '@/minimalist/lib/batch-queue.ui'
-import { buildTaskTree, settingUpTaskIds } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
+	buildTaskTree,
 	projectsStream,
+	settingUpTaskIds,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,
 	workspaceTaskIdsKey,
 } from '@/minimalist/lib/data.ui'
 import { formatAgo, toMs } from '@/minimalist/lib/format'
-import { branchName, type GitPrefs, readGitPrefs, setGitPrefs } from '@/minimalist/lib/git-prefs'
-import { gitPrefsStream } from '@/minimalist/lib/git-prefs.ui'
+import { branchName, type GitPrefs, gitPrefsStream, readGitPrefs, setGitPrefs } from '@/minimalist/lib/git-prefs.ui'
 import {
 	osNotificationsEnabled,
 	osNotificationsSupported,
@@ -37,7 +37,7 @@ import {
 } from '@/minimalist/lib/os-notifications'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { SHORTCUTS } from '@/minimalist/lib/shortcuts'
-import type { ThemePreference } from '@/minimalist/lib/ui-state'
+import type { ThemePreference } from '@/minimalist/lib/ui-state.ui'
 import {
 	ActionState,
 	canRunAction,

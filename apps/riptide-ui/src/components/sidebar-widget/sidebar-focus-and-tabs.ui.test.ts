@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { expect, it } from 'vitest'
 
 import { SidebarArtifactFocusSurface } from './SidebarArtifactFocusSurface.ui'
-import type { SidebarNavItem } from './SidebarWidgetTabsNav'
+import type { SidebarNavItem } from './SidebarWidgetTabsNav.ui'
 import { SidebarWidgetTabsNav, sidebarWidgetTabEntries } from './SidebarWidgetTabsNav.ui'
 
 const items: SidebarNavItem<'git' | 'artifacts' | 'diffs' | 'hidden'>[] = [

@@ -6,7 +6,17 @@ import { TriangleAlert } from 'lucide'
 
 import type { PressureLevel } from '@/lib/host-stats'
 
-import { LEVEL_FILL, LEVEL_TEXT } from './HostStatsMeters'
+export const LEVEL_FILL: Record<PressureLevel, string> = {
+	ok: 'bg-[var(--terminal-success)]',
+	warn: 'bg-[var(--terminal-warning)]',
+	crit: 'bg-[var(--terminal-error)]',
+}
+
+export const LEVEL_TEXT: Record<PressureLevel, string> = {
+	ok: 'text-foreground',
+	warn: 'text-[var(--terminal-warning)]',
+	crit: 'text-[var(--terminal-error)]',
+}
 
 export const HostMeter = <Msg>(
 	h: Html.H<Msg>,

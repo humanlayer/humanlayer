@@ -14,7 +14,9 @@ import { buildConfig } from '@/lib/config'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 
 import { UpdateDialog } from './UpdateDialog.ui'
-import { announced } from './UpdateNotices'
+
+// The frame remounts when you pass through a standard page; announce each version once.
+export const announced = new Set<string>()
 
 // -- The app update toast ----------------------------------------------------------------------------------------------
 

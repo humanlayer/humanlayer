@@ -6,7 +6,7 @@ import { storeStream, zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Schema, Stream } from 'effect'
 
 import { HotkeyScopesBridge } from '@/effect-ui/bridge-keys'
-import { editableHasDomFocus } from '@/hooks/hotkeys/editable-focus'
+import { editableHasDomFocus } from '@/hooks/hotkeys/editable-focus.ui'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import { type FocusHotkeyDebugEvent, useFocusStore } from '@/hooks/stores/focusStore'
 

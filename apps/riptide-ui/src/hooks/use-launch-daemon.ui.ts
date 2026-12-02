@@ -1,22 +1,180 @@
+import type { DaemonLaunchResult } from '@humanlayer/riptide-electron-rpc'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Data, Duration, Effect, Queue, Stream } from 'effect'
 
-import { shouldStartManagedDaemon } from '@/integrations/desktop/daemon'
+import { isDaemonRunning, shouldStartManagedDaemon, startDaemon, stopDaemon } from '@/integrations/desktop/daemon'
+import { getHostId } from '@/integrations/desktop/host'
 
 import { useAgentConnectionsStore } from './stores/agentConnectionsStore'
+import { whenLocalDaemonPolicySettled } from './stores/localDaemonPolicyStore'
 import { useSettingsStore } from './stores/settingsStore'
-import {
-	applyHostOnlineSignal,
-	applyHostWaitTimeout,
-	executeLaunchDaemon,
-	HOST_ONLINE_TIMEOUT_SECONDS,
-	type LaunchDaemonState,
-	type UseLaunchDaemonOptions,
-} from './use-launch-daemon'
+
+export type LaunchDaemonStatus = 'idle' | 'starting' | 'waiting-for-host' | 'success' | 'error'
+
+export interface LaunchDaemonState {
+	status: LaunchDaemonStatus
+	outputLines: string[]
+	targetHostId: string | null
+	errorMessage: string | null
+	hostWaitExpired: boolean
+}
+
+interface ExecuteLaunchDaemonArgs {
+	tokenFactory: (hostId: string) => Promise<{ token: string }>
+	userId: string | null
+	organizationId: string | null
+	syncMode: 'auto' | 'electric' | 'query'
+	verifiedClaudePath: string | null
+	appendLine: (line: string) => void
+	dependencies?: LaunchDaemonDependencies
+}
+
+interface LaunchDaemonDependencies {
+	getHostId: () => Promise<string | null>
+	isDaemonRunning: (userId: string, organizationId: string) => Promise<boolean>
+	stopDaemon: (userId: string, organizationId: string) => Promise<boolean>
+	startDaemon: (
+		token: string,
+		userId: string,
+		organizationId: string,
+		syncMode: 'auto' | 'electric' | 'query',
+		verifiedClaudePath: string | null,
+	) => Promise<DaemonLaunchResult | null>
+	/** Reads the saved local daemon setting at call time. Defaults to the settings store. */
+	isLocalDaemonEnabled?: () => boolean
+	/** Waits for pending local daemon setting changes to reach the desktop app. */
+	whenPolicySettled?: () => Promise<void>
+}
+
+export interface UseLaunchDaemonOptions {
+	syncMode: 'auto' | 'electric' | 'query'
+	tokenFactory: (hostId: string) => Promise<{ token: string }>
+	userId: string | null
+	organizationId: string | null
+	dependencies?: LaunchDaemonDependencies
+}
+
+const DEFAULT_DEPENDENCIES: LaunchDaemonDependencies = {
+	getHostId,
+	isDaemonRunning,
+	stopDaemon,
+	startDaemon,
+}
+
+const HOST_ONLINE_SUCCESS_LINE = 'Host reported online. Daemon launch complete.'
+export const HOST_ONLINE_TIMEOUT_SECONDS = 60
+const HOST_ONLINE_TIMEOUT_LINE = `Host did not report online within ${HOST_ONLINE_TIMEOUT_SECONDS} seconds.`
+const HOST_ONLINE_TIMEOUT_MESSAGE = `Could not start the daemon. This host did not come online within ${HOST_ONLINE_TIMEOUT_SECONDS} seconds. Relaunch the daemon to try again.`
+const LOCAL_DAEMON_DISABLED_MESSAGE =
+	'Could not start the daemon. The local daemon is turned off. Turn it on in Settings -> Hosts -> Advanced.'
+const STOP_UNRESPONSIVE_DAEMON_MESSAGE =
+	'Could not stop the unresponsive daemon. Quit and reopen HumanLayer to restart it.'
+
+export function createInitialLaunchDaemonState(): LaunchDaemonState {
+	return {
+		status: 'idle',
+		outputLines: [],
+		targetHostId: null,
+		errorMessage: null,
+		hostWaitExpired: false,
+	}
+}
+
+export function applyHostOnlineSignal(state: LaunchDaemonState, isHostOnline: boolean): LaunchDaemonState {
+	if (!isHostOnline || state.status !== 'waiting-for-host') {
+		return state
+	}
+
+	return {
+		...state,
+		status: 'success',
+		errorMessage: null,
+		outputLines: [...state.outputLines, HOST_ONLINE_SUCCESS_LINE],
+	}
+}
+
+export function expireHostWait(state: LaunchDaemonState): LaunchDaemonState {
+	if (state.status !== 'waiting-for-host') {
+		return state
+	}
+
+	return { ...state, hostWaitExpired: true }
+}
+
+export function applyHostWaitTimeout(state: LaunchDaemonState): LaunchDaemonState {
+	if (state.status !== 'waiting-for-host' || !state.hostWaitExpired) {
+		return state
+	}
+
+	return {
+		...state,
+		status: 'error',
+		errorMessage: HOST_ONLINE_TIMEOUT_MESSAGE,
+		outputLines: [...state.outputLines, HOST_ONLINE_TIMEOUT_LINE],
+	}
+}
+
+export async function executeLaunchDaemon({
+	tokenFactory,
+	userId,
+	organizationId,
+	syncMode,
+	verifiedClaudePath,
+	appendLine,
+	dependencies = DEFAULT_DEPENDENCIES,
+}: ExecuteLaunchDaemonArgs): Promise<{ targetHostId: string }> {
+	if (!userId) {
+		throw new Error('Unable to launch daemon: missing user ID.')
+	}
+
+	if (!organizationId) {
+		throw new Error('Unable to launch daemon: missing organization ID.')
+	}
+
+	const isLocalDaemonEnabled =
+		dependencies.isLocalDaemonEnabled ?? (() => useSettingsStore.getState().localDaemonEnabled)
+	if (!isLocalDaemonEnabled()) {
+		throw new Error(LOCAL_DAEMON_DISABLED_MESSAGE)
+	}
+
+	appendLine('Resolving local host identity...')
+	const hostId = await dependencies.getHostId()
+	if (!hostId) {
+		throw new Error('Unable to resolve local host ID')
+	}
+
+	appendLine('Requesting daemon token...')
+	const { token } = await tokenFactory(hostId)
+	if (!token) {
+		throw new Error('Daemon token request returned no token')
+	}
+
+	if (await dependencies.isDaemonRunning(userId, organizationId)) {
+		appendLine('Stopping unresponsive daemon...')
+		const stopped = await dependencies.stopDaemon(userId, organizationId)
+		if (!stopped) {
+			throw new Error(STOP_UNRESPONSIVE_DAEMON_MESSAGE)
+		}
+	}
+
+	await (dependencies.whenPolicySettled ?? whenLocalDaemonPolicySettled)()
+	// The setting can change while the token request is in flight.
+	if (!isLocalDaemonEnabled()) {
+		throw new Error(LOCAL_DAEMON_DISABLED_MESSAGE)
+	}
+
+	appendLine('Starting daemon process...')
+	const launchResult = await dependencies.startDaemon(token, userId, organizationId, syncMode, verifiedClaudePath)
+	if (launchResult === null) {
+		throw new Error('Daemon launch returned no result')
+	}
+
+	return { targetHostId: hostId }
+}
 
 // `useLaunchDaemon(options)`, as pure reducers, two streams and one stream Command. The hook's `state` is the Model's
-// `LaunchDaemonState` (`opaque<LaunchDaemonState>()`, start from `createInitialLaunchDaemonState()` in the hook file;
-// `reset` is that function too). `executeLaunchDaemon` and the state helpers stay the hook file's.
+// `LaunchDaemonState` (`opaque<LaunchDaemonState>()`, start from `createInitialLaunchDaemonState()` above;
+// `reset` is that function too). `executeLaunchDaemon` and the state helpers are above.
 //
 // Wire a consumer like this:
 //   - `verifiedClaudePathStream()` and `localDaemonEnabledStream()` are the hook's two store reads. `userInfoStream()`
@@ -30,7 +188,7 @@ import {
 //     into the Model with `applyLaunchEvent`.
 //   - While `state.status === 'waiting-for-host'`, declare the Subscription
 //       Subscription.make('hostWait', [state.targetHostId], () => hostWaitExpiryStream().pipe(Stream.map(toExpired)))
-//     and handle it with `expireHostWait(state)` from the hook file. It stops by itself when the status changes,
+//     and handle it with `expireHostWait(state)` from above. It stops by itself when the status changes,
 //     which is the hook's `clearTimeout` on launch and reset.
 
 // `verifiedClaudePath`: the path of the ready Claude connection.

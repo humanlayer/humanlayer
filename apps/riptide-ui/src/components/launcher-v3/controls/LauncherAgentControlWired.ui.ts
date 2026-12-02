@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import type { AgentOption } from '@humanlayer/ui/constants/agents'
+import { AGENT_OPTIONS, type AgentOption, launcherProviderForAgent } from '@humanlayer/ui/constants/agents'
 import { getAgentPermissionModeConstraint, PERMISSION_MODES } from '@humanlayer/ui/constants/permission-modes'
 import type { PermissionsMode } from '@humanlayer/ui/constants/permission-modes'
 import type { ProviderOption } from '@humanlayer/ui/constants/providers'
@@ -23,9 +23,42 @@ import { resolvePermissionsModeForSelectedModel } from '@/lib/model-permissions'
 import { createModelRegistry, type ModelRegistry } from '@/lib/model-registry'
 import { persistLauncherAgentDefaults } from '@/modules/launcher-v3/persist-agent-defaults'
 
-import type { LauncherAgentSelection } from './LauncherAgentControl'
-import { LauncherAgentControlWithDialog } from './LauncherAgentControl.ui'
-import { launcherAgentOptions } from './LauncherAgentControlWired'
+import {
+	type LauncherAgentProviderOption,
+	type LauncherAgentSelection,
+	LauncherAgentControlWithDialog,
+} from './LauncherAgentControl.ui'
+
+export function launcherAgentOptions(
+	useFoldCodingAgent: boolean,
+	models: ModelRegistry,
+): readonly LauncherAgentProviderOption[] {
+	const options = useFoldCodingAgent
+		? ([
+				{ agent: 'claude', provider: 'anthropic', agentLabel: 'Claude Code' },
+				{ agent: 'fold', provider: 'codex', agentLabel: 'Codex' },
+				{ agent: 'fold', provider: 'xai', agentLabel: 'xAI' },
+			] as const)
+		: AGENT_OPTIONS.map((agentOption) => ({
+				agent: agentOption.value,
+				provider: launcherProviderForAgent(agentOption.value),
+				agentLabel: agentOption.label,
+			}))
+	return options.map(({ agent, provider, agentLabel }) => ({
+		agent,
+		agentLabel,
+		provider,
+		models: models.optionsFor({ agent, provider }).map((modelOption) => {
+			const { effort, defaultEffort } = models.capabilitiesOf({ agent, provider, model: modelOption.value })
+			return {
+				value: modelOption.value,
+				label: modelOption.label,
+				effortLevels: effort.supported ? effort.levels : [],
+				defaultEffort: defaultEffort ?? null,
+			}
+		}),
+	}))
+}
 
 interface Settings {
 	readonly defaultClaudeCodeFastMode: boolean

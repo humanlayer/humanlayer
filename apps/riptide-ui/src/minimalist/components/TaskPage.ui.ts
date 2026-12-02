@@ -11,7 +11,7 @@ import { TaskDiffProvider } from '@/components/diffs/task-diff-context.ui'
 import { TaskDiffScope, TaskDiffVisibilityStoreProvider } from '@/components/diffs/TaskDiffScope.ui'
 import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { hrefOf, navigate, readRouter } from '@/effect-ui/router.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { setTerminalOpenEffect } from '@/hooks/task-detail/useTaskTerminal.ui'
 import { type TaskPermissions, signedInTaskPermissionsStream, taskPermissionsOf } from '@/hooks/useTaskPermissions.ui'
 import { ArtifactView } from '@/minimalist/components/ArtifactPanel.ui'
@@ -31,17 +31,18 @@ import {
 	sharingWindowKeys,
 } from '@/minimalist/lib/access.ui'
 import { isMinimalistDark, systemDarkStream } from '@/minimalist/lib/color-scheme.ui'
-import { canReview } from '@/minimalist/lib/data'
-import { artifactsOfTaskStream, taskOf, taskRowStream, taskSessionsStream } from '@/minimalist/lib/data.ui'
+import { artifactsOfTaskStream, canReview, taskOf, taskRowStream, taskSessionsStream } from '@/minimalist/lib/data.ui'
 import {
 	chooseTaskSession,
+	closeTaskPr,
 	rememberedSession,
 	rememberSession,
 	type TaskNavigationSearch,
-} from '@/minimalist/lib/task-navigation'
-import { closeTaskPr, taskNavigationSearchStream, taskRelinkStream } from '@/minimalist/lib/task-navigation.ui'
+	taskNavigationSearchStream,
+	taskRelinkStream,
+} from '@/minimalist/lib/task-navigation.ui'
 import { taskTerminalStream, terminalShortcutStream, toggleTaskTerminalEffect } from '@/minimalist/lib/terminal.ui'
-import { linkRequest, type PanelRequest } from '@/minimalist/lib/thread-panel'
+import { linkRequest, type PanelRequest } from '@/minimalist/lib/thread-panel.ui'
 import { UiProvider, UiStateMessage } from '@/minimalist/lib/ui-state.ui'
 
 type TaskRead = Stream.Success<ReturnType<typeof taskRowStream>>

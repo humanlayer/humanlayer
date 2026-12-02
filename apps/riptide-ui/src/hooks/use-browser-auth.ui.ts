@@ -1,11 +1,26 @@
 import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
+import type { useAuth } from '@workos-inc/authkit-react'
 import { Data, Effect } from 'effect'
 
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { logger } from '@/lib/logger'
 import { openExternal } from '@/lib/url-opener'
+import { isElectron, isTauri } from '@/lib/utils'
 
-import { type BrowserAuthSignInOptions, shouldUseSystemBrowser } from './use-browser-auth'
+/** The signed-in user AuthKit reports (what `useBrowserAuth().user` was). */
+export type BrowserAuthUser = ReturnType<typeof useAuth>['user']
+
+export type BrowserAuthSignInOptions = {
+	context?: string
+	organizationId?: string
+}
+
+/**
+ * Returns true if auth should open in system browser (Tauri Pro builds)
+ */
+export function shouldUseSystemBrowser(): boolean {
+	return (isTauri() || isElectron()) && !import.meta.env.DEV
+}
 
 // `useBrowserAuth()`'s auth data (user, isLoading, organizationId...): the AuthKit value now and after each change.
 // Its `signIn` and `switchOrganization` are the Effects below, `openExternal` and `shouldUseSystemBrowser` the same

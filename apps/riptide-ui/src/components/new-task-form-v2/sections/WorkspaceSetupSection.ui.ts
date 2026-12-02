@@ -19,14 +19,14 @@ import { Bot, ChevronRight, ExternalLink, FileWarning, RefreshCw, Search, Triang
 import type { UseFormReturn } from 'react-hook-form'
 import { toast } from 'sonner'
 
-import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2'
+import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
 import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useTaskSettingsStore } from '@/hooks/stores/taskSettingsStore'
 import { effectiveHostStream } from '@/hooks/use-effective-host.ui'
-import { LOADING_STATE } from '@/hooks/use-workspace-config-state'
 import {
 	invalidateWorkspaceConfig,
+	LOADING_STATE,
 	primaryLocalPathStream,
 	type RepoSelection,
 	repoSelectionOf,
@@ -54,12 +54,64 @@ import { applyPrimaryRepoSelection } from '@/lib/workspace-setup'
 
 import type { Workflow, WorkspaceTiming } from './shared'
 import { AxisSelector } from './shared.ui'
-import {
-	getWorkspaceConfigWarningMessage,
-	getWorkspaceTimingOptions,
-	PRIMARY_REPO_TOOLTIP,
-	REPO_SEARCH_MIN_REPO_COUNT,
-} from './WorkspaceSetupSection'
+
+export function getWorkspaceTimingOptions(
+	isRemoteHost: boolean,
+	workflow: Workflow,
+	workspaceNowExecutionMode: 'daemon' | 'form',
+): {
+	value: WorkspaceTiming
+	label: string
+	description?: string
+	disabledReason?: string
+}[] {
+	return [
+		{
+			value: 'now',
+			label: 'Now',
+			description: 'Create worktree(s) before starting the task',
+			disabledReason:
+				isRemoteHost && workspaceNowExecutionMode === 'form'
+					? 'Worktree setup on a remote host requires daemon-driven setup'
+					: undefined,
+		},
+		{
+			value: 'later',
+			label: 'Later',
+			description: 'Set up worktree(s) after planning (recommended for RPI)',
+			disabledReason: workflow === 'oneshot' ? 'Oneshot has no deferred worktree step' : undefined,
+		},
+		{
+			value: 'never',
+			label: 'Never',
+			description: 'Work in the base directory only, do not create worktree(s)',
+		},
+	]
+}
+
+export const PRIMARY_REPO_TOOLTIP =
+	'Sessions launch in the primary repo by default. Claude settings and MCP configuration follow the launch repo; skills and instruction files load from every repo in the workspace.'
+
+// The list caps at ~4-5 visible rows (max-h-96) and scrolls internally; the
+// filter input only appears once there are enough repos to overflow that cap.
+export const REPO_SEARCH_MIN_REPO_COUNT = 6
+
+const WORKSPACE_CONFIG_FALLBACK_WARNING = 'Worktree configuration is required to use "Now".'
+
+export function getWorkspaceConfigWarningMessage(
+	workspaceNowIneligibleReason?: string,
+	effectiveWorkspaceConfig?: EffectiveWorkspaceConfig | null,
+	directory?: string,
+): string {
+	if (workspaceNowIneligibleReason) return workspaceNowIneligibleReason
+	if (effectiveWorkspaceConfig?.isMissingConfig) {
+		return `No workspace config found for this directory. Create .humanlayer/workspace.json in ${directory || 'your working directory'} to use "Now".`
+	}
+	if (effectiveWorkspaceConfig?.disabled) {
+		return `Worktree setup is disabled in ${effectiveWorkspaceConfig.disabledSource}. Enable it to use "Now".`
+	}
+	return WORKSPACE_CONFIG_FALLBACK_WARNING
+}
 
 const WorkspaceTimingSchema = Schema.Literals(['now', 'later', 'never'])
 

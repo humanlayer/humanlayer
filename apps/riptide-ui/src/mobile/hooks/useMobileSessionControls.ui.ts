@@ -1,7 +1,9 @@
 import type { Html } from '@effect/ui/html'
 import { matchCodelayerAuthError } from '@humanlayer/ai/config'
+import { permissionsModeSchema } from '@humanlayer/db/tables/sessions'
 import { type CodingAgent, isLaunchableCodingAgent } from '@humanlayer/schemas/coding-agent'
 import type { SessionModelUsage } from '@humanlayer/schemas/effect/model-usage'
+import type { SessionErrorReason } from '@humanlayer/schemas/effect/session/session-error-reason'
 import { ArchiveButton } from '@humanlayer/ui/components/action-buttons/archive-button.ui'
 import { AttachFileButton } from '@humanlayer/ui/components/action-buttons/attach-file-button.ui'
 import { AutoAdvanceButton } from '@humanlayer/ui/components/action-buttons/auto-advance-button.ui'
@@ -22,12 +24,12 @@ import { SessionCostBadge } from '@/components/SessionCostBadge.ui'
 import { SETTINGS_SECTION_PATHS } from '@/components/settings/settings-sections'
 import { TokenUsageBadge } from '@/components/TokenUsageBadge.ui'
 import { navigate } from '@/effect-ui/router.ui'
-import type { SessionHostSnapshot } from '@/hooks/live-queries/use-session-host-state'
+import type { SessionHostSnapshot } from '@/hooks/live-queries/use-session-host-state.ui'
 import { useCodingAgentSetupStore } from '@/hooks/stores/codingAgentSetupStore'
 import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { type ModelType, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { type SessionActionsUser, sessionActions } from '@/hooks/useSessionActions.ui'
-import type { useTaskSettings } from '@/hooks/useTaskSettings'
+import type { taskSettingsActionsOf, taskSettingsOf } from '@/hooks/useTaskSettings.ui'
 import {
 	AUTO_ADVANCE_FIELD_TO_SETTINGS_KEY,
 	AUTO_ADVANCE_TRANSITIONS,
@@ -40,20 +42,13 @@ import {
 	getCodingAgentSetupTarget,
 } from '@/lib/coding-agent-setup'
 import { getContextWarningThreshold, isContextWarningShown } from '@/lib/context-warning'
-import type { ModelRegistry } from '@/lib/model-registry'
+import { BUNDLED_MODEL_REGISTRY, type ModelRegistry } from '@/lib/model-registry'
 import { deriveSessionHostView } from '@/lib/session-host-state'
 import { sessionStatusLabel } from '@/lib/session-status-label'
-import type { MobileInputAttachment, MobileInputSubmitMode } from '@/mobile/components/pure/MobileInput'
-import type { MobileModelOption } from '@/mobile/components/pure/MobileModelSelector'
+import type { MobileInputAttachment, MobileInputSubmitMode } from '@/mobile/components/pure/MobileInput.ui'
+import type { MobileModelOption } from '@/mobile/components/pure/MobileModelSelector.ui'
 import { getSessionErrorDisplayMessage, resolveSessionErrorReason } from '@/utils/session-error-messages'
 import { getTextFromContent } from '@/utils/tiptap-content'
-
-import {
-	normalizePermissionsMode,
-	resolveMobileModelValue,
-	type SessionLike,
-	type TaskLike,
-} from './useMobileSessionControls'
 
 // `useMobileSessionControls(...)` as streams, one pure derivation, Command bodies and two view functions. The page's
 // Model holds what the hook's state and the hooks it called held:
@@ -70,8 +65,74 @@ import {
 
 export type MobileSessionActionsUser = SessionActionsUser
 type MobileSessionActions = ReturnType<typeof sessionActions>
-type TaskSettings = ReturnType<typeof useTaskSettings>['settings']
-type UpdateAutoAdvance = ReturnType<typeof useTaskSettings>['updateAutoAdvance']
+type TaskSettings = ReturnType<typeof taskSettingsOf>['settings']
+type UpdateAutoAdvance = ReturnType<typeof taskSettingsActionsOf>['updateAutoAdvance']
+
+export type SessionLike = {
+	id: string
+	status?: string | null
+	archived?: boolean | null
+	labels?: unknown
+	permissions_mode?: string | null
+	model?: string | null
+	coding_agent?: CodingAgent | null
+	provider?: string | null
+	task_id?: string | null
+	host_id?: string | null
+	organization_id?: string | null
+	created_by?: string | null
+	effort?: string | null
+	fast_mode?: boolean | null
+	error_message?: string | null
+	error_reason?: SessionErrorReason | null
+	context_window_tokens?: number | null
+	context_window_limit?: number | null
+	total_cost_usd?: number | null
+	// jsonb column — may arrive as an object or a JSON string from Electric sync
+	model_usage?: Record<string, unknown> | string | null
+}
+
+export type TaskLike = { id: string; workflow_type?: string | null; slug?: string | null }
+
+const VALID_MODEL_VALUES = new Set(MODEL_OPTIONS.map((option) => option.value))
+
+export function resolveMobileModelValue(
+	modelTag: string | null | undefined,
+	models: ModelRegistry = BUNDLED_MODEL_REGISTRY,
+	codingAgent: CodingAgent | null | undefined = null,
+	provider: ProviderOption | null | undefined = null,
+): ModelType {
+	if (!modelTag) return 'opus'
+	const hostModel = models.hostModelFor({ agent: codingAgent, provider, model: modelTag })
+	if (hostModel) return hostModel
+	if (VALID_MODEL_VALUES.has(modelTag as (typeof MODEL_OPTIONS)[number]['value'])) return modelTag as ModelType
+	if (modelTag.includes('sonnet-5-5') || modelTag.includes('sonnet_5_5')) return 'claude-sonnet-5-5'
+	if (modelTag.includes('sonnet-5') || modelTag.includes('sonnet_5')) return 'claude-sonnet-5'
+	if (modelTag.includes('sonnet') && (modelTag.includes('4-') || modelTag.includes('4_'))) {
+		return 'claude-sonnet-4-6'
+	}
+	if (modelTag.includes('sonnet')) return 'claude-sonnet-5'
+	if (modelTag.includes('haiku')) return 'claude-haiku-4-5-20251001'
+	// Opus 5.5, Opus 5, and base 4.8/4.7 are 1M models, so any [1m]/-1m suffix folds to the base entry.
+	if (modelTag.includes('opus-5-5') || modelTag.includes('opus_5_5')) return 'claude-opus-5-5'
+	if (modelTag.includes('opus-5') || modelTag.includes('opus_5')) return 'claude-opus-5'
+	if (modelTag.includes('4-8') || modelTag.includes('4_8')) return 'claude-opus-4-8'
+	if (modelTag.includes('4-5') || modelTag.includes('4_5')) return 'claude-opus-4-5'
+	if (modelTag.includes('4-7') || modelTag.includes('4_7')) return 'claude-opus-4-7'
+	if (modelTag.includes('4-6') || modelTag.includes('4_6')) {
+		// 4.6 keeps its 1M variant
+		if (modelTag.includes('[1m]') || modelTag.includes('-1m')) return 'claude-opus-4-6-1m'
+		return 'claude-opus-4-6'
+	}
+	// Generic opus fallback to shorthand (latest); stale opus-1m / opus[1m] folds here too
+	if (modelTag.includes('opus')) return 'opus'
+	return 'opus'
+}
+
+export function normalizePermissionsMode(mode: string | null | undefined): PermissionsMode {
+	const parsed = permissionsModeSchema.safeParse(mode)
+	return parsed.success ? parsed.data : 'default'
+}
 
 const EMPTY_EFFORT_LEVELS: readonly string[] = []
 

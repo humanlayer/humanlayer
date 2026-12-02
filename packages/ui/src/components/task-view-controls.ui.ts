@@ -4,7 +4,9 @@ import { cn } from '../lib/utils'
 import { Switch } from './switch.ui'
 import { UserMultiSelect } from './user-multi-select.ui'
 import type { UserOption } from './user-multi-select'
-import type { TaskViewLayout, TaskViewMode } from './task-view-controls'
+
+export type TaskViewLayout = 'list' | 'board'
+export type TaskViewMode = 'mine' | 'everything'
 
 const CHOICE_GROUP_CLASS =
   "relative flex gap-3.5 after:absolute after:inset-x-0 after:bottom-0 after:z-0 after:h-0.5 after:bg-border/60 after:content-['']"

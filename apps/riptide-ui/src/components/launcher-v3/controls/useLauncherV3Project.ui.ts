@@ -13,15 +13,34 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { repositorySourceSummary } from '@/lib/repository-sources'
 import type { LauncherV3FormValues } from '@/modules/launcher-v3/launcher-v3-form'
 import {
+	type LauncherProjectLaunchProjection,
 	type LauncherProjectReadState,
 	projectProjectLaunch,
 	resolveProjectDefaultRepository,
 } from '@/modules/launcher-v3/launcher-v3-project'
 
-import { projectReadState, type useLauncherV3Project } from './useLauncherV3Project'
+type ReadyProjectState = Extract<LauncherProjectReadState, { status: 'ready' }>
 
-// `useLauncherV3Project(control)`: what it returns, and the pieces it was made of.
-export type LauncherV3Project = ReturnType<typeof useLauncherV3Project>
+export function projectReadState(
+	enabled: boolean,
+	data: { project: ReadyProjectState['project']; location: ReadyProjectState['location'] } | undefined,
+	error: Error | null,
+): LauncherProjectReadState {
+	if (!enabled) return { status: 'error', message: 'Projects V2 is disabled in Experiments.' }
+	if (error) return { status: 'error', message: error.message }
+	if (data) return { status: 'ready', project: data.project, location: data.location }
+	return { status: 'loading' }
+}
+
+// What the project resolution returns, and the pieces it was made of.
+export interface LauncherV3Project {
+	readonly projectId: LauncherV3FormValues['projectId']
+	readonly hostId: LauncherV3FormValues['hostId']
+	readonly readState: LauncherProjectReadState
+	readonly sourceSummary: string
+	readonly projection: LauncherProjectLaunchProjection
+	readonly projectForTaskSlug: (taskSlug: string) => LauncherProjectLaunchProjection
+}
 
 // The hook's `useSettingsStore((state) => state.projectsV2Enabled)`.
 //   Subscription.make('projects-v2-enabled', launcherV3ProjectsV2EnabledStream().pipe(Stream.map(toMessage)))

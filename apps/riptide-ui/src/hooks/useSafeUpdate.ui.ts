@@ -1,14 +1,56 @@
 import { readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { Data, Effect, Stream } from 'effect'
 
+import type { SyncContextValue } from '@/components/providers/SyncProvider.ui'
 import { SyncBridge } from '@/effect-ui/bridge-keys'
 import { captureException } from '@/integrations/sentry/sentry'
 import { logger } from '@/lib/logger'
 
-import type { UpgradeAffectedSessionCount } from './live-queries/useUpgradeAffectedSessionCount'
+import type { UpgradeAffectedSessionCount } from './live-queries/useUpgradeAffectedSessionCount.ui'
 import { startUpdateInstall } from './use-update.ui'
-import { SessionShutdownError, waitForInterruptSettlement } from './useSafeUpdate'
 import { type SessionActionsUser, sessionActions } from './useSessionActions.ui'
+
+const INTERRUPT_SETTLEMENT_TIMEOUT_MS = 10_000
+
+export class SessionShutdownError extends Error {
+	constructor(cause: unknown) {
+		super('Failed to interrupt active sessions', { cause })
+		this.name = 'SessionShutdownError'
+	}
+}
+
+export function waitForInterruptSettlement(
+	sessionsCollection: SyncContextValue['sessionsCollection'],
+	sessionIds: string[],
+): Promise<void> {
+	const haveSessionsSettled = () =>
+		sessionIds.every((sessionId) => sessionsCollection.state.get(sessionId)?.status !== 'interrupt_requested')
+
+	if (haveSessionsSettled()) return Promise.resolve()
+
+	return new Promise((resolve) => {
+		let finished = false
+		let unsubscribe: (() => void) | undefined
+		const finish = () => {
+			if (finished) return
+			finished = true
+			clearTimeout(timeoutId)
+			unsubscribe?.()
+			resolve()
+		}
+		const timeoutId = setTimeout(finish, INTERRUPT_SETTLEMENT_TIMEOUT_MS)
+		const subscription = sessionsCollection.subscribeChanges(
+			() => {
+				if (haveSessionsSettled()) finish()
+			},
+			{ includeInitialState: false },
+		)
+		unsubscribe = () => subscription.unsubscribe()
+
+		if (finished) unsubscribe()
+		else if (haveSessionsSettled()) finish()
+	})
+}
 
 // `useSafeUpdate({ onShutdownError })` as a Model value, pure functions and two stream Commands. Its two mutations'
 // state is `SafeUpdateState` (`opaque<SafeUpdateState>()`, start from `initialSafeUpdateState`). What the hook read:

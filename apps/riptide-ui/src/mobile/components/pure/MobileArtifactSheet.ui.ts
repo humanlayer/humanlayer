@@ -7,7 +7,14 @@ import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { ChevronLeft, FileText } from 'lucide'
 
-import type { MobileArtifactItem } from './MobileArtifactSheet'
+export interface MobileArtifactItem {
+	artifactId: string
+	filename: string
+	/** Category label e.g. 'source', 'new', 'edited', 'unreferenced' */
+	category: string
+	/** Has comment threads with agent/teammate activity the user hasn't viewed. */
+	hasUnreadComments?: boolean
+}
 
 function getCategoryColor(category: string): string {
 	switch (category) {

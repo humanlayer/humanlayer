@@ -3,7 +3,7 @@ import { Effect, Stream } from 'effect'
 
 import { useBypassNudgeStore } from '@/hooks/stores/bypassNudgeStore'
 
-import { NUDGE_THRESHOLD } from './usePermissionNudge'
+export const NUDGE_THRESHOLD = 5
 
 // `usePermissionNudge(...)`, which read the dismissed set of the bypass-nudge store, as a Stream of whether this
 // session's nudge was dismissed, and a pure `nudgeOpen` over that and the other inputs.

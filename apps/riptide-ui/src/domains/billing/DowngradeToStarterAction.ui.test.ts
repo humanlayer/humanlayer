@@ -1,11 +1,8 @@
 import { Html, HtmlServer } from '@effect/ui/html'
 import type { StarterDowngradeEligibility } from '@humanlayer/ui/components/billing/types'
 import { Effect, Schema } from 'effect'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 
-import { DowngradeToStarterAction as DowngradeToStarterActionReact } from './DowngradeToStarterAction'
 import { DowngradeToStarterAction } from './DowngradeToStarterAction.ui'
 
 const draw = (view: (h: Html.H<never>) => ReturnType<Html.H<never>['div']['children']>) =>
@@ -20,17 +17,6 @@ const draw = (view: (h: Html.H<never>) => ReturnType<Html.H<never>['div']['child
 		),
 	).then(({ html }) => html)
 
-const normalize = (html: string) => {
-	const template = document.createElement('template')
-	template.innerHTML = html
-	for (const element of template.content.querySelectorAll('*')) {
-		const attributes = [...element.attributes].sort((left, right) => left.name.localeCompare(right.name))
-		attributes.forEach((attribute) => element.removeAttribute(attribute.name))
-		attributes.forEach((attribute) => element.setAttribute(attribute.name, attribute.value))
-	}
-	return template.innerHTML.replace(/<!--[\s\S]*?-->/g, '')
-}
-
 const eligibility = (overrides: Partial<StarterDowngradeEligibility>): StarterDowngradeEligibility => ({
 	isEligible: true,
 	activeMemberCount: 1,
@@ -41,56 +27,36 @@ const eligibility = (overrides: Partial<StarterDowngradeEligibility>): StarterDo
 	...overrides,
 })
 
-const react = (input: StarterDowngradeEligibility, isPending: boolean) =>
-	renderToStaticMarkup(
-		createElement(
-			'div',
-			null,
-			createElement(DowngradeToStarterActionReact, {
-				eligibility: input,
-				isPending,
-				onDowngrade: () => undefined,
-			}),
+const render = (input: StarterDowngradeEligibility, isPending: boolean) =>
+	draw((h) =>
+		h.div.children(
+			DowngradeToStarterAction(h, { eligibility: input, isPending, onDowngrade: () => undefined as never }),
 		),
-	)
+	).then((html) => {
+		const dom = document.createElement('div')
+		dom.innerHTML = html
+		return dom
+	})
 
 describe('DowngradeToStarterAction', () => {
 	test.each([
-		['eligible', eligibility({}), false],
-		['pending', eligibility({}), true],
-		['ineligible', eligibility({ isEligible: false }), false],
-	] as const)('%s matches the React markup', async (_name, input, isPending) => {
-		const html = await draw((h) =>
-			h.div.children(
-				DowngradeToStarterAction(h, { eligibility: input, isPending, onDowngrade: () => undefined as never }),
-			),
-		)
-		expect(normalize(html)).toBe(normalize(react(input, isPending)))
+		['eligible', eligibility({}), false, 'Downgrade to Starter', false],
+		['pending', eligibility({}), true, 'Downgrading...', true],
+		['ineligible', eligibility({ isEligible: false }), false, 'Downgrade to Starter', true],
+	] as const)('%s draws the button', async (_name, input, isPending, label, disabled) => {
+		const dom = await render(input, isPending)
+		const button = dom.querySelector('button')
+		expect(button?.textContent).toBe(label)
+		expect(button?.hasAttribute('disabled')).toBe(disabled)
+		expect(dom.querySelector('[data-slot="tooltip-trigger"]')).toBeNull()
 	})
 
 	test('with a reason the disabled button sits in a tooltip trigger and the reason is the popup', async () => {
-		const input = eligibility({ isEligible: false, disabledReason: 'Remove 2 members first' })
-		const html = await draw((h) =>
-			h.div.children(
-				DowngradeToStarterAction(h, {
-					eligibility: input,
-					isPending: false,
-					onDowngrade: () => undefined as never,
-				}),
-			),
-		)
-		const reactDom = document.createElement('div')
-		reactDom.innerHTML = react(input, false)
-		const portDom = document.createElement('div')
-		portDom.innerHTML = html
-		const reactTrigger = reactDom.querySelector('[data-slot="tooltip-trigger"]')
-		const portTrigger = portDom.querySelector('[data-slot="tooltip-trigger"]')
-		expect(portTrigger?.tagName).toBe('SPAN')
-		expect(portTrigger?.className).toBe(reactTrigger?.className)
-		expect(portTrigger?.getAttribute('data-state')).toBe(reactTrigger?.getAttribute('data-state'))
-		expect(normalize(portTrigger?.querySelector('button')?.outerHTML ?? '')).toBe(
-			normalize(reactTrigger?.querySelector('button')?.outerHTML ?? ''),
-		)
-		expect(portDom.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe('Remove 2 members first')
+		const dom = await render(eligibility({ isEligible: false, disabledReason: 'Remove 2 members first' }), false)
+		const trigger = dom.querySelector('[data-slot="tooltip-trigger"]')
+		expect(trigger?.tagName).toBe('SPAN')
+		expect(trigger?.className).toContain('cursor-not-allowed')
+		expect(trigger?.querySelector('button')?.hasAttribute('disabled')).toBe(true)
+		expect(dom.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe('Remove 2 members first')
 	})
 })

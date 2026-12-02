@@ -1,21 +1,58 @@
-import type { DiffFileSort } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle'
+import type { DiffFileSort } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle.ui'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, type Stream } from 'effect'
 
 import { rankTaskDiffFilesByRecency } from '@/hooks/diffs/sort-task-diff-files'
-import { type TaskDiffReviewMark, useTaskDiffReviewMarksStore } from '@/hooks/stores/taskDiffReviewMarksStore'
+import {
+	type TaskDiffReviewMark,
+	taskDiffFileKey,
+	useTaskDiffReviewMarksStore,
+} from '@/hooks/stores/taskDiffReviewMarksStore'
 import { useTaskDiffReviewStore } from '@/hooks/stores/taskDiffReviewStore'
 import type { TaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 
-import type { TaskDiffFilesResult } from './useTaskDiffFiles'
-import {
-	getTaskDiffReviewedIds,
-	getTaskDiffSelectionFallback,
-	getVisibleTaskDiffFiles,
-} from './useTaskDiffFileVisibility'
+import type { TaskDiffFilesResult } from './useTaskDiffFiles.ui'
+
+/**
+ * IDs of files whose current version is the one last marked reviewed. Marks are keyed by
+ * `fileKey`, so a detected rename keeps its mark; a new version reopens the file.
+ */
+export function getTaskDiffReviewedIds(
+	files: readonly { id: string; repoId: string; path: string; prevPath?: string; versionId?: string }[],
+	reviewedEntries: Readonly<Record<string, TaskDiffReviewMark>>,
+): ReadonlySet<string> {
+	return files.reduce<Set<string>>((ids, file) => {
+		if (file.versionId && reviewedEntries[taskDiffFileKey(file)]?.versionId === file.versionId) ids.add(file.id)
+		return ids
+	}, new Set())
+}
+
+export function getVisibleTaskDiffFiles<T extends { id: string }>(
+	files: readonly T[],
+	reviewedIds: ReadonlySet<string>,
+	hideReviewed: boolean,
+	revealedFileId: string | null,
+): readonly T[] {
+	if (!hideReviewed) return files
+	return files.filter((file) => !reviewedIds.has(file.id) || file.id === revealedFileId)
+}
+
+export function getTaskDiffSelectionFallback<T extends { id: string }>(
+	files: readonly T[],
+	reviewedIds: ReadonlySet<string>,
+	selectedFileId: string,
+): string | null {
+	const currentIndex = files.findIndex((file) => file.id === selectedFileId)
+	const nextFile = files.slice(currentIndex + 1).find((file) => !reviewedIds.has(file.id))
+	const previousFile = files
+		.slice(0, currentIndex)
+		.reverse()
+		.find((file) => !reviewedIds.has(file.id))
+	return nextFile?.id ?? previousFile?.id ?? null
+}
 
 // `useTaskDiffFileVisibility(requestedFileId)` as streams, one pure function and Effects. The pure helpers it used
-// (`getTaskDiffReviewedIds`, `getVisibleTaskDiffFiles`, `getTaskDiffSelectionFallback`) stay in `useTaskDiffFileVisibility`.
+// (`getTaskDiffReviewedIds`, `getVisibleTaskDiffFiles`, `getTaskDiffSelectionFallback`) live here.
 //
 // The page reads `taskId` and the visibility store from the task diff provider (`h.reads.taskDiff`) and its own props, and keeps:
 //   files (`taskDiffFilesResult(...)`, see `useTaskDiffFiles.ui`), `reviewedEntries` (`taskDiffReviewedEntriesStream(taskId)`),

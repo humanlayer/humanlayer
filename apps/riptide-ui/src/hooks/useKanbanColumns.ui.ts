@@ -1,5 +1,5 @@
 import type { KanbanColumns } from '@humanlayer/ui/components/kanban'
-import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import type { UserOption } from '@humanlayer/ui/components/user-multi-select'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { getInitials } from '@humanlayer/ui/lib/comment-utils'
@@ -11,8 +11,17 @@ import { useUnreadStore } from '@/hooks/stores/unreadStore'
 import { buildKanbanColumns, type KanbanSessionInput, type KanbanTaskInput } from '@/lib/kanban/columnEngine'
 import { isTaskEligibleForBoard, matchesTaskScope, type TaskScope } from '@/lib/tasks/taskScope'
 
-import type { UseKanbanColumnsResult } from './useKanbanColumns'
 import { orgMembersStream } from './useOrgMembers.ui'
+
+export type UseKanbanColumnsResult = {
+	readonly columns: KanbanColumns
+	readonly userOptions: UserOption[]
+	readonly totalCards: number
+	readonly totalTaskCount: number
+	readonly isReady: boolean
+	readonly ownerByTaskId: Map<string, string | null>
+	readonly sessionIdsByTaskId: Map<string, string[]>
+}
 
 const taskRowsStream = (mode: TaskScope['mode'], selectedUserIds: ReadonlyArray<string>) =>
 	syncLiveQueryStream((q, { tasksCollection }) =>

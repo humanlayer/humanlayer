@@ -17,20 +17,73 @@ import {
 	Zap,
 } from 'lucide'
 
-import {
-	accentButtonClasses,
-	activeControlToneClasses,
-	disabledButtonClasses,
-	errorButtonClasses,
-	getSubmitButtonClasses,
-	getSubmitLabel,
-	type MobileInputAttachment,
-	type MobileInputControlTone,
-	type MobileInputStatusTone,
-	type MobileInputSubmitMode,
-	statusRailClasses,
-	statusToneClasses,
-} from './MobileInput'
+export type MobileInputStatusTone = 'default' | 'accent' | 'success' | 'warning' | 'error' | 'muted'
+
+/** 'queue' — the session is busy (running / waiting on an approval): the primary
+ * action queues the message and a stop button offers interrupt. 'send' — normal
+ * continue-session submit. */
+export type MobileInputSubmitMode = 'send' | 'queue'
+
+export type MobileInputControlTone = 'neutral' | 'accent' | 'success' | 'warning' | 'error'
+
+/** A file attached to the composer, shown as a removable chip. */
+export interface MobileInputAttachment {
+	/** File-mention id (e.g. `@.humanlayer/tasks/<slug>/<file>`) — appended to the sent text. */
+	id: string
+	/** Display label (filename). */
+	label: string
+}
+
+export const statusRailClasses: Record<MobileInputStatusTone, string> = {
+	default: 'border-border',
+	accent: 'border-[var(--terminal-accent)]',
+	success: 'border-[var(--terminal-success)]',
+	warning: 'border-[var(--terminal-warning)]',
+	error: 'border-[var(--terminal-error)]',
+	muted: 'border-muted-foreground/50',
+}
+
+export const statusToneClasses: Record<MobileInputStatusTone, string> = {
+	default: 'text-foreground/80',
+	accent: 'text-[var(--terminal-accent)]',
+	success: 'text-[var(--terminal-success)]',
+	warning: 'text-[var(--terminal-warning)]',
+	error: 'text-[var(--terminal-error)]',
+	muted: 'text-muted-foreground',
+}
+
+export const activeControlToneClasses: Record<MobileInputControlTone, string> = {
+	neutral: 'border-border bg-muted/70 text-foreground',
+	accent: 'border-[var(--terminal-accent)]/35 bg-[var(--terminal-accent)]/10 text-[var(--terminal-accent)]',
+	success: 'border-[var(--terminal-success)]/35 bg-[var(--terminal-success)]/10 text-[var(--terminal-success)]',
+	warning: 'border-[var(--terminal-warning)]/35 bg-[var(--terminal-warning)]/10 text-[var(--terminal-warning)]',
+	error: 'border-[var(--terminal-error)]/35 bg-[var(--terminal-error)]/10 text-[var(--terminal-error)]',
+}
+
+export const errorButtonClasses =
+	'border-[var(--terminal-error)]/35 bg-[var(--terminal-error)]/10 text-[var(--terminal-error)] hover:bg-[var(--terminal-error)]/15'
+export const warningButtonClasses =
+	'border-[var(--terminal-warning)]/35 bg-[var(--terminal-warning)]/10 text-[var(--terminal-warning)] hover:bg-[var(--terminal-warning)]/15'
+export const accentButtonClasses =
+	'border-[var(--terminal-accent)]/35 bg-[var(--terminal-accent)]/10 text-[var(--terminal-accent)] hover:bg-[var(--terminal-accent)]/15'
+export const disabledButtonClasses = 'border-border bg-muted/50 text-muted-foreground hover:bg-muted/50'
+
+export function getSubmitButtonClasses(
+	canSubmit: boolean,
+	denyMode: boolean,
+	submitMode: MobileInputSubmitMode,
+): string {
+	if (!canSubmit) return disabledButtonClasses
+	if (denyMode) return errorButtonClasses
+	if (submitMode === 'queue') return warningButtonClasses
+	return accentButtonClasses
+}
+
+export function getSubmitLabel(denyMode: boolean, submitMode: MobileInputSubmitMode): string {
+	if (denyMode) return 'Deny with feedback'
+	if (submitMode === 'queue') return 'Queue message'
+	return 'Send message'
+}
 
 // A control of the rail along the bottom of the composer; `icon` is markup the caller draws and `onClick` returns the caller's message.
 export interface MobileInputControlOf<Msg, R = never> {

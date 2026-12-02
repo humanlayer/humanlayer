@@ -13,8 +13,23 @@ import {
 import { Icon } from '../../effect-ui/icon'
 import { cn } from '../../lib/utils'
 import { SyncGridAnimation } from '../sync-grid-animation.ui'
-import type { SidebarSectionIcon } from './SidebarSectionHeader'
 import { UnreadBullet } from './status-indicators.ui'
+
+export type SidebarSectionIcon =
+  | 'drafts'
+  | 'tasks'
+  | 'projects'
+  | 'standalone'
+  | 'unread'
+  | 'running'
+  | 'interrupt_requested'
+  | 'needs_approval'
+  | 'failed'
+  | 'lost'
+  | 'has_next_step'
+  | 'pending'
+  | 'idle'
+  | 'recent'
 
 const SectionIcon = <Msg>(h: Html.H<Msg>, icon: SidebarSectionIcon) => {
   switch (icon) {

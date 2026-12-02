@@ -14,7 +14,7 @@ import { hotkeyStream } from '@/effect-ui/hotkeys.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 
-import type { LauncherPermissionUnavailableReasons } from './LauncherPermissionControl'
+import type { LauncherPermissionUnavailableReasons } from './LauncherPermissionControl.ui'
 import { LauncherPermissionControl } from './LauncherPermissionControl.ui'
 
 // The form's `permissionsMode` and `agent` values come in as props, and a change goes out as an event.

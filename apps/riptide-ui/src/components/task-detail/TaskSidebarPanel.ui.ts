@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
 import { TabsContent } from '@humanlayer/ui/components/tabs.ui'
 import type { WorkflowSession } from '@humanlayer/ui/components/workflow-graph'
-import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure'
+import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure.ui'
 import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
@@ -32,22 +32,22 @@ import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
 import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { readApi } from '@/effect-ui/query.ui'
 import { readRouter } from '@/effect-ui/router.ui'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 import {
 	countGitHubPanelFailingChecks,
 	type GitHubPanelAttention,
 	useGitHubPanelStore,
-} from '@/hooks/stores/githubPanelStore'
+} from '@/hooks/stores/githubPanelStore.ui'
 import { gitHubPanelAttentionStream, gitHubPanelFailingChecksStream } from '@/hooks/stores/githubPanelStore.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import type { TaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 import { taskAutoAdvanceToggles } from '@/hooks/task-detail/useTaskAutoAdvanceToggles.ui'
-import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData'
-import type { LoadedTaskDetailPageState } from '@/hooks/task-detail/useTaskDetailPageState'
+import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData.ui'
+import type { TaskDetailData } from '@/hooks/task-detail/useTaskDetailPageState.ui'
 import { taskWorkflowInfo } from '@/hooks/task-detail/useTaskWorkflowInfo.ui'
 import { gitHubStatusStream } from '@/hooks/useGitHubStatus.ui'
 import { sidebarCycleHotkeyStream, sidebarCycleStepOf } from '@/hooks/useSidebarCycleHotkeys.ui'
@@ -82,7 +82,7 @@ export const TaskSidebarPanelProps = Schema.Struct({
 	taskId: Schema.String,
 	// `taskDetail.task`, `taskDetail.data` and `taskDetail.sessionsTable.editingSessionId`.
 	task: opaque<TaskDetailTask>(),
-	data: opaque<LoadedTaskDetailPageState['data']>(),
+	data: opaque<TaskDetailData>(),
 	editingSessionId: Schema.NullOr(Schema.String),
 	taskDiffReview: opaque<TaskDiffReviewModel>(),
 	suppressWorkspaceSetupAutoOpen: Schema.optional(Schema.Boolean),

@@ -10,9 +10,9 @@ import type { ArtifactCommentsCollection } from '@/collections/electric/artifact
 import { createArtifactCommentV2Actions } from '@/components/artifact-viewer-v2/comments/commentActions'
 import { SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import type { UserInfoState } from '@/hooks/useUserInfo.ui'
-import { memberName } from '@/minimalist/lib/access'
+import { memberName } from '@/minimalist/lib/access.ui'
 import type { CommentPerson } from '@/minimalist/lib/people'
 
 // `useDocComments(task, artifactId)` as Command bodies. The hook read `useUserInfo()`: hold `userInfoStream()` in the

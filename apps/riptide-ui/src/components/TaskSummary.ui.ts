@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { deriveWorkspaceView, type WorkspaceView } from '@humanlayer/db/utils/workspace-view'
+import type { WorkspaceSpec, WorkspaceState } from '@humanlayer/schemas/effect/workspace'
 import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from '@humanlayer/ui/components/avatar.ui'
 import { Badge } from '@humanlayer/ui/components/badge.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
@@ -49,7 +50,7 @@ import {
 	taskWorkspaceViewOf,
 } from '@/hooks/live-queries/useTaskWorkspaceView.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { buildTaskActions } from '@/hooks/useTaskActions'
 import {
 	type TaskUserSettingsRow,
@@ -65,7 +66,57 @@ import { copyTaskDeepLink } from '@/utils/sharing-links'
 
 import { DirectorySearchInputWithFilesystem } from './DirectorySearchInputWithFilesystem.ui'
 import { PermissionsDialog } from './PermissionsDialog.ui'
-import { getOrgMemberDisplay, type TaskSummaryTask, workflowTypeLabel } from './TaskSummary'
+
+export function getOrgMemberDisplay(member: OrgMember): { displayName: string; initials: string } {
+	const displayName =
+		[member.firstName, member.lastName].filter((part) => part !== undefined && part !== '').join(' ') ||
+		member.email
+	const initials =
+		`${member.firstName?.[0] ?? ''}${member.lastName?.[0] ?? ''}`.toUpperCase() ||
+		member.email[0]?.toUpperCase() ||
+		'?'
+	return { displayName, initials }
+}
+
+export interface TaskSummaryTask {
+	id: string
+	name: string
+	slug?: string | null
+	default_working_directory: string | null
+	ticket_id?: string | null
+	ticket_url?: string | null
+	organization_id: string
+	resource_owner_user_id: string
+	workflow_type?: string | null
+	/**
+	 * Point-in-time workspace snapshot for worktree:now tasks. Drives the
+	 * clickable workspace-root row when it spans more than one repo;
+	 * single-repo snapshots and legacy (null) tasks render unchanged.
+	 */
+	workspace_state: WorkspaceState | null
+	workspace_spec: WorkspaceSpec | null
+	auto_advance_questions_to_research: boolean
+	auto_advance_research_to_design: boolean
+	auto_advance_plan_to_worktree: boolean
+	auto_advance_worktree_to_implementation: boolean
+	auto_advance_implementation_to_pr: boolean
+	slack_notifications_muted: boolean
+}
+
+export function workflowTypeLabel(workflowType: string): string {
+	switch (workflowType) {
+		case 'rpi':
+			return 'RPI'
+		case 'outline_only':
+			return 'OUTLINE ONLY'
+		case 'prd_tdd':
+			return 'PRD/TDD'
+		case 'oneshot':
+			return 'ONESHOT'
+		default:
+			return workflowType.toUpperCase()
+	}
+}
 
 // =============================================================================
 // Shared pieces

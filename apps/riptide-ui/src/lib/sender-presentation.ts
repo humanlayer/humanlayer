@@ -1,6 +1,6 @@
 import type { ConversationSender } from '@humanlayer/ui/components/conversation-stream'
 
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 
 export function getSenderPresentation(member: OrgMember | undefined): ConversationSender | undefined {
 	if (!member) return undefined

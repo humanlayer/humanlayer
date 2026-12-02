@@ -47,6 +47,7 @@ import {
 	getArtifactRendererKind,
 	isJsonlFile,
 	isPreviewableFile,
+	isRenderedArtifactFile,
 	isStructuredArtifactFile,
 } from '@humanlayer/ui/lib/file-types'
 import { cn } from '@humanlayer/ui/lib/utils'
@@ -115,18 +116,78 @@ import { isTauri } from '@/lib/utils'
 import type { SessionArtifact } from '@/utils/sidebar-transforms'
 
 import { SidebarArtifactFocusSurface } from './SidebarArtifactFocusSurface.ui'
-import {
-	FIND_HOTKEY,
-	FIND_NEXT_HOTKEY,
-	FIND_PREV_HOTKEY,
-	IS_MAC,
-	REVIEW_VIEW_MODES,
-	SEARCH_HOTKEY_SCOPES,
-	SWITCHER_TOGGLE_SCOPES,
-	type SidebarArtifactRecord,
-	getSidebarArtifactFields,
-	getSidebarViewMode,
-} from './SidebarWidgetArtifactViewer'
+
+// react-hotkeys-hook's `mod` token matches either Meta or Ctrl, so we pick the
+// platform key explicitly to avoid Ctrl+F/Ctrl+G firing on macOS.
+export const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
+export const FIND_HOTKEY = IS_MAC ? 'meta+f' : 'ctrl+f'
+export const FIND_NEXT_HOTKEY = IS_MAC ? 'meta+g' : 'ctrl+g'
+export const FIND_PREV_HOTKEY = IS_MAC ? 'shift+meta+g' : 'shift+ctrl+g'
+
+// The session/task detail pages activate an ARTIFACT_PANEL scope boundary as
+// soon as an artifact is selected (sessions/$sessionId.tsx HotkeyScopeBoundary),
+// which disables the parent SESSION_DETAIL/TASK_DETAIL scopes. Include the
+// artifact-panel scope so search hotkeys still fire while previewing.
+export const SEARCH_HOTKEY_SCOPES = [
+	HOTKEY_SCOPES.SESSION_DETAIL,
+	HOTKEY_SCOPES.TASK_DETAIL,
+	HOTKEY_SCOPES.ARTIFACT_PANEL,
+]
+
+// ⇧A opens the artifact switcher from the same surfaces as search: the host
+// page scopes plus the artifact-panel scope this viewer activates.
+export const SWITCHER_TOGGLE_SCOPES = SEARCH_HOTKEY_SCOPES
+export const REVIEW_VIEW_MODES: readonly ArtifactViewMode[] = ['rendered', 'raw', 'diff']
+
+export interface SidebarArtifactRecord {
+	is_deleted?: boolean | null
+	content?: string | null
+	file_name?: string | null
+	task_slug?: string | null
+	storage_type?: string | null
+	resource_owner_user_id?: string | null
+	last_updated_at?: { toString(): string } | null
+	share_key?: string | null
+	share_enabled?: boolean | null
+}
+
+export function getSidebarArtifactFields(
+	artifact: SidebarArtifactRecord | null | undefined,
+	metadata?: SessionArtifact,
+) {
+	const fileName = artifact?.file_name ?? metadata?.path.split('/').pop() ?? ''
+	const taskSlug = artifact?.task_slug ?? ''
+	return {
+		content: artifact?.content ?? '',
+		fileName,
+		filePath: taskSlug && fileName ? `.humanlayer/tasks/${taskSlug}/${fileName}` : fileName,
+		isDeleted: Boolean(artifact?.is_deleted),
+		isS3Artifact: artifact?.storage_type === 's3',
+		lastUpdatedAt: artifact?.last_updated_at?.toString(),
+		resourceOwnerUserId: artifact?.resource_owner_user_id ?? metadata?.resourceOwnerUserId ?? '',
+		shareEnabled: artifact?.share_enabled ?? false,
+		shareKey: artifact?.share_key ?? undefined,
+		storageType: artifact?.storage_type ?? undefined,
+	}
+}
+
+export function getSidebarViewMode(
+	fileName: string,
+	artifactViewMode: ArtifactViewMode,
+	isReviewMode: boolean,
+): ArtifactViewMode {
+	if (!isRenderedArtifactFile(fileName)) return 'raw'
+	return artifactViewMode === 'diff' && !isReviewMode ? 'rendered' : artifactViewMode
+}
+
+/** Supplied only by the desktop session host; task/mobile callers keep their old topology. */
+export interface SessionArtifactPresentation {
+	onEnter: () => void
+	handleRef: { current: ArtifactPresentationHandle | null }
+	mode: Extract<ArtifactViewerMode, { kind: 'review' }>
+	isFullscreen: boolean
+	onExit: () => void
+}
 
 // The port of `SidebarWidgetArtifactViewer`: the artifact viewer of the right pane (header with the switcher and the action tray, the
 // search bar, the version selectors of the diff view and the viewer surface), in the sidebar and, for a session host, fullscreen.

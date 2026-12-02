@@ -22,7 +22,7 @@ import { useKanbanFocusStore } from '@/hooks/stores/kanbanFocusStore'
 import type { ArchiveKeybinding } from '@/hooks/stores/settingsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useTaskViewPreferencesStore } from '@/hooks/stores/taskViewPreferencesStore'
-import type { UseKanbanColumnsResult } from '@/hooks/useKanbanColumns'
+import type { UseKanbanColumnsResult } from '@/hooks/useKanbanColumns.ui'
 import { kanbanColumnsStream } from '@/hooks/useKanbanColumns.ui'
 import {
 	kanbanHotkeyStream,

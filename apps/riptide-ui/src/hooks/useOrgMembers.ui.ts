@@ -2,7 +2,13 @@ import { Stream } from 'effect'
 
 import { apiQueryStream } from '@/effect-ui/query.ui'
 
-import type { OrgMember } from './useOrgMembers'
+export interface OrgMember {
+	id: string
+	email: string
+	firstName?: string
+	lastName?: string
+	profilePictureUrl?: string
+}
 
 // `useOrgMembers()` as a Stream of `{ membersMap, isLoading }`; the Model field holds `opaque<OrgMembersState>()`.
 //   Subscription.make('org-members', orgMembersStream().pipe(Stream.map(ChangedOrgMembers)))

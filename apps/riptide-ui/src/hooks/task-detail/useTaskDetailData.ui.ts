@@ -12,7 +12,6 @@ import { toTableSession } from '@/utils/session-transforms'
 
 import { taskOrgAclsStream, taskPermissionsOf, taskUserAclsStream } from '../useTaskPermissions.ui'
 import { taskSettingsOf, type TaskUserSettingsRow } from '../useTaskSettings.ui'
-import type { TaskDetailTask } from './useTaskDetailData'
 
 // `useTaskDetailData(taskId)` as Streams (one Subscription each, in the page that owns the task detail state) plus the pure
 // step that derives the hook's value from what they delivered. The page's Model holds each read as
@@ -41,6 +40,11 @@ export const taskDetailSessionsStream = (taskId: string) =>
 	syncLiveQueryStream((q, { sessionsCollection }) =>
 		q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.task_id, taskId)),
 	)
+
+// The task row `taskDetailTaskStream` reads (the hook's `task`).
+export type TaskDetailTask = NonNullable<
+	NonNullable<Stream.Success<ReturnType<typeof taskDetailTaskStream>>['data']>[number]
+>
 
 type ContextOf<R> = R extends LiveQueryRead<infer C> ? C : never
 

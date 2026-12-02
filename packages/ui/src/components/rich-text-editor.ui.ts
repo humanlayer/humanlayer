@@ -9,6 +9,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { Effect, Exit, Fiber, Queue, Schema, Scope, Stream } from 'effect'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
+import z from 'zod/v4'
 
 import { opaque } from '../effect-ui/opaque'
 import type { CollaborationIdentity } from '../lib/collaboration-colors'
@@ -17,13 +18,119 @@ import { responseEditorCarets, responseEditorCaretsKey } from '../lib/response-e
 import { matchSlashCommands } from '../lib/slash-command-match'
 import { cn } from '../lib/utils'
 import { FileMentionNode } from './file-mention-node.ui'
-import {
-  getSlashMenuHorizontalStyle,
-  SlashCommandSchema,
-  type RichTextEditorOptions,
-} from './rich-text-editor'
 import { SlashCommandList, slashCommandListHandlesKey } from './slash-command-list.ui'
 import type { SlashCommand } from './slash-command-list'
+
+// Re-export SlashCommand for convenience
+export type { SlashCommand } from './slash-command-list'
+
+export interface RichTextEditorRef {
+  editor: Editor | null
+  focus: () => void
+  focusEnd: () => void
+  blur: () => void
+  blurImmediately: () => void
+}
+
+export interface CollaborationUser {
+  memberId: string
+}
+
+export type RichTextEditorBinding =
+  | { mode?: 'local'; value: Content | null; onChange: (value: Content) => void }
+  | {
+      mode: 'collaborative'
+      document: Y.Doc
+      fragment: 'response'
+      awareness: Awareness
+      localUser: CollaborationUser
+      identities?: ReadonlyMap<string, CollaborationIdentity>
+      value?: never
+      onChange?: never
+    }
+
+export interface RichTextEditorOptions {
+  ariaLabel?: string
+  placeholder?: string
+  disabled?: boolean
+  className?: string
+  slashCommands?: SlashCommand[]
+  /** Show hint in slash command list that other skills may be available */
+  showSkillsHint?: boolean
+  /** Suggestion config for @-mention file/artifact autocomplete. When provided, enables @ trigger. */
+  fileMentionSuggestion?: {
+    render: () => {
+      onStart: (props: any) => void
+      onUpdate: (props: any) => void
+      onExit: () => void
+      onKeyDown: (props: { event: KeyboardEvent }) => boolean
+    }
+  }
+  onSubmit?: () => void
+  /**
+   * Which key gesture invokes `onSubmit`. Defaults to `'mod+enter'`, the current behavior.
+   * With `'enter'`, plain Enter submits, Shift+Enter still inserts a hard break, and open
+   * slash/mention suggestion menus still consume Enter before submit. Mod-Enter submits
+   * in both modes.
+   */
+  submitShortcut?: 'enter' | 'mod+enter'
+  onFocus?: () => void
+  onBlur?: () => void
+  /** Intercept Escape key. Return true to prevent the default blur behavior. */
+  onEscape?: () => boolean
+  /** Callback when files are pasted (e.g., images from clipboard) */
+  onFilePaste?: (files: File[]) => void
+  /** Focus the editor when it is created (mount), placing the cursor at the start or end. */
+  autoFocus?: 'start' | 'end'
+}
+
+export const SlashCommandSchema: z.ZodType<SlashCommand> = z.object({
+  name: z.string(),
+  source: z.enum(['local', 'global', 'bundled']),
+  description: z.string().optional(),
+  insertText: z.string().optional(),
+  startOfMessageOnly: z.boolean().optional(),
+})
+
+const SLASH_MENU_MIN_WIDTH = 450
+const SLASH_MENU_MAX_WIDTH = 960
+const SLASH_MENU_VIEWPORT_MARGIN = 16
+
+interface SlashMenuHorizontalStyle {
+  left: number | 'auto'
+  right: number | 'auto'
+  minWidth: number
+  maxWidth: number
+}
+
+export function getSlashMenuHorizontalStyle(triggerLeft: number, viewportWidth: number): SlashMenuHorizontalStyle {
+  const viewportWidthWithinMargins = Math.max(0, viewportWidth - SLASH_MENU_VIEWPORT_MARGIN * 2)
+  const anchor = Math.min(
+    Math.max(triggerLeft, SLASH_MENU_VIEWPORT_MARGIN),
+    viewportWidth - SLASH_MENU_VIEWPORT_MARGIN,
+  )
+  const spaceLeft = anchor - SLASH_MENU_VIEWPORT_MARGIN
+  const spaceRight = viewportWidth - anchor - SLASH_MENU_VIEWPORT_MARGIN
+
+  if (spaceRight < SLASH_MENU_MIN_WIDTH && spaceLeft < SLASH_MENU_MIN_WIDTH) {
+    return {
+      left: SLASH_MENU_VIEWPORT_MARGIN,
+      right: 'auto',
+      minWidth: Math.min(SLASH_MENU_MIN_WIDTH, viewportWidthWithinMargins),
+      maxWidth: Math.min(SLASH_MENU_MAX_WIDTH, viewportWidthWithinMargins),
+    }
+  }
+
+  const opensLeft = spaceRight < SLASH_MENU_MIN_WIDTH && spaceLeft > spaceRight
+  const availableWidth = opensLeft ? spaceLeft : spaceRight
+
+  return {
+    left: opensLeft ? 'auto' : anchor,
+    right: opensLeft ? viewportWidth - anchor : 'auto',
+    minWidth: Math.min(SLASH_MENU_MIN_WIDTH, availableWidth),
+    maxWidth: Math.min(SLASH_MENU_MAX_WIDTH, availableWidth),
+  }
+}
 
 const SlashPosition = Schema.Struct({
   top: Schema.Number,

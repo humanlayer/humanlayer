@@ -5,7 +5,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 
 import { LauncherV3RouteWired } from '@/components/launcher-v3/LauncherV3RouteWired.ui'
-import type { ExistingTaskDraft } from '@/components/NewTaskFormV2'
+import type { ExistingTaskDraft } from '@/components/NewTaskFormV2.shared'
 
 const TaskCreationDesktopExperienceProps = Schema.Struct({
 	createdWithExperimentFlags: opaque<CreatedWithExperimentFlags>(),

@@ -3,15 +3,55 @@ import type { QueryObserverResult } from '@tanstack/react-query'
 import { Effect, Stream } from 'effect'
 
 import { queryStream, readQueryClient } from '@/effect-ui/query.ui'
+import { validateDirectoryExists } from '@/integrations/desktop/filesystem'
 import { discoverGitRepositories } from '@/integrations/desktop/repository-discovery'
 
-import {
-	discoverRepositoryDirectory,
-	REPOSITORY_DISCOVERY_DEBOUNCE_MS,
-	REPOSITORY_DISCOVERY_STALE_TIME_MS,
-	repositoryDiscoveryQueryKey,
-	type RepositoryDiscoveryResult,
-} from './useRepositoryDiscovery'
+export type RepositoryDiscoveryResult =
+	| { readonly status: 'invalid'; readonly message: string }
+	| { readonly status: 'ok'; readonly repositories: ReadonlyArray<DiscoveredGitRepository> }
+
+export async function discoverRepositoryDirectory(
+	directory: string,
+	discover: (directory: string) => Promise<ReadonlyArray<DiscoveredGitRepository>>,
+): Promise<RepositoryDiscoveryResult> {
+	const path = directory.trim().replace(/\/+$/, '') || '/'
+
+	let timer: ReturnType<typeof setTimeout> | undefined
+	try {
+		return await Promise.race([
+			(async (): Promise<RepositoryDiscoveryResult> => {
+				const validation = await validateDirectoryExists(path)
+				if (!validation.valid)
+					return { status: 'invalid', message: validation.error ?? 'Directory does not exist' }
+				const repositories = await discover(path)
+				return {
+					status: 'ok',
+					repositories,
+				}
+			})(),
+			new Promise<RepositoryDiscoveryResult>((resolve) => {
+				timer = setTimeout(
+					() =>
+						resolve({
+							status: 'invalid',
+							message: 'Repository discovery timed out. Check the desktop connection and try again.',
+						}),
+					15_000,
+				)
+			}),
+		])
+	} finally {
+		clearTimeout(timer)
+	}
+}
+
+export const REPOSITORY_DISCOVERY_DEBOUNCE_MS = 300
+export const REPOSITORY_DISCOVERY_STALE_TIME_MS = 30_000
+
+export const repositoryDiscoveryQueryKey = (trimmed: string) => [
+	'project-repository-discovery',
+	trimmed.replace(/\/+$/, '') || '/',
+]
 
 // `useRepositoryDiscovery(directory, discover)` as three pieces a component wires together, as the hook did with
 // `useDebounce` and `useQuery`. The Model holds `debouncedDirectory` (start it at the initial directory, as `useDebounce`

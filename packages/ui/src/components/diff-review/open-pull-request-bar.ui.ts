@@ -4,11 +4,42 @@ import { Check, Github, X } from 'lucide'
 import { Icon } from '../../effect-ui/icon'
 import { cn } from '../../lib/utils'
 import { Button } from '../button.ui'
-import type {
-  OpenPullRequestConnectBarProps,
-  OpenPullRequestDeliveryBarProps,
-} from './open-pull-request-bar'
-import { LABELS } from './open-pull-request-bar'
+
+export type OpenPullRequestDeliveryKind = 'send' | 'queue' | 'copy'
+
+export const LABELS: Record<OpenPullRequestDeliveryKind, string> = {
+  send: 'Open a draft PR',
+  queue: 'Queue: open a draft PR',
+  copy: 'Copy the prompt',
+}
+
+interface OpenPullRequestBarBaseProps {
+  /** The repository's own name, without the owner: the sentence, not the button, says which. */
+  repoLabel: string
+  branch: string
+  /**
+   * Steps the control back to a quiet variant while something more urgent is lit in the header.
+   * Unsent review comments are what the reviewer came here to do.
+   */
+  demoted?: boolean
+  onOpen: () => void
+  onDismiss: () => void
+}
+
+/** The branch has no pull request and the agent can be asked to open one. */
+export interface OpenPullRequestDeliveryBarProps extends OpenPullRequestBarBaseProps {
+  kind: OpenPullRequestDeliveryKind
+  pending: boolean
+  sent: boolean
+  error?: string | null
+}
+
+/** GitHub is not connected, so no pull request can be opened from here yet. Shown to admins: they can act on it. */
+export interface OpenPullRequestConnectBarProps extends OpenPullRequestBarBaseProps {
+  kind: 'connect'
+}
+
+export type OpenPullRequestBarProps = OpenPullRequestDeliveryBarProps | OpenPullRequestConnectBarProps
 
 // The callbacks are the messages their clicks send.
 interface MessageProps<Msg> {

@@ -27,9 +27,9 @@ import { Archive, Link as LinkIcon, MoreHorizontal, Settings } from 'lucide'
 
 import { hrefOf, navigate, readRouter } from '@/effect-ui/router.ui'
 import { useFocusStore } from '@/hooks/stores/focusStore'
-import { type CommandPaletteAction, registerOrUpdate, unregister } from '@/hooks/useCommandPaletteAction'
+import { type CommandPaletteAction, registerOrUpdate, unregister } from '@/hooks/useCommandPaletteAction.ui'
 import { keybindingDisplaysStream, readKeybindingDisplays } from '@/hooks/useKeybindingDisplays.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { hotkeysCatalog, type KeybindingDisplays, type ShortcutDisplay } from '@/hotkeysCatalog'
 import { copyTaskDeepLink } from '@/utils/sharing-links'
 
@@ -37,7 +37,37 @@ import { cn } from '../../lib/utils'
 import { TaskLabelCell } from './TaskLabelCell.ui'
 import { TasksEmptyState } from './TasksEmptyState.ui'
 import { TaskStatusIndicator } from './TaskStatusIndicator.ui'
-import type { TableTask, TaskFocusCursor, TaskTableFocus } from './TaskTable'
+
+export interface TableTask {
+	id: string
+	name: string
+	lastActivityAt: string
+	sessionCount?: number
+	created_at?: number | string
+	/** Whether this task is archived */
+	archived?: boolean
+	/** Whether this task is a draft (not yet launched) */
+	is_draft?: boolean
+	/** Whether this task is shared with the org */
+	isSharedWithOrg?: boolean
+	/** Whether the current user owns this task */
+	isOwner?: boolean
+	/** Owner user ID for displaying owner info */
+	resource_owner_user_id?: string | null
+	/** True if any owned session within this task is currently unread */
+	isUnread?: boolean
+}
+
+export type TaskFocusCursor = 'task-draft' | 'archived-task'
+
+/**
+ * Exactly one focus mode per table: store-backed rows subscribe to the focus
+ * store per cursor; controlled focus is for list views and demos that own the
+ * focused id themselves (`null` = controlled with nothing focused).
+ */
+export type TaskTableFocus =
+	| { mode: 'store'; cursor: TaskFocusCursor }
+	| { mode: 'controlled'; focusedTaskId: string | null }
 
 const COPY_DEEP_LINK_ITEM = 'copy-deep-link'
 const ARCHIVE_ITEM = 'archive'

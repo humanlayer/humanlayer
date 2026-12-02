@@ -1,6 +1,6 @@
 import { type IconNode, Plus } from 'lucide'
 
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 
 // `useTaskCreateSessionAction` as the action it registered. See `useTaskArchiveAction.ui` for how to register it and

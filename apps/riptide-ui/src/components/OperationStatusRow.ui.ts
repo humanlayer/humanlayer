@@ -9,6 +9,8 @@ import { Check, Clock, SkipForward, X } from 'lucide'
 
 import { openExternal } from '@/lib/url-opener'
 
+export type OperationStatus = 'pending' | 'running' | 'success' | 'error' | 'skipped'
+
 const OperationStatusRowMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
 	ClickedSkip: {},

@@ -21,7 +21,21 @@ import {
 import { Icon } from '../effect-ui/icon'
 import { cn } from '../lib/utils'
 import { normalizeToolName } from '../lib/tool-names'
-import type { EventIconProps, EventRole, EventType, IconSize } from './event-icon'
+
+export type EventType = 'message' | 'tool_call' | 'tool_result' | 'system'
+export type EventRole = 'user' | 'assistant' | 'system'
+export type IconSize = 'sm' | 'md' | 'lg'
+
+export interface EventIconProps {
+  eventType: EventType
+  role?: EventRole
+  toolName?: string
+  isCompleted?: boolean
+  isThinking?: boolean
+  isNamedSubagent?: boolean
+  size?: IconSize
+  className?: string
+}
 
 export interface EventIconInput extends Omit<EventIconProps, 'className'> {
   readonly class?: string | undefined

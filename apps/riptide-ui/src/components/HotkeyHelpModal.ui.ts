@@ -8,13 +8,14 @@ import {
 } from '@humanlayer/ui/components/collapsible.ui'
 import { HotkeyHelpModal as UiHotkeyHelpModal } from '@humanlayer/ui/components/hotkey-help-modal.ui'
 import {
+	HotkeyPlaygroundFrame,
 	initialPlaygroundState,
+	PlaygroundControls,
 	type PlaygroundAction,
 	type PlaygroundState,
 	playgroundConsumesEscape,
 	playgroundReducer,
-} from '@humanlayer/ui/components/hotkey-playground'
-import { HotkeyPlaygroundFrame, PlaygroundControls } from '@humanlayer/ui/components/hotkey-playground.ui'
+} from '@humanlayer/ui/components/hotkey-playground.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { storeStream, zustandStream } from '@humanlayer/ui/effect-ui/store'

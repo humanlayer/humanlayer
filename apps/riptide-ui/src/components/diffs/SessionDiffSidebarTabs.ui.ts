@@ -5,7 +5,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema } from 'effect'
 
 import type { SidebarTab } from '@/components/sidebar-widget/sidebar-tabs'
-import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel'
+import type { TaskDiffReviewModel } from '@/hooks/diffs/useTaskDiffReviewModel.ui'
 import type { DiffReviewPlacement } from '@/hooks/stores/taskDiffReviewStore'
 import { TaskDiffVisibilityStoreSchema } from '@/hooks/stores/taskDiffVisibilityStore.ui'
 

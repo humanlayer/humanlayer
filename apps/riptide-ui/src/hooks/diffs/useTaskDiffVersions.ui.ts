@@ -6,10 +6,18 @@ import {
 } from '@humanlayer/streams/diff'
 
 import type { TaskDiffVersionsStreamDB } from '@/collections/stream/task-diffs'
-import type { TaskDiffResource } from '@/components/diffs/task-diff-context'
+import type { TaskDiffProtocolState, TaskDiffResource } from '@/components/diffs/task-diff-context.ui'
 import { liveQueryStream } from '@/effect-ui/live-query.ui'
 
-import type { TaskDiffVersionsResult } from './useTaskDiffVersions'
+export interface TaskDiffVersionsResult {
+	/** Task-start bodies keyed by `fileKey`. */
+	baselines: ReadonlyMap<string, TaskDiffFileBaselineRowType>
+	/** Every retained body keyed by `versionId`. */
+	versions: ReadonlyMap<string, TaskDiffFileVersionRowType>
+	status: 'loading' | 'ready' | 'unavailable'
+	error: Error | null
+	protocol: TaskDiffProtocolState
+}
 
 // `useTaskDiffVersions(taskId, organizationId)` as two streams of rows plus a pure function. Two Subscriptions, one per stream,
 // each rebuilt when the versions database changes (`resource.versionsStatus === 'ready' ? resource.databases.versions : null`):

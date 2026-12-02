@@ -7,7 +7,7 @@ import { storeStream, zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 import type { UseFormReturn } from 'react-hook-form'
 
-import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2'
+import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
 import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 
 export const NameSlugSectionProps = Schema.Struct({

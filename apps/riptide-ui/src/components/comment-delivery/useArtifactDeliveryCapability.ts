@@ -1,7 +1,7 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { ArtifactDeliveryCapability } from '@humanlayer/ui/artifact-viewer-v2'
 
-import { getSessionDeliveryCapability, useSessionRow } from './useSessionDeliveryCapability'
+import { getSessionDeliveryCapability } from './useSessionDeliveryCapability.ui'
 
 /**
  * Artifact feedback is addressed to a task, and the focused session can belong to another one,
@@ -13,14 +13,4 @@ export function getArtifactDeliveryCapability(
 ): ArtifactDeliveryCapability {
 	if (!session || session.task_id !== taskId) return { kind: 'copy' }
 	return getSessionDeliveryCapability(session)
-}
-
-export function useArtifactDeliveryCapability({
-	sessionId,
-	taskId,
-}: {
-	sessionId: string | undefined
-	taskId: string
-}): ArtifactDeliveryCapability {
-	return getArtifactDeliveryCapability(useSessionRow(sessionId), taskId)
 }

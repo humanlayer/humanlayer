@@ -4,7 +4,7 @@ import {
 	buildSidebarTasks,
 	type SidebarSessionRow,
 	type SidebarTaskRow,
-} from '../../../src/components/sidebar-task-tree/useSidebarTaskTreeQuery'
+} from '../../../src/components/sidebar-task-tree/useSidebarTaskTreeQuery.ui'
 
 // ---------------------------------------------------------------------------
 // Minimal fixture builders — only supply the fields buildSidebarTasks reads

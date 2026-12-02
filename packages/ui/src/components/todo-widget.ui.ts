@@ -3,7 +3,15 @@ import { CircleCheckBig, CircleDashed, Clock } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
 import { cn } from '../lib/utils'
-import type { Todo, TodoStatus } from './todo-widget'
+
+export type TodoStatus = 'pending' | 'in_progress' | 'completed'
+
+export interface Todo {
+  id?: string
+  content: string
+  status: TodoStatus
+  activeForm?: string
+}
 
 const iconClasses = 'w-3 h-3 align-middle relative top-[1px]'
 

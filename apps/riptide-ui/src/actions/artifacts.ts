@@ -1,9 +1,9 @@
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactsMetadataCollection } from '@/collections/electric/artifacts-metadata'
 import type { QueryArtifactsMetadataCollection } from '@/collections/query/artifacts-metadata'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import type { RiptideApiClient } from '@/orpc/client'
 
 type UpdateDeletionStatusParams = RiptideApiInputs['artifacts']['updateDeletionStatus']

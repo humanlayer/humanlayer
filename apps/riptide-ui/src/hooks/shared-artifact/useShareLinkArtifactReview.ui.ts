@@ -6,11 +6,11 @@ import type {
 import { eq } from '@tanstack/db'
 import { Effect, type Stream } from 'effect'
 
-import type { ArtifactReview } from '@/components/artifact-viewer-v2/ArtifactViewerV2'
+import type { ArtifactReview } from '@/components/artifact-viewer-v2/ArtifactViewerV2.ui'
 import { liveQueryStream } from '@/effect-ui/live-query.ui'
 import { apiQueryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 
-import type { GuestArtifactIdentity } from './useGuestArtifactIdentity'
+import type { GuestArtifactIdentity } from './useGuestArtifactIdentity.ui'
 import type { SharedArtifactCommentsCollection } from './useSharedArtifactCommentsCollection.ui'
 
 // `useShareLinkArtifactReview({ artifactId, shareKey })` for an owner component. Re-key the owner when `artifactId` or

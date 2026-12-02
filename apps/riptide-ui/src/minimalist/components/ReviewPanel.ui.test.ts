@@ -4,7 +4,7 @@ import type { TaskDiffFileRowType } from '@humanlayer/streams/diff'
 import { Effect } from 'effect'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 
-import { diffLineDraftKey } from '@/minimalist/lib/comment-drafts'
+import { diffLineDraftKey } from '@/minimalist/lib/comment-drafts.shared'
 
 import {
 	DiffLineComposer,

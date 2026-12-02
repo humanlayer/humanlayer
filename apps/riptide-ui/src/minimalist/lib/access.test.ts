@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isMultiplayerThread, memberFirstName, memberName } from '@/minimalist/lib/access'
+import { isMultiplayerThread, memberFirstName, memberName } from '@/minimalist/lib/access.ui'
 
 describe('memberName', () => {
 	it('prefers the full name, then the email', () => {

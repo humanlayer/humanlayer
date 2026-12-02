@@ -2,7 +2,7 @@ import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { expect, it } from 'vitest'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import type { FileMatch } from '@/integrations/desktop/filesystem'
 
 import {

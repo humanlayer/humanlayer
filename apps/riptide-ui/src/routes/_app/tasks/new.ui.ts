@@ -8,7 +8,7 @@ import { isMobileStream, readIsMobileNow } from '@humanlayer/ui/hooks/use-mobile
 import { eq } from '@tanstack/db'
 import { Schema, Stream } from 'effect'
 
-import type { ExistingTaskDraft } from '@/components/NewTaskFormV2'
+import type { ExistingTaskDraft } from '@/components/NewTaskFormV2.shared'
 import { TaskCreationDesktopExperience } from '@/components/TaskCreationDesktopExperience.ui'
 import { RouterBridge } from '@/effect-ui/bridge-keys'
 import { noLiveQueryRead, syncLiveQueryStream } from '@/effect-ui/live-query.ui'

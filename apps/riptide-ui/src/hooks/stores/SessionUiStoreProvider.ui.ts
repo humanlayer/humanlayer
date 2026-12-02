@@ -1,4 +1,4 @@
-import { createSessionUiStore } from './sessionUiStore'
+import { createSessionUiStore } from './sessionUiStore.ui'
 
 // `<SessionUiStoreProvider>`: one store per session view, created once and mounted inside the session key. The owner
 // of the session view's Model holds it as `store: SessionUiStoreSchema` (sessionUiStore.ui.ts), from

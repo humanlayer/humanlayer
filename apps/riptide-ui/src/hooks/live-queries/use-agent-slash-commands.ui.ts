@@ -1,6 +1,11 @@
-import { HOST_LEVEL_WORKSPACE_PATH } from '@humanlayer/db/tables/agent-slash-commands'
+import {
+	HOST_LEVEL_WORKSPACE_PATH,
+	type AgentCommand,
+	type AgentCommandScope,
+	type AgentSkill,
+} from '@humanlayer/db/tables/agent-slash-commands'
 import type { CodingAgent } from '@humanlayer/schemas/coding-agent'
-import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor'
+import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor.ui'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { and, eq } from '@tanstack/db'
 import { Effect, Stream } from 'effect'
@@ -9,12 +14,42 @@ import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
-import {
-	DISCOVERY_REQUEST_DEBOUNCE_MS,
-	firstByName,
-	skillToSlashCommand,
-	toSlashCommand,
-} from './use-agent-slash-commands'
+// Keep in sync with `SYSTEM_SLASH_COMMANDS`, which marks the same built-ins.
+const START_OF_MESSAGE_ONLY_COMMANDS = new Set(['compact', 'clear'])
+
+export const DISCOVERY_REQUEST_DEBOUNCE_MS = 500
+
+function sourceForScope(scope: AgentCommandScope | undefined): SlashCommand['source'] {
+	return scope === 'user' ? 'global' : 'local'
+}
+
+export function toSlashCommand(command: AgentCommand): SlashCommand {
+	const name = command.name.replace(/^\//, '')
+	const slashCommand: SlashCommand = { name: `/${name}`, source: sourceForScope(command.scope) }
+	if (command.description) slashCommand.description = command.description
+	if (START_OF_MESSAGE_ONLY_COMMANDS.has(name.toLowerCase())) slashCommand.startOfMessageOnly = true
+	return slashCommand
+}
+
+export function skillToSlashCommand(skill: AgentSkill): SlashCommand {
+	const slashCommand: SlashCommand = {
+		name: `/${skill.name.replace(/^\//, '')}`,
+		source: sourceForScope(skill.scope),
+	}
+	if (skill.description) slashCommand.description = skill.description
+	return slashCommand
+}
+
+export function firstByName(...groups: SlashCommand[][]): SlashCommand[] {
+	const byName = new Map<string, SlashCommand>()
+	for (const group of groups) {
+		for (const command of group) {
+			const key = command.name.toLowerCase()
+			if (!byName.has(key)) byName.set(key, command)
+		}
+	}
+	return [...byName.values()]
+}
 
 // `useSettingsStore((state) => state.agentCommandDiscoveryEnabled)` as a Stream.
 export const agentCommandDiscoveryEnabledStream = (): Stream.Stream<boolean> =>

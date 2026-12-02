@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker'
+import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import {
 	changeGitHubIssueInput,
 	debouncedIssueInputStream,
@@ -26,7 +26,7 @@ import {
 } from '@/hooks/useGitHubIssuePreviewSource.ui'
 import { deriveTicketAutoFetch } from '@/hooks/useTicketAutoFetch'
 import { ticketAutoFetchStream } from '@/hooks/useTicketAutoFetch.ui'
-import { PROVIDER_NAMES, type Preview, type Ticket, type TicketProvider } from '@/minimalist/lib/tickets'
+import { PROVIDER_NAMES, type Preview, type Ticket, type TicketProvider } from '@/minimalist/lib/tickets.ui'
 import {
 	githubTicketPreviewOf,
 	ticketPreviewFetchKeys,

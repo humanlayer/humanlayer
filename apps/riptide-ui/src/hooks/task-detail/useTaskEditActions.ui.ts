@@ -1,6 +1,6 @@
 import { Folder, type IconNode, Pencil } from 'lucide'
 
-import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction.ui'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 
 // `useTaskEditActions` as the two actions it registered. The hook drove the TaskSummary editors through a ref: pass

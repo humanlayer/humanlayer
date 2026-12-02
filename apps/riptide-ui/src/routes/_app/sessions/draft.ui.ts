@@ -8,7 +8,7 @@ import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { and, eq } from '@tanstack/db'
 import { Schema, Stream } from 'effect'
 
-import type { ExistingDraft } from '@/components/DraftLauncher'
+import type { ExistingDraft } from '@/components/DraftLauncher.ui'
 import { DraftLauncher } from '@/components/DraftLauncher.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'

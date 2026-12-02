@@ -5,7 +5,7 @@ import { Schema, Stream } from 'effect'
 
 import { AGENT_LABELS } from '@/components/onboarding/agent-setup/agent-status'
 import { providerSignInStatusLabel } from '@/components/provider-sign-in/provider-sign-in-labels'
-import type { ProviderSignInRequest } from '@/components/provider-sign-in/ProviderSignInCard'
+import type { ProviderSignInRequest } from '@/components/provider-sign-in/ProviderSignInCard.ui'
 import { codingAgentAuthStream } from '@/hooks/use-coding-agent-auth.ui'
 import { providerSignInStream } from '@/hooks/useProviderSignIn.ui'
 

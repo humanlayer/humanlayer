@@ -15,19 +15,20 @@ import { noLiveQueryRead } from '@/effect-ui/live-query.ui'
 import { readQueryClient } from '@/effect-ui/query.ui'
 import { hrefOf, navigate } from '@/effect-ui/router.ui'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
-import { buildTaskTree, settingUpTaskIds, type TaskRow } from '@/minimalist/lib/data'
 import {
 	allSessionsStream,
 	archivedProjectsStream,
+	buildTaskTree,
 	projectsStream,
+	settingUpTaskIds,
+	type TaskRow,
 	taskTreeTasksStream,
 	type WorkspaceProjects,
 	workspaceProjectsStream,
 	workspaceTaskIdsKey,
 } from '@/minimalist/lib/data.ui'
 import { formatAge, plural } from '@/minimalist/lib/format'
-import { pullRequestBranchesQuery } from '@/minimalist/lib/pull-requests'
-import { retryTaskPullRequest } from '@/minimalist/lib/pull-requests.ui'
+import { pullRequestBranchesQuery, retryTaskPullRequest } from '@/minimalist/lib/pull-requests.ui'
 import { failedSetupsKey, failedSetupsStream } from '@/minimalist/lib/workspace-setup.ui'
 
 import { PullRequestDetail } from './PullRequestPanel.ui'

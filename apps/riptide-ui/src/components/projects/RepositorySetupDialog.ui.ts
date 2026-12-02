@@ -18,9 +18,7 @@ import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
 import { mutate, readApi } from '@/effect-ui/query.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-import type { RepositoryDraft } from './RepositorySetupForm'
-import { repositoryRecipe } from './RepositorySetupForm'
-import { RepositorySetupForm } from './RepositorySetupForm.ui'
+import { repositoryRecipe, RepositorySetupForm, type RepositoryDraft } from './RepositorySetupForm.ui'
 
 type Project = RiptideApiOutputs['projects']['v2']['list']['projects'][number]
 type ProjectRepository = Project['repositories'][number]

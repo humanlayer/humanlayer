@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { getPhaseColor } from './workflow-graph/utils'
-import { getLabelColor } from './session-label-badge'
+import { getLabelColor } from './session-label-badge.ui'
 
 const expectedColors = {
 	'rpi:research-questions': 'var(--terminal-label-blue, var(--terminal-accent))',

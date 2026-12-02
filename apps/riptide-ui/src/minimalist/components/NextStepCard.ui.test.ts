@@ -5,7 +5,7 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import { Effect } from 'effect'
 import { beforeEach, expect, it } from 'vitest'
 
-import type { HostView } from '@/minimalist/lib/data'
+import type { HostView } from '@/minimalist/lib/data.ui'
 
 import { NextStepCard, NextStepCardMessage, StoreHidden } from './NextStepCard.ui'
 

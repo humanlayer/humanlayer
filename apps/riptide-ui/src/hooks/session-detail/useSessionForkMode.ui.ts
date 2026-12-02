@@ -10,7 +10,7 @@ import { useFocusStore } from '@/hooks/stores/focusStore'
 import { getResponseEditorContentPort } from '@/hooks/use-response-editor-content-port'
 import { isForkExcludedMessage } from '@/utils/sidebar-transforms'
 
-import type { SessionDetailSession } from './useSessionDetailData'
+import type { SessionDetailSession } from './useSessionDetailData.ui'
 
 // `useSessionForkMode(...)` as plain pieces for the session-detail owner. The Model holds a `ForkState` (start from
 // `initialForkState`); everything the hook derived is a function of `events`/`session`; each handler is a pure

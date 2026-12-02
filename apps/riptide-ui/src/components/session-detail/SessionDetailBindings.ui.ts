@@ -72,7 +72,7 @@ import {
 } from '@/hooks/useSessionHotkeys.ui'
 import type { KeybindingDisplays } from '@/hotkeysCatalog'
 
-import type { SessionDetailBindingState } from './SessionDetailProvider'
+import type { SessionDetailBindingState } from './SessionDetailProvider.ui'
 
 // What a binding does when its key (or palette entry) is chosen: any Effect, run as a Command that reports nothing.
 const RunBinding = Command.make(

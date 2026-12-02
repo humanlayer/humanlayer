@@ -17,9 +17,9 @@ import {
 	siblingSessionIdOf,
 } from '@/hooks/live-queries/useExistingSessionForNextStep.ui'
 import { firstOnlineHostIdOf, onlineHostsStream } from '@/hooks/live-queries/useFirstOnlineHostId.ui'
-import type { TaskHasNextStepResult } from '@/hooks/live-queries/useTaskHasNextStep'
+import type { TaskHasNextStepResult } from '@/hooks/live-queries/useTaskHasNextStep.ui'
 import { taskHasNextStepStream } from '@/hooks/live-queries/useTaskHasNextStep.ui'
-import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData'
+import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData.ui'
 import {
 	nextStepCutoffMsOf,
 	nextStepTargetLabelOf,

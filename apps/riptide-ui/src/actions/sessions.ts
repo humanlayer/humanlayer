@@ -3,7 +3,7 @@ import type { PermissionsMode, sessionSelectSchema } from '@humanlayer/db/tables
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
 import type { CodingAgent } from '@humanlayer/schemas/coding-agent'
 import { resolveEffectiveContextWindow } from '@humanlayer/schemas/effect/model-context'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 import { toast } from 'sonner'
 import type z from 'zod/v4'
 
@@ -15,7 +15,7 @@ import type { QueryEventsCollection } from '@/collections/query/conversation-eve
 import type { QueryQueuedMessagesCollection } from '@/collections/query/queued-messages'
 import type { QuerySessionsCollection } from '@/collections/query/sessions'
 import type { QueryTasksCollection } from '@/collections/query/tasks'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
 import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import type { ResponseEditorSubmission } from '@/hooks/use-response-editor-content-port'

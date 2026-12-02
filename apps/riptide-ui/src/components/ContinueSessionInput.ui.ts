@@ -1,6 +1,8 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { isLaunchableCodingAgent } from '@humanlayer/schemas/coding-agent'
+import { matchCodelayerAuthError } from '@humanlayer/ai/config'
+import { type CodingAgent, isLaunchableCodingAgent } from '@humanlayer/schemas/coding-agent'
+import type { SessionErrorReason } from '@humanlayer/schemas/effect/session/session-error-reason'
 import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import { AttachFileButton } from '@humanlayer/ui/components/action-buttons/attach-file-button.ui'
 import { InterruptAndSendButton } from '@humanlayer/ui/components/action-buttons/interrupt-and-send-button.ui'
@@ -9,7 +11,7 @@ import { IterateInNewSessionButton } from '@humanlayer/ui/components/action-butt
 import { QueueSplitButton } from '@humanlayer/ui/components/action-buttons/queue-split-button.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { Checkbox } from '@humanlayer/ui/components/checkbox.ui'
-import { getCodingAgentLabel } from '@humanlayer/ui/components/coding-agent-badge'
+import { getCodingAgentLabel } from '@humanlayer/ui/components/coding-agent-badge.ui'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -22,10 +24,15 @@ import {
 import { EffortSelector, StopTriggerKeyPropagation } from '@humanlayer/ui/components/effort-selector.ui'
 import { FastModeToggle } from '@humanlayer/ui/components/fast-mode-toggle.ui'
 import { KeyboardShortcut } from '@humanlayer/ui/components/keyboard-shortcut.ui'
-import type { RichTextEditorRef, SlashCommand } from '@humanlayer/ui/components/rich-text-editor'
+import type {
+	RichTextEditorBinding,
+	RichTextEditorRef,
+	SlashCommand,
+} from '@humanlayer/ui/components/rich-text-editor.ui'
 import { RichTextEditor } from '@humanlayer/ui/components/rich-text-editor.ui'
 import { SessionActionButtons } from '@humanlayer/ui/components/session-action-buttons.ui'
 import { Tooltip, TooltipContent, TooltipDivTrigger } from '@humanlayer/ui/components/tooltip.ui'
+import { MODEL_OPTIONS, type ModelOption } from '@humanlayer/ui/constants/models'
 import type { PermissionsMode, PermissionsModeNoBypass } from '@humanlayer/ui/constants/permission-modes'
 import type { ProviderOption } from '@humanlayer/ui/constants/providers'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
@@ -48,7 +55,7 @@ import {
 	MultiplayerPromptingControl,
 	MultiplayerPromptingControlDialog,
 } from '@/components/session-detail/MultiplayerPromptingControl.ui'
-import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider'
+import type { SessionDetailContextValue } from '@/components/session-detail/SessionDetailProvider.ui'
 import { SETTINGS_SECTION_PATHS } from '@/components/settings/settings-sections'
 import { RESPONSE_SLASH_COMMANDS } from '@/constants/response-slash-commands'
 import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
@@ -61,13 +68,14 @@ import {
 	settleWorkspacePath,
 } from '@/hooks/live-queries/use-agent-slash-commands.ui'
 import { hostModelRegistryStream } from '@/hooks/live-queries/use-model-registry.ui'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { taskArtifactsStream } from '@/hooks/live-queries/useTaskArtifacts.ui'
 import { resolveCollaborationIdentities } from '@/hooks/session-detail/response-editor-presence'
-import type { SharedResponseOptions } from '@/hooks/session-detail/use-response-editor-collaboration'
 import {
 	type ResponseEditorCollaboration,
 	responseEditorCollaborationStream,
+	type SharedResponseOptions,
+	type SharedResponseSnapshot,
 	sharedResponseOptionsFromKey,
 } from '@/hooks/session-detail/use-response-editor-collaboration.ui'
 import {
@@ -92,7 +100,7 @@ import {
 } from '@/hooks/use-response-editor-content-port'
 import { deny } from '@/hooks/useApprovalActions.ui'
 import { decideFastModeToggle, fastModeWarningAcknowledgedStream } from '@/hooks/useFastModeToggleGuard.ui'
-import type { FileMentionSuggestionProps } from '@/hooks/useFileMentionSuggestion'
+import type { FileMentionSuggestionProps } from '@/hooks/useFileMentionSuggestion.ui'
 import {
 	commandAndClose,
 	continueQuery,
@@ -100,7 +108,7 @@ import {
 	fileMentionSuggestion,
 	initialFileMentionPosition,
 } from '@/hooks/useFileMentionSuggestion.ui'
-import type { UseFileUploadOptions } from '@/hooks/useFileUpload'
+import type { UseFileUploadOptions } from '@/hooks/useFileUpload.ui'
 import { planFileUploads, uploadDecision, uploadFile, UploadOutcome } from '@/hooks/useFileUpload.ui'
 import { isNarrowStream } from '@/hooks/useIsNarrow.ui'
 import { keybindingDisplaysStream, readKeybindingDisplays } from '@/hooks/useKeybindingDisplays.ui'
@@ -108,6 +116,7 @@ import { type OrgMembersState, orgMembersStream } from '@/hooks/useOrgMembers.ui
 import { sessionActions } from '@/hooks/useSessionActions.ui'
 import { userInfoStream, type UserInfoState } from '@/hooks/useUserInfo.ui'
 import { formatShortcut, type KeybindingDisplays, shortcutKeycaps } from '@/hotkeysCatalog'
+import type { ArtifactViewerMode } from '@/lib/artifact-viewer-mode'
 import { copyAsyncTextToClipboard } from '@/lib/clipboard'
 import {
 	CLAUDE_SIGN_IN_VARIANT,
@@ -130,18 +139,6 @@ import { getTextFromContent } from '@/utils/tiptap-content'
 import { ContextWarningBanner } from './ContextWarningBanner.ui'
 import { getContinueEditorAutoFocus } from './continue-editor-focus-policy'
 import { shouldFocusComposerFromPointerTarget, shouldShowLaunchDaemonAction } from './continue-session-input-utils'
-import {
-	getContentMode,
-	getCodelayerAuthRemediationLabel,
-	getResponseEditorPlaceholder,
-	getSharedResponseStatusLabel,
-	isContinueSubmissionDisabled,
-	ITERATE_BUTTON_ICON_ONLY_BREAKPOINT_PX,
-	ITERATE_BUTTON_NARROW_BREAKPOINT_PX,
-	NARROW_BREAKPOINT_PX,
-	resolveModelSlug,
-	type ContinueSessionInputPureProps as ReactPureProps,
-} from './ContinueSessionInput'
 import { FastModeWarningDialog } from './FastModeWarningDialog.ui'
 import { type FileMentionKeyHandle, FileMentionDropdown } from './FileMentionDropdown.ui'
 import { HostOfflineBadge } from './HostOfflineBadge.ui'
@@ -153,7 +150,7 @@ import { SessionCostBadge } from './SessionCostBadge.ui'
 import { TokenUsageBadge } from './TokenUsageBadge.ui'
 import { UsageLimitBadge } from './usage-limits/UsageLimitBadge.ui'
 import { UsageLimitNotice } from './usage-limits/UsageLimitNotice.ui'
-import type { DismissedUsageWindows } from './usage-limits/use-usage-limit-notice'
+import type { DismissedUsageWindows } from './usage-limits/use-usage-limit-notice.ui'
 import {
 	dismissedUsageWindowsStream,
 	dismissUsageLimitNotice,
@@ -161,7 +158,19 @@ import {
 } from './usage-limits/use-usage-limit-notice.ui'
 
 type Props = typeof ContinueSessionInputPureProps.Type
-type SharedResponse = NonNullable<ReactPureProps['sharedResponse']>
+type SharedResponse = SharedResponseSnapshot & {
+	binding: Extract<RichTextEditorBinding, { mode: 'collaborative' }>
+	retry?: () => void
+}
+type ModelUsage = Record<
+	string,
+	{
+		input_tokens: number
+		output_tokens: number
+		cache_read_input_tokens?: number
+		cache_creation_input_tokens?: number
+	}
+>
 type EscapeHandle = { current: (() => boolean) | null }
 type FileMentionSuggestionValue = ReturnType<typeof fileMentionSuggestion>
 type FileMentionPosition = typeof initialFileMentionPosition
@@ -172,6 +181,123 @@ const FILE_DROP_WIDTH_CLASS = 'min-w-[300px] w-fit'
 const Files = Schema.Array(Schema.instanceOf(File))
 const ContentMode = Schema.Literals(['local', 'denial', 'fork', 'shared'])
 const ContentRoute = Schema.Literals(['approval', 'draft'])
+
+export const NARROW_BREAKPOINT_PX = 1100
+export const ITERATE_BUTTON_NARROW_BREAKPOINT_PX = 750
+export const ITERATE_BUTTON_ICON_ONLY_BREAKPOINT_PX = 570
+
+export function getContentMode(
+	hasSharedResponse: boolean,
+	isDenying: boolean,
+	isForkMode: boolean,
+): 'local' | 'denial' | 'fork' | 'shared' {
+	if (!hasSharedResponse) return 'local'
+	if (isDenying) return 'denial'
+	if (isForkMode) return 'fork'
+	return 'shared'
+}
+
+export function getResponseEditorPlaceholder(isDenying: boolean, isForkMode: boolean, isFocused: boolean): string {
+	if (isDenying) return 'Type your instructions here, then press Enter to deny with feedback...'
+	if (isForkMode) return 'Enter your message to continue the conversation...'
+	if (!isFocused) return 'ENTER to start typing...'
+	return ''
+}
+
+export function getSharedResponseStatusLabel(status: SharedResponseSnapshot['status']): string {
+	switch (status) {
+		case 'view-only':
+			return 'Shared response · view only'
+		case 'access-lost':
+			return 'Shared response access lost'
+		case 'reconnecting':
+			return 'Reconnecting to shared response…'
+		default:
+			return 'Connecting to shared response…'
+	}
+}
+
+// Set of valid model option values for fast lookup
+const VALID_MODEL_VALUES = new Set<string>(MODEL_OPTIONS.map((o) => o.value))
+
+/**
+ * Convert verbose model string (e.g., 'claude-opus-4-5-20251101') to short display name.
+ * Returns short name for known models, fallback to 'opus' for unknown.
+ * Shorthand 'opus' always resolves to latest. Removed 1M variants for 4.7/4.8
+ * (and bare opus) fold to their base picker entry; 4.6 keeps its 1M distinction.
+ */
+export function resolveModelSlug(
+	modelTag: string | null | undefined,
+	provider?: ProviderOption | null,
+	models: ModelRegistry = BUNDLED_MODEL_REGISTRY,
+	codingAgent?: CodingAgent | null,
+): ModelOption {
+	if (!modelTag) return 'opus'
+	const hostModel = models.hostModelFor({ agent: codingAgent, provider, model: modelTag })
+	if (hostModel) return hostModel
+	if (provider === 'codex' && (modelTag === 'gpt-5.3-codex' || modelTag === 'gpt-5.3-codex-spark')) {
+		return 'gpt-5.5'
+	}
+	// If it's already a valid model option value, return it directly
+	if (VALID_MODEL_VALUES.has(modelTag)) return modelTag
+	if (provider === 'codex' && modelTag.startsWith('gpt-')) return 'gpt-5.5'
+	// Legacy Anthropic model pattern matching
+	if (modelTag.includes('sonnet-5-5') || modelTag.includes('sonnet_5_5')) return 'claude-sonnet-5-5'
+	if (modelTag.includes('sonnet-5') || modelTag.includes('sonnet_5')) return 'claude-sonnet-5'
+	if (modelTag.includes('sonnet') && (modelTag.includes('4-') || modelTag.includes('4_'))) {
+		return 'claude-sonnet-4-6'
+	}
+	if (modelTag.includes('sonnet')) return 'claude-sonnet-5'
+	if (modelTag.includes('haiku')) return 'claude-haiku-4-5-20251001'
+	// Check specific versions BEFORE generic opus. Opus 5.5, Opus 5, and base 4.8/4.7 are 1M models,
+	// so any [1m]/-1m suffix folds to the base entry.
+	if (modelTag.includes('opus-5-5') || modelTag.includes('opus_5_5')) return 'claude-opus-5-5'
+	if (modelTag.includes('opus-5') || modelTag.includes('opus_5')) return 'claude-opus-5'
+	if (modelTag.includes('4-8') || modelTag.includes('4_8')) return 'claude-opus-4-8'
+	// Check 4-5 BEFORE generic opus — 'claude-opus-4-5-20251101' must not match 4-6/4-7
+	if (modelTag.includes('4-5') || modelTag.includes('4_5')) return 'claude-opus-4-5'
+	// Check 4-7 BEFORE 4-6 — 'claude-opus-4-7' must not match 4-6
+	if (modelTag.includes('4-7') || modelTag.includes('4_7')) return 'claude-opus-4-7'
+	// Check 4-6 before generic opus — 4.6 keeps its 1M variant
+	if (modelTag.includes('4-6') || modelTag.includes('4_6')) {
+		if (modelTag.includes('[1m]') || modelTag.includes('-1m')) return 'claude-opus-4-6-1m'
+		return 'claude-opus-4-6'
+	}
+	// Generic opus fallback to shorthand (latest); stale opus-1m / opus[1m] folds here too
+	if (modelTag.includes('opus')) return 'opus'
+	return 'opus'
+}
+
+export function getCodelayerAuthRemediationLabel(
+	codingAgent: CodingAgent | undefined,
+	errorMessage: string | null | undefined,
+): string | null {
+	if (codingAgent !== 'codelayer') return null
+	return matchCodelayerAuthError(errorMessage)
+}
+
+export function isContinueSubmissionDisabled(input: {
+	canPrompt: boolean
+	sharedWritable: boolean
+	disabled: boolean
+	isSubmitting: boolean
+	isHostOffline: boolean
+	pendingUploadCount: number
+	hasText: boolean
+	isRunning: boolean
+	hasPendingApprovals: boolean
+}) {
+	if (
+		!input.canPrompt ||
+		!input.sharedWritable ||
+		input.disabled ||
+		input.isSubmitting ||
+		input.isHostOffline ||
+		input.pendingUploadCount > 0
+	)
+		return true
+	return !input.isRunning && !input.hasText && !input.hasPendingApprovals
+}
 
 // ===== Props, events, model, messages =====
 
@@ -209,9 +335,9 @@ export const ContinueSessionInputPureProps = Schema.Struct({
 	model: Schema.optional(Schema.NullOr(Schema.String)),
 	resolvedModel: Schema.optional(Schema.NullOr(Schema.String)),
 	totalCostUsd: Schema.optional(Schema.NullOr(Schema.Number)),
-	modelUsage: Schema.optional(opaque<ReactPureProps['modelUsage']>()),
+	modelUsage: Schema.optional(opaque<ModelUsage | string | null | undefined>()),
 	errorMessage: Schema.optional(Schema.NullOr(Schema.String)),
-	errorReason: Schema.optional(opaque<ReactPureProps['errorReason']>()),
+	errorReason: Schema.optional(opaque<SessionErrorReason | null | undefined>()),
 	isHostOffline: Schema.optional(Schema.Boolean),
 	isHostStarting: Schema.optional(Schema.Boolean),
 	isHostUpdating: Schema.optional(Schema.Boolean),
@@ -233,7 +359,7 @@ export const ContinueSessionInputPureProps = Schema.Struct({
 	taskSlug: Schema.optional(Schema.NullOr(Schema.String)),
 	workingDirectory: Schema.optional(Schema.NullOr(Schema.String)),
 	slashCommands: Schema.optional(opaque<SlashCommand[]>()),
-	codingAgent: Schema.optional(opaque<ReactPureProps['codingAgent']>()),
+	codingAgent: Schema.optional(opaque<CodingAgent | undefined>()),
 	provider: Schema.optional(Schema.NullOr(opaque<ProviderOption>())),
 	setupHost: Schema.optional(Schema.NullOr(opaque<CodingAgentSetupHost>())),
 	models: Schema.optional(opaque<ModelRegistry>()),
@@ -241,7 +367,7 @@ export const ContinueSessionInputPureProps = Schema.Struct({
 	fastMode: Schema.optional(Schema.NullOr(Schema.Boolean)),
 	showSessionCosts: Schema.optional(Schema.Boolean),
 	showContextWarning: Schema.optional(Schema.Boolean),
-	commentDeliveryOwner: Schema.optional(opaque<NonNullable<ReactPureProps['commentDeliveryOwner']>>()),
+	commentDeliveryOwner: Schema.optional(opaque<NonNullable<ArtifactViewerMode['commentDeliveryOwner']>>()),
 	/** `onQueue` was given: the primary action queues while the agent runs. */
 	canQueue: Schema.optional(Schema.Boolean),
 	/** `onInterrupt` was given. */
@@ -2272,7 +2398,7 @@ export const ArtifactCommentDeliveryControls = <Msg>(
 	h: Html.H<Msg>,
 	input: {
 		readonly sessionId: string
-		readonly commentDeliveryOwner: NonNullable<ReactPureProps['commentDeliveryOwner']>
+		readonly commentDeliveryOwner: NonNullable<ArtifactViewerMode['commentDeliveryOwner']>
 		readonly disabled: boolean
 		readonly isNarrow: boolean
 		readonly editorText: string

@@ -20,7 +20,7 @@ import { useAgentConnectionsStore } from '@/hooks/stores/agentConnectionsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { dismissOnboarding } from '@/hooks/useDismissOnboardingAction.ui'
 
-import type { ProjectOnboardingState } from './CreateFirstProjectStep'
+import type { ProjectOnboardingState } from './CreateFirstProjectStep.ui'
 import { getOnboardingProgress, GitHubProgress } from './onboarding-progress'
 import {
 	collaborationOf,

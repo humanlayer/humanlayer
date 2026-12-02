@@ -24,7 +24,7 @@ import { toast } from 'sonner'
 
 import { hrefOf, navigate, readRouter } from '@/effect-ui/router.ui'
 import { commandPaletteActionStream, commandPaletteActionToken } from '@/hooks/useCommandPaletteAction.ui'
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 import { copySessionDeepLink, getSessionShareUrl } from '@/utils/sharing-links'
 

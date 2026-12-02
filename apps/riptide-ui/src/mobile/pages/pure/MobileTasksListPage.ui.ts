@@ -1,13 +1,22 @@
 import type { Html } from '@effect/ui/html'
 import { Button } from '@humanlayer/ui/components/button.ui'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { Tabs, TabsContent, TabsList, TabsRoot, TabsTrigger } from '@humanlayer/ui/components/tabs.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { Plus, Users } from 'lucide'
 
-import { MobileTaskRow } from '@/mobile/components/pure/MobileTaskRow.ui'
+import { MobileTaskRow, type TaskStatus } from '@/mobile/components/pure/MobileTaskRow.ui'
 import { MobileAppLayout } from '@/mobile/layouts/MobileAppLayout.ui'
 
-import type { MobileTasksListTask, MobileTasksTab } from './MobileTasksListPage'
+export type MobileTasksTab = 'my-tasks' | 'shared-tasks'
+
+export interface MobileTasksListTask {
+	taskId: string
+	taskName: string
+	label?: SessionLabel
+	sessionCount: number
+	status: TaskStatus
+}
 
 const TABS = [{ value: 'my-tasks' }, { value: 'shared-tasks' }]
 
