@@ -1,7 +1,7 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { RadioGroup as KitRadioGroup } from '@effect/ui-kit/RadioGroup'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { Square } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
@@ -24,6 +24,38 @@ const ForwardRadioGroupFocus = Command.make('ui/ForwardRadioGroupFocus', {}, () 
     }
     return Component.noop
   }),
+)
+
+// Radix's `isTabbingBackOut`: Shift+Tab from a radio takes the root out of the tab order until focus has left the group,
+// so the root is not the next stop on the way out. The tab order is read when the browser handles the key, before a
+// re-render could apply, so this sets the attribute in the listener itself; the view keeps rendering `0`.
+const TabBackOutOfRadioGroup = Mount.makeStream('UiRadioGroupTabBackOut', {}, (node: HTMLElement) =>
+  Stream.callback<never>(
+    Effect.fnUntraced(function* () {
+      const restore = (event: FocusEvent) => {
+        if (event.relatedTarget instanceof Node && node.contains(event.relatedTarget)) {
+          return
+        }
+        node.removeEventListener('focusout', restore)
+        node.setAttribute('tabindex', '0')
+      }
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Tab' || !event.shiftKey || event.target === node || node.getAttribute('tabindex') !== '0') {
+          return
+        }
+        node.setAttribute('tabindex', '-1')
+        node.addEventListener('focusout', restore)
+      }
+      yield* Effect.acquireRelease(
+        Effect.sync(() => node.addEventListener('keydown', onKeyDown)),
+        () =>
+          Effect.sync(() => {
+            node.removeEventListener('keydown', onKeyDown)
+            node.removeEventListener('focusout', restore)
+          }),
+      )
+    }),
+  ),
 )
 
 export const RadioGroupProps = Schema.Struct({
@@ -73,7 +105,10 @@ export const RadioGroup = Html.component({
         ...radioGroup,
         // Focus arriving from outside the group lands on the root (tabindex 0, as Radix's roving group has) and moves on to a radio.
         entry: p.part('div', (b) =>
-          b.attr('tabindex', tabStop ? '0' : '-1').on('focusin', ({ within }) => (within ? undefined : RadioGroupMessage.EnteredRadioGroup())),
+          b
+            .attr('tabindex', tabStop ? '0' : '-1')
+            .on('focusin', ({ within }) => (within ? undefined : RadioGroupMessage.EnteredRadioGroup()))
+            .onMount(TabBackOutOfRadioGroup()),
         ),
       }),
     })
