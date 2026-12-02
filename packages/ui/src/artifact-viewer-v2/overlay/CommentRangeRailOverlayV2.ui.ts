@@ -9,6 +9,7 @@ import { isArtifactCommentRootActive, useArtifactCommentFocusStore } from '../co
 import type { CommentRangeRailV2 } from './CommentRangeRailOverlayV2'
 import { observeOverlayLayout } from './CommentGutterOverlayV2.ui'
 import { measureRangeExtent } from './range-extent'
+import { mountedEditorView } from '../../lib/mounted-editor-view'
 
 interface RailSegment {
   key: string
@@ -43,7 +44,7 @@ export const CommentRangeRailOverlayV2Message = UiSchema.TaggedEnum({
 })
 
 const measureRails = (node: Element, editor: Editor | null, ranges: readonly CommentRangeRailV2[]): RailLayout => {
-  const view = editor?.view
+  const view = mountedEditorView(editor)
   if (!view) {
     return { left: 0, segments: [] }
   }

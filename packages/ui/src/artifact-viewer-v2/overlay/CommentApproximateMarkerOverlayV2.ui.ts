@@ -11,6 +11,7 @@ import {
   type CommentApproximateMarkerV2,
 } from './CommentApproximateMarkerOverlayV2'
 import { observeOverlayLayout } from './CommentGutterOverlayV2.ui'
+import { mountedEditorView } from '../../lib/mounted-editor-view'
 
 type PositionedMarker = CommentApproximateMarkerV2 & { top: number; left: number; width: number }
 
@@ -33,7 +34,7 @@ export const CommentApproximateMarkerOverlayV2Events = UiSchema.TaggedEnum({
 })
 
 const measureMarkers = (node: Element, editor: Editor | null, markers: readonly CommentApproximateMarkerV2[]) => {
-  const view = editor?.view
+  const view = mountedEditorView(editor)
   if (!view) {
     return []
   }

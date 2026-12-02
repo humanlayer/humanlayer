@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage, Ava
 import { opaque } from '../../effect-ui/opaque'
 import type { CommentGutterItemV2 } from './CommentGutterOverlayV2'
 import { measureRangeExtent } from './range-extent'
+import { mountedEditorView } from '../../lib/mounted-editor-view'
 
 type PositionedGutterItem = CommentGutterItemV2 & { top: number }
 
@@ -88,7 +89,7 @@ export const observeOverlayLayout = (node: Element, editor: Editor | null, measu
 }
 
 const measureGutter = (node: Element, editor: Editor | null, items: readonly CommentGutterItemV2[]) => {
-  const view = editor?.view
+  const view = mountedEditorView(editor)
   if (!view) {
     return []
   }

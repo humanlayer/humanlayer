@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage, Ava
 import { opaque } from '../effect-ui/opaque'
 import type { BlockComment, CommentedBlock } from './CommentGutter'
 import { getCommentedBlocks } from './CommentGutter'
+import { mountedEditorView } from '../lib/mounted-editor-view'
 
 interface PositionedBlock {
   key: string
@@ -78,7 +79,7 @@ function getUniqueParticipants(comments: BlockComment[]): Array<{ name: string; 
 
 const measureBlocks = (editor: Editor): PositionedBlock[] => {
   const blocks = getCommentedBlocks(editor.state)
-  if (blocks.length === 0) {
+  if (blocks.length === 0 || mountedEditorView(editor) === null) {
     return []
   }
   const editorRect = editor.view.dom.getBoundingClientRect()
@@ -113,7 +114,7 @@ export const MeasureGutter = Mount.makeStream(
         const start = (editor: Editor | null) => {
           stop?.()
           stop = undefined
-          if (!editor?.view) {
+          if (editor === null || mountedEditorView(editor) === null) {
             Queue.offerUnsafe(queue, [])
             return
           }
