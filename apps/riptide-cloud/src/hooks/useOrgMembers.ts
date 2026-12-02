@@ -23,7 +23,7 @@ export interface ResolvedMember extends OrgMember {
 	avatarUrl?: string
 }
 
-function resolveMember(member: OrgMember): ResolvedMember {
+export function resolveMember(member: OrgMember): ResolvedMember {
 	return {
 		...member,
 		displayName: getMemberDisplayName(member, member.email),

@@ -75,7 +75,7 @@ function OrganizationCreationBlocked() {
 
 // HumanLayer staff (humanlayer.dev / humanlayer.com) may still create orgs even
 // when new org creation is blocked for the environment.
-function isHumanlayerStaffEmail(email: string | undefined): boolean {
+export function isHumanlayerStaffEmail(email: string | undefined): boolean {
 	const domain = email?.split('@')[1]?.toLowerCase()
 	return domain === 'humanlayer.dev' || domain === 'humanlayer.com'
 }

@@ -25,7 +25,7 @@ export const Route = createFileRoute('/connect/$provider')({
 	validateSearch: connectSearchSchema,
 })
 
-function isConnectProvider(value: string): value is ConnectResultProvider {
+export function isConnectProvider(value: string): value is ConnectResultProvider {
 	return (CONNECT_PROVIDERS as readonly string[]).includes(value)
 }
 

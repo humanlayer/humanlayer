@@ -30,7 +30,7 @@ const errorCodeSchema = z.object({
 	code: z.union([z.string(), z.number()]).transform((code) => `${code}`),
 })
 
-const parseErrorCode = (error: unknown): string => errorCodeSchema.safeParse(error).data?.code ?? 'unknown'
+export const parseErrorCode = (error: unknown): string => errorCodeSchema.safeParse(error).data?.code ?? 'unknown'
 
 function MetricCardSentryErrorCapture({
 	error,

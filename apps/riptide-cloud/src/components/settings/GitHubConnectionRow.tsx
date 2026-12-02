@@ -65,7 +65,7 @@ interface PermissionStatus extends RoadmapPermission {
 	readonly satisfied: boolean
 }
 
-function describePermissions(connection: GitHubConnection): ReadonlyArray<PermissionStatus> {
+export function describePermissions(connection: GitHubConnection): ReadonlyArray<PermissionStatus> {
 	return GITHUB_PERMISSION_ROADMAP.map((permission) => {
 		const granted = connection.permissions[permission.key]
 		return {
@@ -76,9 +76,9 @@ function describePermissions(connection: GitHubConnection): ReadonlyArray<Permis
 	})
 }
 
-const formatTimestamp = (value: number): string => format(new Date(value), 'PPp')
+export const formatTimestamp = (value: number): string => format(new Date(value), 'PPp')
 
-const formatRelative = (value: number): string => formatDistanceToNow(new Date(value), { addSuffix: true })
+export const formatRelative = (value: number): string => formatDistanceToNow(new Date(value), { addSuffix: true })
 
 export interface GitHubConnectionRowProps {
 	readonly connection: GitHubConnection

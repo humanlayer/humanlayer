@@ -13,6 +13,7 @@
 		"./components/diff-review/*.ui": "./src/components/diff-review/*.ui.ts",
 		"./components/sidebar/*.ui": "./src/components/sidebar/*.ui.ts",
 		"./components/billing/*.ui": "./src/components/billing/*.ui.ts",
+		"./components/charts/*.ui": "./src/components/charts/*.ui.ts",
 		"./components/billing/banners/*.ui": "./src/components/billing/banners/*.ui.ts",
 		"./components/conversation-stream/*.ui": "./src/components/conversation-stream/*.ui.ts",
 		"./components/json-artifact/*.ui": "./src/components/json-artifact/*.ui.ts",

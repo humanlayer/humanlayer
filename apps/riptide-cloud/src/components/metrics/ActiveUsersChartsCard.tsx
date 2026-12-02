@@ -16,9 +16,9 @@ import { useRiptideApi } from '@/api/client'
 
 // Max number of user lines drawn per chart. The legend below each chart is
 // scrollable so it can hold every plotted user without bounding the card height.
-const TOP_N = 10
+export const TOP_N = 10
 
-type HeatmapUser = {
+export type HeatmapUser = {
 	userId: string
 	displayName: string
 	profilePictureUrl?: string
@@ -26,15 +26,15 @@ type HeatmapUser = {
 	total: number
 }
 
-type MetricKey = 'sessions' | 'comments' | 'collaborationOutbound' | 'collaborationInbound'
+export type MetricKey = 'sessions' | 'comments' | 'collaborationOutbound' | 'collaborationInbound'
 
-type MetricData = {
+export type MetricData = {
 	generatedAt: string
 	weekStarts: string[]
 	users: HeatmapUser[]
 }
 
-const METRICS: Array<{ key: MetricKey; title: string; description: string }> = [
+export const METRICS: Array<{ key: MetricKey; title: string; description: string }> = [
 	{ key: 'sessions', title: 'Sessions', description: 'Weekly sessions per user' },
 	{ key: 'comments', title: 'Comments', description: 'Weekly comments per user' },
 	{ key: 'collaborationOutbound', title: 'Collaboration (out)', description: 'Comments written on others’ docs' },
@@ -43,7 +43,7 @@ const METRICS: Array<{ key: MetricKey; title: string; description: string }> = [
 
 // Cycle the theme's chart tokens so line colors track the active terminal theme.
 const CHART_COLORS = 6
-function lineColor(index: number): string {
+export function lineColor(index: number): string {
 	return `var(--chart-${(index % CHART_COLORS) + 1})`
 }
 
@@ -91,7 +91,7 @@ function buildCsv(dataByMetric: Partial<Record<MetricKey, MetricData>>, weekStar
 	return rows.join('\n')
 }
 
-function downloadCsv(
+export function downloadCsv(
 	dataByMetric: Partial<Record<MetricKey, MetricData>>,
 	weekStarts: string[],
 	weeks: WeekRange,
@@ -108,7 +108,7 @@ function downloadCsv(
 	URL.revokeObjectURL(url)
 }
 
-function initialsOf(displayName: string): string {
+export function initialsOf(displayName: string): string {
 	return displayName
 		.split(' ')
 		.map((n) => n[0])
@@ -121,7 +121,7 @@ function formatShortDate(date: Date): string {
 	return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
-function formatWeekPeriod(weekStarts: string[]): string {
+export function formatWeekPeriod(weekStarts: string[]): string {
 	const firstWeek = weekStarts[0]
 	const lastWeek = weekStarts.at(-1)
 	if (!firstWeek || !lastWeek) return 'the weekly charts period'

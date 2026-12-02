@@ -1,0 +1,46 @@
+import { Stream } from 'effect'
+
+import { apiQueryStream } from '@/effect-ui/query.ui'
+
+import { type OrgMember, type ResolvedMember, resolveMember } from './useOrgMembers'
+
+// `useOrgMembers()` as a Stream of its value; the Model field holds `opaque<OrgMembersState>()`.
+//   Subscription.make('org-members', orgMembersStream().pipe(Stream.map(ChangedOrgMembers)))
+// `memberFor(state, id)` replaces the hook's `memberFor(id)`.
+export interface OrgMembersState {
+	readonly membersMap: Map<string, OrgMember>
+	readonly members: ResolvedMember[]
+	// `userId → { displayName, avatarUrl }`, in the shape the artifact comment controller and comment threads consume.
+	readonly identityMap: Map<string, { displayName?: string; avatarUrl?: string }>
+	readonly isLoading: boolean
+}
+
+export const orgMembersStream = (): Stream.Stream<OrgMembersState> =>
+	apiQueryStream(({ queryClient }) =>
+		queryClient.organization.members.list.queryOptions({
+			input: {},
+			staleTime: 300_000, // 5 min
+			refetchInterval: 300_000, // 5 min
+		}),
+	).pipe(
+		Stream.map((query) => {
+			const membersMap = new Map<string, OrgMember>()
+			if (query.data?.members) {
+				for (const member of query.data.members) {
+					membersMap.set(member.id, member)
+				}
+			}
+			const members = Array.from(membersMap.values(), resolveMember)
+			const identityMap = new Map<string, { displayName?: string; avatarUrl?: string }>()
+			for (const member of members) {
+				identityMap.set(member.id, { displayName: member.displayName, avatarUrl: member.avatarUrl })
+			}
+			return { membersMap, members, identityMap, isLoading: query.isLoading }
+		}),
+	)
+
+// Resolve a WorkOS user id (`user_…`) to display fields, or `undefined` if unknown.
+export const memberFor = (state: Pick<OrgMembersState, 'membersMap'>, id: string): ResolvedMember | undefined => {
+	const member = state.membersMap.get(id)
+	return member ? resolveMember(member) : undefined
+}
