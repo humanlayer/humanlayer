@@ -175,3 +175,11 @@ export const TooltipContent = <Msg, C extends View.Children<Msg>>(
         ),
       ),
   )
+
+// `TooltipRowTrigger(tooltip, h.tr.attr('tabindex', '0')).children(..., TooltipContent(...))`: the same retagging for a table row trigger (Radix `asChild` around a `<tr>`).
+// The popup is the row's last child: it is out of flow, so it adds no cell.
+// SAFETY: as TooltipSpanTrigger, the part only reads and writes attributes and handlers; the tag is restored on the result, which is `element` itself with attributes and handlers added.
+export const TooltipRowTrigger = <B extends View.PartTarget<'tr'>>(tooltip: TooltipParts, element: B): B =>
+  (retag(tooltip.focusWithin(retag(tooltip.trigger(retag(element, 'button')), 'span')), 'tr') as B)
+    .attr('data-slot', 'tooltip-trigger')
+    .attr('data-state', tooltip.open ? 'delayed-open' : 'closed') as B

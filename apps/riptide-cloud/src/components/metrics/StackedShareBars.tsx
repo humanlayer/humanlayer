@@ -7,7 +7,7 @@ import { type CrossTab, type CrossTabRow, drawableSegments, formatSegmentShare }
  * The 300px the ranked cards use, so the two rows of the Workflow tab line up.
  * Rows are ~34px, so eight people fit before it scrolls.
  */
-const MAX_BODY_HEIGHT = 'max-h-[300px]'
+export const MAX_BODY_HEIGHT = 'max-h-[300px]'
 
 export interface StackedShareBarsProps {
 	crossTab: CrossTab

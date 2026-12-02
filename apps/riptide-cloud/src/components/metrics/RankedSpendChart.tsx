@@ -10,8 +10,8 @@ import { activeBucketsLabel, formatShare, type SpendRanking, sparklineGeometry }
  * `px-6` on top of the card's `p-4`, so a half-width card at a 1280px viewport
  * holds ~396px of content, and a 104px trend column left the bar nothing.
  */
-const SPARK_WIDTH = 72
-const SPARK_HEIGHT = 16
+export const SPARK_WIDTH = 72
+export const SPARK_HEIGHT = 16
 
 /**
  * The 300px the grouped-bar chart used to occupy. Rows are ~19px, so 11 stages
@@ -19,7 +19,7 @@ const SPARK_HEIGHT = 16
  * modes does not pad itself out to 300px of whitespace, and a vocabulary longer
  * than the box scrolls instead of shrinking its rows.
  */
-const MAX_BODY_HEIGHT = 'max-h-[300px]'
+export const MAX_BODY_HEIGHT = 'max-h-[300px]'
 
 /**
  * An AUTO-layout table, and the auto is load-bearing.
@@ -43,10 +43,10 @@ const MAX_BODY_HEIGHT = 'max-h-[300px]'
  * side by side at `xl` (see advanced-metrics.tsx) and below `sm` — a phone —
  * the trend and the share drop out, leaving the label, the bar and the dollars.
  */
-const SPARK_CELL = 'hidden sm:table-cell'
+export const SPARK_CELL = 'hidden sm:table-cell'
 
 /** Share is the first number to go: below `sm` the bar and the dollars carry it. */
-const SHARE_CELL = 'hidden sm:table-cell'
+export const SHARE_CELL = 'hidden sm:table-cell'
 
 export interface RankedSpendChartProps {
 	ranking: SpendRanking

@@ -12,7 +12,7 @@ export const Route = createFileRoute('/install')({
 	component: InstallPage,
 })
 
-interface InstallTarget {
+export interface InstallTarget {
 	cask: string
 	appName: string
 	downloadUrl: string
@@ -24,7 +24,7 @@ const PRODUCTION_INSTALL_TARGET: InstallTarget = {
 	downloadUrl: 'https://update.humanlayer.com/download/darwin-arm64',
 }
 
-const INSTALL_TARGETS: Record<PublicEnvironment, InstallTarget> = {
+export const INSTALL_TARGETS: Record<PublicEnvironment, InstallTarget> = {
 	prod: PRODUCTION_INSTALL_TARGET,
 	beta: {
 		cask: 'humanlayer-beta',
@@ -43,7 +43,7 @@ const INSTALL_TARGETS: Record<PublicEnvironment, InstallTarget> = {
 // `videoId` (YouTube id) which upgrades them from a plain link card to a
 // clickable thumbnail that plays in a lightbox; non-video guides (reading
 // docs) render as link cards. `poster`/`duration` are display-only.
-type Guide = {
+export type Guide = {
 	title: string
 	description: string
 	link: string
@@ -56,7 +56,7 @@ type Guide = {
 
 // The featured "how to use it" video that anchors the hero, above the fold,
 // alongside the install command. Dexter's talking-head product tour.
-const featuredVideo: Guide = {
+export const featuredVideo: Guide = {
 	title: 'Quick product tour',
 	description: 'Watch this first: a compact walkthrough of what it looks like to use HumanLayer day to day.',
 	link: 'https://humanlayer.com/prd-626',
@@ -68,7 +68,7 @@ const featuredVideo: Guide = {
 // "Meet the product" guides introduce HumanLayer itself: what it is and what
 // it looks like to use it day to day. The quick product tour lives in the hero
 // above; these are the longer demos and deep-dives.
-const productGuides: Guide[] = [
+export const productGuides: Guide[] = [
 	{
 		title: 'Shipping a real feature end to end',
 		description: 'Follow an end-to-end session from task intake through design collaboration and implementation.',
@@ -92,7 +92,7 @@ const productGuides: Guide[] = [
 // "Operating model & philosophy" guides explain how to work with agents well -
 // the mental model, not the product UI. A mix of talks (thumbnails) and reading
 // (link cards).
-const philosophyGuides: Guide[] = [
+export const philosophyGuides: Guide[] = [
 	{
 		title: 'Why Software Factories Fail',
 		description: 'Why coding agents still need planning, context, review, and human judgment.',
@@ -134,7 +134,7 @@ const philosophyGuides: Guide[] = [
 
 // Answers to the questions new users most often have before they commit to the
 // product, surfaced directly on the landing page instead of buried in docs.
-const commonQuestions = [
+export const commonQuestions = [
 	{
 		question: 'What does HumanLayer keep in its database?',
 		answer: 'HumanLayer stores the work you create with it: your tasks, the agent sessions you run, and the artifacts those sessions produce - research, design discussions, plans, and their versions and comments. It also keeps the settings and integrations you configure, like your organization, projects, and Linear or Jira connections, so agents have the context they need. Your code stays in your own environment and repositories; HumanLayer coordinates agents against it rather than storing your codebase.',

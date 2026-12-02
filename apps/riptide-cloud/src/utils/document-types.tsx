@@ -20,7 +20,7 @@ export type DocumentType =
  * Get color for a document type.
  * Matches the color logic from SessionLabelBadge (getLabelColor).
  */
-function getDocumentTypeColor(type: DocumentType): string {
+export function getDocumentTypeColor(type: DocumentType): string {
 	switch (type) {
 		// Research phase - blue (information gathering)
 		// Both research-questions and research use same color (rpi:research* prefix)
@@ -111,7 +111,7 @@ export function getDocumentTypeFromContent(content: string | null | undefined): 
  * Get display label for a document type.
  * Maps verbose types to their shorter display names.
  */
-function getDocumentTypeLabel(type: DocumentType): string {
+export function getDocumentTypeLabel(type: DocumentType): string {
 	switch (type) {
 		case 'design-discussion':
 			return 'design'
