@@ -4,6 +4,8 @@ import { ScrollArea as KitScrollArea, type ScrollAreaOrientation } from '@effect
 
 import { cn } from '../lib/utils'
 
+const SCROLL_HIDE_DELAY_MILLISECONDS = 600
+
 // The kit's parts, as the closure of its `ScrollArea` receives them.
 interface ScrollAreaParts {
   readonly hovering: boolean
@@ -35,7 +37,13 @@ export const ScrollBar = <Msg>(
     orientation,
     element: h.div
       .attrs({ 'data-slot': 'scroll-area-scrollbar', 'data-state': state })
-      .style({ visibility: scrollArea.hovering ? undefined : 'hidden' })
+      // Radix hides a hover scrollbar `scrollHideDelay` (600 ms) after the pointer leaves and shows it at once on enter:
+      // `visibility` switches discretely, so a delayed transition holds it visible that long without a timer.
+      .style(
+        scrollArea.hovering
+          ? { transition: 'visibility 0s' }
+          : { visibility: 'hidden', transition: `visibility 0s linear ${SCROLL_HIDE_DELAY_MILLISECONDS}ms` },
+      )
       .class(
         cn(
           'flex touch-none p-px transition-colors select-none',
