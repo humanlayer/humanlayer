@@ -123,7 +123,7 @@ export function createApiClient(
  * Hook to get authenticated API client with error interceptors.
  * Use this in components that need to make API calls.
  */
-export function useRiptideApi() {
+export function useRiptideApi(): RiptideApi {
 	const { getAccessToken, signOut, user, organizationId, roles } = useAuth()
 	const navigate = useNavigate()
 
@@ -137,3 +137,6 @@ export function useRiptideApi() {
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>
+
+/** What `useRiptideApi()` returns: the raw client, the query-wrapped client and who they are signed in as. */
+export type RiptideApi = ApiClient & { authScope: { userId: string | null; organizationId: string | null } }

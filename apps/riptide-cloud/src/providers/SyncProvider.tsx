@@ -36,6 +36,8 @@ import {
 } from '@/collections/query/tasks'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
+import type { SyncContextValue, SyncInternalContextValue } from './SyncProvider.shared'
+
 // ============================================================================
 // Tracker singleton (stable across re-renders)
 // ============================================================================
@@ -48,32 +50,8 @@ const tracker = new CollectionHealthTracker({
 // Context value types
 // ============================================================================
 
-export type SyncContextValue = {
-	artifactCommentsCollection:
-		| ReturnType<typeof getArtifactCommentsCollection>
-		| ReturnType<typeof getQueryArtifactCommentsCollection>
-	artifactsCollection: ReturnType<typeof getArtifactsCollection> | ReturnType<typeof getQueryArtifactsCollection>
-	artifactsMetadataCollection:
-		| ReturnType<typeof getArtifactsMetadataCollection>
-		| ReturnType<typeof getQueryArtifactsMetadataCollection>
-	sessionsCollection: ReturnType<typeof getSessionsCollection> | ReturnType<typeof getQuerySessionsCollection>
-	tasksCollection: ReturnType<typeof getTasksCollection> | ReturnType<typeof getQueryTasksCollection>
-}
-
-/** Per-collection confirmTx function: awaits sync after a write operation. */
-export type ConfirmTxFn = (txId: string | number) => Promise<void>
-
-export type SyncInternalContextValue = {
-	tracker: CollectionHealthTracker
-	modes: Record<string, 'electric' | 'query'>
-	confirmTx: {
-		sessions: ConfirmTxFn
-		tasks: ConfirmTxFn
-		artifactComments: ConfirmTxFn
-		artifacts: ConfirmTxFn
-		artifactsMetadata: ConfirmTxFn
-	}
-}
+// Defined in SyncProvider.shared.ts (plain types, shared with the @effect/ui ports).
+export type { ConfirmTxFn, SyncContextValue, SyncInternalContextValue } from './SyncProvider.shared'
 
 // ============================================================================
 // Contexts
