@@ -121,7 +121,7 @@ const NO_USER_INFO: UserInfoState = {
 const renderTaskArtifact: CustomLanguageRendererUi = (h, { code }) =>
 	TaskArtifactViewer(h, { key: code, props: { code } })
 
-const cloudLanguageRenderersUi: CustomLanguageRenderersUi = new Map([['task-artifact', renderTaskArtifact]])
+export const cloudLanguageRenderersUi: CustomLanguageRenderersUi = new Map([['task-artifact', renderTaskArtifact]])
 
 type ControllerParts = Component.Headless.Parts<typeof ArtifactController>
 type H = Html.H<Message>
