@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { clearDraftField, draftFieldStream, writeDraftField } from './use-draft-field.ui'
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+// Waits for the stream to have seen `count` values: CI runners can be slow to subscribe, so a fixed tick is not enough.
+const until = async (check: () => boolean) => {
+  for (let tries = 0; tries < 500 && !check(); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
 
 describe('draftFieldStream', () => {
   beforeEach(() => {
@@ -16,15 +21,22 @@ describe('draftFieldStream', () => {
 
   test('reads the saved draft first, then follows writes and clears', async () => {
     window.sessionStorage.setItem('draft:key', JSON.stringify('hello'))
-    const seen = Effect.runPromise(draftFieldStream('draft:key').pipe(Stream.take(4), Stream.runCollect))
-    await tick()
-    // The stream keeps only the latest value of a burst, so each write gets its own tick.
+    const seen: Array<string> = []
+    const done = Effect.runPromise(
+      draftFieldStream('draft:key').pipe(
+        Stream.take(4),
+        Stream.runForEach((value) => Effect.sync(() => seen.push(value))),
+      ),
+    )
+    // The stream keeps only the latest value of a burst, so each write waits for the previous value to arrive.
+    await until(() => seen.length === 1)
     writeDraftField('draft:key', 'typed text')
-    await tick()
+    await until(() => seen.length === 2)
     writeDraftField('draft:key', '   ')
-    await tick()
+    await until(() => seen.length === 3)
     writeDraftField('draft:key', 'again')
-    expect(await seen).toEqual(['hello', 'typed text', '', 'again'])
+    await done
+    expect(seen).toEqual(['hello', 'typed text', '', 'again'])
   })
 
   test('is empty with no draft and does not seed a key', async () => {

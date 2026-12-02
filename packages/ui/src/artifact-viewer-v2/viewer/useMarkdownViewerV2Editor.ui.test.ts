@@ -55,7 +55,10 @@ it('emits one editor from the stream and destroys it when the stream stops', () 
           emitted.push(editor)
         }),
       ).pipe(Effect.forkChild)
-      yield* Effect.sleep('20 millis')
+      // Building the editor takes longer than a fixed wait on a slow CI runner: wait for it.
+      for (let tries = 0; tries < 200 && emitted.length === 0; tries++) {
+        yield* Effect.sleep('10 millis')
+      }
       expect(emitted).toHaveLength(1)
       expect(emitted[0]?.isDestroyed).toBe(false)
       yield* Fiber.interrupt(fiber)
