@@ -1,5 +1,5 @@
 import type { Task } from '@humanlayer/db/tables/tasks'
-import { deriveRepositoryPlacement, normalizePortablePath } from '@humanlayer/db/utils/repository-directory'
+import { normalizePortablePath } from '@humanlayer/db/utils/repository-directory'
 import { useAuth } from '@workos-inc/authkit-react'
 import { AlertTriangle } from 'lucide-react'
 import { useId, useState } from 'react'
@@ -8,6 +8,7 @@ import { useSync } from '@/components/providers/SyncProvider'
 import type { TaskWorkspaceSetupRow, TaskWorkspaceSetupView } from '@/hooks/live-queries/useTaskWorkspaceSetup'
 import { useTaskPermissions } from '@/hooks/useTaskPermissions'
 import { useHosts } from '@/minimalist/lib/data'
+import { specRepositoryLocation } from '@/minimalist/lib/repository-location'
 import { useAction } from '@/minimalist/lib/use-action'
 import { useTaskSetupActions } from '@/minimalist/lib/workspace-setup'
 
@@ -15,13 +16,7 @@ type SetupActions = ReturnType<typeof useTaskSetupActions>
 type DirectoryEdit = { row: TaskWorkspaceSetupRow; directory: string }
 
 function initialDirectory(row: TaskWorkspaceSetupRow): string {
-	const spec = row.resolved_workspace_spec
-	if (!spec) return ''
-	try {
-		return spec.repos.length === 1 ? spec.directory : deriveRepositoryPlacement(spec).repositoryDirectory
-	} catch {
-		return ''
-	}
+	return row.resolved_workspace_spec ? specRepositoryLocation(row.resolved_workspace_spec) : ''
 }
 
 function focusDirectory(input: HTMLInputElement | null) {

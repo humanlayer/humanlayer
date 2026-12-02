@@ -6,17 +6,27 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
 import { NewTask } from './NewTask'
 
-const { useHosts, useProjects, useTask, useRecentDirectories, useSlashCommands, launchInTask, startTask, navigate } =
-	vi.hoisted(() => ({
-		startTask: vi.fn(),
-		useHosts: vi.fn(),
-		useProjects: vi.fn(),
-		useTask: vi.fn(),
-		useRecentDirectories: vi.fn(),
-		useSlashCommands: vi.fn(),
-		launchInTask: vi.fn(),
-		navigate: vi.fn(),
-	}))
+const {
+	useHosts,
+	useProjects,
+	useTask,
+	useRecentDirectories,
+	useSlashCommands,
+	useTaskWorkspaceSetup,
+	launchInTask,
+	startTask,
+	navigate,
+} = vi.hoisted(() => ({
+	startTask: vi.fn(),
+	useHosts: vi.fn(),
+	useProjects: vi.fn(),
+	useTask: vi.fn(),
+	useRecentDirectories: vi.fn(),
+	useSlashCommands: vi.fn(),
+	useTaskWorkspaceSetup: vi.fn(),
+	launchInTask: vi.fn(),
+	navigate: vi.fn(),
+}))
 
 function hostView(id: string, online = true) {
 	return { host: { host_id: id, supported_models: null }, name: id, online }
@@ -46,6 +56,7 @@ vi.mock('@/minimalist/lib/data', () => ({
 	useTaskTree: () => ({ recent: [] }),
 	useSlashCommands,
 }))
+vi.mock('@/hooks/live-queries/useTaskWorkspaceSetup', () => ({ useTaskWorkspaceSetup }))
 vi.mock('@/minimalist/lib/ui-state', () => ({ useUi: () => ({ showToast: vi.fn() }) }))
 vi.mock('@/minimalist/lib/use-attachments', () => ({ useAttachments: () => ({ metadata: [], blocked: false }) }))
 vi.mock('@/minimalist/components/Composer', () => ({
@@ -128,6 +139,7 @@ beforeEach(() => {
 	useTask.mockReturnValue({ task: null, sessions: [], isReady: true })
 	useRecentDirectories.mockReturnValue([])
 	useSlashCommands.mockReturnValue([])
+	useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map(), isReady: true })
 })
 
 function expectPlainLanding(container: HTMLElement, heading: string) {
@@ -419,5 +431,94 @@ describe('a new session in a directory task', () => {
 		startSession()
 		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
 		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({ hostId: 'mac', workingDirectory: taskDirectory })
+	})
+})
+
+describe('a new session in a task a teammate set up on their host', () => {
+	const workspaceDirectory = '~/.humanlayer/workspaces/fix-login-45e1/monorepo'
+
+	beforeEach(() => {
+		useHosts.mockReturnValue({ hosts: [hostView('mac')], isReady: true })
+		useTask.mockReturnValue({
+			task: {
+				id: 'task',
+				name: 'Fix the login bug',
+				project_id: null,
+				workspace_id: null,
+				slug: 'fix-login',
+				default_working_directory: workspaceDirectory,
+				worktree_timing: 'now',
+				workspace_spec: {
+					directory: '~/code/monorepo',
+					workspaceBaseDirectory: '~/.humanlayer/workspaces/fix-login-45e1',
+					repos: [{ localPath: '.', targetPath: workspaceDirectory, primary: true }],
+				},
+			},
+			// The teammate's session ran on their own host, which isn't one of yours.
+			sessions: [{ id: 'session', host_id: 'teammate-host', working_directory: workspaceDirectory }],
+			isReady: true,
+		})
+	})
+
+	function startSession() {
+		fireEvent.change(screen.getByRole('textbox', { name: 'Task instructions' }), {
+			target: { value: 'Keep going' },
+		})
+		fireEvent.click(screen.getByRole('button', { name: 'Start session' }))
+	}
+
+	it('asks where the repository is on your host before it starts', () => {
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.getByText("This task isn't set up on mac yet")).toBeInTheDocument()
+		expect(screen.getByRole('textbox', { name: 'Task instructions' })).toHaveAttribute(
+			'placeholder',
+			'Enter where the repository is on mac',
+		)
+		// The host sets up the task's worktree from the checkout, so there is no directory to choose.
+		expect(screen.queryByRole('button', { name: 'Choose a directory' })).not.toBeInTheDocument()
+		startSession()
+		expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled()
+		expect(launchInTask).not.toHaveBeenCalled()
+	})
+
+	it('starts on your host with the repository location you entered', async () => {
+		render(<NewTask existingTaskId="task" />)
+		fireEvent.change(screen.getByRole('textbox', { name: 'Repository directory' }), {
+			target: { value: ' ~/src/monorepo/ ' },
+		})
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({
+			hostId: 'mac',
+			workingDirectory: workspaceDirectory,
+			repositoryDirectory: '~/src/monorepo',
+		})
+	})
+
+	it('rejects a relative path', () => {
+		render(<NewTask existingTaskId="task" />)
+		fireEvent.change(screen.getByRole('textbox', { name: 'Repository directory' }), {
+			target: { value: 'src/monorepo' },
+		})
+		expect(screen.getByText('Enter an absolute path or one that starts with ~/.')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled()
+	})
+
+	it('starts without asking once your host has set the task up', async () => {
+		useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map([['mac', [{}]]]), isReady: true })
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.queryByText("This task isn't set up on mac yet")).not.toBeInTheDocument()
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({ hostId: 'mac', repositoryDirectory: null })
+	})
+
+	it('waits for the workspace setup to load before deciding', () => {
+		useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map(), isReady: false })
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.getByRole('textbox', { name: 'Task instructions' })).toHaveAttribute(
+			'placeholder',
+			'Loading workspace…',
+		)
 	})
 })
