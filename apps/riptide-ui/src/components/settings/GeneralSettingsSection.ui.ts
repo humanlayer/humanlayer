@@ -21,9 +21,8 @@ import { recentDirectoriesOf, recentDirectoriesStream } from '@/hooks/live-queri
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { validateDirectoryExists } from '@/integrations/desktop/filesystem'
 import { DEFAULT_ZOOM_LEVEL, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, ZOOM_STEP } from '@/integrations/desktop/zoom'
+import { playNotificationSound } from '@/lib/notification-sound'
 import { isDesktop } from '@/lib/utils'
-
-const NOTIFICATION_SOUND_URL = '/sounds/notification.mp3'
 
 type SettingsState = ReturnType<typeof useSettingsStore.getState>
 
@@ -78,12 +77,8 @@ const GeneralSettingsSectionMessage = UiSchema.TaggedEnum({
 	ClickedToggleZoomScrollLock: {},
 })
 
-const playNotificationSound = (volume: number) =>
-	Effect.suspend(() => {
-		const audio = new Audio(NOTIFICATION_SOUND_URL)
-		audio.volume = volume
-		return Effect.tryPromise(() => audio.play())
-	}).pipe(Effect.catch(() => Effect.void))
+// Plays through Web Audio, as the notification handler does (`lib/notification-sound`).
+const playNotificationSoundEffect = (volume: number) => Effect.sync(() => playNotificationSound(volume))
 
 const SetDefaultEditor = Command.make(
 	'app/settings/SetDefaultEditor',
@@ -147,7 +142,7 @@ const SetNotificationSounds = Command.make(
 	{ args: { enabled: Schema.Boolean, volume: Schema.Number } },
 	({ enabled, volume }) =>
 		Effect.sync(() => useSettingsStore.getState().setNotificationSoundsEnabled(enabled)).pipe(
-			Effect.andThen(enabled ? playNotificationSound(volume) : Effect.void),
+			Effect.andThen(enabled ? playNotificationSoundEffect(volume) : Effect.void),
 			Effect.as(Component.noop),
 		),
 )
@@ -162,7 +157,7 @@ const SetNotificationVolume = Command.make(
 const PlayNotificationSound = Command.make(
 	'app/settings/PlayNotificationSound',
 	{ args: { volume: Schema.Number } },
-	({ volume }) => playNotificationSound(volume).pipe(Effect.as(Component.noop)),
+	({ volume }) => playNotificationSoundEffect(volume).pipe(Effect.as(Component.noop)),
 )
 
 const SetDiffStyle = Command.make('app/settings/SetDiffStyle', { args: { style: DiffStyleChoice } }, ({ style }) =>
