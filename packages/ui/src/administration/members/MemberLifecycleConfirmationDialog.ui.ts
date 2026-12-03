@@ -12,7 +12,8 @@ import {
   AlertDialogTitle,
 } from '../../components/alert-dialog.ui'
 import type { OrganizationMember } from '../member'
-import type { MemberDestructiveAction } from './MemberLifecycleConfirmationDialog'
+
+export type MemberDestructiveAction = 'deactivate' | 'remove'
 
 // `onClose` is the message for `onOpenChange(false)` (Cancel, Escape, and the confirm button, which closes first as Radix's does); `onConfirm` is the message for the confirm click.
 export const MemberLifecycleConfirmationDialog = <Msg>(

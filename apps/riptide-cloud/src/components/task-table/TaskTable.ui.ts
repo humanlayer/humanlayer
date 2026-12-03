@@ -11,11 +11,18 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Effect, Schema, Stream } from 'effect'
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide'
 
-import type { OrgMember } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers.ui'
 import { type SortColumn, type SortEntry, sortedDirection, sortRows, toggleSorting } from '@/utils/table-sorting'
 
 import { TasksEmptyState } from './TasksEmptyState.ui'
-import type { TableTask } from './TaskTable'
+
+export interface TableTask {
+	id: string
+	name: string | null
+	created_at: string | number | bigint | null
+	updated_at: string | number | bigint | null
+	resource_owner_user_id: string | null
+}
 
 type Timestamp = string | number | bigint | null
 

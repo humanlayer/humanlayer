@@ -31,7 +31,7 @@ import { ArtifactOutline } from '@humanlayer/ui/artifact-viewer-v2/toc/ArtifactO
 import { MarkdownViewerV2 } from '@humanlayer/ui/artifact-viewer-v2/viewer/MarkdownViewerV2.ui'
 import { RawArtifactView } from '@humanlayer/ui/artifact-viewer-v2/viewer/RawArtifactView.ui'
 import { ArtifactSearchBar } from '@humanlayer/ui/components/artifact-search-bar.ui'
-import { getArtifactViewerViewOptions, type ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import { getArtifactViewerViewOptions, type ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { ArtifactViewerTabs, ContentCopyButton } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import {
@@ -45,7 +45,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@humanlayer/ui/componen
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { heldStream, zustandStream } from '@humanlayer/ui/effect-ui/store'
-import type { ArtifactSearchCurrentMatch } from '@humanlayer/ui/markdown-viewer/useArtifactSearch'
+import type { ArtifactSearchCurrentMatch } from '@humanlayer/ui/markdown-viewer/useArtifactSearch.ui'
 import { Effect, Equal, Exit, Fiber, Queue, Schema, Scope, Stream } from 'effect'
 import { Link, MessageSquareText, Search, TableOfContents } from 'lucide'
 import { toast } from 'sonner'

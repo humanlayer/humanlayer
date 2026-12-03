@@ -32,7 +32,7 @@ import { ThemeBridge } from '../effect-ui/theme-bridge'
 import { cn } from '../lib/utils'
 import { vscodeThemes } from '../vscode-themes/generated/vscode-themes.generated'
 import { KeyboardShortcut } from './keyboard-shortcut.ui'
-import type { Theme } from './theme-provider'
+import type { Theme } from './theme-provider.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip.ui'
 
 // The same key the app publishes (`HotkeyScopesBridge` in riptide-ui's bridge-keys.ts): a bridge key is its name.

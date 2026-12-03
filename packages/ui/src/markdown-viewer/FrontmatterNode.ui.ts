@@ -1,5 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Node } from '@tiptap/core'
 import { Schema } from 'effect'
 import { ChevronRight } from 'lucide'
 
@@ -74,5 +75,52 @@ export const FrontmatterBlock = Html.component({
           ),
       ),
     )
+  },
+})
+
+export const FrontmatterNode = Node.create({
+  name: 'frontmatter',
+  group: 'block',
+  atom: true,
+
+  addOptions() {
+    return { data: {} as Record<string, unknown> }
+  },
+
+  addAttributes() {
+    return {
+      data: {
+        default: {},
+        parseHTML: (element: HTMLElement) => {
+          const raw = element.getAttribute('data-frontmatter')
+          try {
+            return raw ? JSON.parse(raw) : {}
+          } catch {
+            return {}
+          }
+        },
+        renderHTML: (attributes: Record<string, unknown>) => ({
+          'data-frontmatter': JSON.stringify(attributes.data ?? {}),
+        }),
+      },
+    }
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="frontmatter"]' }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['div', { 'data-type': 'frontmatter', ...HTMLAttributes }, 0]
+  },
+
+  onCreate() {
+    const data = this.options.data as Record<string, unknown>
+    if (data && Object.keys(data).length > 0) {
+      this.editor.commands.insertContentAt(0, {
+        type: 'frontmatter',
+        attrs: { data },
+      })
+    }
   },
 })

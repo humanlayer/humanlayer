@@ -4,7 +4,7 @@ import type { RiptideClient } from '@humanlayer/riptide-api-contract/types/clien
 import { Card } from '@humanlayer/ui/components/card.ui'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { ConnectResultStatus } from '@/components/ConnectResultView'
+import type { ConnectResultStatus } from '@/components/ConnectResultView.ui'
 import { ConnectResultView } from '@/components/ConnectResultView.ui'
 import { pathParamStream, readRouter, routerStateStream } from '@/effect-ui/router.ui'
 import { buildDesktopFocusDeepLink } from '@/lib/deep-link'

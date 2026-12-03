@@ -1,7 +1,10 @@
 import type { Html } from '@effect/ui/html'
 
 import { ToggleGroup, ToggleGroupItem, ToggleGroupRoot } from '../toggle-group.ui'
-import { WEEK_RANGES, type WeekRange } from './week-range-selector'
+
+export type WeekRange = 4 | 8 | 12
+
+export const WEEK_RANGES = [4, 8, 12] as const satisfies readonly WeekRange[]
 
 // Call: `WeekRangeSelector(h, { key?, value, onChange: (range) => Msg, class?, available?, describedBy? })`. Like Radix, pressing the selected item again reports nothing.
 export const WeekRangeSelector = <Msg>(

@@ -9,7 +9,22 @@ import { selectedLineRangeToAnchorPoints } from '../../lib/diff-review/diff-comm
 import { draftSessionStorageKeys } from '../../lib/draft-session-storage-keys'
 import { Button } from '../button.ui'
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
-import type { DiffCommentComposerSubmission } from './diff-comment-composer'
+
+export interface DiffCommentComposerSubmission {
+  readonly taskId: string
+  readonly contentText: string
+  readonly contentJson: string
+  readonly anchor: {
+    readonly v: 1
+    readonly repoId: string
+    readonly path: string
+    readonly patchHash: string
+    readonly sourceVersionId?: string
+    readonly selectedDiff?: string
+    readonly start: { readonly side: 'old' | 'new'; readonly line: number }
+    readonly end: { readonly side: 'old' | 'new'; readonly line: number }
+  }
+}
 
 const Submission = opaque<DiffCommentComposerSubmission>()
 

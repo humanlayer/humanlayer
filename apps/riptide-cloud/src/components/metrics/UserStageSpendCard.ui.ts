@@ -11,10 +11,34 @@ import { formatUsdCompact } from './kpis'
 import { MetricCardShell } from './MetricCardShell.ui'
 import type { MetricsRange } from './range'
 import { StackedShareBars } from './StackedShareBars.ui'
-import { NO_STAGE_LABEL, stageColorVar, stageDisplayName, stageSeriesKey } from './stageAttribution'
-import { buildCrossTab, seriesCovering } from './userCrossTab'
-import { CANONICAL_STAGE_SERIES, NO_STAGE_SERIES } from './UserStageSpendCard'
+import {
+	NO_STAGE_KEY,
+	NO_STAGE_LABEL,
+	STAGE_ORDER,
+	stageColorVar,
+	stageDisplayName,
+	stageSeriesKey,
+} from './stageAttribution'
+import { buildCrossTab, type CrossTabSeries, seriesCovering } from './userCrossTab'
 import { userStageSpendStream } from './useUserCrossTab.ui'
+
+/**
+ * Series in WORKFLOW PROGRESSION order, no-stage last, with the same fixed
+ * colours the ranked stage card uses. Built from the canonical vocabulary
+ * rather than from the data, so a segment keeps its position and its colour
+ * whichever stages happen to have spend in the current range — the whole point
+ * of a stacked bar is that the bands line up between one person and the next.
+ */
+export const CANONICAL_STAGE_SERIES: CrossTabSeries[] = STAGE_ORDER.map((stage) => ({
+	key: stageSeriesKey(stage),
+	label: stageDisplayName(stage),
+	color: stageColorVar(stage),
+}))
+
+/** Always last, after any legacy label — same rank the ranked card gives it. */
+export const NO_STAGE_SERIES: CrossTabSeries[] = [
+	{ key: stageSeriesKey(NO_STAGE_KEY), label: NO_STAGE_LABEL, color: stageColorVar(NO_STAGE_KEY) },
+]
 
 type UserStageSpendData = RiptideApiOutputs['metrics']['userStageSpend']
 

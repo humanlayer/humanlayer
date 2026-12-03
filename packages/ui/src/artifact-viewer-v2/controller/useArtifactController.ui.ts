@@ -16,7 +16,8 @@ import type { AnchorV2 } from '../anchor/types'
 import { revealDeepLinkTarget } from '../comments/comment-deep-link'
 import { pickThreadCoveringTarget, verdictAlreadyPresent } from '../comments/document-review'
 import { projectArtifactComments, type ProjectedCommentThread } from '../comments/project-comments'
-import type { BlockCommentSubmission } from '../compose/BlockCommentComposer'
+import type { BlockCommentSubmission } from '../compose/BlockCommentComposer.ui'
+import { APPROXIMATE_MARKER_ROOT_IDS_ATTRIBUTE } from '../overlay/CommentApproximateMarkerOverlayV2.ui'
 import { setSectionFolding } from '../folding/SectionFoldingExtension'
 import { buildSectionRanges, getFoldedHeadingIdsContainingPosition, getVisibleBlocks } from '../folding/section-ranges'
 import { APPROVE_ACTION, DELETE_ACTION } from '../toolbar/review-actions'
@@ -51,12 +52,13 @@ import {
   selectReadingBlock,
   type ReadingBlockGeometry,
 } from '../viewer/scroll-restoration'
-import { pickSeedBlockId } from '../viewer/seed-block'
+import { pickSeedBlockId, type SeedBlockGeometry } from '../viewer/seed-block'
 import type { SelectionIntent, SelectionResult } from '../viewer/selection'
-import { replaceEditorMarkdown, type SelectionInputSource } from '../viewer/useMarkdownViewerV2Editor'
 import {
   createMarkdownViewerV2Editor,
+  replaceEditorMarkdown,
   type MarkdownViewerV2EditorOptions,
+  type SelectionInputSource,
 } from '../viewer/useMarkdownViewerV2Editor.ui'
 import type { ArtifactSearchStorage } from '../../markdown-viewer/ArtifactSearchExtension'
 import type {
@@ -65,33 +67,194 @@ import type {
   ArtifactReadingSurface,
   ArtifactScrollSnapshotInput,
 } from './types'
-import { ACTIVATION_LINE_PX, useActiveOutlineStore } from './useActiveOutlineSection'
-import { setActiveHeadingId, trackOutlineScroll } from './useActiveOutlineSection.ui'
-import {
-  approximateTarget,
-  buildKeyboardRangeIntent,
-  buildSeedGeometries,
-  deriveStartingIndex,
-  elementAtPos,
-  isCopyShortcut,
-  isEditableTarget,
-  MOUSE_MOVE_THRESHOLD_PX,
-  rangeRectFromEditor,
-  resolveHoveredBlockId,
-  SCROLL_KEYS,
-  type PointerPosition,
-} from './useArtifactController'
+import { ACTIVATION_LINE_PX, setActiveHeadingId, trackOutlineScroll, useActiveOutlineStore } from './useActiveOutlineSection.ui'
 import {
   initialPanelVisibility,
   isCommentRailOpen,
   isOutlineOpen,
   nextOutlinePreference,
   ObserveViewerContainer,
+  reducePanelVisibility,
   withPanelPresentation,
+  type PanelVisibilityState,
   type ViewerContainerMeasure,
 } from './useArtifactPanelVisibility.ui'
-import { reducePanelVisibility, type PanelVisibilityState } from './useArtifactPanelVisibility'
 import { useArtifactCommentFocusStore } from './transient-focus-store'
+
+/** Same re-arm threshold as the tables' focus-follows-mouse handler. */
+export const MOUSE_MOVE_THRESHOLD_PX = 5
+
+export const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '])
+
+export interface PointerPosition {
+  x: number
+  y: number
+}
+
+export function isEditableTarget(target: HTMLElement): boolean {
+  return (
+    target.isContentEditable ||
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT'
+  )
+}
+
+export function isCopyShortcut(event: KeyboardEvent): boolean {
+  return event.metaKey || event.ctrlKey
+}
+
+/**
+ * Measure each block's top edge relative to the scroll container's client top,
+ * in document order, skipping blocks without a rendered HTML element.
+ */
+export function buildSeedGeometries(
+  view: NonNullable<Editor['view']>,
+  blocks: NavigableBlock[],
+  scrollEl: HTMLElement | null,
+): SeedBlockGeometry[] {
+  if (!scrollEl) return []
+  const containerTop = scrollEl.getBoundingClientRect().top
+  const geometries: SeedBlockGeometry[] = []
+  for (const block of blocks) {
+    const dom = view.nodeDOM(block.pos)
+    if (!(dom instanceof HTMLElement)) continue
+    geometries.push({ id: block.id, top: dom.getBoundingClientRect().top - containerTop })
+  }
+  return geometries
+}
+
+/**
+ * Resolve the navigable block the pointer is currently over, or null when the
+ * pointer is outside the document container or not over a block.
+ */
+export function resolveHoveredBlockId(
+  view: NonNullable<Editor['view']>,
+  blocks: NavigableBlock[],
+  scrollEl: HTMLElement | null,
+  pointer: PointerPosition | null,
+): string | null {
+  if (!scrollEl || !pointer) return null
+  const rect = scrollEl.getBoundingClientRect()
+  if (pointer.x < rect.left || pointer.x > rect.right || pointer.y < rect.top || pointer.y > rect.bottom) {
+    return null
+  }
+  const posInfo = view.posAtCoords({ left: pointer.x, top: pointer.y })
+  if (!posInfo) return null
+  const block = blocks.find((candidate) => posInfo.pos >= candidate.pos && posInfo.pos < candidate.end)
+  return block?.id ?? null
+}
+
+/**
+ * On the first `j/k` press with no focused block, choose the seed block: the
+ * block under the pointer if hovering the document, otherwise the block nearest
+ * the activation line. Returns the index into `blocks`, or 0 when nothing can be
+ * measured.
+ */
+export function deriveStartingIndex(
+  view: NonNullable<Editor['view']>,
+  blocks: NavigableBlock[],
+  scrollEl: HTMLElement | null,
+  pointer: PointerPosition | null,
+): number {
+  const geometries = buildSeedGeometries(view, blocks, scrollEl)
+  const hoveredBlockId = resolveHoveredBlockId(view, blocks, scrollEl, pointer)
+  const seedId = pickSeedBlockId(geometries, ACTIVATION_LINE_PX, hoveredBlockId)
+  if (seedId == null) return 0
+  const index = blocks.findIndex((block) => block.id === seedId)
+  return index >= 0 ? index : 0
+}
+
+/** Leading caret rect for a PM range (the range start), for toolbar positioning. */
+export function rangeRect(view: NonNullable<Editor['view']>, from: number): DOMRect | null {
+  try {
+    const start = view.coordsAtPos(from)
+    return new DOMRect(start.left, start.top, 0, start.bottom - start.top)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Build the exact `SelectionIntent` for a keyboard range that spans complete
+ * blocks. Returns null when the endpoints are not commentable text.
+ */
+export function buildKeyboardRangeIntent(
+  view: NonNullable<Editor['view']>,
+  selectedIds: string[],
+): SelectionIntent | null {
+  if (selectedIds.length === 0) return null
+  const doc = view.state.doc
+  const anchorBlocks = collectAnchorBlocks(doc)
+  const firstBlock = anchorBlocks.find((block) => block.id === selectedIds[0])
+  const lastBlock = anchorBlocks.find((block) => block.id === selectedIds[selectedIds.length - 1])
+  if (!firstBlock || !lastBlock) return null
+  const from = blockOffsetToPos(firstBlock, 0)
+  const to = blockOffsetToPos(lastBlock, lastBlock.text.length)
+  const anchor = createRangeAnchor(doc, from, to)
+  if (!anchor) return null
+  return { from, to, anchor, quote: anchor.selectedText, rect: rangeRect(view, from) }
+}
+
+/**
+ * The nearest element for a position. Unlike `nodeDOM` this also resolves inline
+ * positions inside a text block, so a precise range comment can be scrolled in.
+ */
+export function elementAtPos(view: NonNullable<Editor['view']>, pos: number): HTMLElement | null {
+  try {
+    const { node } = view.domAtPos(pos)
+    const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement
+    return el instanceof HTMLElement ? el : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Where an Outdated root with an approximate hint lives in the document: its
+ * mounted marker, else the surviving neighbor block. `marker` is false for the
+ * fallback so callers never emphasize replacement content as the anchor.
+ */
+export function approximateTarget(
+  view: NonNullable<Editor['view']>,
+  thread: ProjectedCommentThread,
+): { element: HTMLElement; marker: boolean } | null {
+  const hint = thread.approximate
+  if (!hint) return null
+  const layer = view.dom.closest('.artifact-viewer-v2-comment-layer')
+  const marker = layer?.querySelector(
+    `[${APPROXIMATE_MARKER_ROOT_IDS_ATTRIBUTE}~="${CSS.escape(thread.root.id)}"]`,
+  )
+  if (marker instanceof HTMLElement) return { element: marker, marker: true }
+  try {
+    const block = view.nodeDOM(hint.blockPos)
+    return block instanceof HTMLElement ? { element: block, marker: false } : null
+  } catch {
+    return null
+  }
+}
+
+/** Remeasure the retained PM range without changing browser selection or its anchor. */
+export function rangeRectFromEditor(editor: Editor | null, from: number, to: number): DOMRect | null {
+  if (!editor?.view || editor.isDestroyed) return null
+  try {
+    const start = editor.view.domAtPos(from)
+    const end = editor.view.domAtPos(to)
+    const range = document.createRange()
+    range.setStart(start.node, start.offset)
+    range.setEnd(end.node, end.offset)
+    const rect = range.getBoundingClientRect()
+    if (rect.width > 0 || rect.height > 0) return rect
+  } catch {
+    // Atom node views may not expose text endpoints; use their leading caret.
+  }
+  try {
+    const start = editor.view.coordsAtPos(from)
+    return new DOMRect(start.left, start.top, 0, start.bottom - start.top)
+  } catch {
+    return null
+  }
+}
 
 // The port of `useArtifactController`, the Artifact Viewer V2 deep behaviour hook, as a headless owner `ArtifactController`
 // (name 'UiArtifactController'). The hook's `useState`s are its Model, its `useEffect`s and listeners are Subscriptions and

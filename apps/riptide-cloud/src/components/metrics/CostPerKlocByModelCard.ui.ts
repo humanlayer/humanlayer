@@ -10,7 +10,7 @@ import { Schema, Stream } from 'effect'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 
 import { formatUsdRatio } from './kpis'
-import { CHART_SIZE } from './MetricCardShell'
+import { CHART_SIZE } from './MetricCardShell.ui'
 import { MetricCardShell } from './MetricCardShell.ui'
 import { disclosureNotes, modelLensFor, modelSeries, pivotModelTrend, rankModels } from './modelEfficiency'
 import type { MetricsRange } from './range'

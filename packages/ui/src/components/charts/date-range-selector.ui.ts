@@ -1,7 +1,8 @@
 import type { Html } from '@effect/ui/html'
 
 import { ToggleGroup, ToggleGroupItem, ToggleGroupRoot } from '../toggle-group.ui'
-import type { DateRange } from './date-range-selector'
+
+export type DateRange = '7d' | '30d' | '90d'
 
 const ranges = [
   { value: '7d', label: '7 days', ariaLabel: 'Last 7 days' },

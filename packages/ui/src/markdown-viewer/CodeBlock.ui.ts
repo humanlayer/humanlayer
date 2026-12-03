@@ -9,7 +9,15 @@ import { Button } from '../components/button.ui'
 import { MermaidDiagram } from '../components/mermaid-diagram.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/tooltip.ui'
 import { Icon } from '../effect-ui/icon'
-import { getForwardedDecorationClasses } from './CodeBlock'
+
+export function getForwardedDecorationClasses(className: string): string {
+  // ProseMirror applies block focus to the node-view wrapper itself. Forwarding
+  // it through React can leave the old code block focused until React rerenders.
+  return className
+    .split(/\s+/)
+    .filter(name => name && name !== 'artifact-viewer-v2-block-focused')
+    .join(' ')
+}
 
 const COPIED_RESET_DELAY = '2 seconds'
 

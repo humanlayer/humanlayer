@@ -5,7 +5,11 @@ import { findJsonTreeMatches, type JsonArtifactSearchHandle, type JsonArtifactSe
 import { parseJsonArtifact, parseJsonlArtifact } from './json-artifact-parser'
 import { JsonTree } from './json-tree.ui'
 import { buildJsonTreeModel, buildJsonlTreeModel, type JsonTreeModelResult } from './json-tree-model'
-import type { JsonArtifactViewProps } from './json-artifact-view'
+
+export interface JsonArtifactViewProps {
+  content: string
+  kind?: 'json' | 'jsonl'
+}
 
 type Parsed = ReturnType<typeof parseJsonArtifact> | ReturnType<typeof parseJsonlArtifact>
 interface Analysis {

@@ -5,9 +5,6 @@ import type { JsonifiedClient } from '@orpc/openapi-client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 import * as Sentry from '@sentry/react'
-import { useNavigate } from '@tanstack/react-router'
-import { useAuth } from '@workos-inc/authkit-react'
-import { useMemo } from 'react'
 import { toast } from 'sonner'
 
 import { env } from '@/env'
@@ -117,23 +114,6 @@ export function createApiClient(
 	const queryClient = createTanstackQueryUtils(client)
 
 	return { client, queryClient }
-}
-
-/**
- * Hook to get authenticated API client with error interceptors.
- * Use this in components that need to make API calls.
- */
-export function useRiptideApi(): RiptideApi {
-	const { getAccessToken, signOut, user, organizationId, roles } = useAuth()
-	const navigate = useNavigate()
-
-	const api = useMemo(() => {
-		return createApiClient(user ? getAccessToken : undefined, signOut, navigate, roles ?? undefined)
-	}, [getAccessToken, signOut, navigate, roles, user?.id, organizationId])
-
-	const authScope = { userId: user?.id ?? null, organizationId: organizationId ?? null }
-
-	return { ...api, authScope }
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>

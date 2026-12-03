@@ -12,7 +12,7 @@ import { formatRelativeTime, getInitials } from '../../lib/comment-utils'
 import { cn } from '../../lib/utils'
 import { ArtifactCommentEditForm } from '../compose/ArtifactCommentEditForm.ui'
 import { ArtifactCommentActionsMenu } from './ArtifactCommentActionsMenu.ui'
-import type { ArtifactCommentEditInput } from './ArtifactCommentThread'
+import type { ArtifactCommentEditInput } from './ArtifactCommentThread.ui'
 import { UnverifiedIdentityBadge } from './UnverifiedIdentityBadge.ui'
 
 type EditComment = (input: ArtifactCommentEditInput) => unknown

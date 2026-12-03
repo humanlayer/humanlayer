@@ -17,10 +17,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
 import { ControlDiffCommentTextarea } from './diff-comment-composer.ui'
 import { DiffCommentLeaf } from './diff-comment-leaf.ui'
-import type { DiffCommentThreadProps as ReactDiffCommentThreadProps } from './diff-comment-thread'
 
-type ReplyHandler = NonNullable<ReactDiffCommentThreadProps['onReply']>
-type EditHandler = NonNullable<ReactDiffCommentThreadProps['onEdit']>
+type ReplyHandler = (input: {
+  taskId: string
+  rootCommentId: string
+  contentText: string
+  contentJson: string
+}) => Promise<boolean>
+type EditHandler = (input: { commentId: string; contentText: string; contentJson: string }) => Promise<boolean>
 
 const DeliveryMode = Schema.Literals(['send', 'send-and-resolve'])
 type DeliveryMode = typeof DeliveryMode.Type

@@ -10,25 +10,124 @@ import { getTooltipTranslate } from 'recharts/es6/util/tooltip/translate'
 import { opaque } from '../../effect-ui/opaque'
 import { cn } from '../../lib/utils'
 import { ChartContainer, type ChartConfigUi } from '../chart.ui'
-import {
-  computeTrendSegments,
-  DEFAULT_SYMBOL_AREA,
-  EDGE_TRIANGLE_HALF,
-  MAX_POINT_LABELS,
-  POINT_LABEL_CHAR_WIDTH,
-  POINT_LABEL_DESCENT,
-  POINT_LABEL_FONT_SIZE,
-  POINT_LABEL_GAP,
-  POINT_LABEL_MAX_CHARS,
-  POINT_LABEL_MIN_PLOT_WIDTH,
-  POINT_LABEL_SLOTS,
-  pointKey,
-  rectsIntersect,
-  type LabelRect,
-  type ScatterDataPoint,
-  type ScatterEdgeMarker,
-  type ScatterTrendLine,
-} from './scatter-chart'
+
+export interface ScatterDataPoint {
+  x: number
+  y: number
+  label: string
+  /** Stable identity for highlight matching (`highlightedId`); falls back to `label`. */
+  id?: string
+  [key: string]: unknown
+}
+
+/**
+ * An outlier point the chart pins at a domain edge as a triangle; the tooltip
+ * reports the real `y`. `edge` says which side the point's SELECTION rule
+ * (e.g. an outlier fence) put it on — callers should set it, because the
+ * point's real y is not always outside the plotted domain (a rounded-up
+ * domain top can sit above a fence), so inferring the side from `yDomain`
+ * alone can pin a high outlier at the bottom.
+ */
+export type ScatterEdgeMarker = ScatterDataPoint & { edge?: 'top' | 'bottom' }
+
+export interface ScatterTrendLine {
+  slope: number
+  intercept: number
+  label?: string
+}
+
+export type TrendSegment = readonly [{ x: number; y: number }, { x: number; y: number }]
+
+/**
+ * Computes the two segments needed to render a trend line fit (y = slope * x
+ * + intercept) over the plotted points:
+ *
+ * - `line`: the drawn segment. Its endpoints deliberately overshoot the data
+ *   on both sides so that, clipped to the plot area (`ifOverflow="hidden"`),
+ *   the line always spans the full chart width — the axis domains extend
+ *   beyond the data (recharts "nice" ticks start numeric axes at 0 and round
+ *   the max up), so segment endpoints at the data extremes leave gaps.
+ * - `labelAnchor`: an invisible segment across the data's x-range with y
+ *   clamped into the data's y-range, used only to position the label. Without
+ *   it the label would anchor to the overshot (clipped-away) endpoints and
+ *   float outside the visible chart.
+ */
+export function computeTrendSegments(
+  trendLine: ScatterTrendLine,
+  data: ScatterDataPoint[]
+): { line: TrendSegment; labelAnchor: TrendSegment } | null {
+  if (data.length === 0) return null
+
+  const xs = data.map((point) => point.x)
+  const ys = data.map((point) => point.y)
+  const minX = Math.min(...xs)
+  const maxX = Math.max(...xs)
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const yAt = (x: number) => trendLine.slope * x + trendLine.intercept
+
+  // The default numeric domain is [0, niceCeil(dataMax)]; overshooting by a
+  // couple of domain-widths comfortably covers it, and clipping trims the
+  // excess exactly at the plot edges.
+  const overshoot = 2 * Math.max(maxX - minX, Math.abs(maxX), Math.abs(minX), 1)
+  const lineStartX = Math.min(minX, 0) - overshoot
+  const lineEndX = maxX + overshoot
+
+  const clampY = (y: number) => Math.min(Math.max(y, Math.min(minY, 0)), maxY)
+
+  return {
+    line: [
+      { x: lineStartX, y: yAt(lineStartX) },
+      { x: lineEndX, y: yAt(lineEndX) }
+    ],
+    labelAnchor: [
+      { x: minX, y: clampY(yAt(minX)) },
+      { x: maxX, y: clampY(yAt(maxX)) }
+    ]
+  }
+}
+
+export const MAX_POINT_LABELS = 16
+
+export const pointKey = (point: ScatterDataPoint) => point.id ?? point.label
+
+export const EDGE_TRIANGLE_HALF = 6
+
+export const POINT_LABEL_FONT_SIZE = 11
+/** Mono glyph advance at 11px, rounded up — measurement, not styling. */
+export const POINT_LABEL_CHAR_WIDTH = 6.8
+export const POINT_LABEL_MAX_CHARS = 18
+/** Gap between a label's text box and the dot edge / a neighbouring label. */
+export const POINT_LABEL_GAP = 4
+/** Descent allowance under the baseline at 11px. */
+export const POINT_LABEL_DESCENT = 3
+/**
+ * Below this plot width even a few point names cannot be kept apart, so
+ * labels are skipped entirely and the tooltip carries identity — a label that
+ * cannot be placed is dropped, not smeared over its neighbours. ~two
+ * truncated mono labels side by side.
+ */
+export const POINT_LABEL_MIN_PLOT_WIDTH = 300
+/** recharts' fixed symbol area (px²) when no ZAxis rides the chart. */
+export const DEFAULT_SYMBOL_AREA = 64
+
+export interface LabelRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export const rectsIntersect = (a: LabelRect, b: LabelRect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+
+/** Candidate slots per label, in preference order: near rows first. */
+export const POINT_LABEL_SLOTS: ReadonlyArray<{ above: boolean; row: number }> = [
+  { above: true, row: 0 },
+  { above: false, row: 0 },
+  { above: true, row: 1 },
+  { above: false, row: 1 }
+]
 
 type Domain = readonly [number, number]
 type PinnedMarker = ScatterDataPoint & { trueY: number; clampedTo: 'top' | 'bottom' }

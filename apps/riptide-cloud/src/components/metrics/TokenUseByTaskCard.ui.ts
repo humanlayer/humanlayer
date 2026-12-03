@@ -49,6 +49,7 @@ import {
 	SERIES_COLOR,
 	SPLIT_LABELS,
 	showsContributorMark,
+	splitSegmentsBar,
 	supportsSplit,
 	taskLabelParts,
 	TOKEN_USE_LENSES,
@@ -56,9 +57,58 @@ import {
 	type TokenUseLens,
 	type TokenUseSplit,
 } from './tokenUse'
-import { FIGURE_GRID, ROW_GRID, type TaskBarSegment, taskBarSegments, taskListStatus } from './TokenUseByTaskCard'
 import { taskFanOutStream } from './useTaskFanOut.ui'
 import { tokenUseByTaskStream } from './useTokenUseByTask.ui'
+
+/**
+ * The row grid, shared by the header strip and every task.
+ *
+ * Rank, name, bar, figures and the link each own a column, so a long task name
+ * cannot push a number out of line. Written once because the header and the
+ * rows MUST agree — a header whose columns drift from the data underneath is
+ * worse than no header.
+ */
+export const ROW_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_10.5rem_auto_1.125rem] items-center gap-3'
+export const FIGURE_GRID = 'grid grid-cols-[4.75rem_4.5rem_4rem] gap-x-3 text-right text-[11px] tabular-nums'
+
+export interface TaskBarSegment {
+	key: string
+	label: string
+	value: number
+	color: string
+}
+
+export function taskBarSegments(
+	split: TokenUseSplit,
+	segments: {
+		agent: TaskBarSegment[]
+		model: TaskBarSegment[]
+		stage: TaskBarSegment[]
+		person: TaskBarSegment[]
+	},
+): TaskBarSegment[] {
+	if (!splitSegmentsBar(split)) return []
+	if (split === 'agent') return segments.agent
+	if (split === 'model') return segments.model
+	if (split === 'stage') return segments.stage
+	return segments.person
+}
+
+export function taskListStatus(
+	rowCount: number,
+	search: string,
+	isFetchingNextPage: boolean,
+	isFetchNextPageError: boolean,
+	hasNextPage: boolean,
+): string {
+	if (rowCount === 0) return `No task matches “${search}”`
+	if (isFetchingNextPage) return 'Loading more…'
+	// The loaded rows stay on screen: losing page 6 is no reason to throw away pages 1 to 5.
+	if (isFetchNextPageError) return 'Could not load more tasks'
+	if (hasNextPage) return 'Scroll for more'
+	const taskSuffix = rowCount === 1 ? '' : 's'
+	return `End of list · ${rowCount} task${taskSuffix}`
+}
 
 type TasksResult = Stream.Success<ReturnType<typeof tokenUseByTaskStream>>
 type FanOutResult = Stream.Success<ReturnType<typeof taskFanOutStream>>

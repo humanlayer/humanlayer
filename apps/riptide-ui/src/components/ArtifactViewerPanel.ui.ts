@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ArtifactSearchBar } from '@humanlayer/ui/components/artifact-search-bar.ui'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import {
 	DropdownMenu,

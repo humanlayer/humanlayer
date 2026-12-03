@@ -1,4 +1,4 @@
-import type { SlashCommand } from '@humanlayer/ui/components/slash-command-list'
+import type { SlashCommand } from '@humanlayer/ui/components/slash-command-list.ui'
 
 /**
  * Match slash commands by prefix, anchored to a segment boundary.

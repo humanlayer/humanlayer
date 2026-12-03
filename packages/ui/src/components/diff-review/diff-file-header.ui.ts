@@ -7,7 +7,26 @@ import { Icon } from '../../effect-ui/icon'
 import { Button } from '../button.ui'
 import { KeyboardShortcut } from '../keyboard-shortcut.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../tooltip.ui'
-import type { DiffFileHeaderProps } from './diff-file-header'
+
+export interface DiffFileHeaderProps {
+  fileId: string
+  path: string
+  changeType: 'modified' | 'added' | 'deleted' | 'renamed'
+  additions: number
+  deletions: number
+  commentCount?: number
+  generated?: boolean
+  reviewed: boolean
+  collapsed: boolean
+  keyboardFocused?: boolean
+  onReviewedChange: (reviewed: boolean) => void
+  onCollapsedChange: (collapsed: boolean) => void
+  onOpenInEditor?: () => void
+  onCopyLink?: () => void
+  /** Copies the file's path on the host, as "Open in editor" resolves it. */
+  onCopyPath?: () => void
+  onPointerAction?: () => void
+}
 
 // React reported a click twice: `onPointerAction()`, then the change. Here each click is one message, and the caller runs its pointer action in the update that handles it.
 export interface DiffFileHeaderInput<Msg>

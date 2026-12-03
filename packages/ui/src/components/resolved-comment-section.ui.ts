@@ -2,7 +2,7 @@ import type { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 
 import { CommentThread } from './comment-thread.ui'
-import type { UserInfo } from './comment-thread'
+import type { UserInfo } from './comment-thread.ui'
 
 // `ResolvedCommentSection(h, { threads, onReply, onDelete, onEdit?, onUnresolve?, currentUserId, userLookup? })` returns null when there are no threads.
 // `onDelete`, `onEdit` and `onUnresolve` return the parent's message; `onReply` keeps its React shape (a thread reads its answer).

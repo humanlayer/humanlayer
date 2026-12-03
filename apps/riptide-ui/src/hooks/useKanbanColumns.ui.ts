@@ -1,6 +1,6 @@
 import type { KanbanColumns } from '@humanlayer/ui/components/kanban'
 import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
-import type { UserOption } from '@humanlayer/ui/components/user-multi-select'
+import type { UserOption } from '@humanlayer/ui/components/user-multi-select.ui'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { getInitials } from '@humanlayer/ui/lib/comment-utils'
 import { and, eq, inArray } from '@tanstack/db'

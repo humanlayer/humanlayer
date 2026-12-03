@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { SlashCommand } from '@humanlayer/ui/components/slash-command-list'
+import type { SlashCommand } from '@humanlayer/ui/components/slash-command-list.ui'
 import { matchSlashCommands } from '@humanlayer/ui/lib/slash-command-match'
 
 const COMMANDS: SlashCommand[] = [

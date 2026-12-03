@@ -26,8 +26,7 @@ import { AuthBridge, SyncBridge, SyncInternalBridge } from '@/effect-ui/bridge-k
 import { readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
-import { tracker } from './SyncProvider'
-import type { SyncContextValue, SyncInternalContextValue } from './SyncProvider.shared'
+import { type SyncContextValue, type SyncInternalContextValue, tracker } from './SyncProvider.shared'
 
 const SYNC_VERSION: SyncVersion = 2
 

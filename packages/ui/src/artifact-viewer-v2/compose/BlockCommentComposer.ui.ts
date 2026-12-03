@@ -15,7 +15,14 @@ import { draftSessionStorageKeys } from '../../lib/draft-session-storage-keys'
 import type { AnchorV2 } from '../anchor/types'
 import { APPROVE_ACTION, DELETE_ACTION } from '../toolbar/review-actions'
 import { serializeCommentText } from './comment-doc'
-import type { BlockCommentSubmission } from './BlockCommentComposer'
+
+export interface BlockCommentSubmission {
+  contentText: string
+  /** TipTap doc JSON string produced by the V2 serializer. */
+  contentJson: string
+  /** The exact anchor this composer was opened for, forwarded untouched. */
+  anchor: AnchorV2
+}
 
 type SubmitBlockComment = (submission: BlockCommentSubmission) => Promise<boolean>
 

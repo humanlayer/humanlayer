@@ -1,4 +1,4 @@
-import type { ScatterDataPoint } from '@humanlayer/ui/components/charts/scatter-chart'
+import type { ScatterDataPoint } from '@humanlayer/ui/components/charts/scatter-chart.ui'
 import { expect, it } from 'vitest'
 
 import {

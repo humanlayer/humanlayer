@@ -1,8 +1,39 @@
 import type { Html } from '@effect/ui/html'
 
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../input-group.ui'
-import { formatDiscountValue, formatDuration } from './promo-code-section'
 import type { BillingDiscount } from './types'
+
+function formatCurrencyAmount(amountOff: number, currency: string | null): string {
+  return new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: currency ?? 'USD',
+  }).format(amountOff / 100)
+}
+
+export function formatDuration(duration: string | null): string {
+  switch (duration) {
+    case 'forever':
+      return 'applies forever'
+    case 'once':
+      return 'applies once'
+    case 'repeating':
+      return 'applies for a limited billing period'
+    default:
+      return 'duration unavailable'
+  }
+}
+
+export function formatDiscountValue(discount: BillingDiscount): string {
+  if (discount.percentOff != null) {
+    return `${discount.percentOff}% off`
+  }
+
+  if (discount.amountOff != null) {
+    return `${formatCurrencyAmount(discount.amountOff, discount.currency)} off`
+  }
+
+  return 'Discount applied'
+}
 
 // `onCodeChange` and `onApply` are the React props of the same names, as messages.
 export interface PromoCodeSectionInput<Msg> {

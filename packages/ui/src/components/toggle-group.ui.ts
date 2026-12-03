@@ -4,7 +4,7 @@ import { ToggleGroup as KitToggleGroup } from '@effect/ui-kit/ToggleGroup'
 import { Schema } from 'effect'
 
 import { cn } from '../lib/utils'
-import { toggleVariants } from './toggle'
+import { toggleVariants } from './toggle.ui'
 
 const ToggleGroupMessage = UiSchema.TaggedEnum({
   ToggledItem: { value: Schema.Array(Schema.String) },

@@ -6,7 +6,21 @@ import { CircleAlert, LoaderCircle } from 'lucide'
 import { Icon } from '../effect-ui/icon'
 import { opaque } from '../effect-ui/opaque'
 import { Button } from './button.ui'
-import type { SlashCommand } from './slash-command-list'
+
+export interface SlashCommand {
+  name: string
+  source: 'local' | 'global' | 'bundled'
+  description?: string
+  /** Text to insert when selected (defaults to name). Used for aliases. */
+  insertText?: string
+  /**
+   * Only offer this command when the slash is the first character of the message.
+   * Set it for commands the agent reads itself rather than as prompt text, such as
+   * `/compact` and `/clear`: those are parsed at the start of a message only, so
+   * offering them mid-sentence would insert something that quietly does nothing.
+   */
+  startOfMessageOnly?: boolean
+}
 
 const Item = Html.ref('SlashCommandList.item', 'button')
 

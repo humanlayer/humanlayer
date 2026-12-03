@@ -16,6 +16,7 @@ import {
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { cn } from '@humanlayer/ui/lib/utils'
+import { format, formatDistanceToNow } from 'date-fns'
 import { Schema } from 'effect'
 import {
 	Building2,
@@ -32,8 +33,54 @@ import {
 	UserRound,
 } from 'lucide'
 
-import { describePermissions, formatRelative, formatTimestamp } from './GitHubConnectionRow'
 import { GitHubRepositoryList } from './GitHubRepositoryList.ui'
+
+// The grant carries whatever slugs GitHub names, so the roadmap below picks the ones this row
+// explains rather than reading them off the payload's shape.
+type PermissionKey = 'contents' | 'issues' | 'pull_requests' | 'metadata' | 'checks' | 'statuses'
+type PermissionLevel = GitHubConnection['permissions'][PermissionKey]
+
+const PERMISSION_LEVEL_RANK: Record<'read' | 'write', number> = { read: 1, write: 2 }
+
+const levelRank = (level: PermissionLevel): number => (level ? PERMISSION_LEVEL_RANK[level] : 0)
+
+interface RoadmapPermission {
+	readonly key: PermissionKey
+	readonly label: string
+	readonly required: 'read' | 'write'
+}
+
+// The permissions the GitHub App requests up front (contents/issues/pull_requests: write,
+// metadata/checks/statuses: read). The settings card compares the persisted grant against
+// each and names every shortfall, matching the service's requirement map.
+const GITHUB_PERMISSION_ROADMAP: ReadonlyArray<RoadmapPermission> = [
+	{ key: 'issues', label: 'Issues', required: 'write' },
+	{ key: 'contents', label: 'Repository contents', required: 'write' },
+	{ key: 'pull_requests', label: 'Pull requests', required: 'write' },
+	{ key: 'metadata', label: 'Metadata', required: 'read' },
+	{ key: 'checks', label: 'Checks', required: 'read' },
+	{ key: 'statuses', label: 'Commit statuses', required: 'read' },
+]
+
+interface PermissionStatus extends RoadmapPermission {
+	readonly granted: PermissionLevel
+	readonly satisfied: boolean
+}
+
+export function describePermissions(connection: GitHubConnection): ReadonlyArray<PermissionStatus> {
+	return GITHUB_PERMISSION_ROADMAP.map((permission) => {
+		const granted = connection.permissions[permission.key]
+		return {
+			...permission,
+			granted,
+			satisfied: levelRank(granted) >= PERMISSION_LEVEL_RANK[permission.required],
+		}
+	})
+}
+
+export const formatTimestamp = (value: number): string => format(new Date(value), 'PPp')
+
+export const formatRelative = (value: number): string => formatDistanceToNow(new Date(value), { addSuffix: true })
 
 export const GitHubConnectionRowProps = Schema.Struct({
 	connection: opaque<GitHubConnection>(),

@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
-import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider'
+import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'

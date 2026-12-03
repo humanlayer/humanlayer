@@ -1,4 +1,4 @@
-import type { Theme } from '../components/theme-provider'
+import type { Theme } from '../components/theme-provider.ui'
 
 export const themeToAppearance: Record<Theme, 'light' | 'dark'> = {
   'catppuccin': 'dark',

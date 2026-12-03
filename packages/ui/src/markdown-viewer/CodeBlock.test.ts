@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { getForwardedDecorationClasses } from './CodeBlock'
+import { getForwardedDecorationClasses } from './CodeBlock.ui'
 
 describe('getForwardedDecorationClasses', () => {
   test('leaves keyboard focus ownership with ProseMirror', () => {

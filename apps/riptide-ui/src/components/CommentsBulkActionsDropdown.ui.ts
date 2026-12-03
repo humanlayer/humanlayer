@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import { CopyCommentText } from '@humanlayer/ui/components/comment-card.ui'
-import type { CommentsBulkActionsDropdownProps as BulkActionsProps } from '@humanlayer/ui/components/comments-bulk-actions-dropdown'
+import type { CommentsBulkActionsDropdownProps as BulkActionsProps } from '@humanlayer/ui/components/comments-bulk-actions-dropdown.ui'
 import {
 	type CommentsBulkActionsState,
 	CommentsBulkActionsDropdownView,

@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
-import type { AccessRequestItem, AccessRequestStatus } from '@humanlayer/ui/administration/AccessRequestQueue'
+import type { AccessRequestItem, AccessRequestStatus } from '@humanlayer/ui/administration/AccessRequestQueue.ui'
 import { AccessRequestQueue } from '@humanlayer/ui/administration/AccessRequestQueue.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@humanlayer/ui/components/card.ui'

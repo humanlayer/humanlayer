@@ -2,8 +2,7 @@ import { Html, HtmlServer } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { describe, expect, test } from 'vitest'
 
-import type { TableArtifact } from './ArtifactTable'
-import { ArtifactTable } from './ArtifactTable.ui'
+import { ArtifactTable, type TableArtifact } from './ArtifactTable.ui'
 
 const artifact = (id: string, patch: Partial<TableArtifact> = {}): TableArtifact => ({
 	id,

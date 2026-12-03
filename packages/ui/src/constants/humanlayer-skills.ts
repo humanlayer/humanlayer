@@ -1,4 +1,4 @@
-import type { SlashCommand } from '../components/slash-command-list'
+import type { SlashCommand } from '../components/slash-command-list.ui'
 
 export const HUMANLAYER_SLASH_COMMANDS: SlashCommand[] = [
 	{

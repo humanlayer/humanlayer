@@ -2,8 +2,19 @@ import type { Html } from '@effect/ui/html'
 import { Tooltip, TooltipContent, TooltipSpanTrigger } from '@humanlayer/ui/components/tooltip.ui'
 
 import { formatUsdExact } from './kpis'
-import { MAX_BODY_HEIGHT, type StackedShareBarsProps } from './StackedShareBars'
-import { type CrossTabRow, drawableSegments, formatSegmentShare } from './userCrossTab'
+import { type CrossTab, type CrossTabRow, drawableSegments, formatSegmentShare } from './userCrossTab'
+
+/**
+ * The 300px the ranked cards use, so the two rows of the Workflow tab line up.
+ * Rows are ~34px, so eight people fit before it scrolls.
+ */
+export const MAX_BODY_HEIGHT = 'max-h-[300px]'
+
+export interface StackedShareBarsProps {
+	crossTab: CrossTab
+	/** Names the buckets in the legend and the tooltip — 'stage' or 'mode'. */
+	bucketNoun: string
+}
 
 const TooltipRow = <Msg>(h: Html.H<Msg>, input: { readonly label: string; readonly value: string }) =>
 	h.div

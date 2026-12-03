@@ -2,7 +2,7 @@ import { Html, HtmlServer } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { expect, it } from 'vitest'
 
-import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen'
+import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen.ui'
 
 import { InvitationPendingScreen } from './InvitationPendingScreen.ui'
 import { RequestAccessAnonymous } from './RequestAccessAnonymous.ui'

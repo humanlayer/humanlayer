@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { TabsContent } from '@humanlayer/ui/components/tabs.ui'
 import type { WorkflowSession } from '@humanlayer/ui/components/workflow-graph'
 import type { WorkspaceTreeNode } from '@humanlayer/ui/components/workspace-tab-pure.ui'

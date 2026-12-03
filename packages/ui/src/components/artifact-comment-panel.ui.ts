@@ -9,7 +9,10 @@ import { Icon } from '../effect-ui/icon'
 import { opaque } from '../effect-ui/opaque'
 import { computeThreadGroupHeight, reverseClampToContainer } from '../lib/comment-layout'
 import { cn } from '../lib/utils'
-import { NEW_COMMENT_KEY, type CommentThreadGroup } from './artifact-comment-panel'
+
+export type CommentThreadGroup = { root: ArtifactComment; replies: ArtifactComment[] }
+
+export const NEW_COMMENT_KEY = '__new_comment_form__'
 
 /** Estimated height per thread for push-down calculations (refined by actual measurement) */
 const THREAD_HEIGHT_ESTIMATE = 120

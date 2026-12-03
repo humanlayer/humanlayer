@@ -18,7 +18,7 @@ import {
 import { MarkdownViewerV2 } from '@humanlayer/ui/artifact-viewer-v2/viewer/MarkdownViewerV2.ui'
 import { RawArtifactView } from '@humanlayer/ui/artifact-viewer-v2/viewer/RawArtifactView.ui'
 import { markdownViewerV2EditorStream } from '@humanlayer/ui/artifact-viewer-v2/viewer/useMarkdownViewerV2Editor.ui'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { ArtifactViewer } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@humanlayer/ui/components/sheet.ui'
 import { readBridge } from '@humanlayer/ui/effect-ui/bridge'

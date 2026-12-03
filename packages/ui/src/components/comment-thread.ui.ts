@@ -14,7 +14,10 @@ import { Avatar, AvatarFallback, AvatarImage, AvatarRoot } from './avatar.ui'
 import { Button } from './button.ui'
 import { ClearCommentEditDraft, CommentCard, CopyCommentText, WriteCommentEditDraft } from './comment-card.ui'
 import { CommentEditor } from './comment-editor.ui'
-import type { UserInfo } from './comment-thread'
+export interface UserInfo {
+  displayName?: string
+  avatarUrl?: string
+}
 
 const COLLAPSED_REPLIES_PER_END = 3
 

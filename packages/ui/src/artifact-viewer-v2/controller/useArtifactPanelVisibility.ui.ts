@@ -4,15 +4,50 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { opaque } from '../../effect-ui/opaque'
 import type { ArtifactTracePort } from '../trace/artifact-side-panel-trace'
 import type { ArtifactOutlinePreference, ArtifactOutlinePreferencePort, ArtifactReadingSurface } from './types'
-import {
-  COMMENT_RAIL_AUTO_COLLAPSE_WIDTH_PX,
-  OUTLINE_DEFAULT_CLOSED_WIDTH_PX,
-  reducePanelVisibility,
-  type PanelVisibilityState,
-} from './useArtifactPanelVisibility'
+
+export const OUTLINE_DEFAULT_CLOSED_WIDTH_PX = 500
+export const COMMENT_RAIL_AUTO_COLLAPSE_WIDTH_PX = 480
+
+export interface PanelVisibilityState {
+  presentation: ArtifactReadingSurface | undefined
+  width: number | null
+  outlinePreference: ArtifactOutlinePreference
+  commentRailOpen: boolean
+}
+
+export type PanelVisibilityAction =
+  | { type: 'measure'; width: number; activeInteraction: boolean }
+  | { type: 'presentation'; presentation: ArtifactReadingSurface | undefined; preference?: ArtifactOutlinePreference }
+  | { type: 'set-outline-preference'; preference: ArtifactOutlinePreference }
+  | { type: 'set-comment-rail'; open: boolean }
+
+export function reducePanelVisibility(state: PanelVisibilityState, action: PanelVisibilityAction): PanelVisibilityState {
+  switch (action.type) {
+    case 'presentation':
+      return {
+        ...state,
+        presentation: action.presentation,
+        outlinePreference: action.preference ?? state.outlinePreference,
+      }
+    case 'measure': {
+      const wasRailNarrow = state.width !== null && state.width <= COMMENT_RAIL_AUTO_COLLAPSE_WIDTH_PX
+      const railNarrow = action.width <= COMMENT_RAIL_AUTO_COLLAPSE_WIDTH_PX
+      return {
+        ...state,
+        width: action.width,
+        commentRailOpen:
+          railNarrow && !wasRailNarrow && !action.activeInteraction ? false : state.commentRailOpen,
+      }
+    }
+    case 'set-outline-preference':
+      return { ...state, outlinePreference: action.preference }
+    case 'set-comment-rail':
+      return { ...state, commentRailOpen: action.open }
+  }
+}
 
 // The port of `useArtifactPanelVisibility`. Its state is a `PanelVisibilityState` in the owner's Model, advanced with
-// `reducePanelVisibility` from the React file (one reducer): 'measure' from `ObserveViewerContainer`, 'set-comment-rail'
+// `reducePanelVisibility` (one reducer): 'measure' from `ObserveViewerContainer`, 'set-comment-rail'
 // for `setCommentRailOpen`/`toggleCommentRail`, 'set-outline-preference' for `toggleOutline` (then call
 // `outlinePreference.setPreference` in a Command). `focusViewer` is `Html.ref` on the container plus a focus command.
 

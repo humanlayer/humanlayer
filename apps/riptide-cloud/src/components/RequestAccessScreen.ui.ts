@@ -1,5 +1,6 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
 import { SyncGridAnimation } from '@humanlayer/ui/components/sync-grid-animation.ui'
 import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
@@ -7,7 +8,6 @@ import { isDefinedError } from '@orpc/client'
 import type { useAuth } from '@workos-inc/authkit-react'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { mutate, readApi } from '@/effect-ui/query.ui'
 
@@ -15,6 +15,11 @@ import { InvitationPendingScreen } from './InvitationPendingScreen.ui'
 import { RequestAccessAnonymous } from './RequestAccessAnonymous.ui'
 import { RequestAccessLoggedIn } from './RequestAccessLoggedIn.ui'
 import { RequestPendingScreenView } from './RequestPendingScreen.ui'
+
+export type ArtifactInfoInaccessible = Extract<
+	RiptideApiOutputs['public']['artifacts']['info'],
+	{ exists: true; accessible: false }
+>
 
 const REQUEST_FAILED = 'Unable to request access. Please try again.'
 

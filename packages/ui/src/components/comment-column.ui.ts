@@ -2,7 +2,7 @@ import type { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 
 import { CommentThread } from './comment-thread.ui'
-import type { UserInfo } from './comment-thread'
+import type { UserInfo } from './comment-thread.ui'
 
 interface CommentThreadData {
   readonly root: ArtifactComment

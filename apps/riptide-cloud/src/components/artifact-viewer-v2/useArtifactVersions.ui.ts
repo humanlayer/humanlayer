@@ -4,9 +4,31 @@ import { hash } from 'ohash'
 import { apiQueryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { memberFor, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 
-import type { ArtifactVersionDiffView, ArtifactVersionOption } from './useArtifactVersions'
-
 const VERSION_LIST_STALE_TIME_MS = 30_000
+
+export interface ArtifactVersionOption {
+	id: string
+	label: string
+	createdAt: number
+	createdBy: string
+	addedLines: number
+	removedLines: number
+}
+
+export interface ArtifactVersionDiffView {
+	options: readonly ArtifactVersionOption[]
+	sourceId: string | null
+	destinationId: string
+	onSourceChange: (id: string) => void
+	onDestinationChange: (id: string) => void
+	sourceLabel: string | null
+	destinationLabel: string
+	sourceText: string | null
+	destinationText: string | null
+	isLoading: boolean
+	error: Error | null
+	retry: () => void
+}
 
 // `useArtifactVersions(...)`'s value without its three callbacks, which are `selectVersionSource`,
 // `selectVersionDestination` and `retryArtifactVersions` below.

@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { eq, and } from '@tanstack/db'

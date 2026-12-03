@@ -7,7 +7,7 @@ import { bridgeStream, readBridge } from '../../effect-ui/bridge'
 import { ThemeBridge } from '../../effect-ui/theme-bridge'
 import { themeToShiki } from '../../lib/shiki-theme-mapping'
 import { DiffStyleProvider, diffStyleOf } from '../diff-style-provider.ui'
-import type { Theme } from '../theme-provider'
+import type { Theme } from '../theme-provider.ui'
 import { diffLayoutUnsafeCSS, diffThemeStyleOverrides } from './diff-style-overrides'
 
 export const shikiThemeOf = (bridged: { readonly theme: Theme } | undefined): string =>

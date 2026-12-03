@@ -19,10 +19,10 @@ import { matchSlashCommands } from '../lib/slash-command-match'
 import { cn } from '../lib/utils'
 import { FileMentionNode } from './file-mention-node.ui'
 import { SlashCommandList, slashCommandListHandlesKey } from './slash-command-list.ui'
-import type { SlashCommand } from './slash-command-list'
+import type { SlashCommand } from './slash-command-list.ui'
 
 // Re-export SlashCommand for convenience
-export type { SlashCommand } from './slash-command-list'
+export type { SlashCommand } from './slash-command-list.ui'
 
 export interface RichTextEditorRef {
   editor: Editor | null

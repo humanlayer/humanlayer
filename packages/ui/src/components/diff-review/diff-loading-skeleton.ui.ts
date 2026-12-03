@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
 
-import type { DiffStyle } from '../diff-style-provider'
+import type { DiffStyle } from '../diff-style-provider.ui'
 
 const widths = [38, 64, 52, 73, 46, 61, 32, 55]
 

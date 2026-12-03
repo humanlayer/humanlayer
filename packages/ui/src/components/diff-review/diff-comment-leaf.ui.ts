@@ -17,9 +17,8 @@ import { Button } from '../button.ui'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../dropdown-menu.ui'
 import { MarkdownRenderer } from '../markdown-renderer.ui'
 import { ControlDiffCommentTextarea } from './diff-comment-composer.ui'
-import type { DiffCommentLeafProps as ReactDiffCommentLeafProps } from './diff-comment-leaf'
 
-type EditHandler = NonNullable<ReactDiffCommentLeafProps['onEdit']>
+type EditHandler = (input: { commentId: string; contentText: string; contentJson: string }) => Promise<boolean>
 
 // `onEdit` answers whether the edit was accepted, which only a callback can say; the leaf stays in edit mode when it was not.
 // `canCopyLink` and `canDelete` stand for React's `onCopyLink` and `onDelete` being given; the calls arrive as events.

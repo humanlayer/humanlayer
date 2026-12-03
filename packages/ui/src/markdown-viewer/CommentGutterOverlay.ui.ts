@@ -9,6 +9,12 @@ import type { BlockComment, CommentedBlock } from './CommentGutter'
 import { getCommentedBlocks } from './CommentGutter'
 import { mountedEditorView } from '../lib/mounted-editor-view'
 
+export interface GutterItemInfo {
+  comments: BlockComment[]
+  lineNumber: number
+  rect: DOMRect
+}
+
 interface PositionedBlock {
   key: string
   top: number

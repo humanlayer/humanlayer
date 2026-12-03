@@ -15,7 +15,7 @@ import { cn } from '../../lib/utils'
 import { Badge } from '../badge.ui'
 import { Button } from '../button.ui'
 import { diffLayoutUnsafeCSS, diffThemeStyleOverrides } from '../conversation-stream/diff-style-overrides'
-import type { Theme } from '../theme-provider'
+import type { Theme } from '../theme-provider.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../tooltip.ui'
 import { DiffCommentThread, DiffCommentThreadProps } from './diff-comment-thread.ui'
 

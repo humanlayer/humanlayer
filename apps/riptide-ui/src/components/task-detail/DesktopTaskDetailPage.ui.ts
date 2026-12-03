@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ArtifactFullscreenModal } from '@humanlayer/ui/components/artifact-fullscreen-modal.ui'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import {
 	ResizableCommand,
 	ResizableGroupRoot,

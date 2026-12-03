@@ -3,7 +3,7 @@ import type { Html } from '@effect/ui/html'
 
 import { JsonArtifactView } from '../../components/json-artifact/json-artifact-view.ui'
 import { getArtifactRendererKind, isJsonlFile } from '../../lib/file-types'
-import type { ArtifactSearchCurrentMatch } from '../../markdown-viewer/useArtifactSearch'
+import type { ArtifactSearchCurrentMatch } from '../../markdown-viewer/useArtifactSearch.ui'
 import { RawArtifactView } from './RawArtifactView.ui'
 
 // Selects the V2 document renderer for the active file type and view mode:

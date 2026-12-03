@@ -7,8 +7,8 @@ import { Effect, Schema, Stream } from 'effect'
 import { opaque } from '../../effect-ui/opaque'
 import { themeToShiki } from '../../lib/shiki-theme-mapping'
 import { diffLayoutUnsafeCSS, diffThemeStyleOverrides } from '../conversation-stream/diff-style-overrides'
-import type { DiffStyle } from '../diff-style-provider'
-import type { Theme } from '../theme-provider'
+import type { DiffStyle } from '../diff-style-provider.ui'
+import type { Theme } from '../theme-provider.ui'
 import { DiffLoadingSkeleton } from './diff-loading-skeleton.ui'
 
 export interface SingleFileDiffPanelProps {

@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { TaskViewControls } from '@humanlayer/ui/components/task-view-controls.ui'
-import type { UserOption } from '@humanlayer/ui/components/user-multi-select'
+import type { UserOption } from '@humanlayer/ui/components/user-multi-select.ui'
 import { bridgeStream, hasBridge, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'

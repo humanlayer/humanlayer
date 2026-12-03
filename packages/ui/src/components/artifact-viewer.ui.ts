@@ -22,18 +22,11 @@ import type {
   CommentClickInfo,
   ExternalBlockComment,
 } from '../markdown-viewer/CommentGutter'
-import type { GutterItemInfo } from '../markdown-viewer/CommentGutterOverlay'
+import type { GutterItemInfo } from '../markdown-viewer/CommentGutterOverlay.ui'
 import type { CustomLanguageRenderersUi } from '../markdown-viewer/CodeBlock.ui'
-import type { CommentData, SelectionInfo } from '../markdown-viewer/MarkdownViewer'
+import type { CommentData, SelectionInfo } from '../markdown-viewer/MarkdownViewer.ui'
 import { MarkdownViewer } from '../markdown-viewer/MarkdownViewer.ui'
 import { ArtifactRaw } from './artifact-raw.ui'
-import {
-  getArtifactViewerViewOptions,
-  getDisplayedArtifactViewMode,
-  HTML_SRCDOC_SANDBOX,
-  type ArtifactViewMode,
-  type ArtifactViewerViewOption,
-} from './artifact-viewer'
 import type { CommentedLineAuthor } from './commented-line.ui'
 import { Button } from './button.ui'
 import { DropdownMenuItem, type DropdownMenuParts } from './dropdown-menu.ui'
@@ -41,6 +34,52 @@ import { JsonArtifactView } from './json-artifact/json-artifact-view.ui'
 import { KeyboardShortcut } from './keyboard-shortcut.ui'
 import { Tabs, TabsContent, TabsList, TabsRoot, TabsTrigger } from './tabs.ui'
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip.ui'
+
+export type ArtifactViewMode = 'rendered' | 'raw' | 'diff'
+
+// A srcdoc frame inherits the app origin, so allow-same-origin would hand
+// artifact scripts the app's storage and cookies. Keep it out of this list.
+export const HTML_SRCDOC_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
+
+export interface ArtifactViewerViewOption {
+  value: ArtifactViewMode
+  label: string
+  disabled: boolean
+}
+
+export function getArtifactViewerViewOptions(fileName?: string, includeDiff = false): ArtifactViewerViewOption[] {
+  const name = fileName ?? ''
+  const previewable = isPreviewableFile(name)
+  const options: ArtifactViewerViewOption[] = [
+    {
+      value: 'rendered',
+      label: 'RENDERED',
+      disabled: !isRenderedArtifactFile(name) || previewable,
+    },
+    { value: 'raw', label: 'RAW', disabled: previewable },
+  ]
+  if (includeDiff) options.push({ value: 'diff', label: 'DIFF', disabled: true })
+  return options
+}
+
+export function getDisplayedArtifactViewMode(fileName: string | undefined, viewMode: ArtifactViewMode): ArtifactViewMode {
+  return isPreviewableFile(fileName ?? '') ? 'rendered' : viewMode
+}
+
+/**
+ * Returns true when in-app search is applicable to this artifact type.
+ * Image, PDF, HTML, and unsupported S3 previews do not support in-app search
+ * so the browser's native find can still work for those.
+ */
+export function isArtifactSearchEnabled(fileName?: string, storageType?: string): boolean {
+  const fname = fileName ?? ''
+  const isImage = isImageFile(fname)
+  const isPdf = isPdfFile(fname)
+  const isHtml = isHtmlFile(fname)
+  const isPreviewable = isPreviewableFile(fname)
+  const isS3 = storageType === 's3'
+  return !(isImage || isPdf || isHtml || (isS3 && !isPreviewable))
+}
 
 const COPIED_RESET_DELAY = '2 seconds'
 

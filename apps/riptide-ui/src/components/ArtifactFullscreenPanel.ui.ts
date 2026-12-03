@@ -7,7 +7,7 @@ import {
 	isArtifactSearchEnabled,
 	type ArtifactViewMode,
 	type ArtifactViewerViewOption,
-} from '@humanlayer/ui/components/artifact-viewer'
+} from '@humanlayer/ui/components/artifact-viewer.ui'
 import {
 	ArtifactViewerTabs,
 	CONTENT_COPY_MENU_VALUE,
@@ -16,7 +16,7 @@ import {
 } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { CopyCommentText } from '@humanlayer/ui/components/comment-card.ui'
-import type { CommentsBulkActionsDropdownProps as BulkActionsProps } from '@humanlayer/ui/components/comments-bulk-actions-dropdown'
+import type { CommentsBulkActionsDropdownProps as BulkActionsProps } from '@humanlayer/ui/components/comments-bulk-actions-dropdown.ui'
 import {
 	CommentsBulkActionsDropdownView,
 	CommentsBulkActionsOverflowItem,

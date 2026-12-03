@@ -5,7 +5,7 @@ import { Button } from '@humanlayer/ui/components/button.ui'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@humanlayer/ui/components/card.ui'
 import { ChartEmptyState, ChartLoadingState } from '@humanlayer/ui/components/charts/chart-states.ui'
 import { InteractiveLineChart } from '@humanlayer/ui/components/charts/interactive-line-chart.ui'
-import type { WeekRange } from '@humanlayer/ui/components/charts/week-range-selector'
+import type { WeekRange } from '@humanlayer/ui/components/charts/week-range-selector.ui'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@humanlayer/ui/components/table.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
@@ -17,18 +17,126 @@ import { Download } from 'lucide'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { navigate } from '@/effect-ui/router.ui'
 
-import {
-	downloadCsv,
-	formatWeekPeriod,
-	type HeatmapUser,
-	initialsOf,
-	lineColor,
-	type MetricData,
-	type MetricKey,
-	METRICS,
-	TOP_N,
-} from './ActiveUsersChartsCard'
 import { CaptureMetricCardError } from './MetricCardShell.ui'
+
+// Max number of user lines drawn per chart. The legend below each chart is
+// scrollable so it can hold every plotted user without bounding the card height.
+export const TOP_N = 10
+
+export type HeatmapUser = {
+	userId: string
+	displayName: string
+	profilePictureUrl?: string
+	values: number[]
+	total: number
+}
+
+export type MetricKey = 'sessions' | 'comments' | 'collaborationOutbound' | 'collaborationInbound'
+
+export type MetricData = {
+	generatedAt: string
+	weekStarts: string[]
+	users: HeatmapUser[]
+}
+
+export const METRICS: Array<{ key: MetricKey; title: string; description: string }> = [
+	{ key: 'sessions', title: 'Sessions', description: 'Weekly sessions per user' },
+	{ key: 'comments', title: 'Comments', description: 'Weekly comments per user' },
+	{ key: 'collaborationOutbound', title: 'Collaboration (out)', description: 'Comments written on others’ docs' },
+	{ key: 'collaborationInbound', title: 'Collaboration (in)', description: 'Comments received on your docs' },
+]
+
+// Cycle the theme's chart tokens so line colors track the active terminal theme.
+const CHART_COLORS = 6
+export function lineColor(index: number): string {
+	return `var(--chart-${(index % CHART_COLORS) + 1})`
+}
+
+// Escape a value for CSV: wrap in quotes when it contains a comma, quote, or
+// newline, doubling any embedded quotes.
+function csvCell(value: string | number): string {
+	const str = String(value)
+	return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str
+}
+
+function buildCsv(dataByMetric: Partial<Record<MetricKey, MetricData>>, weekStarts: string[]): string {
+	const header = [
+		'userId',
+		'displayName',
+		'weekStart',
+		'sessions',
+		'comments',
+		'collaborationOutbound',
+		'collaborationInbound',
+	]
+	const rows = [header.join(',')]
+	const users = new Map<string, { displayName: string; metrics: Partial<Record<MetricKey, number[]>> }>()
+	for (const metric of METRICS) {
+		for (const u of dataByMetric[metric.key]?.users ?? []) {
+			const entry = users.get(u.userId) ?? { displayName: u.displayName, metrics: {} }
+			entry.metrics[metric.key] = u.values
+			users.set(u.userId, entry)
+		}
+	}
+	for (const [userId, u] of users) {
+		weekStarts.forEach((week, i) => {
+			rows.push(
+				[
+					csvCell(userId),
+					csvCell(u.displayName),
+					csvCell(week),
+					u.metrics.sessions?.[i] ?? 0,
+					u.metrics.comments?.[i] ?? 0,
+					u.metrics.collaborationOutbound?.[i] ?? 0,
+					u.metrics.collaborationInbound?.[i] ?? 0,
+				].join(','),
+			)
+		})
+	}
+	return rows.join('\n')
+}
+
+export function downloadCsv(
+	dataByMetric: Partial<Record<MetricKey, MetricData>>,
+	weekStarts: string[],
+	weeks: WeekRange,
+): void {
+	const csv = buildCsv(dataByMetric, weekStarts)
+	const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+	const url = URL.createObjectURL(blob)
+	const link = document.createElement('a')
+	link.href = url
+	link.download = `active-users-${weeks}w-${new Date().toISOString().slice(0, 10)}.csv`
+	document.body.appendChild(link)
+	link.click()
+	document.body.removeChild(link)
+	URL.revokeObjectURL(url)
+}
+
+export function initialsOf(displayName: string): string {
+	return displayName
+		.split(' ')
+		.map((n) => n[0])
+		.join('')
+		.toUpperCase()
+		.slice(0, 2)
+}
+
+function formatShortDate(date: Date): string {
+	return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+export function formatWeekPeriod(weekStarts: string[]): string {
+	const firstWeek = weekStarts[0]
+	const lastWeek = weekStarts.at(-1)
+	if (!firstWeek || !lastWeek) return 'the weekly charts period'
+
+	const start = new Date(`${firstWeek}T00:00:00`)
+	const end = new Date(`${lastWeek}T00:00:00`)
+	end.setDate(end.getDate() + 6)
+
+	return `${formatShortDate(start)} - ${formatShortDate(end)}`
+}
 
 type MetricResult = QueryObserverResult<MetricData, unknown>
 type Results = Partial<Record<MetricKey, MetricData>>

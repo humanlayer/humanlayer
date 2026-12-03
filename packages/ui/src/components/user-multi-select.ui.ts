@@ -10,6 +10,15 @@ import { Checkbox } from './checkbox.ui'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandRoot } from './command.ui'
 import { Popover, PopoverContent, PopoverTrigger } from './popover.ui'
 
+export interface UserOption {
+  id: string
+  name: string
+  /** Optional secondary line (e.g. email) shown under the name to disambiguate identical display names. */
+  description?: string
+  avatarUrl?: string
+  initials?: string
+}
+
 const UserOptionSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

@@ -4,7 +4,48 @@ import { Mount } from '@effect/ui'
 import { Effect, Schema, Stream } from 'effect'
 
 import { cn } from '../lib/utils'
-import { getPayloadConfigFromPayload, THEMES } from './chart'
+
+// Format: { THEME_NAME: CSS_SELECTOR }
+export const THEMES = { light: '', dark: '.dark' } as const
+
+// Helper to extract item config from a payload.
+export function getPayloadConfigFromPayload<E>(
+  config: Record<string, E>,
+  payload: unknown,
+  key: string
+): E | undefined {
+  if (typeof payload !== 'object' || payload === null) {
+    return undefined
+  }
+
+  const payloadPayload =
+    'payload' in payload &&
+    typeof payload.payload === 'object' &&
+    payload.payload !== null
+      ? payload.payload
+      : undefined
+
+  let configLabelKey: string = key
+
+  if (
+    key in payload &&
+    typeof payload[key as keyof typeof payload] === 'string'
+  ) {
+    configLabelKey = payload[key as keyof typeof payload] as string
+  } else if (
+    payloadPayload &&
+    key in payloadPayload &&
+    typeof payloadPayload[key as keyof typeof payloadPayload] === 'string'
+  ) {
+    configLabelKey = payloadPayload[
+      key as keyof typeof payloadPayload
+    ] as string
+  }
+
+  return configLabelKey in config
+    ? config[configLabelKey]
+    : config[key]
+}
 
 // An icon of a chart config entry: the markup the React version took as a component.
 export type ChartIcon = <Msg>(h: Html.H<Msg>) => View.Input<Msg>

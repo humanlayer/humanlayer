@@ -1,5 +1,5 @@
 import type { NextStepSuggestion } from '@humanlayer/db/zodschemas/next-step'
-import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider'
+import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider.ui'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Data, type Stream } from 'effect'
 import {

@@ -1,4 +1,4 @@
-import type { CollectionHealthTracker } from '@humanlayer/sync'
+import { CollectionHealthTracker } from '@humanlayer/sync'
 
 import type { getArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
 import type { getArtifactsCollection } from '@/collections/electric/artifacts'
@@ -39,3 +39,8 @@ export type SyncInternalContextValue = {
 		artifactsMetadata: ConfirmTxFn
 	}
 }
+
+// Tracker singleton (stable across re-renders)
+export const tracker = new CollectionHealthTracker({
+	collections: ['artifactComments', 'artifacts', 'artifactsMetadata', 'sessions', 'tasks'],
+})

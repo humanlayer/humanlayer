@@ -4,8 +4,50 @@ import { Tooltip, TooltipContent, TooltipRowTrigger } from '@humanlayer/ui/compo
 import { bucketNoun } from './clientBuckets'
 import { formatUsdExact } from './kpis'
 import type { MetricsRange } from './range'
-import { MAX_BODY_HEIGHT, SHARE_CELL, SPARK_CELL, SPARK_HEIGHT, SPARK_WIDTH } from './RankedSpendChart'
 import { activeBucketsLabel, formatShare, type SpendRanking, sparklineGeometry } from './spendRanking'
+
+/**
+ * Sparkline box. 72px, not the 104 the first cut used: `CardContent` adds
+ * `px-6` on top of the card's `p-4`, so a half-width card at a 1280px viewport
+ * holds ~396px of content, and a 104px trend column left the bar nothing.
+ */
+export const SPARK_WIDTH = 72
+export const SPARK_HEIGHT = 16
+
+/**
+ * The 300px the grouped-bar chart used to occupy. Rows are ~19px, so 11 stages
+ * fit with room to spare; this is a ceiling, not a floor — a card with four
+ * modes does not pad itself out to 300px of whitespace, and a vocabulary longer
+ * than the box scrolls instead of shrinking its rows.
+ */
+export const MAX_BODY_HEIGHT = 'max-h-[300px]'
+
+/**
+ * An AUTO-layout table, and the auto is load-bearing.
+ *
+ * The first cut used `table-fixed` with pixel column widths summing to 382px.
+ * Below ~400px of card content the bar column — the whole point of a ranking —
+ * collapsed to 0px and the card grew a sideways scrollbar (measured: a 188px
+ * container held a 394px table and a 0px bar). Replacing it with a CSS grid
+ * then let the label shrink instead, which turned 'research' and
+ * 'research-questions' into the same "resear…" and 'design-prd' and
+ * 'design-tdd' into the same "design…" — two pairs of rows a reader cannot tell
+ * apart. A per-row grid also sizes its own columns, so every bar started at a
+ * different x and bar lengths stopped being comparable.
+ *
+ * Auto table layout gets all three right for free: columns are shared across
+ * rows, so bars share a baseline; the label column sizes to its longest label,
+ * so no name is ever cut; and the bar cell carries `w-full`, the classic way to
+ * make one cell absorb whatever is left.
+ *
+ * Two columns of numbers plus a trend need roughly 320px, so the cards only go
+ * side by side at `xl` (see advanced-metrics.tsx) and below `sm` — a phone —
+ * the trend and the share drop out, leaving the label, the bar and the dollars.
+ */
+export const SPARK_CELL = 'hidden sm:table-cell'
+
+/** Share is the first number to go: below `sm` the bar and the dollars carry it. */
+export const SHARE_CELL = 'hidden sm:table-cell'
 
 const TooltipRow = <Msg>(h: Html.H<Msg>, input: { readonly label: string; readonly value: string }) =>
 	h.div

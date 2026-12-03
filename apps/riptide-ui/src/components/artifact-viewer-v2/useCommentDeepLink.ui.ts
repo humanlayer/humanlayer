@@ -5,7 +5,7 @@ import {
 	type CommentThreadBucket,
 	type ProjectedCommentThread,
 } from '@humanlayer/ui/artifact-viewer-v2'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { toast } from 'sonner'

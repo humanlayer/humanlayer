@@ -1,17 +1,40 @@
 import { Component, Mount } from '@effect/ui'
 import type { Editor } from '@tiptap/react'
 import { Effect, Schema, Stream } from 'effect'
+import { create } from 'zustand'
 
 import { opaque } from '../../effect-ui/opaque'
 import { selectActiveOutlineSection, type ObservedHeadingPosition } from '../toc/active-outline-section'
 import { flattenOutline, type OutlineItem } from '../toc/build-outline'
-import {
-  ACTIVATION_LINE_PX,
-  BOTTOM_EPSILON_PX,
-  SCROLL_SETTLE_MS,
-  bindOutlineScroll,
-  useActiveOutlineStore,
-} from './useActiveOutlineSection'
+
+export const ACTIVATION_LINE_PX = 80
+
+export const BOTTOM_EPSILON_PX = 2
+export const SCROLL_SETTLE_MS = 200
+
+export function bindOutlineScroll(
+  element: HTMLElement,
+  handleScroll: () => void,
+  scheduleMeasure: () => void,
+): () => void {
+  let observer: ResizeObserver | null = null
+  element.addEventListener('scroll', handleScroll, { passive: true })
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(scheduleMeasure)
+    observer.observe(element)
+  }
+  return () => {
+    element.removeEventListener('scroll', handleScroll)
+    observer?.disconnect()
+  }
+}
+
+export interface ActiveOutlineState {
+  activeHeadingId: string | null
+}
+
+/** Module-level active-heading state; outline rows subscribe to it directly. */
+export const useActiveOutlineStore = create<ActiveOutlineState>(() => ({ activeHeadingId: null }))
 
 export interface TrackerArgs {
   readonly editor: Editor | null

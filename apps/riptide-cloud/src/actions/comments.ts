@@ -4,7 +4,7 @@ import { createOptimisticAction } from '@tanstack/react-db'
 
 import type { ApiClient } from '@/api/client'
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
-import type { ConfirmTxFn } from '@/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/providers/SyncProvider.shared'
 
 // Derive types from contract instead of manual interfaces
 type ResolveCommentParams = RiptideApiInputs['comments']['resolve']

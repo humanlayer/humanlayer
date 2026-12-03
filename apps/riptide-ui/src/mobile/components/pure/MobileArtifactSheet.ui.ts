@@ -1,6 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { ArtifactViewer, ArtifactViewerTabs } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@humanlayer/ui/components/sheet.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'

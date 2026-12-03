@@ -22,6 +22,7 @@ import tsx from 'refractor/tsx'
 import typescript from 'refractor/typescript'
 import zig from 'refractor/zig'
 
+import yaml from 'js-yaml'
 import { bridgeStream, hasBridge, readBridge } from '../effect-ui/bridge'
 import { Icon } from '../effect-ui/icon'
 import { opaque } from '../effect-ui/opaque'
@@ -31,7 +32,71 @@ import { cn } from '../lib/utils'
 import { Button } from './button.ui'
 import { CommandToken } from './command-token.ui'
 import { CommentedLine, type CommentedLineAuthor } from './commented-line.ui'
-import { copyTextToClipboard, markdownUrlTransform, parseFrontmatter } from './markdown-renderer'
+
+/** Parse frontmatter from markdown content */
+export function parseFrontmatter(content: string): { data: Record<string, unknown>; body: string } {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/)
+  if (!match) return { data: {}, body: content }
+
+  try {
+    const parsed = yaml.load(match[1] ?? '')
+    const data = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {}
+    return { data, body: match[2] ?? '' }
+  } catch {
+    return { data: {}, body: content }
+  }
+}
+
+
+/** navigator.clipboard can reject silently in WKWebView; fall back to the legacy
+ * textarea + execCommand path so copy works in the native app too. */
+export async function copyTextToClipboard(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    // fall through to the legacy path
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand('copy')
+  textarea.remove()
+}
+
+
+// react-markdown's `defaultUrlTransform`, copied so this module does not import a React-bound package.
+const safeProtocol = /^(https?|ircs?|mailto|xmpp)$/i
+
+const reactMarkdownDefaultUrlTransform = (value: string): string => {
+  const colon = value.indexOf(':')
+  const questionMark = value.indexOf('?')
+  const numberSign = value.indexOf('#')
+  const slash = value.indexOf('/')
+
+  if (
+    // If there is no protocol, it is relative.
+    colon === -1 ||
+    // If the first colon is after a `?`, `#`, or `/`, it is not a protocol.
+    (slash !== -1 && colon > slash) ||
+    (questionMark !== -1 && colon > questionMark) ||
+    (numberSign !== -1 && colon > numberSign) ||
+    // It is a protocol, it should be allowed.
+    safeProtocol.test(value.slice(0, colon))
+  ) {
+    return value
+  }
+
+  return ''
+}
+
+export function markdownUrlTransform(url: string): string {
+  if (url.startsWith('tauri://localhost/')) return url
+  return reactMarkdownDefaultUrlTransform(url)
+}
 
 // react-markdown and streamdown cannot be used from here: they are React, and the parser and plugins they run on are not
 // importable from this package. The body is parsed by `@effect/ui`'s MarkdownParser (CommonMark and GFM, no raw HTML), and

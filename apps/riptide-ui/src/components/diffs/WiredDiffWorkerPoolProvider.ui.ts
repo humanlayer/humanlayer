@@ -1,6 +1,6 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import type { Theme } from '@humanlayer/ui/components/theme-provider'
+import type { Theme } from '@humanlayer/ui/components/theme-provider.ui'
 import { bridgeStream, readBridge } from '@humanlayer/ui/effect-ui/bridge'
 import { ThemeBridge } from '@humanlayer/ui/effect-ui/theme-bridge'
 import { themeToShiki } from '@humanlayer/ui/lib/shiki-theme-mapping'

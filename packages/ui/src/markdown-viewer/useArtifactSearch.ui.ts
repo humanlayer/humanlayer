@@ -3,16 +3,83 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import type { Editor } from '@tiptap/react'
 import { Effect, Schema, Stream } from 'effect'
 
-import type { ArtifactViewMode } from '../components/artifact-viewer'
+import type { ArtifactViewMode } from '../components/artifact-viewer.ui'
 import type { JsonArtifactSearchHandle } from '../components/json-artifact/json-artifact-search'
 import { opaque } from '../effect-ui/opaque'
 import type { ArtifactRendererKind } from '../lib/file-types'
-import {
-  type ArtifactSearchCurrentMatch,
-  driveSearchIndex,
-  findRawMatches,
-  readEditorMatchCount,
-} from './useArtifactSearch'
+import type { SearchMatch } from './ArtifactSearchExtension'
+
+export interface ArtifactSearchCurrentMatch {
+  /** 1-based line number in raw content */
+  line: number
+  /** 0-based occurrence index within that line */
+  occurrence: number
+  /** 0-based character index of the match start within the line */
+  charIndex: number
+}
+
+export function findRawMatches(
+  content: string,
+  query: string,
+  rendererKind: ArtifactRendererKind,
+): ArtifactSearchCurrentMatch[] {
+  if (rendererKind !== 'raw' || !query) return []
+  const lower = query.toLowerCase()
+  const out: ArtifactSearchCurrentMatch[] = []
+  const lines = content.split('\n')
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx]!
+    const lineLower = line.toLowerCase()
+    let from = 0
+    let occurrence = 0
+    while (from <= lineLower.length) {
+      const idx = lineLower.indexOf(lower, from)
+      if (idx === -1) break
+      out.push({ line: lineIdx + 1, occurrence, charIndex: idx })
+      from = idx + Math.max(1, query.length)
+      occurrence++
+    }
+  }
+  return out
+}
+
+export function readEditorMatchCount(editor: Editor | null): number {
+  if (!editor) return 0
+  const storage = editor.storage as { artifactSearch?: { matches?: SearchMatch[] } }
+  return storage.artifactSearch?.matches?.length ?? 0
+}
+
+// Drive the rendered editor's active match + scroll. Read-only editor means
+// setTextSelection-based scrollIntoView is unreliable, so we read DOM coords directly.
+export function driveSearchIndex(
+  rendererKind: ArtifactRendererKind,
+  editor: Editor | null,
+  structuredSearch: JsonArtifactSearchHandle | null,
+  idx: number,
+) {
+  if (rendererKind === 'json-tree') {
+    structuredSearch?.setActiveIndex(idx)
+    return
+  }
+  if (rendererKind !== 'markdown') return
+  if (!editor) return
+  editor.commands.setSearchIndex(idx)
+  const storage = editor.storage as { artifactSearch?: { matches?: SearchMatch[] } }
+  const m = storage.artifactSearch?.matches?.[idx]
+  const view = editor.view
+  if (view && m) {
+    try {
+      const domAtPos = view.domAtPos(m.from)
+      const el =
+        domAtPos.node.nodeType === Node.ELEMENT_NODE
+          ? (domAtPos.node as HTMLElement)
+          : domAtPos.node.parentElement
+      el?.scrollIntoView({ behavior: 'auto', block: 'nearest' })
+    } catch {
+      // Position may be invalid right after a doc change — ignore.
+    }
+  }
+}
 
 const SearchInput = Html.ref('ArtifactSearch.input', 'input')
 

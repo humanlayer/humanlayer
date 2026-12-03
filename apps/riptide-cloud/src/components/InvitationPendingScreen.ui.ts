@@ -4,7 +4,7 @@ import { Card } from '@humanlayer/ui/components/card.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { MailCheck } from 'lucide'
 
-import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen'
+import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen.ui'
 
 import { ArtifactSummary } from './RequestAccessLoggedIn.ui'
 

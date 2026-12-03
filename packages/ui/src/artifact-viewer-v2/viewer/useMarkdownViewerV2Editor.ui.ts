@@ -15,25 +15,51 @@ import { Markdown } from '@tiptap/markdown'
 import { NodeSelection } from '@tiptap/pm/state'
 import StarterKit from '@tiptap/starter-kit'
 import { Effect, Exit, Fiber, Queue, Schema, Scope, Stream } from 'effect'
+import { all, createLowlight } from 'lowlight'
 
 import { opaque } from '../../effect-ui/opaque'
 import { ArtifactSearch } from '../../markdown-viewer/ArtifactSearchExtension'
 import { CodeBlock, type CustomLanguageRenderersUi } from '../../markdown-viewer/CodeBlock.ui'
-import { FrontmatterNode } from '../../markdown-viewer/FrontmatterNode'
-import { FrontmatterBlock } from '../../markdown-viewer/FrontmatterNode.ui'
+import { FrontmatterBlock, FrontmatterNode } from '../../markdown-viewer/FrontmatterNode.ui'
 import { parseFrontmatter } from '../../markdown-viewer/parseFrontmatter'
 import { TaskItemComponent } from '../../markdown-viewer/TaskItemComponent.ui'
 import { SectionFoldingExtension } from '../folding/SectionFoldingExtension'
 import { CommentHighlightExtension } from './CommentHighlightExtension'
 import { KeyboardFocusExtension } from './KeyboardFocusExtension'
 import { extractRenderedSelection } from './rendered-range'
-import { buildSelectionIntent } from './selection'
-import {
-  lowlight,
-  selectionRectFallback,
-  type SelectionInputSource,
-  type SelectionResultHandler,
-} from './useMarkdownViewerV2Editor'
+import { buildSelectionIntent, type SelectionResult } from './selection'
+
+export const lowlight = createLowlight(all)
+
+export type SelectionInputSource = 'mouse' | 'keyboard'
+export type SelectionResultHandler = (result: SelectionResult, editor: Editor, source: SelectionInputSource) => void
+
+export function selectionRectFallback(editor: Editor, from: number, to: number): DOMRect | null {
+  try {
+    const fromCoords = editor.view.coordsAtPos(from)
+    const toCoords = editor.view.coordsAtPos(to)
+    const left = Math.min(fromCoords.left, toCoords.left)
+    const top = Math.min(fromCoords.top, toCoords.top)
+    return new DOMRect(left, top, Math.abs(toCoords.right - left), Math.max(fromCoords.bottom, toCoords.bottom) - top)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Replace a live viewer editor's document with new artifact markdown, keeping
+ * the editor instance. Mirrors creation: FrontmatterNode only inserts its block
+ * in `onCreate`, so the swap re-inserts it in the same transaction. The
+ * transaction emits `update`, which consumers use to re-derive the document.
+ */
+export function replaceEditorMarkdown(editor: Editor, content: string): void {
+  const { data, body } = parseFrontmatter(content)
+  const chain = editor.chain().setContent(body, { contentType: 'markdown' })
+  if (Object.keys(data).length > 0) {
+    chain.insertContentAt(0, { type: 'frontmatter', attrs: { data } }, { updateSelection: false })
+  }
+  chain.run()
+}
 
 export interface MarkdownViewerV2EditorOptions {
   readonly content: string

@@ -21,7 +21,7 @@ import { DraftActionButtons } from './draft-action-buttons.ui'
 import { Input } from './input.ui'
 import { Label } from './label.ui'
 import { RichTextEditor, RichTextEditorProps } from './rich-text-editor.ui'
-import type { SlashCommand } from './slash-command-list'
+import type { SlashCommand } from './slash-command-list.ui'
 import type { StatusBarAgentOption } from './status-bar.ui'
 import { StatusBar, StatusBarProps } from './status-bar.ui'
 

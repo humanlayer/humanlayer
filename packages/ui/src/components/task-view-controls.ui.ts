@@ -2,8 +2,7 @@ import type { Html } from '@effect/ui/html'
 
 import { cn } from '../lib/utils'
 import { Switch } from './switch.ui'
-import { UserMultiSelect } from './user-multi-select.ui'
-import type { UserOption } from './user-multi-select'
+import { UserMultiSelect, type UserOption } from './user-multi-select.ui'
 
 export type TaskViewLayout = 'list' | 'board'
 export type TaskViewMode = 'mine' | 'everything'

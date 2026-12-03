@@ -5,7 +5,11 @@ import { syncLiveQueryStream } from '@/effect-ui/live-query.ui'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/artifact-download-url-query'
 
-import { normalizeWhitespace } from './useTaskArtifactUrl'
+export function normalizeWhitespace(str: string): string {
+	// macOS screenshot filenames use U+202F (narrow no-break space) instead of regular space.
+	// Regex matches: U+2000-U+200A (various width spaces), U+202F, U+205F, U+3000 (ideographic space).
+	return str.replace(/[  -   　]/g, ' ')
+}
 
 const DOWNLOAD_URL_STALE_TIME_MS = 4 * 60 * 60 * 1000
 

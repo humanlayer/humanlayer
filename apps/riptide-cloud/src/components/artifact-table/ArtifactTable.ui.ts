@@ -9,13 +9,23 @@ import { Effect, Schema, Stream } from 'effect'
 import { ArrowDown, ArrowUp, ArrowUpDown, MessageSquare } from 'lucide'
 
 import { navigate } from '@/effect-ui/router.ui'
-import { type DocumentType, VALID_DOCUMENT_TYPES } from '@/utils/document-types'
-import { DocumentTypeBadge } from '@/utils/document-types.ui'
+import { type DocumentType, DocumentTypeBadge, VALID_DOCUMENT_TYPES } from '@/utils/document-types.ui'
 import { formatTimestamp } from '@/utils/formatting'
 import { type SortColumn, type SortEntry, sortedDirection, sortRows, toggleSorting } from '@/utils/table-sorting'
 
 import { ArtifactsEmptyState } from './ArtifactsEmptyState.ui'
-import type { TableArtifact } from './ArtifactTable'
+
+export interface TableArtifact {
+	id: string
+	file_name: string
+	task_id: string | null
+	task_slug: string | null
+	task_name?: string | null
+	last_updated_at: string | number | bigint | null
+	frontmatter: Record<string, unknown> | string | null | undefined
+	comment_count?: number
+	is_deleted?: boolean
+}
 
 type Timestamp = string | number | bigint | null
 

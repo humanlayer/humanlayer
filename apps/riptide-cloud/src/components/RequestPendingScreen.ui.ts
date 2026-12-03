@@ -19,8 +19,8 @@ import {
 	accessRequestHeadingClass,
 	accessRequestMonoStyle,
 	accessRequestShellClass,
-} from '@/components/RequestAccessLoggedIn'
-import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen'
+} from '@/components/RequestAccessLoggedIn.ui'
+import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { mutate, readApi } from '@/effect-ui/query.ui'
 

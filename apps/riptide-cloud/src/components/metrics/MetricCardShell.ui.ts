@@ -14,10 +14,31 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import * as Sentry from '@sentry/react'
 import { format } from 'date-fns'
 import { Effect, Schema } from 'effect'
+import { z } from 'zod'
 
 import { ChartInfoPopover } from './ChartInfoPopover.ui'
 import { parseLocalDay } from './clientBuckets'
-import { parseErrorCode } from './MetricCardShell'
+
+/**
+ * Explicit chart size for the metric cards. Both dimensions are set on
+ * purpose: ChartContainer's base classes are `flex aspect-video
+ * justify-center`, so with only a height the aspect ratio would derive a
+ * narrow width and centre it, leaving the chart adrift in a wide card — and
+ * with only `w-full` a full-width card would be ~9/16 of the page tall.
+ *
+ * `aspect-auto` is load-bearing: even overridden by w-full/h-*, the
+ * aspect-video ratio still defines the element's INTRINSIC min-content
+ * width (16/9 × height ≈ 533px), which any auto-sized ancestor track or
+ * min-width:auto flex item will refuse to shrink below — on a phone that
+ * pushes the whole card past the viewport.
+ */
+export const CHART_SIZE = 'aspect-auto w-full h-[300px]'
+
+const errorCodeSchema = z.object({
+	code: z.union([z.string(), z.number()]).transform((code) => `${code}`),
+})
+
+export const parseErrorCode = (error: unknown): string => errorCodeSchema.safeParse(error).data?.code ?? 'unknown'
 
 // What `MetricCardSentryErrorCapture` did: report the error once when the error card appears.
 // Put it on the error card with `.onMount(CaptureMetricCardError({ error, component, errorCode }))`.

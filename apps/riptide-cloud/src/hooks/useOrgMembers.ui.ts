@@ -1,8 +1,35 @@
+import { getMemberDisplayName, getMemberInitials } from '@humanlayer/ui/administration/member'
 import { Stream } from 'effect'
 
 import { apiQueryStream } from '@/effect-ui/query.ui'
 
-import { type OrgMember, type ResolvedMember, resolveMember } from './useOrgMembers'
+export interface OrgMember {
+	id: string
+	email: string
+	firstName?: string
+	lastName?: string
+	profilePictureUrl?: string
+}
+
+/**
+ * An {@link OrgMember} with the display fields every caller derives — name,
+ * initials, avatar — resolved once through the canonical helpers so no call
+ * site re-implements `firstName + lastName || email`.
+ */
+export interface ResolvedMember extends OrgMember {
+	displayName: string
+	initials: string
+	avatarUrl?: string
+}
+
+export function resolveMember(member: OrgMember): ResolvedMember {
+	return {
+		...member,
+		displayName: getMemberDisplayName(member, member.email),
+		initials: getMemberInitials(member),
+		avatarUrl: member.profilePictureUrl,
+	}
+}
 
 // `useOrgMembers()` as a Stream of its value; the Model field holds `opaque<OrgMembersState>()`.
 //   Subscription.make('org-members', orgMembersStream().pipe(Stream.map(ChangedOrgMembers)))

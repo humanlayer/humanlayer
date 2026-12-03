@@ -12,7 +12,7 @@ import { apiQueryStream } from '@/effect-ui/query.ui'
 import { OTHER_SERIES_KEY, pivotBucketStacks } from './bucketStacks'
 import { isCompleteBucket } from './clientBuckets'
 import { formatUsdCompact, formatUsdExact } from './kpis'
-import { CHART_SIZE } from './MetricCardShell'
+import { CHART_SIZE } from './MetricCardShell.ui'
 import { MetricCardShell } from './MetricCardShell.ui'
 import type { MetricsRange } from './range'
 

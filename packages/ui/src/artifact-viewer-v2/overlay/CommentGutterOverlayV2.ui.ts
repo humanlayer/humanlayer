@@ -5,9 +5,37 @@ import { Effect, Option, Queue, Schema, Stream } from 'effect'
 
 import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage, AvatarRoot } from '../../components/avatar.ui'
 import { opaque } from '../../effect-ui/opaque'
-import type { CommentGutterItemV2 } from './CommentGutterOverlayV2'
 import { measureRangeExtent } from './range-extent'
 import { mountedEditorView } from '../../lib/mounted-editor-view'
+
+export interface CommentGutterParticipantV2 {
+  name: string
+  avatarUrl: string
+}
+
+/** One gutter row: all root threads anchored to the same resolved block. */
+export interface CommentGutterItemV2 {
+  /** Absolute ProseMirror position of the commented block node. */
+  blockPos: number
+  /** Root comment IDs on this block, in rail display order. */
+  rootCommentIds: string[]
+  /** Unique thread participants across the block's threads. */
+  participants: CommentGutterParticipantV2[]
+  /**
+   * For precise-range items, the union document range of the block's threads.
+   * When present the avatar centers on the range's vertical midpoint (aligned
+   * with its rail); absent for whole-block items, which center on the block.
+   */
+  anchorFrom?: number
+  anchorTo?: number
+}
+
+/** Hover/click payload, the V1-compatible contract (ids + rect). */
+export interface CommentGutterItemInfoV2 {
+  blockPos: number
+  rootCommentIds: string[]
+  rect: DOMRect
+}
 
 type PositionedGutterItem = CommentGutterItemV2 & { top: number }
 

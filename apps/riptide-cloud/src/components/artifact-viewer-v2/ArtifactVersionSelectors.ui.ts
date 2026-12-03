@@ -7,7 +7,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Schema } from 'effect'
 import { ArrowLeft } from 'lucide'
 
-import type { ArtifactVersionDiffView, ArtifactVersionOption } from './useArtifactVersions'
+import type { ArtifactVersionDiffView, ArtifactVersionOption } from './useArtifactVersions.ui'
 
 // The data half of the hook's view: the callbacks arrive as `onSourceChange` / `onDestinationChange` inputs.
 export type ArtifactVersionsState = Pick<

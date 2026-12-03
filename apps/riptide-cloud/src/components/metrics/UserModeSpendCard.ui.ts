@@ -11,10 +11,21 @@ import { formatUsdCompact } from './kpis'
 import { MetricCardShell } from './MetricCardShell.ui'
 import type { MetricsRange } from './range'
 import { StackedShareBars } from './StackedShareBars.ui'
-import { modeColorVar, modeDisplayName, modeSeriesKey } from './stageAttribution'
-import { buildCrossTab, seriesCovering } from './userCrossTab'
-import { CANONICAL_MODE_SERIES } from './UserModeSpendCard'
+import { MODE_ORDER, modeColorVar, modeDisplayName, modeSeriesKey } from './stageAttribution'
+import { buildCrossTab, type CrossTabSeries, seriesCovering } from './userCrossTab'
 import { userModeSpendStream } from './useUserCrossTab.ui'
+
+/**
+ * Modes in canonical ceremony order (most structured first), with the ranked
+ * mode card's fixed colours. Built from the vocabulary, not the data, for the
+ * same reason as the stage card: the bands have to line up across people. A
+ * mode outside it is appended at draw time — see the card body.
+ */
+export const CANONICAL_MODE_SERIES: CrossTabSeries[] = MODE_ORDER.map((mode) => ({
+	key: modeSeriesKey(mode),
+	label: modeDisplayName(mode),
+	color: modeColorVar(mode),
+}))
 
 type UserModeSpendData = RiptideApiOutputs['metrics']['userModeSpend']
 

@@ -63,17 +63,70 @@ import { apiQueryStream, mutate, readApi, readQueryClient } from '@/effect-ui/qu
 import { navigate, searchParamStream } from '@/effect-ui/router.ui'
 import { type OrgMembersState, memberFor, orgMembersStream } from '@/hooks/useOrgMembers.ui'
 
-import {
-	SLACK_INTEGRATION_DOCS_URL,
-	type SlackEventType,
-	defaultSlackAutomationForm,
-	dismissSlackAutomationIntro,
-	formatSlackEventLabels,
-	hasDismissedSlackAutomationIntro,
-	slackChannelPlaceholder,
-	slackEventTypes,
-	uniqueSlackChannels,
-} from './SlackIntegrationCard'
+export type SlackEventType = 'design-discussion' | 'design-prd' | 'design-tdd' | 'structure-outline' | 'comment'
+
+export const slackEventTypes: { value: SlackEventType; label: string }[] = [
+	{ value: 'design-discussion', label: 'Design discussion created' },
+	{ value: 'design-prd', label: 'PRD created' },
+	{ value: 'design-tdd', label: 'TDD created' },
+	{ value: 'structure-outline', label: 'Outline created' },
+	{ value: 'comment', label: 'Comment created' },
+]
+
+interface SlackAutomationFormValues {
+	name: string
+	channelId: string
+	eventTypes: SlackEventType[]
+	ownerUserIds: string[]
+	enabled: boolean
+}
+
+export const defaultSlackAutomationForm: SlackAutomationFormValues = {
+	name: '',
+	channelId: '',
+	eventTypes: slackEventTypes.map((eventType) => eventType.value),
+	ownerUserIds: [],
+	enabled: true,
+}
+
+const SLACK_AUTOMATION_INTRO_DISMISSED_KEY = 'riptide-cloud.slackAutomationIntroDismissed'
+export const SLACK_INTEGRATION_DOCS_URL = 'https://docs.humanlayer.com/guide/slack-integration'
+
+export function uniqueSlackChannels<T extends { id: string }>(channels: T[]): T[] {
+	const seen = new Set<string>()
+	return channels.filter((channel) => {
+		if (seen.has(channel.id)) return false
+		seen.add(channel.id)
+		return true
+	})
+}
+
+export function slackChannelPlaceholder(isLoading: boolean, isEmpty: boolean, isErrored: boolean): string {
+	if (isLoading) return 'Loading...'
+	if (isEmpty) return 'No channels found'
+	if (isErrored) return 'Unable to load channels'
+	return 'Choose channel'
+}
+
+export function formatSlackEventLabels(eventTypes: readonly SlackEventType[]): string[] {
+	return eventTypes.map((eventType) => slackEventTypes.find((item) => item.value === eventType)?.label ?? eventType)
+}
+
+export function hasDismissedSlackAutomationIntro(): boolean {
+	try {
+		return window.localStorage.getItem(SLACK_AUTOMATION_INTRO_DISMISSED_KEY) === 'true'
+	} catch {
+		return true
+	}
+}
+
+export function dismissSlackAutomationIntro() {
+	try {
+		window.localStorage.setItem(SLACK_AUTOMATION_INTRO_DISMISSED_KEY, 'true')
+	} catch {
+		// Ignore storage failures; closing the dialog should still work for the current session.
+	}
+}
 
 type SlackOutputs = RiptideApiOutputs['integrations']['slack']
 type OrgSettings = RiptideApiOutputs['auth']['admin']['organizations']['settings']['get']

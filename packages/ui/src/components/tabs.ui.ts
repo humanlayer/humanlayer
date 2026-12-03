@@ -5,7 +5,31 @@ import { Tabs as KitTabs } from '@effect/ui-kit/Tabs'
 import { Schema } from 'effect'
 
 import { cn } from '../lib/utils'
-import { tabsListVariants, tabsTriggerBase, tabsTriggerVariants, type TabsVariant } from './tabs'
+
+export type TabsVariant = 'boxed' | 'underline'
+
+export const tabsListVariants: Record<TabsVariant, string> = {
+  boxed:
+    'bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]',
+  // Transparent, no box or padding, full row height with items stretched so each
+  // trigger's active underline can sit flush with the row's bottom hairline.
+  underline:
+    'text-muted-foreground inline-flex h-full w-fit items-stretch justify-start gap-1 bg-transparent',
+}
+
+export const tabsTriggerBase =
+  "uppercase tracking-wider focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring inline-flex items-center justify-center gap-1.5 text-sm font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+
+export const tabsTriggerVariants: Record<TabsVariant, string> = {
+  boxed:
+    'border data-[state=active]:bg-background dark:data-[state=active]:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 text-foreground dark:text-muted-foreground h-[calc(100%-1px)] flex-1 rounded-md border-transparent px-2 py-1 data-[state=active]:shadow-sm',
+  // No box: full height with a 2px bottom accent bar on the active tab that lands
+  // on the row's bottom hairline (VS Code / Linear style). Muted when inactive,
+  // foreground on hover/active.
+  underline:
+    'h-full rounded-none border-b-2 border-transparent px-3 text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground',
+}
+
 
 const TabsMessage = UiSchema.TaggedEnum({
   SelectedTabInTabs: { value: Schema.String },

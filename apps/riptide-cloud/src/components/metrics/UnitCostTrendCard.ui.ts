@@ -9,7 +9,7 @@ import { Schema, Stream } from 'effect'
 
 import { formatUsdRatio } from './kpis'
 import { LENS_DEFINITIONS } from './lenses'
-import { CHART_SIZE } from './MetricCardShell'
+import { CHART_SIZE } from './MetricCardShell.ui'
 import { MetricCardShell } from './MetricCardShell.ui'
 import type { MetricsRange } from './range'
 import { trailingCaption, TRAILING_WINDOW_DAYS } from './trailingRatio'

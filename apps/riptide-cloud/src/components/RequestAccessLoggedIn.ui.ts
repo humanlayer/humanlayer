@@ -5,17 +5,22 @@ import { CompanyLogo } from '@humanlayer/ui/components/company-logo.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { Building2, Lock } from 'lucide'
 
-import {
-	accessRequestCardClass,
-	accessRequestDescriptionClass,
-	accessRequestFooterClass,
-	accessRequestGhostButtonClass,
-	accessRequestHeadingClass,
-	accessRequestMonoStyle,
-	accessRequestPrimaryButtonClass,
-	accessRequestShellClass,
-} from '@/components/RequestAccessLoggedIn'
-import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen'
+import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen.ui'
+
+export const accessRequestShellClass = 'flex min-h-full items-center justify-center bg-[#1e1e2e] p-6'
+export const accessRequestCardClass =
+	'w-full max-w-[400px] gap-0 rounded-none border border-[#45475a] bg-[#1e1e2e] p-8 text-center text-[#cdd6f4] shadow-none'
+export const accessRequestMonoStyle = { fontFamily: '"IBM Plex Mono", Consolas, monospace' }
+export const accessRequestHeadingClass =
+	'mb-2 text-[14px] font-semibold uppercase leading-none tracking-[0.1em] text-[#cdd6f4]'
+export const accessRequestDescriptionClass = 'mb-4 text-[12px] leading-[1.5] text-[#a6adc8]'
+export const accessRequestPrimaryButtonClass =
+	'h-auto min-h-0 w-full rounded-none border border-[#cba6f7] !bg-[rgba(203,166,247,0.2)] px-4 py-2 text-[12px] uppercase tracking-[0.05em] !text-[#cba6f7] hover:!bg-[#cba6f7] hover:!text-[#1e1e2e] disabled:cursor-not-allowed disabled:opacity-50'
+export const accessRequestGhostButtonClass =
+	'h-auto min-h-0 rounded-none !bg-transparent px-4 py-1 text-[12px] !text-[#a6adc8] hover:!bg-transparent hover:!text-[#cdd6f4]'
+export const accessRequestSecondaryButtonClass =
+	'h-auto min-h-0 w-full rounded-none border border-[#45475a] !bg-transparent px-4 py-2 text-[12px] uppercase tracking-[0.05em] !text-[#a6adc8] hover:!bg-[#313244] hover:border-[#a6adc8] hover:!text-[#cdd6f4] disabled:cursor-not-allowed disabled:opacity-50'
+export const accessRequestFooterClass = 'mt-7 border-t border-[#45475a] pt-3 text-[11px] text-[#a6adc8]'
 
 // The organization chip under the heading.
 export const ArtifactSummary = <Msg>(h: Html.H<Msg>, input: { readonly lookup: ArtifactInfoInaccessible }) =>

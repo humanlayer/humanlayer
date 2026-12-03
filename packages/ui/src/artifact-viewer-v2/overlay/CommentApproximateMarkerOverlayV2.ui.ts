@@ -6,12 +6,20 @@ import { MessageSquareDashed } from 'lucide'
 
 import { Icon } from '../../effect-ui/icon'
 import { opaque } from '../../effect-ui/opaque'
-import {
-  APPROXIMATE_MARKER_ROOT_IDS_ATTRIBUTE,
-  type CommentApproximateMarkerV2,
-} from './CommentApproximateMarkerOverlayV2'
 import { observeOverlayLayout } from './CommentGutterOverlayV2.ui'
 import { mountedEditorView } from '../../lib/mounted-editor-view'
+
+/** One best-effort marker: Outdated threads whose saved neighbors place them at a block edge. */
+export interface CommentApproximateMarkerV2 {
+  key: string
+  /** Absolute ProseMirror position of the surviving neighbor block. */
+  blockPos: number
+  edge: 'after' | 'before'
+  rootCommentIds: string[]
+}
+
+/** Root IDs on a marker element, space-separated for `~=` attribute lookups. */
+export const APPROXIMATE_MARKER_ROOT_IDS_ATTRIBUTE = 'data-approximate-root-ids'
 
 type PositionedMarker = CommentApproximateMarkerV2 & { top: number; left: number; width: number }
 

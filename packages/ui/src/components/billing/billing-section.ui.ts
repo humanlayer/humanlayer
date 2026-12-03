@@ -8,19 +8,106 @@ import { Icon } from '../../effect-ui/icon'
 import { opaque } from '../../effect-ui/opaque'
 import { Badge } from '../badge.ui'
 import { Collapsible, CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from '../collapsible.ui'
-import {
-  discountDetail,
-  discountLabel,
-  rolloutDisplayStateBadgeVariant,
-  rolloutDisplayStateLabel,
-  tierLabel,
-  timestampToDate,
-  timestampToDatetime,
-  timestampToRawPeriodEnd,
-} from './billing-section'
 import { formatNextInvoice, formatPaymentMethod } from './formatters'
 import { SubscriptionStatusBadge } from './subscription-status-badge.ui'
-import type { BillingDiscount, BillingNextInvoice, BillingPaymentMethod } from './types'
+import type {
+  BillingDiscount,
+  BillingNextInvoice,
+  BillingPaymentMethod,
+  BillingRolloutDisplayState,
+  BillingTier,
+} from './types'
+
+export function rolloutDisplayStateLabel(state: BillingRolloutDisplayState): string {
+  switch (state) {
+    case 'not_linked':
+      return 'Not Linked'
+    case 'billing_linked':
+      return 'Linked (no subscription)'
+    case 'billing_enrolled':
+      return 'Enrolled'
+  }
+}
+
+export function rolloutDisplayStateBadgeVariant(
+  state: BillingRolloutDisplayState,
+): 'default' | 'secondary' | 'outline' {
+  switch (state) {
+    case 'not_linked':
+      return 'outline'
+    case 'billing_linked':
+      return 'secondary'
+    case 'billing_enrolled':
+      return 'default'
+  }
+}
+
+export function tierLabel(tier: BillingTier): string {
+  if (tier === 'starter') {
+    return 'Starter'
+  }
+
+  if (tier === 'enterprise') {
+    return 'Enterprise'
+  }
+
+  if (tier === 'pro') {
+    return 'Pro'
+  }
+
+  return 'Unknown'
+}
+
+export function timestampToDate(value?: number | null): string {
+  if (!value) {
+    return '—'
+  }
+
+  return new Date(value * 1000).toLocaleDateString()
+}
+
+export function timestampToRawPeriodEnd(value?: number | null): string {
+  if (!value) {
+    return '—'
+  }
+
+  return String(value)
+}
+
+export function timestampToDatetime(value?: number | null): string {
+  if (!value) {
+    return '—'
+  }
+
+  return new Date(value).toLocaleString()
+}
+
+export function discountLabel(discount?: BillingDiscount | null): string {
+  if (!discount) {
+    return 'No discount'
+  }
+
+  if (discount.percentOff != null) {
+    return `${discount.percentOff}% off`
+  }
+
+  if (discount.amountOff != null) {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: discount.currency ?? 'USD',
+    }).format(discount.amountOff / 100)
+  }
+
+  return 'Discount applied'
+}
+
+export function discountDetail(discount?: BillingDiscount | null): string | null {
+  if (!discount) {
+    return null
+  }
+
+  return discount.name ?? discount.code ?? 'Promotion applied'
+}
 
 const nullableString = Schema.optional(Schema.NullOr(Schema.String))
 const nullableNumber = Schema.optional(Schema.NullOr(Schema.Number))

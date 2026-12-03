@@ -1,5 +1,5 @@
 import { Mount } from '@effect/ui'
-import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider'
+import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider.ui'
 import { fitDiffStyle, fitsSplitDiff } from '@humanlayer/ui/lib/diff-review/fit-diff-style'
 import { Effect, Queue, Stream } from 'effect'
 

@@ -1,4 +1,4 @@
-import type { SlashCommand } from '../components/slash-command-list'
+import type { SlashCommand } from '../components/slash-command-list.ui'
 import type { SessionLabel } from '../components/session-label-badge.ui'
 
 /**

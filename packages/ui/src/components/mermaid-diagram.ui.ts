@@ -7,7 +7,169 @@ import { Icon } from '../effect-ui/icon'
 import { cn } from '../lib/utils'
 import { Button } from './button.ui'
 import { Dialog, DialogContent } from './dialog.ui'
-import { fixDarkModeContrast, getThemeVariables, RENDERED_SVG_CACHE_MAX, renderedSvgCache } from './mermaid-diagram'
+
+// Resolved theme variables cached per data-theme value. The first
+// getComputedStyle().getPropertyValue() after a DOM mutation flushes a full-document
+// style recalculation — profiled as the single most expensive read on the session
+// page (it runs right after `innerHTML = svg`). Reading the data-theme attribute is
+// free, and it is the only input that changes these values (the component's
+// MutationObserver watches the same attribute).
+let cachedThemeVariables: Record<string, string> | null = null
+let cachedThemeAttr: string | null = null
+
+/**
+ * Read computed CSS variable values from the document root and map to mermaid themeVariables.
+ * Mermaid does not support CSS variables directly, so we resolve them at render time.
+ * Uses theme: 'base' with themeVariables to override all colors.
+ * ref: https://mermaid.js.org/config/theming.html#theme-variables-reference-table
+ */
+export function getThemeVariables(): Record<string, string> {
+  const themeAttr = document.documentElement.getAttribute('data-theme') ?? ''
+  if (cachedThemeVariables && cachedThemeAttr === themeAttr) {
+    return cachedThemeVariables
+  }
+  const style = getComputedStyle(document.documentElement)
+  const get = (name: string) => style.getPropertyValue(name).trim()
+
+  const bg = get('--terminal-bg') || '#002b36'
+  const bgAlt = get('--terminal-bg-alt') || '#073642'
+  const fg = get('--terminal-fg') || '#839496'
+  const fgDim = get('--terminal-fg-dim') || '#586e75'
+  const accent = get('--terminal-accent') || '#268bd2'
+  const border = get('--terminal-border') || '#586e75'
+
+  cachedThemeAttr = themeAttr
+  cachedThemeVariables = {
+    background: 'transparent',
+    primaryColor: bgAlt,
+    primaryTextColor: fg,
+    primaryBorderColor: accent,
+    secondaryColor: bg,
+    secondaryTextColor: fg,
+    secondaryBorderColor: border,
+    tertiaryColor: bgAlt,
+    tertiaryTextColor: fg,
+    tertiaryBorderColor: border,
+    lineColor: fgDim,
+    textColor: fg,
+    clusterBkg: bgAlt,
+    clusterBorder: accent,
+    titleColor: fg,
+    nodeTextColor: fg,
+    // Use sans-serif so mermaid's font-width estimation is accurate for foreignObject sizing
+    fontFamily:
+      'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    fontSize: '14px',
+    nodeBorder: '1px',
+    nodeRadius: '0px',
+    // ER diagram contrast: make attribute rows use dark bg with light text
+    attributeBackgroundColorEven: bgAlt,
+    attributeBackgroundColorOdd: bg,
+  }
+  return cachedThemeVariables
+}
+
+/**
+ * Post-render fix: directly set fill/stroke on SVG elements that mermaid renders
+ * with light/white backgrounds. Using DOM attributes beats mermaid's scoped CSS.
+ */
+export function fixDarkModeContrast(svgEl: SVGElement) {
+  const vars = getThemeVariables()
+  const bg = vars.secondaryColor
+  const bgAlt = vars.primaryColor
+  const border = vars.secondaryBorderColor
+  const accent = vars.primaryBorderColor
+
+  const setFill = (el: Element, fill: string, stroke?: string) => {
+    el.setAttribute('fill', fill)
+    if (stroke) el.setAttribute('stroke', stroke)
+  }
+
+  // Read phase before write phase: each getComputedStyle read after an attribute write
+  // forces a style recalc of the document, so interleaving reads and writes cost one
+  // recalc per element (measured at ~4ms each in WKWebView on a large page).
+  const rects = Array.from(svgEl.querySelectorAll('rect'))
+  const rectFills = rects.map((rect) => getComputedStyle(rect).fill)
+
+  // All rects: find light-colored ones and darken them
+  for (let i = 0; i < rects.length; i++) {
+    const rect = rects[i]!
+    const fill = rectFills[i]!
+    // Match white, near-white, or light gray fills
+    if (isLightFill(fill)) {
+      const cls = rect.getAttribute('class') || ''
+      const parentCls = rect.parentElement?.getAttribute('class') || ''
+      // Gantt section rows
+      if (cls.includes('section')) {
+        setFill(rect, bg ?? '')
+      }
+      // ER attribute rows
+      else if (cls.includes('row-rect')) {
+        setFill(rect, (cls.includes('even') ? bgAlt : bg) ?? '')
+      }
+      // Sequence actor boxes
+      else if (cls.includes('actor')) {
+        setFill(rect, bgAlt ?? '', accent ?? '')
+      }
+      // Sequence activation bars
+      else if (cls.includes('activation')) {
+        setFill(rect, bgAlt ?? '', border ?? '')
+      }
+      // Sequence loop/alt label boxes
+      else if (cls.includes('labelBox')) {
+        setFill(rect, bgAlt ?? '', accent ?? '')
+      }
+      // State diagram composite/cluster backgrounds
+      else if (
+        cls.includes('composit') ||
+        parentCls.includes('stateGroup') ||
+        parentCls.includes('statediagram-cluster') ||
+        rect.closest('.statediagram-cluster')
+      ) {
+        setFill(rect, bgAlt ?? '', border ?? '')
+      }
+      // Class diagram boxes
+      else if (rect.closest('.classGroup')) {
+        setFill(rect, bgAlt ?? '', accent ?? '')
+      }
+      // Journey section backgrounds
+      else if (cls.includes('section') || rect.closest('.section')) {
+        setFill(rect, bg ?? '')
+      }
+      // Generic fallback: darken any remaining light rects
+      else {
+        setFill(rect, bgAlt ?? '', border ?? '')
+      }
+    }
+  }
+
+  // Fix light-colored lines/paths (same read-then-write split as the rects above)
+  const lines = Array.from(svgEl.querySelectorAll('line'))
+  const lineStrokes = lines.map((line) => getComputedStyle(line).stroke)
+  for (let i = 0; i < lines.length; i++) {
+    if (isLightFill(lineStrokes[i]!)) {
+      lines[i]!.setAttribute('stroke', border ?? '')
+    }
+  }
+}
+
+/** Check if a computed CSS color value is "light" (high luminance) */
+function isLightFill(cssColor: string): boolean {
+  const m = cssColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)
+  if (!m) return false
+  const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  // Relative luminance approximation
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return lum > 0.55
+}
+
+// Rendered-diagram cache keyed by theme + source. mermaid.render plus the post-render
+// fix-ups cost hundreds of ms per diagram (text measurement, style recalcs), and the
+// component remounts every time a virtualized row scrolls back into view or the user
+// revisits a session — the cached innerHTML replays the final DOM state for free.
+// Insertion-ordered Map doubles as an eviction queue.
+export const renderedSvgCache = new Map<string, string>()
+export const RENDERED_SVG_CACHE_MAX = 100
 
 type RenderResult =
   | { readonly kind: 'started' }

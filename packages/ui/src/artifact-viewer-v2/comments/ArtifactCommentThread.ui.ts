@@ -13,10 +13,30 @@ import { Icon } from '../../effect-ui/icon'
 import { opaque } from '../../effect-ui/opaque'
 import { formatRelativeTime } from '../../lib/comment-utils'
 import { cn } from '../../lib/utils'
+import type { CommentKind } from '../anchor/types'
 import { ArtifactCommentEditForm } from '../compose/ArtifactCommentEditForm.ui'
 import { ArtifactCommentActionsMenu } from './ArtifactCommentActionsMenu.ui'
 import { CommentOriginalText } from './CommentOriginalText.ui'
-import { type ArtifactCommentEditInput, KIND_CHIP, getInitials } from './ArtifactCommentThread'
+
+export interface ArtifactCommentEditInput {
+  commentId: string
+  contentText: string
+  contentJson: ArtifactComment['content_json']
+}
+
+export const KIND_CHIP: Record<Exclude<CommentKind, 'comment'>, { label: string; className: string }> = {
+  deletion: { label: 'Delete', className: 'artifact-viewer-v2-comment-thread-kind-deletion' },
+  approval: { label: 'Approve', className: 'artifact-viewer-v2-comment-thread-kind-approval' },
+}
+
+export function getInitials(name: string): string {
+  return name
+    .split(' ')
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2)
+}
 
 // A tooltip drawn in the top layer is not dimmed by the resolved card's opacity, as React's in-place one was; the resolved-only rail shows the card undimmed.
 const DIMMED_TOOLTIP =

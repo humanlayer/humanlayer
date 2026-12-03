@@ -3,7 +3,7 @@ import type { MenuItem } from '@effect/ui-kit/Menu'
 import { MessageSquareShare } from 'lucide'
 
 import { Icon } from '../effect-ui/icon'
-import { formatAllThreadsForLlm, RESOLVED_COMMENTS_NOTE } from '../lib/comment-utils'
+import { formatAllThreadsForLlm, type MarkdownBlockContext, RESOLVED_COMMENTS_NOTE } from '../lib/comment-utils'
 import { Button } from './button.ui'
 import {
   DropdownMenu,
@@ -17,6 +17,37 @@ import {
   DropdownMenuTrigger,
 } from './dropdown-menu.ui'
 import { Tooltip, TooltipContent, TooltipSpanTrigger, TooltipTrigger } from './tooltip.ui'
+
+interface ThreadInput {
+  markdownContext?: MarkdownBlockContext | null
+  rootComment: {
+    id: string
+    contentText: string
+    isResolved: boolean
+    createdByUserId: string
+  }
+  replies: Array<{
+    id: string
+    contentText: string
+    isResolved: boolean
+    createdByUserId: string
+  }>
+}
+
+export interface CommentsBulkActionsDropdownProps {
+  /** Artifact filename for the wrapper tag */
+  artifactFilename?: string
+  /** Unresolved comment threads to act on */
+  threads: ThreadInput[]
+  /** User lookup for display names */
+  userLookup?: Map<string, { displayName?: string }>
+  /** Button size class */
+  className?: string
+  /** Called to append formatted comments to agent input */
+  onAppendToAgentInput?: (text: string) => void
+  /** Called to resolve all comments */
+  onResolveAll?: () => void
+}
 
 type DivElement<Msg> = Html.Element<Msg, never, Html.EventsOf<'div'>, HTMLDivElement, 'div'>
 

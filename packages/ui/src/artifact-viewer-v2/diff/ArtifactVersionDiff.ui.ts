@@ -1,11 +1,11 @@
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
-import { CodeViewStack } from '../../components/diff-review/code-view-stack.ui'
+import { CodeViewStack, type CodeViewStackComparison, type CodeViewStackFile } from '../../components/diff-review/code-view-stack.ui'
 import { DiffStyleProvider, diffStyleOf } from '../../components/diff-style-provider.ui'
-import { artifactVersionDiffModel, EMPTY_IDS } from './ArtifactVersionDiff'
+import { getComparisonDiff, getDiffLineCounts } from '../../lib/diff-review/build-code-view-items'
 
-export const ArtifactVersionDiffProps = Schema.Struct({
+const ArtifactVersionDiffPropsSchema = Schema.Struct({
   sourceLabel: Schema.String,
   sourceText: Schema.String,
   destinationLabel: Schema.String,
@@ -13,12 +13,59 @@ export const ArtifactVersionDiffProps = Schema.Struct({
   showFileHeader: Schema.optional(Schema.Boolean),
 })
 
+export interface ArtifactVersionDiffProps {
+  sourceLabel: string
+  sourceText: string
+  destinationLabel: string
+  destinationText: string
+  showFileHeader?: boolean
+}
+
+const FILE_ID = 'artifact-version-comparison'
+export const EMPTY_IDS: ReadonlySet<string> = new Set<string>()
+
+// Artifact bodies carry no stable content ID, so the comparison is built uncached.
+function artifactComparison({
+  sourceLabel,
+  sourceText,
+  destinationLabel,
+  destinationText,
+}: ArtifactVersionDiffProps): CodeViewStackComparison {
+  return {
+    fileId: FILE_ID,
+    oldFile: { name: sourceLabel, contents: sourceText },
+    newFile: { name: destinationLabel, contents: destinationText },
+  }
+}
+
+export function getArtifactVersionDiffLineCounts(props: ArtifactVersionDiffProps) {
+  const fileDiff = getComparisonDiff(artifactComparison(props))
+  return fileDiff ? getDiffLineCounts(fileDiff) : { additions: 0, deletions: 0 }
+}
+
+export function artifactVersionDiffModel(props: ArtifactVersionDiffProps) {
+  const comparison = artifactComparison(props)
+  const fileDiff = getComparisonDiff(comparison)
+  const { additions, deletions } = fileDiff ? getDiffLineCounts(fileDiff) : { additions: 0, deletions: 0 }
+  const file: CodeViewStackFile = {
+    id: FILE_ID,
+    repoId: '',
+    path: `${props.sourceLabel} -> ${props.destinationLabel}`,
+    changeType: 'modified',
+    additions,
+    deletions,
+    binary: false,
+    generated: false,
+  }
+  return { files: [file], comparisons: [comparison] }
+}
+
 // The port of `ArtifactVersionDiff`: two versions of an artifact as a stack of one diff, read-only (no review, no comments).
 // Draw it as `ArtifactVersionDiff(h, { props: { sourceLabel, sourceText, destinationLabel, destinationText } })`.
 // `useDiffStyle()` is `diffStyleOf(h.reads.diffStyle)`: draw it under a `DiffStyleProvider` (`unified` without one).
 export const ArtifactVersionDiff = Html.component({
   name: 'UiArtifactVersionDiff',
-  props: ArtifactVersionDiffProps,
+  props: ArtifactVersionDiffPropsSchema,
   model: Schema.Null,
   message: Schema.Never,
   reads: { diffStyle: { owner: DiffStyleProvider, optional: true } },

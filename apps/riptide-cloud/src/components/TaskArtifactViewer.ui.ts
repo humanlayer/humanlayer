@@ -8,7 +8,6 @@ import { cn } from '@humanlayer/ui/lib/utils'
 import { Match, Schema, Stream } from 'effect'
 import { Expand, Loader2 } from 'lucide'
 
-import { extractFileName, isImageFile } from '@/components/TaskArtifactViewer'
 import { hotkeyScopeStream } from '@/effect-ui/hotkeys.ui'
 import { pathParamStream } from '@/effect-ui/router.ui'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
@@ -18,6 +17,25 @@ import {
 	noArtifactRouteTaskId,
 } from '@/hooks/useArtifactRouteTaskId.ui'
 import { noTaskArtifactUrl, type TaskArtifactUrl, taskArtifactUrlStream } from '@/hooks/useTaskArtifactUrl.ui'
+
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.bmp'])
+
+export function isImageFile(fileName: string): boolean {
+	const ext = fileName.toLowerCase().slice(fileName.lastIndexOf('.'))
+	return IMAGE_EXTENSIONS.has(ext)
+}
+
+export function extractFileName(filePath: string): string {
+	const trimmed = filePath.trim()
+	const taskPathMatch = trimmed.match(/\.humanlayer\/tasks\/[^/]+\/(.+)$/)
+	if (taskPathMatch) {
+		const [, captured] = taskPathMatch
+		if (captured !== undefined) {
+			return captured
+		}
+	}
+	return trimmed
+}
 
 const IFRAME_SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox'
 

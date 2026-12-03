@@ -3,7 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
 import { opaque } from '../effect-ui/opaque'
-import type { DiffStyle } from './diff-style-provider'
+
+export type DiffStyle = 'unified' | 'split'
 
 const DiffStyleProviderMessage = UiSchema.TaggedEnum({
   RequestedDiffStyle: { diffStyle: opaque<DiffStyle>() },

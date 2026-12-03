@@ -1,7 +1,8 @@
 import { Stream } from 'effect'
 
 import { storeStream } from '../effect-ui/store'
-import { MOBILE_BREAKPOINT } from './use-mobile'
+
+export const MOBILE_BREAKPOINT = 768
 
 const readIsMobile = () => window.innerWidth < MOBILE_BREAKPOINT
 

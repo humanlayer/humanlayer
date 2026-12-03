@@ -2,16 +2,16 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import type { ArtifactPresentationHandle, Editor } from '@humanlayer/ui/artifact-viewer-v2'
-import { NEW_COMMENT_KEY, type CommentThreadGroup } from '@humanlayer/ui/components/artifact-comment-panel'
+import { NEW_COMMENT_KEY, type CommentThreadGroup } from '@humanlayer/ui/components/artifact-comment-panel.ui'
 import {
 	ArtifactCommentPanel,
 	ArtifactCommentPanelView,
 	CommentPanelFocusRequest,
 	commentThreads,
 } from '@humanlayer/ui/components/artifact-comment-panel.ui'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { ArtifactViewer } from '@humanlayer/ui/components/artifact-viewer.ui'
-import type { UserInfo } from '@humanlayer/ui/components/comment-thread'
+import type { UserInfo } from '@humanlayer/ui/components/comment-thread.ui'
 import { PendingCommentAnchorSchema } from '@humanlayer/ui/components/new-comment-form.ui'
 import {
 	ResizableGroupRoot,
@@ -30,9 +30,9 @@ import {
 	type CommentClickInfo,
 	setPendingHighlightBlock,
 } from '@humanlayer/ui/markdown-viewer/CommentGutter'
-import type { GutterItemInfo } from '@humanlayer/ui/markdown-viewer/CommentGutterOverlay'
-import type { CommentData } from '@humanlayer/ui/markdown-viewer/MarkdownViewer'
-import type { ArtifactSearchCurrentMatch } from '@humanlayer/ui/markdown-viewer/useArtifactSearch'
+import type { GutterItemInfo } from '@humanlayer/ui/markdown-viewer/CommentGutterOverlay.ui'
+import type { CommentData } from '@humanlayer/ui/markdown-viewer/MarkdownViewer.ui'
+import type { ArtifactSearchCurrentMatch } from '@humanlayer/ui/markdown-viewer/useArtifactSearch.ui'
 import { eq } from '@tanstack/db'
 import type { JSONContent } from '@tiptap/core'
 import { Effect, Fiber, Queue, Schema, Stream } from 'effect'

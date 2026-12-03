@@ -5,7 +5,7 @@ import { Effect, Schema, Stream } from 'effect'
 
 import { opaque } from '../effect-ui/opaque'
 import { CommentEditor } from './comment-editor.ui'
-import type { UserInfo } from './comment-thread'
+import type { UserInfo } from './comment-thread.ui'
 import { CommentThread } from './comment-thread.ui'
 import { ResolvedCommentSection } from './resolved-comment-section.ui'
 

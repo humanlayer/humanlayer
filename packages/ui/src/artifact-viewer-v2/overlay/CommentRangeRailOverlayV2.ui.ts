@@ -6,10 +6,20 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { opaque } from '../../effect-ui/opaque'
 import { zustandStream } from '../../effect-ui/store'
 import { isArtifactCommentRootActive, useArtifactCommentFocusStore } from '../controller/transient-focus-store'
-import type { CommentRangeRailV2 } from './CommentRangeRailOverlayV2'
 import { observeOverlayLayout } from './CommentGutterOverlayV2.ui'
 import { measureRangeExtent } from './range-extent'
 import { mountedEditorView } from '../../lib/mounted-editor-view'
+
+/** One resolved inline comment range that needs a drawn right-edge rail. */
+export interface CommentRangeRailV2 {
+  /** Stable key, typically the root comment ID. */
+  key: string
+  /** Resolved inline range document positions. */
+  from: number
+  to: number
+  /** Brighten while any of the range's threads is selected/hovered. */
+  active: boolean
+}
 
 interface RailSegment {
   key: string

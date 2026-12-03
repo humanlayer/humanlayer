@@ -1,5 +1,5 @@
 import { Subscription } from '@effect/ui'
-import type { ScatterDataPoint } from '@humanlayer/ui/components/charts/scatter-chart'
+import type { ScatterDataPoint } from '@humanlayer/ui/components/charts/scatter-chart.ui'
 import { Effect, Queue, Stream } from 'effect'
 
 import { easeInOutCubic, mixPoints, projectPoints } from './scatterViews'

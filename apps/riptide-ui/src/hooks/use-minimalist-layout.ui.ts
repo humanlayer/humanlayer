@@ -1,4 +1,4 @@
-import type { Theme } from '@humanlayer/ui/components/theme-provider'
+import type { Theme } from '@humanlayer/ui/components/theme-provider.ui'
 import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Stream } from 'effect'
 

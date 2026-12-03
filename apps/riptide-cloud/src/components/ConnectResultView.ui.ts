@@ -5,7 +5,9 @@ import { Card } from '@humanlayer/ui/components/card.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { CircleCheck, CircleX, Link, TriangleAlert } from 'lucide'
 
-import type { ConnectResultProvider, ConnectResultStatus } from '@/components/ConnectResultView'
+export type ConnectResultProvider = 'linear' | 'jira'
+
+export type ConnectResultStatus = 'connected' | 'access_denied' | 'auth_failed' | 'invalid_link' | 'unavailable'
 
 const PROVIDER_NAMES: ReadonlyMap<ConnectResultProvider, string> = new Map([
 	['linear', 'Linear'],

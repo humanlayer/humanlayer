@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer'
+import type { ArtifactViewMode } from '@humanlayer/ui/components/artifact-viewer.ui'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
 import { clampArtifactViewMode } from '@humanlayer/ui/lib/file-types'

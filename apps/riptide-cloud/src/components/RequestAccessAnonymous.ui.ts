@@ -18,10 +18,9 @@ import {
 	accessRequestPrimaryButtonClass,
 	accessRequestSecondaryButtonClass,
 	accessRequestShellClass,
-} from '@/components/RequestAccessLoggedIn'
-import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen'
-
-import { ArtifactSummary } from './RequestAccessLoggedIn.ui'
+	ArtifactSummary,
+} from '@/components/RequestAccessLoggedIn.ui'
+import type { ArtifactInfoInaccessible } from '@/components/RequestAccessScreen.ui'
 
 const EMAIL_ID = 'request-access-email'
 
