@@ -171,20 +171,34 @@ export function TaskArtifactMarkdownElement(props: Record<string, unknown>) {
 	const sync = use(SyncContext)
 	const path = typeof props.path === 'string' ? props.path : ''
 	const alt = typeof props.alt === 'string' ? props.alt : undefined
-	if (!parseTaskArtifactPath(path)) return <HostImageChip path={path} />
+	if (!parseTaskArtifactPath(path)) return <HostImageChip path={path} alt={alt} />
 	if (!sync) return <code>{path}</code>
 	return <TaskArtifactInline path={path} alt={alt} />
 }
 
-function HostImageChip({ path }: { path: string }) {
+/** Touch screens show no tooltip, so below `md` (the mobile layout width) the chip also shows the alt and the note. */
+function HostImageChip({ path, alt }: { path: string; alt?: string }) {
 	return (
 		<span
-			className={cn(chipClassName, 'border-border text-muted-foreground')}
+			className={cn(
+				chipClassName,
+				'border-border text-muted-foreground',
+				// `!`: the unlayered `.prose-terminal *` reset zeroes margin and padding otherwise.
+				'max-md:!mx-0 max-md:!my-1 max-md:flex max-md:flex-col max-md:items-start max-md:!px-2.5 max-md:!py-2',
+			)}
 			title={`${path} is on the host. Only images in the task's artifacts can be shown here.`}
 			data-testid="host-image-chip"
 		>
-			<ImageOff className="h-3.5 w-3.5 shrink-0" />
-			<span className="truncate">{getArtifactDisplayName(path)}</span>
+			<span className="flex min-w-0 max-w-full items-center gap-1">
+				<ImageOff className="h-3.5 w-3.5 shrink-0" />
+				<span className="truncate">{getArtifactDisplayName(path)}</span>
+			</span>
+			{alt?.trim() ? (
+				<span className="max-w-full font-sans font-normal text-foreground wrap-anywhere md:hidden">{alt}</span>
+			) : null}
+			<span className="font-sans text-xs font-normal md:hidden">
+				This image is on the host, so it can't be shown here. Ask the agent to save it as a task artifact.
+			</span>
 		</span>
 	)
 }
