@@ -74,6 +74,8 @@ const plugins: PluginOption[] = [
 	tanstackRouter({
 		target: 'react',
 		autoCodeSplitting: true,
+		// A route's page is `x.page.ts` beside its registration `x.ts`; neither it nor a test is a route.
+		routeFileIgnorePattern: '\\.(page|test)\\.',
 		quoteStyle: 'single',
 		semicolons: false,
 	}),

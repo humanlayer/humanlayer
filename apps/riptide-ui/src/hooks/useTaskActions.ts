@@ -1,5 +1,5 @@
 import { createTaskActions } from '@/actions/tasks'
-import type { SyncContextValue, SyncInternalContextValue } from '@/components/providers/SyncProvider.ui'
+import type { SyncContextValue, SyncInternalContextValue } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
 /** Task mutation actions with optimistic updates, built from the sync collections and the API client. */

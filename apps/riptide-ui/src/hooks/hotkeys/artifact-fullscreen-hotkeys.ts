@@ -1,4 +1,4 @@
-import { editableHasDomFocus, eventHasEditableTarget } from './editable-focus.ui'
+import { editableHasDomFocus, eventHasEditableTarget } from './editable-focus'
 
 export function shouldExitArtifactFullscreen(event: KeyboardEvent): boolean {
 	if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat) return false

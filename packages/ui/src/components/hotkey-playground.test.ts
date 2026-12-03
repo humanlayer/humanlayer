@@ -8,7 +8,7 @@ import {
   playgroundActionForKeyEvent,
   playgroundConsumesEscape,
   playgroundReducer,
-} from './hotkey-playground.ui'
+} from './hotkey-playground'
 
 function run(state: PlaygroundState, actions: PlaygroundAction[]): PlaygroundState {
   return actions.reduce(playgroundReducer, state)

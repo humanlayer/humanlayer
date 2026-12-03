@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareHosts, recentSourceDirectories } from './data.ui'
+import { compareHosts, recentSourceDirectories } from './data'
 
 describe('compareHosts', () => {
 	const view = (name: string, online: boolean, lastSeen: number, local = false) => ({

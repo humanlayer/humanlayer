@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { insertMention, mentionAt } from '@/minimalist/lib/mentions.ui'
+import { insertMention, mentionAt } from '@/minimalist/lib/mentions'
 
 describe('mentionAt', () => {
 	it('finds the @word at the caret', () => {

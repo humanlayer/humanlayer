@@ -1,4 +1,4 @@
-import type { OrgMember } from '@/hooks/useOrgMembers.ui'
+import type { OrgMember } from '@/hooks/useOrgMembers'
 
 /** Who wrote a comment: a name, their picture if there is one, and whether their agent wrote it for them. */
 export type CommentPerson = { name: string; src?: string | null; agent: boolean }

@@ -2,12 +2,12 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
-import { DiffCommentsPanel } from './diff-comments-panel.ui'
-import { DiffComparisonControl } from './diff-comparison-control.ui'
-import { DiffFileHeader } from './diff-file-header.ui'
-import { DiffFileSortToggle } from './diff-file-sort-toggle.ui'
-import { OpenPullRequestBar } from './open-pull-request-bar.ui'
-import { ReviewScopeControl } from './review-scope-control.ui'
+import { DiffCommentsPanel } from './diff-comments-panel'
+import { DiffComparisonControl } from './diff-comparison-control'
+import { DiffFileHeader } from './diff-file-header'
+import { DiffFileSortToggle } from './diff-file-sort-toggle'
+import { OpenPullRequestBar } from './open-pull-request-bar'
+import { ReviewScopeControl } from './review-scope-control'
 
 const Sort = Schema.Literals(['path', 'recent'])
 const Filter = Schema.Literals(['unresolved', 'all'])

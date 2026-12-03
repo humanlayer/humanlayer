@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { sessionDetailSearchSchema } from './$sessionId.ui'
+import { sessionDetailSearchSchema } from './$sessionId.page'
 
 export const Route = createFileRoute('/_app/sessions/$sessionId')({
 	validateSearch: sessionDetailSearchSchema,

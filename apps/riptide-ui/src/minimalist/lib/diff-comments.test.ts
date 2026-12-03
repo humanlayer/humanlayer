@@ -11,7 +11,7 @@ import {
 	threadFileId,
 	threadOf,
 	threadPlace,
-} from '@/minimalist/lib/diff-comments.ui'
+} from '@/minimalist/lib/diff-comments'
 
 const comment = (over: Partial<DiffComment> & { author?: { firstName?: string; email: string } }) =>
 	({

@@ -1,7 +1,7 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { ArtifactDeliveryCapability } from '@humanlayer/ui/artifact-viewer-v2'
 
-import { getSessionDeliveryCapability } from './useSessionDeliveryCapability.ui'
+import { getSessionDeliveryCapability } from './useSessionDeliveryCapability'
 
 /**
  * Artifact feedback is addressed to a task, and the focused session can belong to another one,

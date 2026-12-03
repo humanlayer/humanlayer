@@ -11,7 +11,7 @@ import { uuidv7 } from 'uuidv7'
 
 import type { createSessionActions } from '@/actions/sessions'
 import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
-import type { OperationStatus } from '@/components/OperationStatusRow.ui'
+import type { OperationStatus } from '@/components/OperationStatusRow'
 import type { SubmitAction, SubmitOperation } from '@/hooks/stores/newTaskFormStore'
 import type { AgentType, ProviderType } from '@/hooks/stores/settingsStore'
 import { captureException } from '@/integrations/sentry/sentry'

@@ -1,6 +1,6 @@
 import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts.ui'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { isImageFileName } from '@/lib/task-artifact-path'
 
 /**

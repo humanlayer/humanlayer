@@ -1,5 +1,5 @@
 import type { TaskDiffFileRowType } from '@humanlayer/streams/diff'
-import type { DiffFileSort } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle.ui'
+import type { DiffFileSort } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle'
 
 /**
  * Compares two paths byte by byte. `localeCompare` would order the review by the

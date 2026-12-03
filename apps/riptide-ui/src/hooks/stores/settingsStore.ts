@@ -7,7 +7,7 @@ import {
 import type { ExperimentFlags } from '@humanlayer/db/tables/user-settings'
 import type { ResolvedTaskWorkflowType } from '@humanlayer/schemas/effect/taskconfiguration'
 import type { SelectableModelProvider } from '@humanlayer/schemas/model-provider'
-import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider.ui'
+import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider'
 import type { AgentOption } from '@humanlayer/ui/constants/agents'
 import {
 	DEFAULT_XAI_MODEL_ID,

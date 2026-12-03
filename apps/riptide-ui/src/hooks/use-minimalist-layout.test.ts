@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { boardCounterpart, minimalistLayoutOverride, supportsMinimalistLayout } from './use-minimalist-layout.ui'
+import { boardCounterpart, minimalistLayoutOverride, supportsMinimalistLayout } from './use-minimalist-layout'
 
 describe('minimalist route boundary', () => {
 	it.each([

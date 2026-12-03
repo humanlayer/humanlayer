@@ -1,7 +1,7 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
 import { describe, expect, test } from 'vitest'
 
-import { getSessionDeliveryCapability } from './useSessionDeliveryCapability.ui'
+import { getSessionDeliveryCapability } from './useSessionDeliveryCapability'
 
 const session = (status: string): Pick<Session, 'id' | 'status'> => ({
 	id: 'session-1',

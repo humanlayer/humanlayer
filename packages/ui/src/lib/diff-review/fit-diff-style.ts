@@ -1,4 +1,4 @@
-import type { DiffStyle } from '../../components/diff-style-provider.ui'
+import type { DiffStyle } from '../../components/diff-style-provider'
 
 /**
  * Narrowest diff pane, in CSS pixels, that shows split view. The two line-number gutters take

@@ -1,7 +1,7 @@
-import type { NotificationRowKind } from '@humanlayer/ui/components/notifications/NotificationRow.ui'
+import type { NotificationRowKind } from '@humanlayer/ui/components/notifications/NotificationRow'
 import { formatRelativeTime } from '@humanlayer/ui/lib/comment-utils'
 
-import type { OrgMember } from '@/hooks/useOrgMembers.ui'
+import type { OrgMember } from '@/hooks/useOrgMembers'
 import type { NotificationActor, NotificationKind, NotificationRow } from '@/lib/notifications/notification-row'
 
 export type NotificationRowView = {

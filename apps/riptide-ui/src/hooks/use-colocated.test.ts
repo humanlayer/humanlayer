@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { readProcessHostId, resetLocalHostIdForTesting, subscribeToProcessHostId } from './use-colocated.ui'
+import { readProcessHostId, resetLocalHostIdForTesting, subscribeToProcessHostId } from './use-colocated'
 
 const desktopHost = vi.hoisted(() => ({ getHostId: vi.fn<() => Promise<string | null>>() }))
 

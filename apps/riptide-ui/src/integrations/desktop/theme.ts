@@ -1,5 +1,5 @@
 import type { WindowTheme } from '@humanlayer/riptide-electron-rpc'
-import type { Theme } from '@humanlayer/ui/components/theme-provider.ui'
+import type { Theme } from '@humanlayer/ui/components/theme-provider'
 import { themeToAppearance } from '@humanlayer/ui/lib/theme-appearance-mapping'
 
 import { setElectronWindowTheme } from '@/integrations/electron/theme'

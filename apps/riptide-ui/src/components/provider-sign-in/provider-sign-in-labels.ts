@@ -2,7 +2,7 @@ import type { ProviderLoginStatus } from '@humanlayer/db/tables/provider-login-r
 
 import { DAEMON_CAPABILITY_CLI_VERSIONS } from '@/lib/daemon-version'
 
-import type { ProviderSignInHost, ProviderSignInRequest } from './ProviderSignInCard.ui'
+import type { ProviderSignInHost, ProviderSignInRequest } from './ProviderSignInCard'
 
 // Only in-app sign-ins are recorded, so a host signed in from the terminal looks idle; idle claims nothing.
 const STATUS_LABELS: Record<ProviderLoginStatus | 'idle', string | null> = {

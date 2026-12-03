@@ -1,1 +1,1 @@
-export { ArtifactTable, type TableArtifact } from './ArtifactTable.ui'
+export { ArtifactTable, type TableArtifact } from './ArtifactTable'

@@ -1,7 +1,7 @@
 import type { PullRequestBranch } from '@humanlayer/riptide-api-contract/api/integrations/github/pull-requests/list-branches'
 import { describe, expect, test } from 'vitest'
 
-import type { PrStatusStreamResult, PrStatusStreamStatus } from '@/hooks/session-detail/usePrStatusStream.ui'
+import type { PrStatusStreamResult, PrStatusStreamStatus } from '@/hooks/session-detail/usePrStatusStream'
 
 import { earlierPullRequestsOf, withRecordedPullRequest } from './pull-request-branch'
 

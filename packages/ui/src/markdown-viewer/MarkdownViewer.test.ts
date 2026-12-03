@@ -15,7 +15,7 @@ import { all, createLowlight } from 'lowlight'
 import { afterEach, describe, expect, test } from 'vitest'
 import { ArtifactSearch } from './ArtifactSearchExtension'
 import { CommentMark } from './CommentMark'
-import { applyComments, type CommentData } from './MarkdownViewer.ui'
+import { applyComments, type CommentData } from './MarkdownViewer'
 
 const lowlight = createLowlight(all)
 

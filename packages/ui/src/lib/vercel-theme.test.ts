@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import type { Theme } from '../components/theme-provider.ui'
+import type { Theme } from '../components/theme-provider'
 import { vscodeThemes } from '../vscode-themes/generated/vscode-themes.generated'
 import { themeToAppearance } from './theme-appearance-mapping'
 import { themeToShiki, themeToShikiInput } from './shiki-theme-mapping'

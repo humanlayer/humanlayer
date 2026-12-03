@@ -1,3 +1,4 @@
+import type { Html } from '@effect/ui/html'
 import ansiRegex from 'ansi-regex'
 
 export interface AnsiSegment {
@@ -87,3 +88,11 @@ export function parseAnsiToSegments(text: string): AnsiSegment[] {
 export function hasAnsiCodes(text: string): boolean {
   return ansiRegex().test(text)
 }
+
+// The port of `<AnsiText content />`: React drew a fragment of spans, so this returns the spans for the caller's `.children(...)`.
+// Call: `h.pre.children(AnsiText(h, { content }))`.
+export const AnsiText = <Msg>(h: Html.H<Msg>, input: { readonly content: string }) =>
+  parseAnsiToSegments(input.content).map((segment, i) => {
+    const span = h.span.key(String(i))
+    return (segment.style?.color ? span.style({ color: segment.style.color }) : span).children(segment.text)
+  })

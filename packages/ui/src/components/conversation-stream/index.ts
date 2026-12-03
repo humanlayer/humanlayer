@@ -6,11 +6,11 @@ export * from './utils/formatters'
 export { buildAgentGroups, type BuildAgentGroupsResult } from './utils/agent-grouping'
 
 // Components
-export { EventIcon, type EventIconProps, type IconSize } from './event-icon.ui'
-export { StatusBadge, type StatusBadgeProps } from './status-badge.ui'
+export { EventIcon, type EventIconProps, type IconSize } from './event-icon'
+export { StatusBadge, type StatusBadgeProps } from './status-badge'
 
 // DiffViewer
-export { DiffViewer } from './diff-viewer.ui'
+export { DiffViewer } from './diff-viewer'
 
 // Tool Content Components
 export * from './tool-content'
@@ -19,16 +19,16 @@ export * from './tool-content'
 export * from './message-content'
 
 // Approval Wrapper
-export { ApprovalWrapper, type ApprovalWrapperProps } from './approval-wrapper.ui'
+export { ApprovalWrapper, type ApprovalWrapperProps } from './approval-wrapper'
 
 // Task Preview
-export { AgentPreview, type AgentPreviewInput } from './agent-preview.ui'
+export { AgentPreview, type AgentPreviewInput } from './agent-preview'
 
 // ConversationEventRow
-export { ConversationEventRow, ConversationEventRowProps } from './conversation-event-row.ui'
+export { ConversationEventRow, ConversationEventRowProps } from './conversation-event-row'
 
 // ContextCompactionRow
-export { ContextCompactionRow, type ContextCompactionRowProps } from './context-compaction-row.ui'
+export { ContextCompactionRow, type ContextCompactionRowProps } from './context-compaction-row'
 export {
 	type ContextCompactionPayload,
 	type ContextCompactionSummary,
@@ -38,16 +38,16 @@ export {
 } from './utils/context-compaction'
 
 // AgentGroupEventRow
-export { AgentGroupEventRow, AgentGroupEventRowProps } from './agent-group-event-row.ui'
+export { AgentGroupEventRow, AgentGroupEventRowProps } from './agent-group-event-row'
 
 // ConversationStream
-export { ConversationStream, ConversationStreamProps } from './conversation-stream.ui'
+export { ConversationStream, ConversationStreamProps } from './conversation-stream'
 
 // ToolResultModal
-export { ToolResultModal, type ToolResultModalInput } from './tool-result-modal.ui'
+export { ToolResultModal, type ToolResultModalInput } from './tool-result-modal'
 
 // GitHubPushCard
-export { GitHubPushCard, type GitHubPushCardState } from './github-push-card.ui'
+export { GitHubPushCard, type GitHubPushCardState } from './github-push-card'
 
 // Tool results lookup
 export { createToolResultsByKey } from './tool-results-by-key'

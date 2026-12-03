@@ -1,7 +1,7 @@
 import type { ToastT } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 
-import { toForwardedToast } from '@/minimalist/components/SonnerToastBridge.ui'
+import { toForwardedToast } from '@/minimalist/components/SonnerToastBridge'
 
 function sonnerToast(fields: Partial<ToastT>): ToastT {
 	return { id: 1, ...fields }

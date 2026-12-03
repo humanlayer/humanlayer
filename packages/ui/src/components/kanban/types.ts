@@ -1,4 +1,4 @@
-import type { SessionLabel } from '../session-label-badge.ui'
+import type { SessionLabel } from '../session-label-badge'
 import type { TaskStatus } from '../sidebar/types'
 
 export interface KanbanCommenter {

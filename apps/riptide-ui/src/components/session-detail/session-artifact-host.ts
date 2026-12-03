@@ -1,4 +1,4 @@
-import type { SessionArtifactPresentation } from '@/components/sidebar-widget/SidebarWidgetArtifactViewer.ui'
+import type { SessionArtifactPresentation } from '@/components/sidebar-widget/SidebarWidgetArtifactViewer'
 import type { ArtifactViewerMode } from '@/lib/artifact-viewer-mode'
 
 /** Keep the rendered sidebar branch, its fullscreen scope and overlay fallback in agreement. */

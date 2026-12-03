@@ -1,4 +1,4 @@
-import type { GutterItemInfo } from '@humanlayer/ui/markdown-viewer/CommentGutterOverlay.ui'
+import type { GutterItemInfo } from '@humanlayer/ui/markdown-viewer/CommentGutterOverlay'
 import { create } from 'zustand'
 
 let hoverTimeoutRef: ReturnType<typeof setTimeout> | null = null

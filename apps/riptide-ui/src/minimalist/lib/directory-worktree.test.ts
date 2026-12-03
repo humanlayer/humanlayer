@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { directoryWorktree, readInPlaceDirectories, setEditInPlace } from '@/minimalist/lib/directory-worktree.ui'
+import { directoryWorktree, readInPlaceDirectories, setEditInPlace } from '@/minimalist/lib/directory-worktree'
 import { resolveWorkspaceReadState } from '@/modules/launcher-v3/launcher-v3-workspace'
 
 const repository = {

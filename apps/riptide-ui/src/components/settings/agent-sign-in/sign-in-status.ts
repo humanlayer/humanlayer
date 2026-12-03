@@ -1,8 +1,8 @@
-import type { ProviderSignInRequest } from '@/components/provider-sign-in/ProviderSignInCard.ui'
+import type { ProviderSignInRequest } from '@/components/provider-sign-in/ProviderSignInCard'
 import type { AgentConnection } from '@/hooks/stores/agentConnectionsStore'
-import { isSignInActive } from '@/hooks/useProviderSignIn.ui'
+import { isSignInActive } from '@/hooks/useProviderSignIn'
 
-import type { SignInStatusTone } from './SignInHost.ui'
+import type { SignInStatusTone } from './SignInHost'
 
 export function checkStatusTone(isReady: boolean, isFailed: boolean, isChecking: boolean): SignInStatusTone {
 	if (isChecking) return 'active'

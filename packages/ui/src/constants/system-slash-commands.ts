@@ -1,4 +1,4 @@
-import type { SlashCommand } from '../components/slash-command-list.ui'
+import type { SlashCommand } from '../components/slash-command-list'
 
 /** `/compact` as the coding agent spells it. */
 export const COMPACT_COMMAND = '/compact'

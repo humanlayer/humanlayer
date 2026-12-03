@@ -1,4 +1,4 @@
-import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor.ui'
+import type { SlashCommand } from '@humanlayer/ui/components/rich-text-editor'
 import { HUMANLAYER_SLASH_COMMANDS } from '@humanlayer/ui/constants/humanlayer-skills'
 import { RPI_SLASH_COMMANDS } from '@humanlayer/ui/constants/rpi-skills'
 import { COMPACT_COMMAND, SYSTEM_SLASH_COMMANDS } from '@humanlayer/ui/constants/system-slash-commands'

@@ -15,7 +15,7 @@ import type { QueryEventsCollection } from '@/collections/query/conversation-eve
 import type { QueryQueuedMessagesCollection } from '@/collections/query/queued-messages'
 import type { QuerySessionsCollection } from '@/collections/query/sessions'
 import type { QueryTasksCollection } from '@/collections/query/tasks'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import type { ResponseEditorSubmission } from '@/hooks/use-response-editor-content-port'

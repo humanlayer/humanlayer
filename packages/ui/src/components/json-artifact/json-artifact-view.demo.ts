@@ -1,7 +1,7 @@
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
-import { JsonArtifactView } from './json-artifact-view.ui'
+import { JsonArtifactView } from './json-artifact-view'
 
 export const JsonArtifactViewPairDemo = Html.component({
   name: 'JsonArtifactViewPairDemo',

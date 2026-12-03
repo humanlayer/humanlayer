@@ -4,7 +4,7 @@ import {
 	ATTACHED_SESSIONS_ONLY,
 	type DaemonCapability,
 } from '@humanlayer/riptide-api-contract/daemon/heartbeat'
-import { getCodingAgentLabel } from '@humanlayer/ui/components/coding-agent-badge.ui'
+import { getCodingAgentLabel } from '@humanlayer/ui/components/coding-agent-badge'
 import semver, { type SemVer } from 'semver'
 
 export type DaemonVersionFields = Pick<OnlineHost, 'daemon_version' | 'distribution'>

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react'
-import { KeyboardShortcut } from './keyboard-shortcut'
+import { KeyboardShortcut } from './keyboard-shortcut.react'
 
 const meta = {
   title: 'UI/KeyboardShortcut',

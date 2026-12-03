@@ -1,4 +1,4 @@
-import type { PrStatusStreamStatus } from '@/hooks/session-detail/usePrStatusStream.ui'
+import type { PrStatusStreamStatus } from '@/hooks/session-detail/usePrStatusStream'
 
 /**
  * The four things a section can honestly say about a branch. Every stream status maps onto one, so

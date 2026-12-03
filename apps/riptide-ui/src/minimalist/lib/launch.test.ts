@@ -13,7 +13,7 @@ import {
 	workingCopy,
 } from '@/minimalist/lib/launch'
 import type { ComposerSettings } from '@/minimalist/lib/models'
-import type { Ticket } from '@/minimalist/lib/tickets.ui'
+import type { Ticket } from '@/minimalist/lib/tickets'
 import type { RiptideApiClient } from '@/orpc/client'
 
 describe('draftTitle', () => {

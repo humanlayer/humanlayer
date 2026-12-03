@@ -1,4 +1,4 @@
-// Types for the React-free recharts modules that scatter-chart.ui.ts imports: recharts ships them as untyped ES modules.
+// Types for the React-free recharts modules that scatter-chart.ts imports: recharts ships them as untyped ES modules.
 declare module 'recharts/es6/util/scale/getNiceTickValues' {
   export const getNiceTickValues: (
     domain: readonly [number, number],

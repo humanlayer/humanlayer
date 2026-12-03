@@ -5,7 +5,7 @@ import {
 	buildSidebarTasks,
 	type SidebarSessionRow,
 	type SidebarTaskRow,
-} from '@/components/sidebar-task-tree/useSidebarTaskTreeQuery.ui'
+} from '@/components/sidebar-task-tree/useSidebarTaskTreeQuery'
 import type { ProjectSidebarOrder } from '@/hooks/stores/projectSidebarStore'
 import { matchesTaskScope } from '@/lib/tasks/taskScope'
 

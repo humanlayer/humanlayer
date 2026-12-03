@@ -1,4 +1,4 @@
-import type { HotkeyHelpGroup } from '@humanlayer/ui/components/hotkey-help-modal.ui'
+import type { HotkeyHelpGroup } from '@humanlayer/ui/components/hotkey-help-modal'
 
 import { resolvePlatformModifier } from '@/hooks/hotkeys/platform-hotkeys'
 import type { ArchiveKeybinding, SendMessageKeybinding } from '@/hooks/stores/settingsStore'

@@ -4,7 +4,7 @@ import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
 import type { QueryArtifactCommentsCollection } from '@/collections/query/artifact-comments'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
 // Derive types from contract instead of manual interfaces

@@ -10,7 +10,7 @@ import type { QueryEventsCollection } from '@/collections/query/conversation-eve
 import type { QuerySessionsCollection } from '@/collections/query/sessions'
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTasksCollection } from '@/collections/query/tasks'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
 import { buildOptimisticSessionRow, insertOptimisticInitialUserEvent } from './sessions'

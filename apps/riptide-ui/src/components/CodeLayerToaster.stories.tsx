@@ -1,9 +1,9 @@
-import { CodeLayerToaster } from '@humanlayer/ui/components/CodeLayerToaster'
-import { Button } from '@humanlayer/ui/components/button'
+import { CodeLayerToaster } from '@humanlayer/ui/components/CodeLayerToaster.react'
+import { Button } from '@humanlayer/ui/components/button.react'
 import type { Meta, StoryObj } from '@storybook/react'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
-import { CodeLayerToastButtons } from './CodeLayerToastButtons'
+import { CodeLayerToastButtons } from './CodeLayerToastButtons.react'
 
 const meta = {
 	title: 'Shell Demos/CodeLayerToaster',

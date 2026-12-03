@@ -8,13 +8,13 @@ import type {
 	ProjectedCommentThread,
 } from '../comments/project-comments'
 import type { CreateV2CommentInput, CreateV2ReplyInput } from '../comments/optimistic-create'
-import type { BlockCommentSubmission } from '../compose/BlockCommentComposer.ui'
+import type { BlockCommentSubmission } from '../compose/BlockCommentComposer'
 import type { OutlineItem } from '../toc/build-outline'
 import type { CountedOutlineItem } from '../toc/comment-counts'
 import type { NavigableBlock } from '../viewer/build-navigable-blocks'
 import type { CommentHighlightRange } from '../viewer/CommentHighlightExtension'
 import type { SelectionIntent } from '../viewer/selection'
-import type { MarkdownViewerV2EditorOptions } from '../viewer/useMarkdownViewerV2Editor.ui'
+import type { MarkdownViewerV2EditorOptions } from '../viewer/useMarkdownViewerV2Editor'
 import type { ArtifactTracePort } from '../trace/artifact-side-panel-trace'
 
 /**

@@ -9,7 +9,7 @@ import type { QueryArtifactsMetadataCollection } from '@/collections/query/artif
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTaskUserAclsCollection } from '@/collections/query/task-user-acls'
 import type { QueryTasksCollection } from '@/collections/query/tasks'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
 interface UpdateOrgSharingParams {

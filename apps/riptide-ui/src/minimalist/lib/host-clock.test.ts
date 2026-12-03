@@ -7,7 +7,7 @@ import {
 	resetHostClockForTests,
 	STALE_AFTER_MS,
 	subscribe,
-} from './host-clock.ui'
+} from './host-clock'
 
 const now = 1_800_000_000_000
 

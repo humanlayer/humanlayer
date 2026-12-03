@@ -1,4 +1,4 @@
-import type { OrgMember } from '@/hooks/useOrgMembers.ui'
+import type { OrgMember } from '@/hooks/useOrgMembers'
 
 export interface WorkspaceOwnerDisplay {
 	name: string

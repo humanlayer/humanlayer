@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 
-import { countGitHubPanelFailingChecks, githubPanelSectionKey, useGitHubPanelStore } from './githubPanelStore.ui'
+import { countGitHubPanelFailingChecks, githubPanelSectionKey, useGitHubPanelStore } from './githubPanelStore'
 
 const store = useGitHubPanelStore
 

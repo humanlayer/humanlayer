@@ -1,5 +1,5 @@
 import { fileKeyFor } from '@humanlayer/streams/diff'
-import type { DiffComparison } from '@humanlayer/ui/components/diff-review/diff-comparison-control.ui'
+import type { DiffComparison } from '@humanlayer/ui/components/diff-review/diff-comparison-control'
 import { create } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
 

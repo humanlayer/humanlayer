@@ -1,4 +1,4 @@
-import type { Theme } from '../components/theme-provider.ui'
+import type { Theme } from '../components/theme-provider'
 import { themeToAppearance } from './theme-appearance-mapping'
 
 /**

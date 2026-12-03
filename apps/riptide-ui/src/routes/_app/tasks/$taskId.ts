@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { taskDetailSearchSchema } from './$taskId.ui'
+import { taskDetailSearchSchema } from './$taskId.page'
 
 export const Route = createFileRoute('/_app/tasks/$taskId')({
 	validateSearch: taskDetailSearchSchema,

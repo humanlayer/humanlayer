@@ -3,7 +3,7 @@ import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract
 import { createOptimisticAction } from '@tanstack/db'
 
 import type { DiffCommentsCollection } from '@/collections/electric/diff-comments'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
 type CreateInput = RiptideApiInputs['diffComments']['create'] & OptimisticIdentity

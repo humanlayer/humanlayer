@@ -1,9 +1,9 @@
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
-import { DiffHotkeyFooter } from './DiffHotkeyFooter.ui'
-import { DiffLoadingSkeleton } from './diff-loading-skeleton.ui'
-import { ReviewProgress } from './review-progress.ui'
+import { DiffHotkeyFooter } from './DiffHotkeyFooter'
+import { DiffLoadingSkeleton } from './diff-loading-skeleton'
+import { ReviewProgress } from './review-progress'
 
 const Demo = <Name extends string>(name: Name) =>
   Html.component({ name, props: Schema.Struct({}), model: Schema.Struct({}), message: Schema.Never })

@@ -5,7 +5,7 @@ import type { WorkspaceState } from '@humanlayer/schemas/effect/workspace'
 import type { WorkspaceHostGroup } from '@/lib/workspace-host-groups'
 
 import { getVisibleSidebarTabs, SIDEBAR_NAV_ITEMS, type SidebarTab } from './sidebar-tabs'
-import type { SidebarNavAttention, SidebarNavItem } from './SidebarWidgetTabsNav.ui'
+import type { SidebarNavAttention, SidebarNavItem } from './SidebarWidgetTabsNav'
 
 /** What a wired sidebar knows about its GitHub tab while the tab is shut. */
 export interface SidebarGitHubTab {

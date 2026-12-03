@@ -19,22 +19,22 @@ export {
 } from './anchor/doc-text-search'
 export { parseAnchorV2, resolveAnchor, resolveApproximateAnchor, resolveRangeAnchor } from './anchor/resolve'
 export type { AnchorPlacement, AnchorV2, ApproximateAnchorHint, BlockPoint, CommentKind } from './anchor/types'
-export { ArtifactCommentReply, type ArtifactCommentReplyProps } from './comments/ArtifactCommentReply.ui'
-export { ArtifactCommentActionsMenu } from './comments/ArtifactCommentActionsMenu.ui'
+export { ArtifactCommentReply, type ArtifactCommentReplyProps } from './comments/ArtifactCommentReply'
+export { ArtifactCommentActionsMenu } from './comments/ArtifactCommentActionsMenu'
 export {
 	ArtifactCommentDeleteDialog,
 	type ArtifactCommentDeleteDialogProps,
-} from './comments/ArtifactCommentDeleteDialog.ui'
+} from './comments/ArtifactCommentDeleteDialog'
 export {
 	ArtifactCommentThread,
 	type ArtifactCommentEditInput,
-} from './comments/ArtifactCommentThread.ui'
-export { ArtifactReviewRail } from './comments/ArtifactReviewRail.ui'
+} from './comments/ArtifactCommentThread'
+export { ArtifactReviewRail } from './comments/ArtifactReviewRail'
 export {
 	ArtifactCommentRailComposition,
 	type ArtifactCommentDeleteRequest,
-} from './comments/ArtifactCommentRailComposition.ui'
-export { CommentVisibilityToggle } from './comments/CommentVisibilityToggle.ui'
+} from './comments/ArtifactCommentRailComposition'
+export { CommentVisibilityToggle } from './comments/CommentVisibilityToggle'
 export {
 	commentVisibilityEmptyLabel,
 	commentVisibilityIncludes,
@@ -48,8 +48,8 @@ export {
 	commentVisibilitySessionStorageKeys,
 	readCommentVisibilityPreference,
 	writeCommentVisibilityPreference,
-} from './comments/comment-visibility-preference.ui'
-export { CommentOriginalText, type CommentOriginalTextProps } from './comments/CommentOriginalText.ui'
+} from './comments/comment-visibility-preference'
+export { CommentOriginalText, type CommentOriginalTextProps } from './comments/CommentOriginalText'
 export { originalAnchorText } from './comments/original-text'
 export {
 	decideCommentDeepLink,
@@ -70,7 +70,7 @@ export {
 	mergeDismissingThreads,
 	type DismissingThread,
 } from './comments/thread-dismissal'
-export { ArtifactSelectionToolbar } from './comments/ArtifactSelectionToolbar.ui'
+export { ArtifactSelectionToolbar } from './comments/ArtifactSelectionToolbar'
 export {
 	projectArtifactComments,
 	type ArtifactCommentProjectionRow,
@@ -116,9 +116,9 @@ export {
 	useArtifactCommentFocusStore,
 	type ArtifactCommentFocusState,
 } from './controller/transient-focus-store'
-export { useActiveOutlineStore, type ActiveOutlineState } from './controller/useActiveOutlineSection.ui'
-export { BulkDeliveryControl } from './delivery/BulkDeliveryControl.ui'
-export { ThreadDeliveryControl } from './delivery/ThreadDeliveryControl.ui'
+export { useActiveOutlineStore, type ActiveOutlineState } from './controller/useActiveOutlineSection'
+export { BulkDeliveryControl } from './delivery/BulkDeliveryControl'
+export { ThreadDeliveryControl } from './delivery/ThreadDeliveryControl'
 export type {
 	ArtifactDeliveryCapability,
 	ArtifactDeliveryMode,
@@ -128,7 +128,7 @@ export { isSendCapable } from './delivery/types'
 export {
 	getArtifactVersionDiffLineCounts,
 	type ArtifactVersionDiffProps,
-} from './diff/ArtifactVersionDiff.ui'
+} from './diff/ArtifactVersionDiff'
 export {
 	exportFeedbackMarkdown,
 	exportThreadFeedbackMarkdown,
@@ -138,16 +138,16 @@ export {
 export {
 	BlockCommentComposer,
 	type BlockCommentSubmission,
-} from './compose/BlockCommentComposer.ui'
+} from './compose/BlockCommentComposer'
 export { serializeCommentText } from './compose/comment-doc'
-export { ReplyComposer, type ReplyComposerProps } from './compose/ReplyComposer.ui'
+export { ReplyComposer, type ReplyComposerProps } from './compose/ReplyComposer'
 export {
 	ArtifactCommentEditDraftMark,
 	ArtifactCommentEditForm,
 	type ArtifactCommentEditFormProps,
-} from './compose/ArtifactCommentEditForm.ui'
-export { ArtifactDocument } from './layout/ArtifactDocument.ui'
-export { ArtifactViewerV2 } from './layout/ArtifactViewerV2.ui'
+} from './compose/ArtifactCommentEditForm'
+export { ArtifactDocument } from './layout/ArtifactDocument'
+export { ArtifactViewerV2 } from './layout/ArtifactViewerV2'
 export {
 	ARTIFACT_TRACE_AFTER_MARK_MS,
 	ARTIFACT_TRACE_BEFORE_MARK_MS,
@@ -157,20 +157,20 @@ export {
 	type ArtifactTraceExport,
 	type ArtifactTracePort,
 } from './trace/artifact-side-panel-trace'
-export { ArtifactViewerWorkspace, type ArtifactViewerWorkspaceProps } from './layout/ArtifactViewerWorkspace.ui'
+export { ArtifactViewerWorkspace, type ArtifactViewerWorkspaceProps } from './layout/ArtifactViewerWorkspace'
 export {
 	CommentGutterOverlayV2,
 	type CommentGutterItemInfoV2,
 	type CommentGutterItemV2,
 	type CommentGutterParticipantV2,
-} from './overlay/CommentGutterOverlayV2.ui'
-export { CommentRangeRailOverlayV2, type CommentRangeRailV2 } from './overlay/CommentRangeRailOverlayV2.ui'
+} from './overlay/CommentGutterOverlayV2'
+export { CommentRangeRailOverlayV2, type CommentRangeRailV2 } from './overlay/CommentRangeRailOverlayV2'
 export {
 	APPROXIMATE_MARKER_ROOT_IDS_ATTRIBUTE,
 	CommentApproximateMarkerOverlayV2,
 	type CommentApproximateMarkerV2,
-} from './overlay/CommentApproximateMarkerOverlayV2.ui'
-export { ArtifactOutline } from './toc/ArtifactOutline.ui'
+} from './overlay/CommentApproximateMarkerOverlayV2'
+export { ArtifactOutline } from './toc/ArtifactOutline'
 export { addOpenCommentCounts, type CountedOutlineItem } from './toc/comment-counts'
 export { getFoldedHeadingIds, SectionFoldingExtension, setSectionFolding } from './folding/SectionFoldingExtension'
 export { buildSectionRanges, getSectionForBlock, getVisibleBlocks, type SectionRange } from './folding/section-ranges'
@@ -255,7 +255,7 @@ export {
 	REVIEW_ACTIONS,
 	type ReviewActionDescriptor,
 } from './toolbar/review-actions'
-export { SelectionToolbar } from './toolbar/SelectionToolbar.ui'
+export { SelectionToolbar } from './toolbar/SelectionToolbar'
 export {
 	getKeyboardBlockFocus,
 	KEYBOARD_FOCUS_CLASS,
@@ -263,13 +263,13 @@ export {
 	setKeyboardBlockFocus,
 	type KeyboardFocusState,
 } from './viewer/KeyboardFocusExtension'
-export { MarkdownViewerV2 } from './viewer/MarkdownViewerV2.ui'
-export { RawArtifactView } from './viewer/RawArtifactView.ui'
-export { ArtifactViewerDisplay } from './viewer/ArtifactViewerDisplay.ui'
+export { MarkdownViewerV2 } from './viewer/MarkdownViewerV2'
+export { RawArtifactView } from './viewer/RawArtifactView'
+export { ArtifactViewerDisplay } from './viewer/ArtifactViewerDisplay'
 export {
 	createMarkdownViewerV2Editor,
 	type MarkdownViewerV2EditorOptions,
-} from './viewer/useMarkdownViewerV2Editor.ui'
+} from './viewer/useMarkdownViewerV2Editor'
 export { pickSeedBlockId, type SeedBlockGeometry } from './viewer/seed-block'
 export {
 	computeRestoredScrollPosition,

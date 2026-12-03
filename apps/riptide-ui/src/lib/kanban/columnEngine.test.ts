@@ -1,5 +1,5 @@
 import { formatKanbanCardAge, formatKanbanCardAgeLong } from '@humanlayer/ui/components/kanban'
-import { RPI_LABELS, type SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
+import { RPI_LABELS, type SessionLabel } from '@humanlayer/ui/components/session-label-badge'
 import { describe, expect, test } from 'vitest'
 
 import {

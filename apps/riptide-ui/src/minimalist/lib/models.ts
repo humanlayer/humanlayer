@@ -1,7 +1,7 @@
 import type { PermissionsMode, Session } from '@humanlayer/db/tables/sessions'
 
 import { createModelRegistry } from '@/lib/model-registry'
-import type { HostRow } from '@/minimalist/lib/data.ui'
+import type { HostRow } from '@/minimalist/lib/data'
 
 /** The coding agents this UI launches. Picking a model picks its agent. */
 export type Agent = 'claude' | 'codelayer'

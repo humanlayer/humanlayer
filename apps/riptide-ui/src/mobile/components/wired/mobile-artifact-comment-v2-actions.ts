@@ -4,7 +4,7 @@ import type { AnchorV2 } from '@humanlayer/ui/artifact-viewer-v2'
 import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
-import type { ConfirmTxFn } from '@/components/providers/SyncProvider.ui'
+import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
 interface MobileV2Identity {

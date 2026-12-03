@@ -1,8 +1,8 @@
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
 
-import { EventIcon } from '../event-icon.ui'
-import { FileMentionNode } from '../file-mention-node.ui'
+import { EventIcon } from '../event-icon'
+import { FileMentionNode } from '../file-mention-node'
 
 const Demo = <Name extends string>(name: Name) =>
   Html.component({ name, props: Schema.Struct({}), model: Schema.Struct({}), message: Schema.Never })

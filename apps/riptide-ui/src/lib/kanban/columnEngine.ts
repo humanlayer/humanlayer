@@ -1,5 +1,5 @@
 import type { KanbanCardModel as KanbanCard, KanbanColumns } from '@humanlayer/ui/components/kanban'
-import { RPI_LABELS, type SessionLabel } from '@humanlayer/ui/components/session-label-badge.ui'
+import { RPI_LABELS, type SessionLabel } from '@humanlayer/ui/components/session-label-badge'
 import { Option, Schema } from 'effect'
 
 import { activityMinute } from '@/lib/activitySorting'

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { type RecentPlanDocumentCandidate, selectRecentPlanDocuments } from './useRecentPlanDocuments.ui'
+import { type RecentPlanDocumentCandidate, selectRecentPlanDocuments } from './useRecentPlanDocuments'
 
 function candidate(
 	id: string,

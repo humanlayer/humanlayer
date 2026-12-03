@@ -1,6 +1,7 @@
 import type { HostMachine, HostProcessGroup, HostStats } from '@humanlayer/db/tables/online-hosts'
 import { useQuery } from '@tanstack/react-query'
 import { formatDistanceStrict } from 'date-fns'
+import { Clock, Stream } from 'effect'
 
 export type PressureLevel = 'ok' | 'warn' | 'crit'
 
@@ -227,3 +228,8 @@ export function historySpanMs(samples: readonly HostStatsSample[]): number {
 	if (!first || !last) return 0
 	return last.capturedAt - first.capturedAt
 }
+
+// `useHostStatsClock` as a Stream for a Subscription: the time now, then again every heartbeat interval, so a sample that stops arriving turns stale on screen.
+// Use `Subscription.make('host-stats-clock', hostStatsClockStream().pipe(Stream.map(toMessage)))`.
+export const hostStatsClockStream = (): Stream.Stream<number> =>
+	Stream.tick(CLOCK_TICK_MS).pipe(Stream.mapEffect(() => Clock.currentTimeMillis))

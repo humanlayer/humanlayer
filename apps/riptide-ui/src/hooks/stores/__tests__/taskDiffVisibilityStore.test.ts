@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 
-import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore.ui'
+import { createTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore'
 
 beforeEach(() => sessionStorage.clear())
 

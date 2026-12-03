@@ -2,7 +2,7 @@ import type { UseFormReturn } from 'react-hook-form'
 import { create } from 'zustand'
 
 import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
-import type { OperationStatus } from '@/components/OperationStatusRow.ui'
+import type { OperationStatus } from '@/components/OperationStatusRow'
 
 /**
  * Represents a single operation in the submit pipeline.

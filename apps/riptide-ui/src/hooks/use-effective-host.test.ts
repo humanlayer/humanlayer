@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { pickPreferredHostId, type PreferredHostInput } from './use-effective-host.ui'
+import { pickPreferredHostId, type PreferredHostInput } from './use-effective-host'
 
 const LOCAL = 'host-local'
 const REMOTE = 'host-remote'

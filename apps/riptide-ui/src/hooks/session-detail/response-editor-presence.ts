@@ -2,7 +2,7 @@ import { collaborationPaletteSlot, type CollaborationIdentity } from '@humanlaye
 import { readResponseEditorAwareness } from '@humanlayer/ui/lib/response-editor-awareness'
 import type { Awareness } from 'y-protocols/awareness'
 
-import type { OrgMember } from '@/hooks/useOrgMembers.ui'
+import type { OrgMember } from '@/hooks/useOrgMembers'
 
 export interface ResponsePresenceSnapshot {
 	checking: boolean

@@ -2,7 +2,7 @@ import { RIPTIDE_CLIENTS } from '@humanlayer/riptide-api-contract/types/client'
 import { createFileRoute } from '@tanstack/react-router'
 import z from 'zod/v4'
 
-import type { ConnectResultProvider } from '@/components/ConnectResultView.ui'
+import type { ConnectResultProvider } from '@/components/ConnectResultView'
 
 const CONNECT_PROVIDERS = ['linear', 'jira'] as const
 const CONNECT_STATUSES = ['connected', 'access_denied', 'auth_failed', 'invalid_link', 'unavailable'] as const

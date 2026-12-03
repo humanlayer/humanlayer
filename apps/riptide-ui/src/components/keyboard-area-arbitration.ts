@@ -1,4 +1,4 @@
-import { editableHasDomFocus } from '@/hooks/hotkeys/editable-focus.ui'
+import { editableHasDomFocus } from '@/hooks/hotkeys/editable-focus'
 import { FOCUSED_AREAS, isFocusedArea, type FocusedArea } from '@/hooks/stores/focus-areas'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 
