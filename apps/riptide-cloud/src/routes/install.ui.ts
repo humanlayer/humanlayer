@@ -306,7 +306,7 @@ export const InstallRoute = Html.component({
 											h.p
 												.class('text-sm text-muted-foreground')
 												.children(
-													'Guides, references, and how-tos for setting up HumanLayer and getting the most of your agents.',
+													'Guides, references, and how-tos for setting up HumanLayer and getting the most out of your agents.',
 												),
 										),
 								),

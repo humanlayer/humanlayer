@@ -38,6 +38,7 @@
 		"@tanstack/react-router": "catalog:",
 		"@tanstack/react-table": "catalog:",
 		"@uidotdev/usehooks": "^2.4.1",
+		"@workos-inc/authkit-js": "0.20.2",
 		"@workos-inc/authkit-react": "catalog:",
 		"date-fns": "^4.1.0",
 		"effect": "catalog:",

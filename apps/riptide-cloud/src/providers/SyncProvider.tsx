@@ -42,7 +42,7 @@ import type { SyncContextValue, SyncInternalContextValue } from './SyncProvider.
 // Tracker singleton (stable across re-renders)
 // ============================================================================
 
-const tracker = new CollectionHealthTracker({
+export const tracker = new CollectionHealthTracker({
 	collections: ['artifactComments', 'artifacts', 'artifactsMetadata', 'sessions', 'tasks'],
 })
 
