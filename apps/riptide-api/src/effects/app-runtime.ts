@@ -15,7 +15,7 @@ import { WorkosServiceLive } from '../workos'
 import { type AccessRequestService, AccessRequestServiceLive } from './services/access-request/access-request.service'
 import type { ArtifactComments } from './services/artifact-comments/artifact-comments'
 import { ArtifactCommentsLive } from './services/artifact-comments/artifact-comments-live'
-import { BillingCheckoutCompletionServiceForDeploymentLive } from './services/billing-checkout-completion/billing-checkout-completion.live'
+import { BillingCheckoutCompletionServiceLive } from './services/billing-checkout-completion/billing-checkout-completion.live'
 import type { BillingCheckoutCompletionService } from './services/billing-checkout-completion/billing-checkout-completion.service'
 import { BillingAccessLive } from './services/billing/billing-access-service-live'
 import type { BillingAccess } from './services/billing/billing-access.service'
@@ -50,7 +50,7 @@ import {
 } from './services/session-title-generation/session-title-generation.service'
 import { type SlackService, SlackServiceLive } from './services/slack/slack.service'
 import type { StripeHttpClient } from './services/stripe/stripe-http-client.service'
-import { StripeServiceForDeploymentLive } from './services/stripe/stripe-service-live'
+import { StripeServiceWithFetchHttpClientLive } from './services/stripe/stripe-service-live'
 import type { StripeService } from './services/stripe/stripe.service'
 import {
 	type TaskDiffService,
@@ -158,12 +158,12 @@ const CoreServiceLive = Layer.mergeAll(
 	ResendServiceWithFetchHttpClientLive,
 	DurableStreamSessionServiceLive,
 	TaskDiffServiceLive.pipe(Layer.provide(FetchHttpClient.layer), Layer.orDie),
-	// Slack, GitHub, Resend, and Stripe (billing off) start without their keys: each layer reads its
-	// key group first and returns a stand-in, logging the missing keys, when any is unset.
+	// Slack, GitHub, Resend, and Stripe (billing off) start without their keys: each Live layer reads
+	// its key group and picks its NotConfiguredLive stand-in, logging the missing keys, when any is unset.
 	SlackServiceLive.pipe(Layer.orDie),
 	WorkspaceSetupServiceLive.pipe(Layer.provide(WorkspaceSetupPersistenceLive)),
 	GitHubServiceLive.pipe(Layer.orDie),
-	StripeServiceForDeploymentLive.pipe(Layer.orDie),
+	StripeServiceWithFetchHttpClientLive.pipe(Layer.orDie),
 	// Reads DURABLE_STREAMS_ORIGIN through DurableStreamsConfig, provided by BaseRuntimeLive below.
 	PrStatusStreamLive,
 ).pipe(Layer.provideMerge(BaseRuntimeLive))
@@ -180,7 +180,7 @@ export const AppRuntimeLive = Layer.mergeAll(
 	EntitlementsLive,
 	PersonSpendAnalyticsLive,
 	OnboardingServiceWithDependenciesLive,
-	BillingCheckoutCompletionServiceForDeploymentLive.pipe(Layer.orDie),
+	BillingCheckoutCompletionServiceLive.pipe(Layer.orDie),
 	ExperimentAnalyticsServiceLive.pipe(Layer.orDie),
 	TaskLaunchServiceLive,
 	TaskIntentClassifierLive,

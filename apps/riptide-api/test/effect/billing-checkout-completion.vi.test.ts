@@ -6,7 +6,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { afterAll, beforeAll } from 'vitest'
 
-import { BillingCheckoutCompletionServiceLive } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.live'
+import { BillingCheckoutCompletionServiceConfiguredLive } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.live'
 import { BillingCheckoutCompletionService } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import {
@@ -196,7 +196,7 @@ describe('BillingCheckoutCompletionService', () => {
 
 function makeCompletionLayer(stripeLayer: ReturnType<typeof makeStripeTestLayer>['layer']) {
 	return Layer.mergeAll(
-		BillingCheckoutCompletionServiceLive.pipe(
+		BillingCheckoutCompletionServiceConfiguredLive.pipe(
 			Layer.provide(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({

@@ -105,17 +105,18 @@ function captureAndContinue(error: unknown): Effect.Effect<void> {
 	return logError('background step', error)
 }
 
+/** The origins of the invite, task, and artifact links in the admin notification email. */
+const AdminNotificationLinkOriginsConfig = Config.all({
+	cloudOrigin: Config.String('CLOUD_ORIGIN'),
+	appOrigin: Config.String('APP_ORIGIN'),
+})
+
 export const AccessRequestServiceLive = Layer.effect(
 	AccessRequestService,
 	Effect.gen(function* () {
 		const workos = yield* WorkosService
 		const resend = yield* ResendService
-		// Link origins for the admin notification email. Read here rather than from ResendConfig,
-		// which only exists when email is set up on this deployment.
-		const linkOrigins = {
-			cloudOrigin: yield* Config.String('CLOUD_ORIGIN'),
-			appOrigin: yield* Config.String('APP_ORIGIN'),
-		}
+		const linkOrigins = yield* AdminNotificationLinkOriginsConfig
 
 		const lookupUser = (userId: string | null) =>
 			userId

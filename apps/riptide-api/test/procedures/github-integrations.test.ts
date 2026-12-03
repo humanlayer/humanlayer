@@ -6,8 +6,7 @@ import {
 	GitHubConnectionNotFoundError,
 	GitHubDisconnectFailedError,
 } from '../../src/effects/services/github/github.errors'
-import { GitHubService } from '../../src/effects/services/github/github.service'
-import { unconfiguredGitHubService } from '../../src/effects/services/github/github.unconfigured'
+import { GitHubService, GitHubServiceNotConfiguredLive } from '../../src/effects/services/github/github.service'
 import { createGitHubInstallUrlProcedure as liveCreateInstallUrlProcedure } from '../../src/orpc/api/integrations/github/create-install-url.effect'
 import { disconnectGitHubProcedure as liveDisconnectProcedure } from '../../src/orpc/api/integrations/github/disconnect.effect'
 import { getGitHubConnectionProcedure as liveGetConnectionProcedure } from '../../src/orpc/api/integrations/github/get-connection.effect'
@@ -244,7 +243,7 @@ describe('GitHub integration procedures', () => {
 
 	test('answers user actions with a 400 when this deployment has no GitHub App', async () => {
 		const unconfiguredRuntime = createRuntimeWithTestPostgresLayer({} as never, {
-			github: Layer.succeed(GitHubService, unconfiguredGitHubService),
+			github: GitHubServiceNotConfiguredLive,
 		})
 		const notSetUp = { code: 'BAD_REQUEST', data: { message: 'GitHub is not set up on this deployment' } }
 		try {

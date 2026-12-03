@@ -23,6 +23,7 @@ import { StripeHttpClient } from './stripe-http-client.service'
 import { decodeStripeServiceInput } from './stripe-service-input'
 import { parseVerifiedWebhook } from './stripe-webhook'
 import { makeStripeWebhookSignatureVerifier } from './stripe-webhook-signature-verifier'
+import { BillingNotConfiguredError } from './stripe.errors'
 import { StripeService } from './stripe.service'
 import {
 	CancelSubscriptionInput,
@@ -35,7 +36,6 @@ import {
 	SyncCustomerBillingToKvInput,
 } from './stripe.types'
 import type { StripeServiceShape } from './stripe.types'
-import { unconfiguredStripeHttpClient, unconfiguredStripeService } from './stripe.unconfigured'
 
 export const StripeServiceLive = Layer.effect(
 	StripeService,
@@ -285,13 +285,51 @@ export const StripeServiceLive = Layer.effect(
 
 const StripeHttpClientWithFetchLive = StripeHttpClientLive.pipe(Layer.provide(FetchHttpClient.layer))
 
-export const StripeServiceWithFetchHttpClientLive = StripeServiceLive.pipe(
-	Layer.provideMerge(StripeHttpClientWithFetchLive),
-)
+/** The Stripe service for a deployment with a Stripe account, plus its fetch transport. */
+const StripeServiceConfiguredLive = StripeServiceLive.pipe(Layer.provideMerge(StripeHttpClientWithFetchLive))
 
-const UnconfiguredStripeLive = Layer.mergeAll(
-	Layer.succeed(StripeService, unconfiguredStripeService),
-	Layer.succeed(StripeHttpClient, unconfiguredStripeHttpClient),
+const failBillingNotConfigured = (operation: string) =>
+	Effect.fail(new BillingNotConfiguredError({ operation })).pipe(
+		Effect.withSpan(`stripe_service.${operation}`, { attributes: { stripe_configured: false } }),
+	)
+
+/**
+ * The Stripe service and transport for a deployment with billing enforcement off and no Stripe
+ * account. Every service method fails with `BillingNotConfiguredError`. With enforcement off, the
+ * billing middlewares and entitlement checks never reach Stripe, so this only answers paths that do
+ * not check the flag. Only the real Stripe service sends requests through the transport, so a call
+ * there is a programming error and dies.
+ */
+export const StripeServiceNotConfiguredLive = Layer.mergeAll(
+	Layer.succeed(
+		StripeService,
+		StripeService.of({
+			configured: false,
+			createCheckoutSession: () => failBillingNotConfigured('create_checkout_session'),
+			createProUpgradeCheckoutSession: () => failBillingNotConfigured('create_pro_upgrade_checkout_session'),
+			retrieveCheckoutSession: () => failBillingNotConfigured('retrieve_checkout_session'),
+			retrieveSubscription: () => failBillingNotConfigured('retrieve_subscription'),
+			listCustomerSubscriptions: () => failBillingNotConfigured('list_customer_subscriptions'),
+			cancelSubscription: () => failBillingNotConfigured('cancel_subscription'),
+			listPaidInvoices: () => failBillingNotConfigured('list_paid_invoices'),
+			findActivePaidProSubscription: () => failBillingNotConfigured('find_active_paid_pro_subscription'),
+			findNonCanceledStarterSubscription: () =>
+				failBillingNotConfigured('find_non_canceled_starter_subscription'),
+			syncCustomerBillingToKv: () => failBillingNotConfigured('sync_customer_billing_to_kv'),
+			processWebhook: () => failBillingNotConfigured('process_webhook'),
+		}),
+	),
+	Layer.succeed(
+		StripeHttpClient,
+		StripeHttpClient.of({
+			execute: (request) =>
+				Effect.die(
+					new BillingNotConfiguredError({
+						operation: `http_request ${request.method} ${request.url.split(/[?#]/, 1)[0]}`,
+					}),
+				),
+		}),
+	),
 )
 
 /**
@@ -299,10 +337,9 @@ const UnconfiguredStripeLive = Layer.mergeAll(
  * missing STRIPE_* key fails startup naming it) or when every key is set; otherwise the stand-in,
  * and the startup log names the missing keys.
  */
-export const StripeServiceForDeploymentLive = Layer.unwrap(
-	loadStripeDeployment.pipe(
-		Effect.map((deployment) =>
-			deployment.stripeConfigured ? StripeServiceWithFetchHttpClientLive : UnconfiguredStripeLive,
-		),
-	),
+export const StripeServiceWithFetchHttpClientLive = Layer.unwrap(
+	Effect.gen(function* () {
+		const { stripeConfigured } = yield* loadStripeDeployment
+		return stripeConfigured ? StripeServiceConfiguredLive : StripeServiceNotConfiguredLive
+	}),
 )

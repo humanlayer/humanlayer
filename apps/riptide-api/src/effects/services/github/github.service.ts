@@ -13,6 +13,7 @@ import { syncGitHubArtifactBacklink } from './github.backlink'
 import {
 	GitHubDisconnectFailedError,
 	GitHubInstallationSuspendedError,
+	GitHubIntegrationNotConfiguredError,
 	GitHubIntegrationUnavailableError,
 	GitHubMissingPermissionsError,
 	type GitHubProviderAccessBlockedError,
@@ -37,7 +38,6 @@ import {
 	terminalDeleteGitHubInstallation,
 } from './github.persistence'
 import type { GitHubServiceShape } from './github.types'
-import { unconfiguredGitHubService } from './github.unconfigured'
 import {
 	computeGitHubSignature,
 	type GitHubPrChangedWebhookEvent,
@@ -170,13 +170,10 @@ const recordPullRequestDelivery = (event: GitHubPrChangedWebhookEvent) =>
 		}),
 	)
 
-export const GitHubServiceLive = Layer.effect(
+/** The GitHub service for a deployment with a GitHub App. Reads every GITHUB_APP_* key. */
+const GitHubServiceConfiguredLive = Layer.effect(
 	GitHubService,
 	Effect.gen(function* () {
-		// Decide once, before any GITHUB_APP_* read, whether this deployment has a GitHub App.
-		const githubConfigured = yield* loadIntegrationKeyGroup(GitHubKeyGroup)
-		if (!githubConfigured) return unconfiguredGitHubService
-
 		const appId = yield* Config.String('GITHUB_APP_ID')
 		const clientId = yield* Config.String('GITHUB_APP_CLIENT_ID')
 		const appSlug = yield* Config.String('GITHUB_APP_SLUG')
@@ -606,5 +603,50 @@ export const GitHubServiceLive = Layer.effect(
 					Effect.withSpan('github.handle_webhook', { attributes: { event_type: event.type } }),
 				),
 		})
+	}),
+)
+
+const failGitHubNotConfigured = (operation: string) =>
+	Effect.fail(new GitHubIntegrationNotConfiguredError({ operation })).pipe(
+		Effect.withSpan(`github.${operation}`, { attributes: { github_configured: false } }),
+	)
+
+/**
+ * The GitHub service for a deployment with no GitHub App. It has the same methods as the real one,
+ * so no caller checks whether GitHub exists:
+ * - `listConnections` reports no connections and the integration off;
+ * - webhook handling does nothing;
+ * - every other method fails with `GitHubIntegrationNotConfiguredError`, which the procedures
+ *   answer with "GitHub is not set up on this deployment".
+ */
+export const GitHubServiceNotConfiguredLive = Layer.succeed(
+	GitHubService,
+	GitHubService.of({
+		configured: false,
+		createInstallUrl: () => failGitHubNotConfigured('create_install_url'),
+		completeInstallation: () => failGitHubNotConfigured('complete_installation'),
+		listConnections: () => Effect.succeed({ enabled: false, connections: [] }),
+		getConnection: () => failGitHubNotConfigured('get_connection'),
+		listRepositories: () => failGitHubNotConfigured('list_repositories'),
+		getIssuePreview: () => failGitHubNotConfigured('get_issue_preview'),
+		prepareIssueImport: () => failGitHubNotConfigured('prepare_issue_import'),
+		syncArtifactBacklink: () => failGitHubNotConfigured('sync_artifact_backlink'),
+		refreshConnection: () => failGitHubNotConfigured('refresh_connection'),
+		disconnect: () => failGitHubNotConfigured('disconnect'),
+		fetchPullRequest: () => failGitHubNotConfigured('fetch_pull_request'),
+		mutatePullRequest: () => failGitHubNotConfigured('mutate_pull_request'),
+		verifyWebhook: () => failGitHubNotConfigured('verify_webhook'),
+		handleWebhook: () => Effect.void,
+	}),
+)
+
+/**
+ * The application's GitHub service. Reads the GITHUB_APP_* key group once, logs any missing keys,
+ * and runs the real service only when every key is set.
+ */
+export const GitHubServiceLive = Layer.unwrap(
+	Effect.gen(function* () {
+		const githubConfigured = yield* loadIntegrationKeyGroup(GitHubKeyGroup)
+		return githubConfigured ? GitHubServiceConfiguredLive : GitHubServiceNotConfiguredLive
 	}),
 )

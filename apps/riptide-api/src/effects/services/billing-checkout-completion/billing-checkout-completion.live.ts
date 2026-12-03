@@ -3,7 +3,7 @@ import type * as Cause from 'effect/Cause'
 import * as Schema from 'effect/Schema'
 
 import { Sentry } from '../../../instrument'
-import { readStripeDeployment } from '../stripe/stripe-deployment'
+import { StripeService } from '../stripe/stripe.service'
 import type { BillingCheckoutCompletionInternalError } from './billing-checkout-completion.errors'
 import { CheckoutRedirectQueryParseError } from './billing-checkout-completion.errors'
 import {
@@ -39,7 +39,8 @@ const loadRedirectOrigins = Effect.gen(function* () {
 	return origins
 })
 
-export const BillingCheckoutCompletionServiceLive = Layer.effect(
+/** Checkout completion for a deployment with Stripe. Reads STRIPE_PRICE_*. */
+export const BillingCheckoutCompletionServiceConfiguredLive = Layer.effect(
 	BillingCheckoutCompletionService,
 	Effect.gen(function* () {
 		const origins = yield* loadRedirectOrigins
@@ -159,7 +160,7 @@ export const BillingCheckoutCompletionServiceLive = Layer.effect(
  * Checkout completion for a deployment without Stripe. Both redirects send the member back to
  * billing settings with `checkout_unavailable`; STRIPE_PRICE_* is never read.
  */
-const UnconfiguredBillingCheckoutCompletionServiceLive = Layer.effect(
+export const BillingCheckoutCompletionServiceNotConfiguredLive = Layer.effect(
 	BillingCheckoutCompletionService,
 	Effect.gen(function* () {
 		const origins = yield* loadRedirectOrigins
@@ -182,17 +183,16 @@ const UnconfiguredBillingCheckoutCompletionServiceLive = Layer.effect(
 )
 
 /**
- * The application's checkout completion service. It follows the Stripe decision in
- * `readStripeDeployment`, so it reads STRIPE_PRICE_* only when the real Stripe service runs.
+ * The application's checkout completion service. It follows `StripeService.configured`, so it
+ * reads STRIPE_PRICE_* only when the real Stripe service runs.
  */
-export const BillingCheckoutCompletionServiceForDeploymentLive = Layer.unwrap(
-	readStripeDeployment.pipe(
-		Effect.map((deployment) =>
-			deployment.stripeConfigured
-				? BillingCheckoutCompletionServiceLive
-				: UnconfiguredBillingCheckoutCompletionServiceLive,
-		),
-	),
+export const BillingCheckoutCompletionServiceLive = Layer.unwrap(
+	Effect.gen(function* () {
+		const stripe = yield* StripeService
+		return stripe.configured
+			? BillingCheckoutCompletionServiceConfiguredLive
+			: BillingCheckoutCompletionServiceNotConfiguredLive
+	}),
 )
 
 function captureThenNarrow(input: {

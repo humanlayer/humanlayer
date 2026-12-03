@@ -6,17 +6,22 @@ import * as HttpClient from 'effect/http/HttpClient'
 
 import { db } from '../../src/db/db'
 import { notifyAdmin } from '../../src/effects/services/access-request/access-request-notify'
-import { BillingCheckoutCompletionServiceForDeploymentLive } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.live'
+import { BillingCheckoutCompletionServiceLive } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.live'
 import { BillingCheckoutCompletionService } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.service'
 import { OnboardingService, OnboardingServiceLive } from '../../src/effects/services/onboarding/onboarding.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
-import { ResendServiceWithFetchHttpClientLive } from '../../src/effects/services/resend/resend-service-live'
+import {
+	ResendServiceNotConfiguredLive,
+	ResendServiceWithFetchHttpClientLive,
+} from '../../src/effects/services/resend/resend-service-live'
 import { ResendService } from '../../src/effects/services/resend/resend.service'
-import { unconfiguredResendService } from '../../src/effects/services/resend/resend.unconfigured'
 import { S3 } from '../../src/effects/services/s3/s3.service'
 import { SlackService, SlackServiceLiveBase } from '../../src/effects/services/slack/slack.service'
 import { StripeHttpClient } from '../../src/effects/services/stripe/stripe-http-client.service'
-import { StripeServiceForDeploymentLive } from '../../src/effects/services/stripe/stripe-service-live'
+import {
+	StripeServiceNotConfiguredLive,
+	StripeServiceWithFetchHttpClientLive,
+} from '../../src/effects/services/stripe/stripe-service-live'
 import { StripeService } from '../../src/effects/services/stripe/stripe.service'
 import { WorkosService } from '../../src/effects/services/workos/workos.service'
 import { isBillingEnforcementEnabled, parseBillingEnforcementFlag } from '../../src/lib/environment'
@@ -253,7 +258,7 @@ describe('StripeService at startup', () => {
 	const loadStripe = (configuration: Record<string, unknown>) => {
 		const captured = makeCapturedEffectLogs()
 		return StripeService.pipe(
-			Effect.provide(StripeServiceForDeploymentLive.pipe(Layer.provide(configLayer(configuration)))),
+			Effect.provide(StripeServiceWithFetchHttpClientLive.pipe(Layer.provide(configLayer(configuration)))),
 			Effect.provide(captured.layer),
 			Effect.map((stripe) => ({ stripe, logs: captured.logs })),
 		)
@@ -330,21 +335,15 @@ describe('BillingCheckoutCompletionService without Stripe', () => {
 				.resyncFromCheckoutRedirect({
 					url: 'https://api.example.test/billing/checkout/resync?client=native&session_id=cs_1',
 				})
-				.pipe(
-					Effect.provide(
-						Layer.mergeAll(
-							dependenciesStandInsMustNotUse,
-							Layer.mock(StripeService, { configured: false }),
-						),
-					),
-				)
+				.pipe(Effect.provide(dependenciesStandInsMustNotUse))
 			expect(redirect).toEqual({
 				redirectUrl: 'https://app.example.test/billing/return?billing_error=checkout_unavailable',
 			})
 		}).pipe(
 			Effect.provide(
-				BillingCheckoutCompletionServiceForDeploymentLive.pipe(
-					Layer.provide(configLayer({ ...ORIGINS, IS_BILLING_ENFORCEMENT_ENABLED: 'false' })),
+				BillingCheckoutCompletionServiceLive.pipe(
+					Layer.provide(configLayer(ORIGINS)),
+					Layer.provideMerge(StripeServiceNotConfiguredLive),
 				),
 			),
 		),
@@ -368,7 +367,7 @@ describe('OnboardingService without email', () => {
 				OnboardingServiceLive.pipe(
 					Layer.provide(
 						Layer.mergeAll(
-							Layer.succeed(ResendService, unconfiguredResendService),
+							ResendServiceNotConfiguredLive,
 							Layer.mock(WorkosService, {}),
 							PostgresDbLive(db),
 							configLayer({}),
@@ -387,6 +386,7 @@ describe('access request admin notification without email', () => {
 	it.effect('skips quietly instead of logging an error', ({ expect }) =>
 		Effect.gen(function* () {
 			const captured = makeCapturedEffectLogs()
+			const resend = yield* ResendService
 			const admin = { userId: 'admin-1', email: 'admin@example.test', firstName: null }
 			const result = yield* notifyAdmin({
 				request: {
@@ -412,11 +412,11 @@ describe('access request admin notification without email', () => {
 				inviteUrl: 'https://cloud.example.test/admin/invitations',
 				taskUrl: null,
 				artifactUrl: null,
-				resend: unconfiguredResendService,
+				resend,
 			}).pipe(Effect.provide(captured.layer))
 
 			expect(result).toEqual({ ok: false, skipped: true, admin, error: 'email_not_configured' })
 			expect(captured.logs.filter((log) => log.level === 'Error')).toEqual([])
-		}),
+		}).pipe(Effect.provide(ResendServiceNotConfiguredLive)),
 	)
 })

@@ -9,6 +9,7 @@ import { SlackHttpClientLive } from './slack-http-client.layer'
 import { makeSlackProviderClient } from './slack.client'
 import { dispatchArtifactEvent, dispatchCommentEvent } from './slack.dispatch'
 import {
+	SlackIntegrationNotConfiguredError,
 	SlackIntegrationUnavailableError,
 	SlackNeedsReauthError,
 	SlackOAuthError,
@@ -34,18 +35,13 @@ import {
 	setSlackIntegrationEnabled,
 } from './slack.persistence'
 import type { SlackServiceShape } from './slack.types'
-import { unconfiguredSlackService } from './slack.unconfigured'
 
 export class SlackService extends Context.Service<SlackService, SlackServiceShape>()('SlackService') {}
 
-const SlackServiceImplementationLive = Layer.effect(
+/** The Slack service for a deployment with a Slack app. Reads every SLACK_* key. */
+const SlackServiceConfiguredLive = Layer.effect(
 	SlackService,
 	Effect.gen(function* () {
-		// Decide once, before any SLACK_* read, whether this deployment has a Slack app. Without it
-		// the service is a stand-in and the provider client is never built.
-		const slackConfigured = yield* loadIntegrationKeyGroup(SlackKeyGroup)
-		if (!slackConfigured) return unconfiguredSlackService
-
 		const clientId = yield* Config.String('SLACK_CLIENT_ID')
 		const clientSecret = yield* Config.Redacted('SLACK_CLIENT_SECRET')
 		const appId = yield* Config.String('SLACK_APP_ID')
@@ -218,6 +214,47 @@ const SlackServiceImplementationLive = Layer.effect(
 	}),
 )
 
-export const SlackServiceLiveBase = SlackServiceImplementationLive.pipe(Layer.provide(SlackHttpClientLive))
+const failSlackNotConfigured = (operation: string) =>
+	Effect.fail(new SlackIntegrationNotConfiguredError({ operation })).pipe(
+		Effect.withSpan(`slack.${operation}`, { attributes: { slack_configured: false } }),
+	)
+
+/**
+ * The Slack service for a deployment with no Slack app. It has the same methods as the real one,
+ * so no caller checks whether Slack exists:
+ * - `getStatus` reports an organization that never connected Slack;
+ * - notification dispatch and interaction handling do nothing and report nothing, so a missing
+ *   Slack app never turns a comment or artifact update into a Sentry report;
+ * - every action a member starts fails with `SlackIntegrationNotConfiguredError`, which the
+ *   procedures answer with "Slack is not set up on this deployment".
+ */
+export const SlackServiceNotConfiguredLive = Layer.succeed(
+	SlackService,
+	SlackService.of({
+		configured: false,
+		createInstallUrl: () => failSlackNotConfigured('create_install_url'),
+		exchangeCode: () => failSlackNotConfigured('exchange_code'),
+		getStatus: () => Effect.succeed({ connected: false, enabled: false, needsReauth: false }),
+		disconnect: () => failSlackNotConfigured('disconnect'),
+		listChannels: () => failSlackNotConfigured('list_channels'),
+		dispatchArtifactEvent: () => Effect.void,
+		dispatchCommentEvent: () => Effect.void,
+		verifyInteractionRequest: () => failSlackNotConfigured('verify_interaction_request'),
+		handleInteractionPayload: () => Effect.void,
+	}),
+)
+
+/**
+ * The application's Slack service, before its HTTP transport. Reads the SLACK_* key group once,
+ * logs any missing keys, and runs the real service only when every key is set.
+ */
+export const SlackServiceLiveBase = Layer.unwrap(
+	Effect.gen(function* () {
+		const slackConfigured = yield* loadIntegrationKeyGroup(SlackKeyGroup)
+		return slackConfigured
+			? SlackServiceConfiguredLive.pipe(Layer.provide(SlackHttpClientLive))
+			: SlackServiceNotConfiguredLive
+	}),
+)
 
 export const SlackServiceLive = SlackServiceLiveBase.pipe(Layer.provide(FetchHttpClient.layer))

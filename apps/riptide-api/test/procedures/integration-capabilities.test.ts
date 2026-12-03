@@ -1,16 +1,11 @@
 import { call } from '@orpc/server'
-import { Layer } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import type { AppRuntime } from '../../src/effects/app-runtime'
-import { GitHubService } from '../../src/effects/services/github/github.service'
-import { unconfiguredGitHubService } from '../../src/effects/services/github/github.unconfigured'
-import { ResendService } from '../../src/effects/services/resend/resend.service'
-import { unconfiguredResendService } from '../../src/effects/services/resend/resend.unconfigured'
-import { SlackService } from '../../src/effects/services/slack/slack.service'
-import { unconfiguredSlackService } from '../../src/effects/services/slack/slack.unconfigured'
-import { StripeService } from '../../src/effects/services/stripe/stripe.service'
-import { unconfiguredStripeService } from '../../src/effects/services/stripe/stripe.unconfigured'
+import { GitHubServiceNotConfiguredLive } from '../../src/effects/services/github/github.service'
+import { ResendServiceNotConfiguredLive } from '../../src/effects/services/resend/resend-service-live'
+import { SlackServiceNotConfiguredLive } from '../../src/effects/services/slack/slack.service'
+import { StripeServiceNotConfiguredLive } from '../../src/effects/services/stripe/stripe-service-live'
 import { getIntegrationCapabilitiesProcedure as liveGetIntegrationCapabilitiesProcedure } from '../../src/orpc/api/integrations/get-capabilities.effect'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
@@ -51,10 +46,10 @@ describe('integrations.getCapabilities', () => {
 
 		beforeAll(() => {
 			runtime = createRuntimeWithTestPostgresLayer({} as never, {
-				slack: Layer.succeed(SlackService, unconfiguredSlackService),
-				github: Layer.succeed(GitHubService, unconfiguredGitHubService),
-				stripe: Layer.succeed(StripeService, unconfiguredStripeService),
-				resend: Layer.succeed(ResendService, unconfiguredResendService),
+				slack: SlackServiceNotConfiguredLive,
+				github: GitHubServiceNotConfiguredLive,
+				stripe: StripeServiceNotConfiguredLive,
+				resend: ResendServiceNotConfiguredLive,
 			})
 			getCapabilities = bindProcedureToRuntime(liveGetIntegrationCapabilitiesProcedure, runtime)
 		})

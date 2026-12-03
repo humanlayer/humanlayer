@@ -11,7 +11,7 @@ import { sendEvent } from './procedures/send-event'
 import { updateContact } from './procedures/update-contact'
 import { ResendConfig, ResendConfigLive } from './resend-config.service'
 import { narrowProviderErrors, observeResendErrors } from './resend-error-handling'
-import { ResendNotCancelableError } from './resend-errors'
+import { EmailNotConfiguredError, ResendNotCancelableError } from './resend-errors'
 import type { ResendProviderError } from './resend-errors'
 import { ResendHttpClientLive } from './resend-http-client.layer'
 import { ResendHttpClient } from './resend-http-client.service'
@@ -27,7 +27,6 @@ import type {
 	ResendServiceShape,
 	ResendUpsertContactInput,
 } from './resend.service'
-import { unconfiguredResendService } from './resend.unconfigured'
 
 const resendRetrySchedule = Schedule.exponential(Duration.millis(250)).pipe(
 	Schedule.setInputType<ResendProviderError>(),
@@ -143,20 +142,42 @@ const ResendHttpClientWithFetchLive = ResendHttpClientLive.pipe(Layer.provide(Fe
 /** The authenticated transport plus the config it was built from, both read only when email is set up. */
 const ResendDeliveryDependenciesLive = ResendHttpClientWithFetchLive.pipe(Layer.provideMerge(ResendConfigLive))
 
-const ConfiguredResendServiceWithFetchHttpClientLive = ResendServiceLive.pipe(
-	Layer.provide(ResendDeliveryDependenciesLive),
+/** The Resend service for a deployment that can send email, with its config and transport. */
+const ResendServiceConfiguredLive = ResendServiceLive.pipe(Layer.provide(ResendDeliveryDependenciesLive))
+
+const failEmailNotConfigured = (operation: string) =>
+	Effect.fail(new EmailNotConfiguredError({ operation })).pipe(
+		Effect.withSpan(`resend_service.${operation}`, { attributes: { email_configured: false } }),
+	)
+
+/**
+ * The Resend service for a deployment that cannot send email. Sends and contact writes fail with
+ * `EmailNotConfiguredError`. Cancelling a scheduled email succeeds, since nothing could have been
+ * scheduled.
+ */
+export const ResendServiceNotConfiguredLive = Layer.succeed(
+	ResendService,
+	ResendService.of({
+		configured: false,
+		fromAddress: null,
+		sendPlaintext: () => failEmailNotConfigured('send_plaintext'),
+		schedulePlaintext: () => failEmailNotConfigured('schedule_plaintext'),
+		cancelScheduled: () => Effect.void,
+		getContact: () => failEmailNotConfigured('get_contact'),
+		upsertContact: () => failEmailNotConfigured('upsert_contact'),
+		patchContactProperties: () => failEmailNotConfigured('patch_contact_properties'),
+		sendEvent: () => failEmailNotConfigured('send_event'),
+	}),
 )
 
 /**
- * The application's ResendService. When any key of the email group is missing, the startup log
- * says which, and the service is the stand-in: nothing reads RESEND_API_KEY or RESEND_FROM_EMAIL.
+ * The application's Resend service. Reads the email key group once, logs any missing keys, and
+ * runs the real service only when every key is set; otherwise nothing reads RESEND_API_KEY or
+ * RESEND_FROM_EMAIL.
  */
 export const ResendServiceWithFetchHttpClientLive = Layer.unwrap(
-	loadIntegrationKeyGroup(EmailKeyGroup).pipe(
-		Effect.map((emailConfigured) =>
-			emailConfigured
-				? ConfiguredResendServiceWithFetchHttpClientLive
-				: Layer.succeed(ResendService, unconfiguredResendService),
-		),
-	),
+	Effect.gen(function* () {
+		const emailConfigured = yield* loadIntegrationKeyGroup(EmailKeyGroup)
+		return emailConfigured ? ResendServiceConfiguredLive : ResendServiceNotConfiguredLive
+	}),
 )

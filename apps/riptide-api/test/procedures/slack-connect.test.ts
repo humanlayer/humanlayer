@@ -3,8 +3,7 @@ import { Effect, Layer } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { SlackIntegrationUnavailableError } from '../../src/effects/services/slack/slack.errors'
-import { SlackService } from '../../src/effects/services/slack/slack.service'
-import { unconfiguredSlackService } from '../../src/effects/services/slack/slack.unconfigured'
+import { SlackService, SlackServiceNotConfiguredLive } from '../../src/effects/services/slack/slack.service'
 import { createSlackInstallUrlProcedure as liveCreateSlackInstallUrlProcedure } from '../../src/orpc/api/integrations/slack/create-install-url.effect'
 import { disconnectSlackProcedure as liveDisconnectSlackProcedure } from '../../src/orpc/api/integrations/slack/disconnect.effect'
 import { getSlackStatusProcedure as liveGetSlackStatusProcedure } from '../../src/orpc/api/integrations/slack/get-status.effect'
@@ -120,7 +119,7 @@ describe('Slack connect procedures', () => {
 
 	test('answers user actions with a 400 when this deployment has no Slack app', async () => {
 		const unconfiguredRuntime = createRuntimeWithTestPostgresLayer({} as never, {
-			slack: Layer.succeed(SlackService, unconfiguredSlackService),
+			slack: SlackServiceNotConfiguredLive,
 		})
 		const notSetUp = { code: 'BAD_REQUEST', data: { message: 'Slack is not set up on this deployment' } }
 		try {
