@@ -17,7 +17,6 @@ const TooltipMessage = UiSchema.TaggedEnum({
   LeftFocusWithinTrigger: { within: Schema.Boolean },
   PressedWithinTrigger: {},
   ReleasedPointer: {},
-  ClickedWithinTrigger: {},
 })
 
 export const TooltipProps = Schema.Struct({
@@ -45,8 +44,10 @@ export const Tooltip = Html.component({
     // Radix listened to React's bubbling `onFocus`: focus arriving anywhere inside the trigger opens it, unless a press caused it.
     FocusedWithinTrigger: ($) => ($.model.pressed || $.props.disabled === true ? $.model : $.evolve({ open: true })),
     LeftFocusWithinTrigger: ($, { within }) => (within ? $.model : $.evolve({ open: false, pressed: false })),
-    PressedWithinTrigger: ($) => $.evolve({ pressed: true }),
-    ClickedWithinTrigger: ($) => $.evolve({ pressed: false }),
+    // Radix closed the tooltip on the trigger's click and let the click go on to the page. Here an event goes only to
+    // the innermost element with a handler, so the trigger takes no click (the kit gets `closeOnClick: false`) and
+    // closes on the press instead: a click reaches the trigger's own handler, or a clickable row around it.
+    PressedWithinTrigger: ($) => $.evolve({ pressed: true, open: false }),
     ReleasedPointer: ($) => $.evolve({ pressed: false }),
   },
   // Radix cleared its pointer-down flag on the document's next pointerup, wherever the press ended.
@@ -70,6 +71,7 @@ export const Tooltip = Html.component({
         // Radix's trigger closed on `pointerleave` whatever opened it: a tooltip shown by keyboard focus closes once the
         // pointer passes over the trigger and leaves (an option the kit gains in our patch; it keeps it open by default).
         focusHoldsOpen: false,
+        closeOnClick: false,
       },
       onEmit: {
         RequestedOpen: () => TooltipMessage.RequestedOpenTooltip(),
@@ -81,8 +83,7 @@ export const Tooltip = Html.component({
           b
             .on('focusin', () => TooltipMessage.FocusedWithinTrigger())
             .on('focusout', ({ within }: Html.FocusOutPayload) => TooltipMessage.LeftFocusWithinTrigger({ within }))
-            .on('pointerdown', () => TooltipMessage.PressedWithinTrigger())
-            .on('click', () => TooltipMessage.ClickedWithinTrigger()),
+            .on('pointerdown', () => TooltipMessage.PressedWithinTrigger()),
         ),
       }),
     }),
