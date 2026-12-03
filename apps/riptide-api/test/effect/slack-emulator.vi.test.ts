@@ -8,7 +8,7 @@ import { createEmulator, type Emulator } from 'emulate'
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest'
 
 import { SlackHttpClientLive } from '../../src/effects/services/slack/slack-http-client.layer'
-import { SlackProviderClient, SlackProviderClientLive } from '../../src/effects/services/slack/slack.client'
+import { SlackProviderClient } from '../../src/effects/services/slack/slack.client'
 import { SlackMissingScopeError } from '../../src/effects/services/slack/slack.errors'
 
 const BOT_TOKEN = 'xoxb-emulator-full-access'
@@ -135,10 +135,13 @@ const makeSlackProviderLayer = (slackApiBaseUrl: string) => {
 			SLACK_API_BASE_URL: slackApiBaseUrl,
 			SLACK_CLIENT_ID: OAUTH_CLIENT_ID,
 			SLACK_CLIENT_SECRET: OAUTH_CLIENT_SECRET,
+			// The client checks the whole Slack key group, so the two keys it does not read are set too.
+			SLACK_APP_ID: 'A_EMULATOR',
+			SLACK_SIGNING_SECRET: 'emulator-signing-secret',
 			SLACK_OAUTH_REDIRECT_URL: OAUTH_REDIRECT_URL,
 		}),
 	)
-	const configuredProvider = SlackProviderClientLive.pipe(Layer.provide(SlackHttpClientLive))
+	const configuredProvider = SlackProviderClient.layer.pipe(Layer.provide(SlackHttpClientLive))
 	return configuredProvider.pipe(Layer.provide(Layer.mergeAll(configLayer, FetchHttpClient.layer)))
 }
 

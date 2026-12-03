@@ -5,10 +5,8 @@ import type { HttpClientRequest } from 'effect/http/HttpClientRequest'
 import * as HttpClientResponse from 'effect/http/HttpClientResponse'
 import * as Schema from 'effect/Schema'
 
-import { ResendConfigLive } from '../../src/effects/services/resend/resend-config.service'
-import { ResendHttpClientLive } from '../../src/effects/services/resend/resend-http-client.layer'
 import { ResendHttpClient } from '../../src/effects/services/resend/resend-http-client.service'
-import { ResendServiceLive } from '../../src/effects/services/resend/resend-service-live'
+import { ResendService } from '../../src/effects/services/resend/resend.service'
 
 export type ResendResponseSpec = {
 	readonly status: number
@@ -74,13 +72,13 @@ export function makeResendTestLayer(input: { readonly responses: readonly Resend
 			RESEND_API_KEY: 're_test_key',
 			RESEND_API_BASE_URL: 'https://resend.example.test',
 			RESEND_FROM_EMAIL: 'sender@example.test',
+			RESEND_PRODUCT_USERS_SEGMENT_ID: 'segment_test',
 			CLOUD_ORIGIN: 'https://cloud.example.test',
 			APP_ORIGIN: 'https://app.example.test',
 		}),
 	)
-	const resendConfigLayer = ResendConfigLive.pipe(Layer.provide(config))
-	const httpLayer = ResendHttpClientLive.pipe(Layer.provide(Layer.mergeAll(transport, resendConfigLayer)))
-	const layer = ResendServiceLive.pipe(Layer.provide(Layer.mergeAll(httpLayer, resendConfigLayer)))
+	const httpLayer = ResendHttpClient.layer.pipe(Layer.provide(Layer.mergeAll(transport, config)))
+	const layer = ResendService.layer.pipe(Layer.provide(Layer.mergeAll(httpLayer, config)))
 	return {
 		layer,
 		httpLayer,

@@ -12,8 +12,9 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse'
 import { expect } from 'vitest'
 
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
-import { SlackService, SlackServiceLiveBase } from '../../src/effects/services/slack/slack.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
 import { WorkosService } from '../../src/effects/services/workos/workos.service'
+import { slackServiceLayer } from '../fixtures/slack-service-layer'
 import { makeTestWorkosService } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
@@ -139,7 +140,7 @@ const SlackServiceTestLive = Layer.unwrap(
 			),
 		)
 
-		return Layer.mergeAll(SlackServiceLiveBase, PostgresDbLive(test.db), workosLayer).pipe(
+		return Layer.mergeAll(slackServiceLayer, PostgresDbLive(test.db), workosLayer).pipe(
 			Layer.provide(Layer.mergeAll(configLayer, httpClientLayer)),
 		)
 	}),

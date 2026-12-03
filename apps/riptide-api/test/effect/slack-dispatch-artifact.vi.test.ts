@@ -10,12 +10,14 @@ import { tasks } from '@humanlayer/db/tables/tasks'
 import { eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { ConfigProvider, Effect, Layer, ManagedRuntime } from 'effect'
+import * as FetchHttpClient from 'effect/http/FetchHttpClient'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { type PostgresDb, PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { artifactTypeToSlackEventType } from '../../src/effects/services/slack/format'
-import { SlackService, SlackServiceLive } from '../../src/effects/services/slack/slack.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
 import { WorkosService } from '../../src/effects/services/workos/workos.service'
+import { slackServiceLayer } from '../fixtures/slack-service-layer'
 import { makeTestWorkosService } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
@@ -74,7 +76,11 @@ describe('Slack artifact dispatch', () => {
 		})
 
 		runtime = ManagedRuntime.make(
-			Layer.mergeAll(SlackServiceLive, PostgresDbLive(db), workosLayer).pipe(Layer.provide(configLayer)),
+			Layer.mergeAll(
+				slackServiceLayer.pipe(Layer.provide(FetchHttpClient.layer)),
+				PostgresDbLive(db),
+				workosLayer,
+			).pipe(Layer.provide(configLayer)),
 		)
 	}, 60000)
 

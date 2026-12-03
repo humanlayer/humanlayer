@@ -10,7 +10,8 @@ import {
 	SlackWebhookSignatureInvalidError,
 } from '../../src/effects/services/slack/slack.errors'
 import { computeSlackSignature } from '../../src/effects/services/slack/slack.interactions'
-import { SlackService, SlackServiceLiveBase } from '../../src/effects/services/slack/slack.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
+import { slackServiceLayer } from '../fixtures/slack-service-layer'
 
 // The signing secret the injected service verifies against. Self-signed cases below
 // exercise the real recipe (they are not mocks): we own this secret, so we can produce
@@ -43,14 +44,14 @@ const configLayer = ConfigProvider.layer(
 	}),
 )
 
-// Neither service method touches HTTP, but SlackServiceLiveBase requires an HttpClient
-// to build its SDK client. This fake satisfies the layer and is never invoked.
+// Neither service method touches HTTP, but slackServiceLayer requires an HttpClient
+// to build its provider client. This fake satisfies the layer and is never invoked.
 const fakeHttpClientLayer = Layer.succeed(
 	HttpClient.HttpClient,
 	HttpClient.make(() => Effect.die('HttpClient must not be called by interaction verification')),
 )
 
-const makeLayer = () => SlackServiceLiveBase.pipe(Layer.provide(Layer.mergeAll(configLayer, fakeHttpClientLayer)))
+const makeLayer = () => slackServiceLayer.pipe(Layer.provide(Layer.mergeAll(configLayer, fakeHttpClientLayer)))
 
 /** Builds the headers Slack sends, signing `rawBody` at `timestamp` with `secret`. */
 function signedHeaders(input: { rawBody: string; timestamp: string; secret?: string }): Headers {

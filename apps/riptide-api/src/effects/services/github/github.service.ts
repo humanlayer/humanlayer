@@ -4,6 +4,8 @@ import type { HttpClient } from 'effect/http/HttpClient'
 import { importPKCS8 } from 'jose'
 
 import { Sentry } from '../../../instrument'
+import { GitHubKeyGroup } from '../../../lib/integration-key-groups'
+import { loadIntegrationKeyGroup } from '../integration-configuration/integration-key-group'
 import type { PostgresDb } from '../postgres/postgres-db.service'
 import { PrStatusStream } from '../pr-status-stream/pr-status-stream.service'
 import { getOrRefreshGitHubInstallationToken, signGitHubAppJwt } from './github.auth'
@@ -11,6 +13,7 @@ import { syncGitHubArtifactBacklink } from './github.backlink'
 import {
 	GitHubDisconnectFailedError,
 	GitHubInstallationSuspendedError,
+	GitHubIntegrationNotConfiguredError,
 	GitHubIntegrationUnavailableError,
 	GitHubMissingPermissionsError,
 	type GitHubProviderAccessBlockedError,
@@ -34,7 +37,7 @@ import {
 	recordGitHubInstallationSuspension,
 	terminalDeleteGitHubInstallation,
 } from './github.persistence'
-import type { GitHubServiceShape } from './github.types'
+import type { GitHubServiceApi } from './github.types'
 import {
 	computeGitHubSignature,
 	type GitHubPrChangedWebhookEvent,
@@ -75,8 +78,6 @@ const branchEventKey = (event: PullRequestBranchEvent) =>
 export class GitHubPrivateKeyImportError extends Data.TaggedError('GitHubPrivateKeyImportError')<{
 	readonly configurationKey: 'GITHUB_APP_PRIVATE_KEY'
 }> {}
-
-export class GitHubService extends Context.Service<GitHubService, GitHubServiceShape>()('GitHubService') {}
 
 const importGitHubAppPrivateKey = (privateKey: Redacted.Redacted<string>) =>
 	Effect.tryPromise({
@@ -167,436 +168,474 @@ const recordPullRequestDelivery = (event: GitHubPrChangedWebhookEvent) =>
 		}),
 	)
 
-export const GitHubServiceLive = Layer.effect(
-	GitHubService,
-	Effect.gen(function* () {
-		const appId = yield* Config.String('GITHUB_APP_ID')
-		const clientId = yield* Config.String('GITHUB_APP_CLIENT_ID')
-		const appSlug = yield* Config.String('GITHUB_APP_SLUG')
-		const apiBaseUrl = yield* Config.URL('GITHUB_API_BASE_URL').pipe(
-			Config.withDefault(new URL('https://api.github.com')),
-		)
-		const privateKey = yield* Config.Redacted('GITHUB_APP_PRIVATE_KEY')
-		const webhookSecret = yield* Config.Redacted('GITHUB_APP_WEBHOOK_SECRET')
-		const cloudOrigin = yield* Config.URL('CLOUD_ORIGIN')
-		const mergeStateRefreshDelay = yield* Config.Number('GITHUB_MERGE_STATE_REFRESH_DELAY_MS').pipe(
-			Config.withDefault(DEFAULT_MERGE_STATE_REFRESH_DELAY_MS),
-			Config.map(Duration.millis),
-		)
-		const signingKey = yield* importGitHubAppPrivateKey(privateKey)
-		const scope = yield* Effect.scope
-		const pendingRefreshes = new Map<string, Fiber.Fiber<void>>()
+/** The GitHub service for a deployment with a GitHub App. Reads every GITHUB_APP_* key. */
+const makeConfiguredGitHubService = Effect.gen(function* () {
+	const appId = yield* Config.String('GITHUB_APP_ID')
+	const clientId = yield* Config.String('GITHUB_APP_CLIENT_ID')
+	const appSlug = yield* Config.String('GITHUB_APP_SLUG')
+	const apiBaseUrl = yield* Config.URL('GITHUB_API_BASE_URL').pipe(
+		Config.withDefault(new URL('https://api.github.com')),
+	)
+	const privateKey = yield* Config.Redacted('GITHUB_APP_PRIVATE_KEY')
+	const webhookSecret = yield* Config.Redacted('GITHUB_APP_WEBHOOK_SECRET')
+	const cloudOrigin = yield* Config.URL('CLOUD_ORIGIN')
+	const mergeStateRefreshDelay = yield* Config.Number('GITHUB_MERGE_STATE_REFRESH_DELAY_MS').pipe(
+		Config.withDefault(DEFAULT_MERGE_STATE_REFRESH_DELAY_MS),
+		Config.map(Duration.millis),
+	)
+	const signingKey = yield* importGitHubAppPrivateKey(privateKey)
+	const scope = yield* Effect.scope
+	const pendingRefreshes = new Map<string, Fiber.Fiber<void>>()
 
-		void appId
+	void appId
 
-		const fetchPanelPullRequest: GitHubServiceShape['fetchPullRequest'] = ({
-			organizationId,
-			repoFullName,
-			branch,
-		}) =>
-			Effect.gen(function* () {
-				const connection = yield* findConnectionForRepository({ organizationId, repoFullName })
-				const missing = checkGitHubCapabilities(connection.permissions, PULL_REQUEST_PANEL_CAPABILITIES)
-				if (missing.length > 0) {
-					return yield* Effect.fail(
-						new GitHubMissingPermissionsError({ missing, detectedBy: 'installation_grant' }),
-					)
-				}
-				const installationToken = yield* getOrRefreshGitHubInstallationToken({
-					organizationId,
-					connectionId: connection.id,
-					apiBaseUrl,
-					issuer: clientId,
-					signingKey,
-				})
-				const capturePanelFailure = (error: GitHubProviderError) =>
-					Effect.logError('GitHub pull request provider operation failed', error).pipe(
-						Effect.annotateLogs({
-							operation: 'fetch_pull_request',
-							repo_full_name: repoFullName,
-							branch,
-						}),
-						Effect.andThen(
-							Effect.sync(() =>
-								Sentry.captureException(error, {
-									tags: { integration: 'github', operation: 'fetch_pull_request' },
-									extra: { repo_full_name: repoFullName, branch },
-								}),
-							),
-						),
-						Effect.andThen(Effect.fail(new GitHubIntegrationUnavailableError({ cause: error }))),
-					)
-				return yield* fetchPullRequest({
-					apiBaseUrl,
-					installationToken,
-					repoFullName,
-					branch,
-				}).pipe(
-					Effect.catchTags({
-						GitHubProviderAccessBlockedError: (error: GitHubProviderAccessBlockedError) =>
-							Effect.logWarning('GitHub blocked the App from the repository').pipe(
-								Effect.annotateLogs({
-									operation: 'fetch_pull_request',
-									repo_full_name: repoFullName,
-									branch,
-									connection_id: connection.id,
-									refusal_messages: error.messages,
-								}),
-								Effect.andThen(
-									Effect.fail(
-										new GitHubRepositoryAccessBlockedError({
-											repoFullName,
-											messages: error.messages,
-										}),
-									),
-								),
-							),
-						// The connection answers for a grant it no longer holds. This is the panel's
-						// permission state and the reader is prompted to refresh the connection, so it
-						// is logged with the refused paths and not captured as a failure.
-						GitHubProviderForbiddenError: (error: GitHubProviderForbiddenError) => {
-							const refused = refusedGitHubCapabilities(
-								connection.permissions,
-								PULL_REQUEST_PANEL_CAPABILITIES,
-							)
-							return Effect.logWarning('GitHub refused pull request panel nodes').pipe(
-								Effect.annotateLogs({
-									operation: 'fetch_pull_request',
-									repo_full_name: repoFullName,
-									branch,
-									connection_id: connection.id,
-									refused_paths: error.paths.join(' | '),
-									refusal_messages: error.messages,
-									declared_permissions: missingPermissionNames(refused),
-								}),
-								Effect.andThen(
-									Effect.fail(
-										new GitHubMissingPermissionsError({
-											missing: refused,
-											detectedBy: 'github_refusal',
-										}),
-									),
-								),
-							)
-						},
-						GitHubProviderTransportError: capturePanelFailure,
-						GitHubProviderResponseError: capturePanelFailure,
-						GitHubProviderDecodeError: capturePanelFailure,
-					}),
+	const fetchPanelPullRequest: GitHubServiceApi['fetchPullRequest'] = ({ organizationId, repoFullName, branch }) =>
+		Effect.gen(function* () {
+			const connection = yield* findConnectionForRepository({ organizationId, repoFullName })
+			const missing = checkGitHubCapabilities(connection.permissions, PULL_REQUEST_PANEL_CAPABILITIES)
+			if (missing.length > 0) {
+				return yield* Effect.fail(
+					new GitHubMissingPermissionsError({ missing, detectedBy: 'installation_grant' }),
 				)
-			}).pipe(
-				Effect.withSpan('github.fetch_pull_request', {
-					attributes: {
-						organization_id: organizationId,
+			}
+			const installationToken = yield* getOrRefreshGitHubInstallationToken({
+				organizationId,
+				connectionId: connection.id,
+				apiBaseUrl,
+				issuer: clientId,
+				signingKey,
+			})
+			const capturePanelFailure = (error: GitHubProviderError) =>
+				Effect.logError('GitHub pull request provider operation failed', error).pipe(
+					Effect.annotateLogs({
+						operation: 'fetch_pull_request',
 						repo_full_name: repoFullName,
 						branch,
-					},
-				}),
-			)
-
-		// One query, one point of the installation's hourly budget, for what only the query knows:
-		// the review decision after a review, the merge state after a push or a check.
-		const refreshPullRequest = (event: PullRequestBranchEvent) =>
-			Effect.gen(function* () {
-				const stream = yield* PrStatusStream
-				const organizationId = yield* findActiveOrganizationByInstallation(event.installationId)
-				if (organizationId === null) return
-				const fetched = yield* fetchPanelPullRequest({
-					organizationId,
-					repoFullName: event.repoFullName,
-					branch: event.branch,
-				})
-				if (fetched === null) return
-				const recorded = yield* recordPullRequest({
-					organizationId,
-					repoFullName: event.repoFullName,
-					row: toPullRequestRow({ repoFullName: event.repoFullName, branch: event.branch, ...fetched }),
-					source: 'app',
-					trailerSessionId: headCommitSessionId(fetched.wire),
-				})
-				const key: PrStatusKey = { organizationId, repoFullName: event.repoFullName, branch: event.branch }
-				yield* stream.publishPullRequest(key, recorded.panelRow)
-			}).pipe(
-				// An installation without the Checks permission is a first-class state the panel
-				// prompts for, not a failure: the delivery has nothing to refresh, so it stops here
-				// rather than reaching the handler's Sentry capture on every review.
-				Effect.catchTags({
-					GitHubMissingPermissionsError: () => Effect.void,
-					GitHubRepositoryAccessBlockedError: () => Effect.void,
-				}),
-				Effect.withSpan('github.refresh_pull_request', {
-					attributes: { repo_full_name: event.repoFullName, branch: event.branch },
-				}),
-			)
-
-		// A push is followed by a burst of check completions, and GitHub settles its merge state a
-		// moment after each; one refresh a little after the first event covers the burst. The
-		// fiber outlives the delivery that scheduled it, so it carries its own capture.
-		const scheduleMergeStateRefresh = (event: PullRequestBranchEvent) =>
-			Effect.gen(function* () {
-				const id = branchEventKey(event)
-				if (pendingRefreshes.has(id)) return
-				const context = yield* Effect.context<PostgresDb | HttpClient | PrStatusStream>()
-				const fiber = yield* Effect.forkIn(
-					Effect.sleep(mergeStateRefreshDelay).pipe(
-						Effect.andThen(refreshPullRequest(event)),
-						Effect.catchCause((cause) =>
-							Effect.logError('GitHub merge state refresh failed', cause).pipe(
-								Effect.annotateLogs({ repo_full_name: event.repoFullName, branch: event.branch }),
-								Effect.andThen(
-									Effect.sync(() =>
-										Sentry.captureException(cause, {
-											tags: { integration: 'github', operation: 'merge_state_refresh' },
-											extra: { repo_full_name: event.repoFullName, branch: event.branch },
-										}),
-									),
-								),
-								Effect.asVoid,
-							),
-						),
-						Effect.ensuring(Effect.sync(() => pendingRefreshes.delete(id))),
-						Effect.provideContext(context),
-					),
-					scope,
-				)
-				pendingRefreshes.set(id, fiber)
-			})
-
-		return GitHubService.of({
-			createInstallUrl: ({ organizationId, requestedByUserId, repairConnectionId }) => {
-				const installStateInput: {
-					organizationId: string
-					requestedByUserId: string
-					repairConnectionId?: string
-				} = {
-					organizationId,
-					requestedByUserId,
-				}
-				if (repairConnectionId) installStateInput.repairConnectionId = repairConnectionId
-				return createGitHubInstallState(installStateInput).pipe(
-					Effect.map(({ state, expiresAt }) => {
-						const installUrl = new URL(
-							`https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new`,
-						)
-						installUrl.searchParams.set('state', state)
-						return { url: installUrl.toString(), expiresAt }
 					}),
-					Effect.withSpan('github.create_install_url', {
-						attributes: { organization_id: organizationId },
-					}),
-				)
-			},
-			completeInstallation: ({ installationId, state }) => {
-				const completionInput: {
-					installationId: string
-					state?: string
-					apiBaseUrl: URL
-					issuer: string
-					signingKey: CryptoKey
-				} = {
-					installationId,
-					apiBaseUrl,
-					issuer: clientId,
-					signingKey,
-				}
-				if (state) completionInput.state = state
-				return completeGitHubInstallation(completionInput)
-			},
-			listConnections: ({ organizationId }) =>
-				listGitHubConnections(organizationId).pipe(
-					Effect.withSpan('github.list_connections', { attributes: { organization_id: organizationId } }),
-				),
-			getConnection: ({ organizationId, connectionId }) =>
-				getGitHubConnection({ organizationId, connectionId }).pipe(
-					Effect.withSpan('github.get_connection', {
-						attributes: { organization_id: organizationId, connection_id: connectionId },
-					}),
-				),
-			listRepositories: ({ organizationId, connectionId }) =>
-				listGitHubRepositories({ organizationId, connectionId }).pipe(
-					Effect.withSpan('github.list_repositories', {
-						attributes: { organization_id: organizationId, connection_id: connectionId },
-					}),
-				),
-			getIssuePreview: ({ organizationId, connectionId, repositoryId, issueInput }) =>
-				getGitHubIssuePreview({
-					organizationId,
-					connectionId,
-					repositoryId,
-					issueInput,
-					apiBaseUrl,
-					issuer: clientId,
-					signingKey,
-				}),
-			prepareIssueImport: ({ organizationId, taskId, importAttemptId, connectionId, repositoryId, issueInput }) =>
-				prepareGitHubIssueImport({
-					organizationId,
-					taskId,
-					importAttemptId,
-					connectionId,
-					repositoryId,
-					issueInput,
-					apiBaseUrl,
-					issuer: clientId,
-					signingKey,
-				}),
-			syncArtifactBacklink: ({ organizationId, userId, taskId }) =>
-				syncGitHubArtifactBacklink({
-					organizationId,
-					userId,
-					taskId,
-					cloudOrigin: cloudOrigin.origin,
-					apiBaseUrl,
-					issuer: clientId,
-					signingKey,
-				}),
-			refreshConnection: ({ organizationId, connectionId }) =>
-				Effect.gen(function* () {
-					const connection = yield* loadGitHubTokenState({ organizationId, connectionId })
-					// A suspended installation blocks refresh with zero provider requests: GitHub
-					// cannot mint its token, and reconnecting does not fix a suspension.
-					if (connection.installation_status === 'suspended') {
-						return yield* Effect.fail(
-							new GitHubInstallationSuspendedError({
-								connectionId,
-								suspendedAt: connection.suspended_at !== null ? Number(connection.suspended_at) : null,
-								suspendedByLogin: connection.suspended_by_login,
+					Effect.andThen(
+						Effect.sync(() =>
+							Sentry.captureException(error, {
+								tags: { integration: 'github', operation: 'fetch_pull_request' },
+								extra: { repo_full_name: repoFullName, branch },
 							}),
-						)
-					}
-					yield* reconcileInstallation({
-						installationId: connection.installation_id,
-						apiBaseUrl,
-						issuer: clientId,
-						signingKey,
-					})
-					return yield* getGitHubConnection({ organizationId, connectionId })
-				}).pipe(
-					Effect.withSpan('github.refresh_connection', {
-						attributes: { organization_id: organizationId, connection_id: connectionId },
-					}),
-				),
-			disconnect: ({ organizationId, connectionId }) =>
-				Effect.gen(function* () {
-					const connection = yield* loadGitHubTokenState({ organizationId, connectionId })
-					const appJwt = yield* signGitHubAppJwt({ issuer: clientId, signingKey }).pipe(
-						Effect.mapError((cause) => new GitHubIntegrationUnavailableError({ cause })),
-					)
-					// GitHub confirms the uninstall (204 deleted or 404 already gone) before any local
-					// row is removed; a provider failure preserves local state for a retry.
-					yield* deleteInstallation({
-						apiBaseUrl,
-						installationId: connection.installation_id,
-						appJwt,
-					}).pipe(
-						Effect.tapError((error) => captureDisconnectFailure(error, connectionId)),
-						Effect.mapError((cause) => new GitHubDisconnectFailedError({ connectionId, cause })),
-					)
-					yield* deleteGitHubConnectionAfterConfirm({ organizationId, connectionId })
-					return { success: true as const }
-				}).pipe(
-					Effect.withSpan('github.disconnect', {
-						attributes: { organization_id: organizationId, connection_id: connectionId },
-					}),
-				),
-			fetchPullRequest: fetchPanelPullRequest,
-			mutatePullRequest: ({ organizationId, repoFullName, branch, number, mutation }) =>
-				mutatePullRequest({
-					organizationId,
-					repoFullName,
-					branch,
-					number,
-					mutation,
-					apiBaseUrl,
-					issuer: clientId,
-					signingKey,
-				}),
-			verifyWebhook: ({ rawBody, headers }) =>
-				Effect.gen(function* () {
-					const providedSignature = headers.get('X-Hub-Signature-256')
-					const eventType = headers.get('X-GitHub-Event')
-					const deliveryId = headers.get('X-GitHub-Delivery')
-					if (!providedSignature) {
-						return yield* Effect.fail(
-							new GitHubWebhookSignatureInvalidError({ reason: 'missing_signature_header' }),
-						)
-					}
-					const expectedSignature = computeGitHubSignature({
-						webhookSecret: Redacted.value(webhookSecret),
-						rawBody,
-					})
-					if (!safeSignatureEqual(expectedSignature, providedSignature)) {
-						return yield* Effect.fail(
-							new GitHubWebhookSignatureInvalidError({ reason: 'signature_mismatch' }),
-						)
-					}
-					return yield* parseGitHubWebhookEvent({ rawBody, eventType, deliveryId })
-				}).pipe(
-					Effect.tap((event) => Effect.annotateCurrentSpan({ event_type: event.type })),
-					Effect.withSpan('github.verify_webhook'),
-				),
-			handleWebhook: (event) =>
-				Effect.gen(function* () {
-					switch (event.type) {
-						case 'reconcile':
-							yield* reconcileInstallation({
-								installationId: event.installationId,
-								apiBaseUrl,
-								issuer: clientId,
-								signingKey,
-							}).pipe(Effect.asVoid)
-							return
-						case 'suspend':
-							yield* recordGitHubInstallationSuspension({
-								installationId: event.installationId,
-								suspendedAt: event.suspendedAt,
-								suspendedById: event.suspendedById,
-								suspendedByLogin: event.suspendedByLogin,
-							}).pipe(Effect.asVoid)
-							return
-						case 'delete':
-							yield* terminalDeleteGitHubInstallation(event.installationId).pipe(Effect.asVoid)
-							return
-						case 'pr_checks_changed':
-							yield* publishCheckRows(event)
-							if (yield* settlesAnOpenPullRequest(event)) yield* scheduleMergeStateRefresh(event)
-							return
-						case 'pr_changed': {
-							const recorded = yield* recordPullRequestDelivery(event)
-							const isOpen = event.pullRequest.state === 'open'
-							// The delivery has no commit message, so only the panel query can read the
-							// head commit's trailer for a pull request no session observed the branch of.
-							const needsTrailer = event.action === 'opened' && recorded?.hasOwner === false
-							if (isOpen && (MERGE_STATE_REFRESH_ACTIONS.has(event.action) || needsTrailer)) {
-								yield* scheduleMergeStateRefresh(event)
-							}
-							return
-						}
-						case 'pr_reviewed':
-							yield* refreshPullRequest(event)
-							return
-						case 'ignored':
-							return
-					}
-				}).pipe(
-					Effect.tap(() =>
-						Effect.logInfo('GitHub webhook handled').pipe(Effect.annotateLogs(webhookLogFields(event))),
+						),
 					),
-					Effect.catchCause((cause) =>
-						Effect.logError('GitHub webhook handling failed').pipe(
-							Effect.annotateLogs(webhookLogFields(event)),
+					Effect.andThen(Effect.fail(new GitHubIntegrationUnavailableError({ cause: error }))),
+				)
+			return yield* fetchPullRequest({
+				apiBaseUrl,
+				installationToken,
+				repoFullName,
+				branch,
+			}).pipe(
+				Effect.catchTags({
+					GitHubProviderAccessBlockedError: (error: GitHubProviderAccessBlockedError) =>
+						Effect.logWarning('GitHub blocked the App from the repository').pipe(
+							Effect.annotateLogs({
+								operation: 'fetch_pull_request',
+								repo_full_name: repoFullName,
+								branch,
+								connection_id: connection.id,
+								refusal_messages: error.messages,
+							}),
 							Effect.andThen(
-								Effect.sync(() =>
-									Sentry.captureException(cause, {
-										tags: { integration: 'github', error_type: 'github_webhook_processing' },
-										extra: webhookLogFields(event),
+								Effect.fail(
+									new GitHubRepositoryAccessBlockedError({
+										repoFullName,
+										messages: error.messages,
 									}),
 								),
 							),
 						),
+					// The connection answers for a grant it no longer holds. This is the panel's
+					// permission state and the reader is prompted to refresh the connection, so it
+					// is logged with the refused paths and not captured as a failure.
+					GitHubProviderForbiddenError: (error: GitHubProviderForbiddenError) => {
+						const refused = refusedGitHubCapabilities(
+							connection.permissions,
+							PULL_REQUEST_PANEL_CAPABILITIES,
+						)
+						return Effect.logWarning('GitHub refused pull request panel nodes').pipe(
+							Effect.annotateLogs({
+								operation: 'fetch_pull_request',
+								repo_full_name: repoFullName,
+								branch,
+								connection_id: connection.id,
+								refused_paths: error.paths.join(' | '),
+								refusal_messages: error.messages,
+								declared_permissions: missingPermissionNames(refused),
+							}),
+							Effect.andThen(
+								Effect.fail(
+									new GitHubMissingPermissionsError({
+										missing: refused,
+										detectedBy: 'github_refusal',
+									}),
+								),
+							),
+						)
+					},
+					GitHubProviderTransportError: capturePanelFailure,
+					GitHubProviderResponseError: capturePanelFailure,
+					GitHubProviderDecodeError: capturePanelFailure,
+				}),
+			)
+		}).pipe(
+			Effect.withSpan('github.fetch_pull_request', {
+				attributes: {
+					organization_id: organizationId,
+					repo_full_name: repoFullName,
+					branch,
+				},
+			}),
+		)
+
+	// One query, one point of the installation's hourly budget, for what only the query knows:
+	// the review decision after a review, the merge state after a push or a check.
+	const refreshPullRequest = (event: PullRequestBranchEvent) =>
+		Effect.gen(function* () {
+			const stream = yield* PrStatusStream
+			const organizationId = yield* findActiveOrganizationByInstallation(event.installationId)
+			if (organizationId === null) return
+			const fetched = yield* fetchPanelPullRequest({
+				organizationId,
+				repoFullName: event.repoFullName,
+				branch: event.branch,
+			})
+			if (fetched === null) return
+			const recorded = yield* recordPullRequest({
+				organizationId,
+				repoFullName: event.repoFullName,
+				row: toPullRequestRow({ repoFullName: event.repoFullName, branch: event.branch, ...fetched }),
+				source: 'app',
+				trailerSessionId: headCommitSessionId(fetched.wire),
+			})
+			const key: PrStatusKey = { organizationId, repoFullName: event.repoFullName, branch: event.branch }
+			yield* stream.publishPullRequest(key, recorded.panelRow)
+		}).pipe(
+			// An installation without the Checks permission is a first-class state the panel
+			// prompts for, not a failure: the delivery has nothing to refresh, so it stops here
+			// rather than reaching the handler's Sentry capture on every review.
+			Effect.catchTags({
+				GitHubMissingPermissionsError: () => Effect.void,
+				GitHubRepositoryAccessBlockedError: () => Effect.void,
+			}),
+			Effect.withSpan('github.refresh_pull_request', {
+				attributes: { repo_full_name: event.repoFullName, branch: event.branch },
+			}),
+		)
+
+	// A push is followed by a burst of check completions, and GitHub settles its merge state a
+	// moment after each; one refresh a little after the first event covers the burst. The
+	// fiber outlives the delivery that scheduled it, so it carries its own capture.
+	const scheduleMergeStateRefresh = (event: PullRequestBranchEvent) =>
+		Effect.gen(function* () {
+			const id = branchEventKey(event)
+			if (pendingRefreshes.has(id)) return
+			const context = yield* Effect.context<PostgresDb | HttpClient | PrStatusStream>()
+			const fiber = yield* Effect.forkIn(
+				Effect.sleep(mergeStateRefreshDelay).pipe(
+					Effect.andThen(refreshPullRequest(event)),
+					Effect.catchCause((cause) =>
+						Effect.logError('GitHub merge state refresh failed', cause).pipe(
+							Effect.annotateLogs({ repo_full_name: event.repoFullName, branch: event.branch }),
+							Effect.andThen(
+								Effect.sync(() =>
+									Sentry.captureException(cause, {
+										tags: { integration: 'github', operation: 'merge_state_refresh' },
+										extra: { repo_full_name: event.repoFullName, branch: event.branch },
+									}),
+								),
+							),
+							Effect.asVoid,
+						),
 					),
-					Effect.withSpan('github.handle_webhook', { attributes: { event_type: event.type } }),
+					Effect.ensuring(Effect.sync(() => pendingRefreshes.delete(id))),
+					Effect.provideContext(context),
 				),
+				scope,
+			)
+			pendingRefreshes.set(id, fiber)
 		})
+
+	return {
+		configured: true,
+		createInstallUrl: ({ organizationId, requestedByUserId, repairConnectionId }) => {
+			const installStateInput: {
+				organizationId: string
+				requestedByUserId: string
+				repairConnectionId?: string
+			} = {
+				organizationId,
+				requestedByUserId,
+			}
+			if (repairConnectionId) installStateInput.repairConnectionId = repairConnectionId
+			return createGitHubInstallState(installStateInput).pipe(
+				Effect.map(({ state, expiresAt }) => {
+					const installUrl = new URL(
+						`https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new`,
+					)
+					installUrl.searchParams.set('state', state)
+					return { url: installUrl.toString(), expiresAt }
+				}),
+				Effect.withSpan('github.create_install_url', {
+					attributes: { organization_id: organizationId },
+				}),
+			)
+		},
+		completeInstallation: ({ installationId, state }) => {
+			const completionInput: {
+				installationId: string
+				state?: string
+				apiBaseUrl: URL
+				issuer: string
+				signingKey: CryptoKey
+			} = {
+				installationId,
+				apiBaseUrl,
+				issuer: clientId,
+				signingKey,
+			}
+			if (state) completionInput.state = state
+			return completeGitHubInstallation(completionInput)
+		},
+		listConnections: ({ organizationId }) =>
+			listGitHubConnections(organizationId).pipe(
+				Effect.withSpan('github.list_connections', { attributes: { organization_id: organizationId } }),
+			),
+		getConnection: ({ organizationId, connectionId }) =>
+			getGitHubConnection({ organizationId, connectionId }).pipe(
+				Effect.withSpan('github.get_connection', {
+					attributes: { organization_id: organizationId, connection_id: connectionId },
+				}),
+			),
+		listRepositories: ({ organizationId, connectionId }) =>
+			listGitHubRepositories({ organizationId, connectionId }).pipe(
+				Effect.withSpan('github.list_repositories', {
+					attributes: { organization_id: organizationId, connection_id: connectionId },
+				}),
+			),
+		getIssuePreview: ({ organizationId, connectionId, repositoryId, issueInput }) =>
+			getGitHubIssuePreview({
+				organizationId,
+				connectionId,
+				repositoryId,
+				issueInput,
+				apiBaseUrl,
+				issuer: clientId,
+				signingKey,
+			}),
+		prepareIssueImport: ({ organizationId, taskId, importAttemptId, connectionId, repositoryId, issueInput }) =>
+			prepareGitHubIssueImport({
+				organizationId,
+				taskId,
+				importAttemptId,
+				connectionId,
+				repositoryId,
+				issueInput,
+				apiBaseUrl,
+				issuer: clientId,
+				signingKey,
+			}),
+		syncArtifactBacklink: ({ organizationId, userId, taskId }) =>
+			syncGitHubArtifactBacklink({
+				organizationId,
+				userId,
+				taskId,
+				cloudOrigin: cloudOrigin.origin,
+				apiBaseUrl,
+				issuer: clientId,
+				signingKey,
+			}),
+		refreshConnection: ({ organizationId, connectionId }) =>
+			Effect.gen(function* () {
+				const connection = yield* loadGitHubTokenState({ organizationId, connectionId })
+				// A suspended installation blocks refresh with zero provider requests: GitHub
+				// cannot mint its token, and reconnecting does not fix a suspension.
+				if (connection.installation_status === 'suspended') {
+					return yield* Effect.fail(
+						new GitHubInstallationSuspendedError({
+							connectionId,
+							suspendedAt: connection.suspended_at !== null ? Number(connection.suspended_at) : null,
+							suspendedByLogin: connection.suspended_by_login,
+						}),
+					)
+				}
+				yield* reconcileInstallation({
+					installationId: connection.installation_id,
+					apiBaseUrl,
+					issuer: clientId,
+					signingKey,
+				})
+				return yield* getGitHubConnection({ organizationId, connectionId })
+			}).pipe(
+				Effect.withSpan('github.refresh_connection', {
+					attributes: { organization_id: organizationId, connection_id: connectionId },
+				}),
+			),
+		disconnect: ({ organizationId, connectionId }) =>
+			Effect.gen(function* () {
+				const connection = yield* loadGitHubTokenState({ organizationId, connectionId })
+				const appJwt = yield* signGitHubAppJwt({ issuer: clientId, signingKey }).pipe(
+					Effect.mapError((cause) => new GitHubIntegrationUnavailableError({ cause })),
+				)
+				// GitHub confirms the uninstall (204 deleted or 404 already gone) before any local
+				// row is removed; a provider failure preserves local state for a retry.
+				yield* deleteInstallation({
+					apiBaseUrl,
+					installationId: connection.installation_id,
+					appJwt,
+				}).pipe(
+					Effect.tapError((error) => captureDisconnectFailure(error, connectionId)),
+					Effect.mapError((cause) => new GitHubDisconnectFailedError({ connectionId, cause })),
+				)
+				yield* deleteGitHubConnectionAfterConfirm({ organizationId, connectionId })
+				return { success: true as const }
+			}).pipe(
+				Effect.withSpan('github.disconnect', {
+					attributes: { organization_id: organizationId, connection_id: connectionId },
+				}),
+			),
+		fetchPullRequest: fetchPanelPullRequest,
+		mutatePullRequest: ({ organizationId, repoFullName, branch, number, mutation }) =>
+			mutatePullRequest({
+				organizationId,
+				repoFullName,
+				branch,
+				number,
+				mutation,
+				apiBaseUrl,
+				issuer: clientId,
+				signingKey,
+			}),
+		verifyWebhook: ({ rawBody, headers }) =>
+			Effect.gen(function* () {
+				const providedSignature = headers.get('X-Hub-Signature-256')
+				const eventType = headers.get('X-GitHub-Event')
+				const deliveryId = headers.get('X-GitHub-Delivery')
+				if (!providedSignature) {
+					return yield* Effect.fail(
+						new GitHubWebhookSignatureInvalidError({ reason: 'missing_signature_header' }),
+					)
+				}
+				const expectedSignature = computeGitHubSignature({
+					webhookSecret: Redacted.value(webhookSecret),
+					rawBody,
+				})
+				if (!safeSignatureEqual(expectedSignature, providedSignature)) {
+					return yield* Effect.fail(new GitHubWebhookSignatureInvalidError({ reason: 'signature_mismatch' }))
+				}
+				return yield* parseGitHubWebhookEvent({ rawBody, eventType, deliveryId })
+			}).pipe(
+				Effect.tap((event) => Effect.annotateCurrentSpan({ event_type: event.type })),
+				Effect.withSpan('github.verify_webhook'),
+			),
+		handleWebhook: (event) =>
+			Effect.gen(function* () {
+				switch (event.type) {
+					case 'reconcile':
+						yield* reconcileInstallation({
+							installationId: event.installationId,
+							apiBaseUrl,
+							issuer: clientId,
+							signingKey,
+						}).pipe(Effect.asVoid)
+						return
+					case 'suspend':
+						yield* recordGitHubInstallationSuspension({
+							installationId: event.installationId,
+							suspendedAt: event.suspendedAt,
+							suspendedById: event.suspendedById,
+							suspendedByLogin: event.suspendedByLogin,
+						}).pipe(Effect.asVoid)
+						return
+					case 'delete':
+						yield* terminalDeleteGitHubInstallation(event.installationId).pipe(Effect.asVoid)
+						return
+					case 'pr_checks_changed':
+						yield* publishCheckRows(event)
+						if (yield* settlesAnOpenPullRequest(event)) yield* scheduleMergeStateRefresh(event)
+						return
+					case 'pr_changed': {
+						const recorded = yield* recordPullRequestDelivery(event)
+						const isOpen = event.pullRequest.state === 'open'
+						// The delivery has no commit message, so only the panel query can read the
+						// head commit's trailer for a pull request no session observed the branch of.
+						const needsTrailer = event.action === 'opened' && recorded?.hasOwner === false
+						if (isOpen && (MERGE_STATE_REFRESH_ACTIONS.has(event.action) || needsTrailer)) {
+							yield* scheduleMergeStateRefresh(event)
+						}
+						return
+					}
+					case 'pr_reviewed':
+						yield* refreshPullRequest(event)
+						return
+					case 'ignored':
+						return
+				}
+			}).pipe(
+				Effect.tap(() =>
+					Effect.logInfo('GitHub webhook handled').pipe(Effect.annotateLogs(webhookLogFields(event))),
+				),
+				Effect.catchCause((cause) =>
+					Effect.logError('GitHub webhook handling failed').pipe(
+						Effect.annotateLogs(webhookLogFields(event)),
+						Effect.andThen(
+							Effect.sync(() =>
+								Sentry.captureException(cause, {
+									tags: { integration: 'github', error_type: 'github_webhook_processing' },
+									extra: webhookLogFields(event),
+								}),
+							),
+						),
+					),
+				),
+				Effect.withSpan('github.handle_webhook', { attributes: { event_type: event.type } }),
+			),
+	} satisfies GitHubServiceApi
+})
+
+/**
+ * The GitHub service for a deployment with no GitHub App. It has the same methods as the real
+ * one, so no caller checks whether GitHub exists:
+ * - `listConnections` reports no connections and the integration off;
+ * - webhook handling does nothing;
+ * - every other method fails with `GitHubIntegrationNotConfiguredError`, which the procedures
+ *   answer with "GitHub is not set up on this deployment".
+ */
+const notConfiguredGitHubService: GitHubServiceApi = {
+	configured: false,
+	createInstallUrl: () => failGitHubNotConfigured('create_install_url'),
+	completeInstallation: () => failGitHubNotConfigured('complete_installation'),
+	listConnections: () => Effect.succeed({ enabled: false, connections: [] }),
+	getConnection: () => failGitHubNotConfigured('get_connection'),
+	listRepositories: () => failGitHubNotConfigured('list_repositories'),
+	getIssuePreview: () => failGitHubNotConfigured('get_issue_preview'),
+	prepareIssueImport: () => failGitHubNotConfigured('prepare_issue_import'),
+	syncArtifactBacklink: () => failGitHubNotConfigured('sync_artifact_backlink'),
+	refreshConnection: () => failGitHubNotConfigured('refresh_connection'),
+	disconnect: () => failGitHubNotConfigured('disconnect'),
+	fetchPullRequest: () => failGitHubNotConfigured('fetch_pull_request'),
+	mutatePullRequest: () => failGitHubNotConfigured('mutate_pull_request'),
+	verifyWebhook: () => failGitHubNotConfigured('verify_webhook'),
+	handleWebhook: () => Effect.void,
+}
+
+/**
+ * The GitHub service. Reads the GITHUB_APP_* key group once, logs any missing keys, and runs the
+ * real service only when every key is set.
+ */
+export class GitHubService extends Context.Service<GitHubService, GitHubServiceApi>()('GitHubService', {
+	make: Effect.gen(function* () {
+		const configured = yield* loadIntegrationKeyGroup(GitHubKeyGroup)
+		return configured ? yield* makeConfiguredGitHubService : notConfiguredGitHubService
 	}),
-)
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+function failGitHubNotConfigured(operation: string) {
+	return Effect.fail(new GitHubIntegrationNotConfiguredError({ operation })).pipe(
+		Effect.withSpan(`github.${operation}`, { attributes: { github_configured: false } }),
+	)
+}

@@ -15,8 +15,7 @@ import { WorkosServiceLive } from '../workos'
 import { type AccessRequestService, AccessRequestServiceLive } from './services/access-request/access-request.service'
 import type { ArtifactComments } from './services/artifact-comments/artifact-comments'
 import { ArtifactCommentsLive } from './services/artifact-comments/artifact-comments-live'
-import { BillingCheckoutCompletionServiceLive } from './services/billing-checkout-completion/billing-checkout-completion.live'
-import type { BillingCheckoutCompletionService } from './services/billing-checkout-completion/billing-checkout-completion.service'
+import { BillingCheckoutCompletionService } from './services/billing-checkout-completion/billing-checkout-completion.service'
 import { BillingAccessLive } from './services/billing/billing-access-service-live'
 import type { BillingAccess } from './services/billing/billing-access.service'
 import { type Entitlements, EntitlementsLive } from './services/billing/entitlements.service'
@@ -31,9 +30,9 @@ import {
 	type ExperimentAnalyticsService,
 	ExperimentAnalyticsServiceLive,
 } from './services/experiment-analytics/experiment-analytics.service'
-import { type GitHubService, GitHubServiceLive } from './services/github/github.service'
+import { GitHubService } from './services/github/github.service'
 import { type PersonSpendAnalytics, PersonSpendAnalyticsLive } from './services/metrics/person-spend-analytics.service'
-import { type OnboardingService, OnboardingServiceLive } from './services/onboarding/onboarding.service'
+import { OnboardingService } from './services/onboarding/onboarding.service'
 import { type PostgresDb, PostgresDbLive } from './services/postgres/postgres-db.service'
 import {
 	type PostgresReadReplicaDb,
@@ -41,18 +40,18 @@ import {
 } from './services/postgres/postgres-read-replica.service'
 import { PrStatusStreamLive } from './services/pr-status-stream/pr-status-stream.layer'
 import type { PrStatusStream } from './services/pr-status-stream/pr-status-stream.service'
-import { type ResendConfig, ResendConfigLive } from './services/resend/resend-config.service'
-import { ResendServiceWithFetchHttpClientLive } from './services/resend/resend-service-live'
-import { type ResendService } from './services/resend/resend.service'
+import { ResendHttpClient } from './services/resend/resend-http-client.service'
+import { ResendService } from './services/resend/resend.service'
 import { type S3, S3Live } from './services/s3/s3.service'
 import {
 	type SessionTitleGeneration,
 	SessionTitleGenerationLive,
 } from './services/session-title-generation/session-title-generation.service'
-import { type SlackService, SlackServiceLive } from './services/slack/slack.service'
-import type { StripeHttpClient } from './services/stripe/stripe-http-client.service'
-import { StripeServiceWithFetchHttpClientLive } from './services/stripe/stripe-service-live'
-import type { StripeService } from './services/stripe/stripe.service'
+import { SlackHttpClientLive } from './services/slack/slack-http-client.layer'
+import { SlackProviderClient } from './services/slack/slack.client'
+import { SlackService } from './services/slack/slack.service'
+import { StripeHttpClient } from './services/stripe/stripe-http-client.service'
+import { StripeService } from './services/stripe/stripe.service'
 import {
 	type TaskDiffService,
 	TaskDiffServiceLive,
@@ -79,7 +78,6 @@ export type AppRuntimeServices =
 	| PersonSpendAnalytics
 	| S3
 	| WorkosService
-	| ResendConfig
 	| ResendService
 	| AccessRequestService
 	| DurableStreamsConfig
@@ -150,26 +148,45 @@ const BaseRuntimeLive = Layer.mergeAll(
 	S3Live,
 	BillingKvLive,
 	DurableStreamsConfigLive.pipe(Layer.orDie),
-	ResendConfigLive,
 )
 	// The one fetch transport, provided once. GitHub operations declare HttpClient in R and receive
 	// this instance ambiently. Other services still wire their own transport; #2415 removes those.
 	.pipe(Layer.provideMerge(FetchHttpClient.layer))
 
+/** Slack's Web API client over its transport. */
+const SlackProviderClientWithTransportLive = SlackProviderClient.layer.pipe(Layer.provide(SlackHttpClientLive))
+
+/**
+ * Slack over its Web API client. The service and the client both check the SLACK_* keys and read
+ * the Slack app's credentials only when all are set.
+ */
+const SlackServiceWithClientLive = SlackService.layer.pipe(Layer.provide(SlackProviderClientWithTransportLive))
+
+/** Email over its transport. Both check the email keys and read RESEND_* only when all are set. */
+const ResendServiceWithTransportLive = ResendService.layer.pipe(Layer.provide(ResendHttpClient.layer))
+
+/**
+ * Stripe and its transport, which other services also use. Both follow the Stripe deployment
+ * decision: with billing enforcement on, a missing STRIPE_* key stops startup naming it.
+ */
+const StripeServiceWithTransportLive = StripeService.layer.pipe(Layer.provideMerge(StripeHttpClient.layer))
+
 const CoreServiceLive = Layer.mergeAll(
 	WorkosServiceLive,
-	ResendServiceWithFetchHttpClientLive,
+	ResendServiceWithTransportLive,
 	DurableStreamSessionServiceLive,
 	TaskDiffServiceLive.pipe(Layer.provide(FetchHttpClient.layer), Layer.orDie),
-	SlackServiceLive.pipe(Layer.orDie),
+	// Slack, GitHub, email, and Stripe (billing off) start without their keys: each service checks its
+	// key group, logs the missing keys, and runs a stand-in when any is unset.
+	SlackServiceWithClientLive.pipe(Layer.orDie),
 	WorkspaceSetupServiceLive.pipe(Layer.provide(WorkspaceSetupPersistenceLive)),
-	GitHubServiceLive.pipe(Layer.orDie),
-	StripeServiceWithFetchHttpClientLive.pipe(Layer.orDie),
+	GitHubService.layer.pipe(Layer.orDie),
+	StripeServiceWithTransportLive.pipe(Layer.orDie),
 	// Reads DURABLE_STREAMS_ORIGIN through DurableStreamsConfig, provided by BaseRuntimeLive below.
 	PrStatusStreamLive,
 ).pipe(Layer.provideMerge(BaseRuntimeLive))
 
-const OnboardingServiceWithDependenciesLive = OnboardingServiceLive.pipe(Layer.provide(CoreServiceLive))
+const OnboardingServiceWithDependenciesLive = OnboardingService.layer.pipe(Layer.provide(CoreServiceLive))
 
 const CommentServicesLive = Layer.mergeAll(DiffCommentsLive, ArtifactCommentsLive).pipe(
 	Layer.provide(Layer.mergeAll(CoreServiceLive, OnboardingServiceWithDependenciesLive)),
@@ -181,7 +198,7 @@ export const AppRuntimeLive = Layer.mergeAll(
 	EntitlementsLive,
 	PersonSpendAnalyticsLive,
 	OnboardingServiceWithDependenciesLive,
-	BillingCheckoutCompletionServiceLive.pipe(Layer.orDie),
+	BillingCheckoutCompletionService.layer.pipe(Layer.orDie),
 	ExperimentAnalyticsServiceLive.pipe(Layer.orDie),
 	TaskLaunchServiceLive,
 	TaskIntentClassifierLive,
