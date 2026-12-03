@@ -1,342 +1,464 @@
 import { isPreviewableFile, isRenderedArtifactFile } from '@humanlayer/ui/lib/file-types'
-import { useQuery } from '@tanstack/react-query'
-import { useLocalStorage } from '@uidotdev/usehooks'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { storeStream, zustandStream } from '@humanlayer/ui/runtime/store'
+import { Data, Effect, Stream } from 'effect'
 import type { PanelImperativeHandle } from 'react-resizable-panels'
 
 import { createArtifactActions } from '@/actions/artifacts'
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
+import { ApiBridge, SyncBridge, SyncInternalBridge } from '@/app/bridge-keys'
+import { appHotkeyStream } from '@/app/hotkeys'
+import { apiQueryStream } from '@/app/query'
 import type { SidebarTab } from '@/components/sidebar-widget/sidebar-tabs'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { useAppHotkeys } from '@/hooks/hotkeys/useAppHotkeys'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
-import { useArtifactContent } from '@/hooks/live-queries/useArtifactContent'
-import { useArtifactDownloadUrls } from '@/hooks/live-queries/useArtifactDownloadUrls'
-import { useDeletedTaskArtifacts, useTaskArtifacts } from '@/hooks/live-queries/useTaskArtifacts'
-import { useTaskArtifactsPrefetch } from '@/hooks/live-queries/useTaskArtifactsPrefetch'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useArtifactViewerStore } from '@/hooks/stores/artifactViewerStore'
 import {
+	getRightSidebarSizeForMode,
 	isValidRightSidebarSizePercent,
 	type RightSidebarMode,
 	useRightSidebarSizeStore,
 } from '@/hooks/stores/rightSidebarSizeStore'
-import { useMountEffect } from '@/hooks/useMountEffect'
 import { TASK_DETAIL_SELECTED_ARTIFACT_KEY_PREFIX, TASK_DETAIL_SIDEBAR_TAB_KEY_PREFIX } from '@/lib/preferences'
-import { useRiptideApi } from '@/orpc/client'
 import { getArtifactDocumentType } from '@/utils/artifact-document-type'
 
-type ResizableLayout = Record<string, number>
+// `useTaskArtifactPanel({ taskId, userId, searchArtifactId, hasWorkflowGraph, editingSessionId })` as Streams, pure steps and
+// Command bodies. The page that owns the task detail state declares one Subscription per source and keeps each value in its Model
+// (`opaque<...>()` for the arrays and the selected artifact):
+//
+//   Subscription.make('artifacts', [taskId], ([taskId]) => taskArtifactsStream(taskId).pipe(Stream.map(toMessage)))              // useTaskArtifacts
+//   Subscription.make('deletedArtifacts', [taskId], ([taskId]) => deletedTaskArtifactsStream(taskId).pipe(...))                  // useTaskArtifacts
+//   Subscription.make('artifactsPrefetch', [taskId], ([taskId]) => taskArtifactsPrefetchStream(taskId))                          // useTaskArtifactsPrefetch
+//   Subscription.make('artifactDownloadUrls', [taskId], ([taskId]) => artifactDownloadUrlsStream(taskId))                        // useArtifactDownloadUrls
+//   Subscription.make('selectedArtifact', [selectedArtifactId], ([id]) => artifactContentStream(id).pipe(...))                   // useArtifactContent
+//   Subscription.make('sidebarTab', [taskId], ([taskId]) => storedSidebarTabStream(taskId).pipe(...))
+//   Subscription.make('savedArtifactId', [taskId], ([taskId]) => storedSavedArtifactIdStream(taskId).pipe(...))
+//   Subscription.make('artifactViewer', artifactViewerStream.pipe(...))
+//   Subscription.make('rightSidebarSizes', rightSidebarSizesStream.pipe(...))
+//   Subscription.make('selectedArtifactImageUrl', [selectedArtifactId, artifactId, lastUpdatedAt, storageType], (deps) =>
+//     selectedArtifactImageUrlStream({ ... }).pipe(...))
+//   Subscription.make('artifactPanelHotkeys', [editingSessionId, selectedArtifactId, selectedArtifactDeleted], (deps) =>
+//     artifactPanelHotkeyStream({ ... }).pipe(...))
+// The reads the hook derived with `useMemo` are `sidebarArtifactsOf`, `sidebarTabOf`, `rightSidebarModeOf`,
+// `rightSidebarLayoutOf`, `isArtifactOwnerOf` and `effectiveViewModeOf`; call them in `view`. `hasUserChosenSidebarTab` and
+// `pendingScrollCommentId` are plain Model fields: set the first when the tab change message arrives (`changeSidebarTab` is
+// its effect) and the second in the update that runs `applyDeepLinkArtifact`.
+// The deep-link applier (`DeepLinkArtifactApplier` + `useMountEffect`) runs `applyDeepLinkArtifact` and
+// `seedArtifactSelection` from a Mount.
 
-/**
- * The artifact sidebar panel for the task detail page: the task's artifact
- * lists, viewer selection (shared zustand store + per-task localStorage
- * persistence), sidebar tab/collapse/resize state, the selected artifact's
- * content and download URL, and the open/close/restore/fullscreen
- * interactions (including their hotkeys and the sidebar cycle hotkeys).
- */
-export function useTaskArtifactPanel({
-	taskId,
-	userId,
-	searchArtifactId,
-	hasWorkflowGraph,
-	editingSessionId,
-}: {
-	taskId: string
-	userId: string | undefined
-	searchArtifactId: string | undefined
-	hasWorkflowGraph: boolean
-	editingSessionId: string | null
-}) {
-	const { artifactsMetadataCollection } = useSync()
-	const { confirmTx } = useSyncInternal()
-	const { client, queryClient: api } = useRiptideApi()
-	// Artifact actions (restore deleted artifacts)
-	const artifactActions = useMemo(
-		() =>
-			createArtifactActions(
-				artifactsMetadataCollection,
-				{ artifacts: client.artifacts },
-				confirmTx.artifactsMetadata,
-			),
-		[artifactsMetadataCollection, client.artifacts, confirmTx.artifactsMetadata],
-	)
+// useLocalStorage (@uidotdev/usehooks) keeps JSON under the key and tells every reader with a window `storage` event; so does this.
+export const readStoredString = (key: string): string | null => {
+	const raw = window.localStorage.getItem(key)
+	if (raw === null) {
+		return null
+	}
+	const parsed: unknown = JSON.parse(raw)
+	return typeof parsed === 'string' ? parsed : null
+}
 
-	// Query artifacts for this task (aggregated across all sessions)
-	const artifacts = useTaskArtifacts(taskId)
-	const deletedArtifacts = useDeletedTaskArtifacts(taskId)
+// Like the hook's setter, `null` removes the key.
+const writeStoredString = (key: string, value: string | null) => {
+	try {
+		if (value === null) {
+			window.localStorage.removeItem(key)
+			window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }))
+			return
+		}
+		const stringified = JSON.stringify(value)
+		window.localStorage.setItem(key, stringified)
+		window.dispatchEvent(new StorageEvent('storage', { key, newValue: stringified }))
+	} catch (error) {
+		console.warn(error)
+	}
+}
 
-	// Convert TaskArtifact[] to SessionArtifact[] for SidebarWidget.
-	// Since task-level artifacts have no per-session event classification,
-	// we classify all as 'unreferenced' — the flat list display (segmentByReadWriteEdit=false)
-	// hides category headers so the category value doesn't matter visually.
-	const sidebarArtifacts = useMemo(
-		() =>
-			artifacts.map((a) => ({
-				id: a.id,
-				path: a.task_slug ? `.humanlayer/tasks/${a.task_slug}/${a.file_name}` : a.file_name,
-				categories: ['unreferenced' as const],
-				resourceOwnerUserId: a.resource_owner_user_id,
-				shareKey: a.share_key,
-				shareEnabled: a.share_enabled,
-				storageType: null,
-				frontmatterType: getArtifactDocumentType(a.frontmatter),
-			})),
-		[artifacts],
-	)
-	// Prefetch full artifact content so panel viewer loads instantly
-	useTaskArtifactsPrefetch(taskId)
+const storeDefaultOnce = (key: string) => {
+	if (window.localStorage.getItem(key) === null) {
+		try {
+			window.localStorage.setItem(key, JSON.stringify(null))
+			window.dispatchEvent(new StorageEvent('storage', { key, newValue: 'null' }))
+		} catch (error) {
+			console.warn(error)
+		}
+	}
+}
 
-	// Prefetch presigned download URLs for all S3 artifacts in the task
-	useArtifactDownloadUrls(taskId)
-
-	const currentRightSidebarSizePercent = useRightSidebarSizeStore((s) => s.currentSizePercent)
-	const setCurrentRightSidebarSizeForMode = useRightSidebarSizeStore((s) => s.setCurrentSizeForMode)
-	const getRightSidebarSizeForMode = useRightSidebarSizeStore((s) => s.getSizeForMode)
-
-	// Sidebar panel ref for imperative collapse/expand
-	const sidebarPanelRef = useRef<PanelImperativeHandle | null>(null)
-	const isApplyingStoredSidebarSizeRef = useRef(false)
-
-	// Sidebar tab state with localStorage persistence. `null` means the user has
-	// not explicitly chosen a tab yet, so we fall back to a data-derived default
-	// rather than persisting an auto-selected tab.
-	const [storedSidebarTab, setSidebarTab] = useLocalStorage<SidebarTab | null>(
-		`${TASK_DETAIL_SIDEBAR_TAB_KEY_PREFIX}${taskId}`,
-		null,
-	)
-	const [hasUserChosenSidebarTab, setHasUserChosenSidebarTab] = useState(false)
-
-	// Effective tab: honor an explicit user choice, otherwise default to graph
-	// when a workflow graph exists, then artifacts when artifacts exist.
-	const sidebarTab: SidebarTab =
-		storedSidebarTab ?? (hasWorkflowGraph ? 'graph' : sidebarArtifacts.length > 0 ? 'artifacts' : 'auto-advance')
-
-	// Artifact panel state
-	const [savedArtifactId, setSavedArtifactId] = useLocalStorage<string | null>(
-		`${TASK_DETAIL_SELECTED_ARTIFACT_KEY_PREFIX}${taskId}`,
-		null,
-	)
-	const {
-		selectedArtifactId,
-		setSelectedArtifactId,
-		clearSelection,
-		isFullscreen,
-		openFullscreen,
-		closeFullscreen,
-		toggleFullscreen,
-		isFullscreenModalOpen,
-		openFullscreenModal,
-		setFullscreenModalOpen,
-		viewMode,
-		setViewMode,
-	} = useArtifactViewerStore()
-
-	const rightSidebarMode: RightSidebarMode = selectedArtifactId && sidebarTab === 'artifacts' ? 'artifact' : 'normal'
-	const initialRightSidebarMode: RightSidebarMode = savedArtifactId ? 'artifact' : 'normal'
-	const initialRightSidebarSizePercent =
-		currentRightSidebarSizePercent === 0 ? 0 : getRightSidebarSizeForMode(initialRightSidebarMode)
-	const isSidebarCollapsed = currentRightSidebarSizePercent === 0
-	const rightSidebarDefaultLayout = useMemo<ResizableLayout>(
-		() => ({ main: 100 - initialRightSidebarSizePercent, sidebar: initialRightSidebarSizePercent }),
-		[initialRightSidebarSizePercent],
-	)
-
-	const resizeRightSidebarToMode = useCallback(
-		(mode: RightSidebarMode, options?: { skipIfCollapsed?: boolean }) => {
-			const panel = sidebarPanelRef.current
-			if (!panel) return
-			if (options?.skipIfCollapsed && panel.isCollapsed()) return
-			const size = getRightSidebarSizeForMode(mode)
-
-			const applyResize = () => {
-				const currentPanel = sidebarPanelRef.current
-				if (!currentPanel) return
-				if (currentPanel.isCollapsed()) currentPanel.expand()
-				currentPanel.resize(`${size}%`)
-			}
-
-			isApplyingStoredSidebarSizeRef.current = true
-			setCurrentRightSidebarSizeForMode(mode, size)
-			applyResize()
-			requestAnimationFrame(() => {
-				applyResize()
-				requestAnimationFrame(() => {
-					isApplyingStoredSidebarSizeRef.current = false
-				})
+// Like the hook, it stores its `null` default when nothing is stored yet.
+const storedStringStream = (key: string): Stream.Stream<string | null> =>
+	Stream.unwrap(
+		Effect.sync(() => {
+			storeDefaultOnce(key)
+			return storeStream({
+				subscribe: (changed) => {
+					window.addEventListener('storage', changed)
+					return () => window.removeEventListener('storage', changed)
+				},
+				read: () => readStoredString(key),
 			})
-		},
-		[getRightSidebarSizeForMode, setCurrentRightSidebarSizeForMode],
+		}),
 	)
 
-	const handleRightSidebarResize = useCallback(
-		(sizePercent: number) => {
-			if (isApplyingStoredSidebarSizeRef.current) return
-			if (sizePercent !== 0 && !isValidRightSidebarSizePercent(sizePercent)) return
-			setCurrentRightSidebarSizeForMode(rightSidebarMode, sizePercent)
-		},
-		[rightSidebarMode, setCurrentRightSidebarSizeForMode],
-	)
-	const collapseSidebar = useCallback(() => sidebarPanelRef.current?.collapse(), [])
-	const expandSidebar = useCallback(
-		() => resizeRightSidebarToMode(rightSidebarMode),
-		[resizeRightSidebarToMode, rightSidebarMode],
-	)
+export const sidebarTabKey = (taskId: string) => `${TASK_DETAIL_SIDEBAR_TAB_KEY_PREFIX}${taskId}`
+export const savedArtifactKey = (taskId: string) => `${TASK_DETAIL_SELECTED_ARTIFACT_KEY_PREFIX}${taskId}`
 
-	// Fetch selected artifact content
-	const { artifact: selectedArtifact } = useArtifactContent(selectedArtifactId)
-	const isArtifactOwner = !!selectedArtifact && !!userId && selectedArtifact.resource_owner_user_id === userId
+// The tab the user chose for this task; `null` until they choose one.
+export const storedSidebarTabStream = (taskId: string): Stream.Stream<SidebarTab | null> =>
+	// SAFETY: only `setStoredSidebarTab` writes this key, with a SidebarTab.
+	storedStringStream(sidebarTabKey(taskId)) as Stream.Stream<SidebarTab | null>
 
-	// S3 artifact image URL for fullscreen panel
-	const { data: selectedArtifactDownloadData } = useQuery({
-		...artifactDownloadUrlQueryOptions(api, selectedArtifact),
-		enabled: !!selectedArtifactId && selectedArtifact?.storage_type === 's3',
+// The task's persisted artifact selection.
+export const storedSavedArtifactIdStream = (taskId: string): Stream.Stream<string | null> =>
+	storedStringStream(savedArtifactKey(taskId))
+
+const setStoredSidebarTab = (taskId: string, tab: SidebarTab) => {
+	writeStoredString(sidebarTabKey(taskId), tab)
+}
+
+const setSavedArtifactId = (taskId: string, artifactId: string | null) => {
+	writeStoredString(savedArtifactKey(taskId), artifactId)
+}
+
+const shallowEqual = <T extends object>(a: T, b: T): boolean => {
+	const keys = Object.keys(a)
+	return keys.length === Object.keys(b).length && keys.every((key) => Object.is(a[key as keyof T], b[key as keyof T]))
+}
+
+// The slice of the shared viewer store the hook read.
+export const artifactViewerStream = zustandStream(useArtifactViewerStore, (s) => ({
+	selectedArtifactId: s.selectedArtifactId,
+	viewMode: s.viewMode,
+	isFullscreen: s.isFullscreen,
+	isFullscreenModalOpen: s.isFullscreenModalOpen,
+})).pipe(Stream.changesWith(shallowEqual))
+
+// What the hook read of the right sidebar size store: `rightSidebarLayoutOf` takes it.
+export interface RightSidebarSizes {
+	readonly currentSizePercent: number
+	readonly normalSizePercent: number
+	readonly artifactSizePercent: number
+}
+
+export const rightSidebarSizesStream: Stream.Stream<RightSidebarSizes> = zustandStream(
+	useRightSidebarSizeStore,
+	(s) => ({
+		currentSizePercent: s.currentSizePercent,
+		normalSizePercent: s.normalSizePercent,
+		artifactSizePercent: s.artifactSizePercent,
+	}),
+).pipe(Stream.changesWith(shallowEqual))
+
+// S3 artifact image URL for the fullscreen panel: `useQuery(artifactDownloadUrlQueryOptions(api, selectedArtifact), ...)`'s
+// `downloadUrl`, or null. `artifactId`, `lastUpdatedAt` (`last_updated_at.toString()`) and `storageType` are the selected
+// artifact's, null while it has not loaded.
+export const selectedArtifactImageUrlStream = (input: {
+	readonly selectedArtifactId: string | null
+	readonly artifactId: string | null
+	readonly lastUpdatedAt: string | null
+	readonly storageType: string | null
+}): Stream.Stream<string | null> =>
+	apiQueryStream((api) => ({
+		...artifactDownloadUrlQueryOptions(
+			api.queryClient,
+			input.artifactId !== null && input.lastUpdatedAt !== null
+				? { id: input.artifactId, last_updated_at: BigInt(input.lastUpdatedAt) }
+				: undefined,
+		),
+		enabled: !!input.selectedArtifactId && input.storageType === 's3',
 		staleTime: 45 * 60 * 1000,
 		retry: false,
-	})
-	const selectedArtifactImageUrl = selectedArtifactDownloadData?.downloadUrl ?? null
+	})).pipe(Stream.map((query) => query.data?.downloadUrl ?? null))
 
-	// Clamp view mode to what's valid for the current file type
-	const effectiveViewMode = isRenderedArtifactFile(selectedArtifact?.file_name ?? '') ? viewMode : 'raw'
+// Convert TaskArtifact[] to SessionArtifact[] for SidebarWidget.
+// Since task-level artifacts have no per-session event classification,
+// we classify all as 'unreferenced' — the flat list display (segmentByReadWriteEdit=false)
+// hides category headers so the category value doesn't matter visually.
+export const sidebarArtifactsOf = (artifacts: readonly TaskArtifact[]) =>
+	artifacts.map((a) => ({
+		id: a.id,
+		path: a.task_slug ? `.humanlayer/tasks/${a.task_slug}/${a.file_name}` : a.file_name,
+		categories: ['unreferenced' as const],
+		resourceOwnerUserId: a.resource_owner_user_id,
+		shareKey: a.share_key,
+		shareEnabled: a.share_enabled,
+		storageType: null,
+		frontmatterType: getArtifactDocumentType(a.frontmatter),
+	}))
 
-	// Seed in-memory artifact selection from the persistent per-task value on mount.
-	// Subsequent task→task navigations do not re-seed; the derived
-	// selectedArtifactId becomes null on a different taskId.
-	useMountEffect(() => {
-		if (searchArtifactId) return
-		if (savedArtifactId) {
-			setSidebarTab('artifacts')
-			setSelectedArtifactId(savedArtifactId, { claimFocus: false })
+// Effective tab: honor an explicit user choice, otherwise default to graph
+// when a workflow graph exists, then artifacts when artifacts exist.
+export const sidebarTabOf = (input: {
+	readonly storedSidebarTab: SidebarTab | null
+	readonly hasWorkflowGraph: boolean
+	readonly sidebarArtifactCount: number
+}): SidebarTab => {
+	if (input.storedSidebarTab !== null) {
+		return input.storedSidebarTab
+	}
+	if (input.hasWorkflowGraph) {
+		return 'graph'
+	}
+	return input.sidebarArtifactCount > 0 ? 'artifacts' : 'auto-advance'
+}
+
+export const rightSidebarModeOf = (selectedArtifactId: string | null, sidebarTab: SidebarTab): RightSidebarMode =>
+	selectedArtifactId && sidebarTab === 'artifacts' ? 'artifact' : 'normal'
+
+// `isSidebarCollapsed` and the panel group's default layout.
+export const rightSidebarLayoutOf = (input: {
+	readonly sizes: RightSidebarSizes
+	readonly savedArtifactId: string | null
+}) => {
+	const initialMode: RightSidebarMode = input.savedArtifactId ? 'artifact' : 'normal'
+	const initialRightSidebarSizePercent =
+		input.sizes.currentSizePercent === 0 ? 0 : getRightSidebarSizeForMode(input.sizes, initialMode)
+	return {
+		isSidebarCollapsed: input.sizes.currentSizePercent === 0,
+		rightSidebarDefaultLayout: {
+			main: 100 - initialRightSidebarSizePercent,
+			sidebar: initialRightSidebarSizePercent,
+		},
+	}
+}
+
+export const isArtifactOwnerOf = (
+	selectedArtifact: { readonly resource_owner_user_id: string } | null | undefined,
+	userId: string | undefined,
+): boolean => !!selectedArtifact && !!userId && selectedArtifact.resource_owner_user_id === userId
+
+// Clamp view mode to what's valid for the current file type.
+export const effectiveViewModeOf = (
+	selectedArtifactFileName: string | null | undefined,
+	viewMode: 'rendered' | 'raw' | 'diff',
+) => (isRenderedArtifactFile(selectedArtifactFileName ?? '') ? viewMode : 'raw')
+
+// The hook's sidebar panel ref and the guard flag it kept beside it. The page makes one in `init` with the panel's handle
+// (`getPanel` reads the ref the layout filled) and keeps it in its Model (`opaque<RightSidebarController>()`).
+export interface RightSidebarController {
+	// `resizeRightSidebarToMode`.
+	readonly resizeToMode: (mode: RightSidebarMode, options?: { readonly skipIfCollapsed?: boolean }) => void
+	// `handleRightSidebarResize`: `mode` is the page's current `rightSidebarMode`.
+	readonly handleResize: (sizePercent: number, mode: RightSidebarMode) => void
+	// `collapseSidebar`.
+	readonly collapse: () => void
+	// `expandSidebar`: `mode` is the page's current `rightSidebarMode`.
+	readonly expand: (mode: RightSidebarMode) => void
+}
+
+export const createRightSidebarController = (getPanel: () => PanelImperativeHandle | null): RightSidebarController => {
+	let isApplyingStoredSidebarSize = false
+
+	const resizeToMode = (mode: RightSidebarMode, options?: { readonly skipIfCollapsed?: boolean }) => {
+		const panel = getPanel()
+		if (!panel) {
+			return
+		}
+		if (options?.skipIfCollapsed && panel.isCollapsed()) {
+			return
+		}
+		const size = useRightSidebarSizeStore.getState().getSizeForMode(mode)
+
+		const applyResize = () => {
+			const currentPanel = getPanel()
+			if (!currentPanel) {
+				return
+			}
+			if (currentPanel.isCollapsed()) {
+				currentPanel.expand()
+			}
+			currentPanel.resize(`${size}%`)
+		}
+
+		isApplyingStoredSidebarSize = true
+		useRightSidebarSizeStore.getState().setCurrentSizeForMode(mode, size)
+		applyResize()
+		requestAnimationFrame(() => {
+			applyResize()
+			requestAnimationFrame(() => {
+				isApplyingStoredSidebarSize = false
+			})
+		})
+	}
+
+	return {
+		resizeToMode,
+		handleResize: (sizePercent, mode) => {
+			if (isApplyingStoredSidebarSize) {
+				return
+			}
+			if (sizePercent !== 0 && !isValidRightSidebarSizePercent(sizePercent)) {
+				return
+			}
+			useRightSidebarSizeStore.getState().setCurrentSizeForMode(mode, sizePercent)
+		},
+		collapse: () => {
+			getPanel()?.collapse()
+		},
+		expand: (mode) => resizeToMode(mode),
+	}
+}
+
+// Seed in-memory artifact selection from the persistent per-task value on mount.
+// Subsequent task→task navigations do not re-seed; the derived
+// selectedArtifactId becomes null on a different taskId.
+// A Command body (or Mount) run once on mount, with the task's persisted selection as the Model holds it.
+export const seedArtifactSelection = (input: {
+	readonly taskId: string
+	readonly searchArtifactId: string | undefined
+	readonly savedArtifactId: string | null
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (input.searchArtifactId) {
+			return
+		}
+		if (input.savedArtifactId) {
+			setStoredSidebarTab(input.taskId, 'artifacts')
+			useArtifactViewerStore.getState().setSelectedArtifactId(input.savedArtifactId, { claimFocus: false })
 		}
 	})
 
-	// Handle artifact click - select artifact, switch to artifacts tab, and expand sidebar to the saved artifact width
-	const handleArtifactClick = useCallback(
-		(artifactId: string) => {
-			setSidebarTab('artifacts')
-			setSelectedArtifactId(artifactId)
-			setSavedArtifactId(artifactId)
-			resizeRightSidebarToMode('artifact')
-		},
-		[resizeRightSidebarToMode, setSelectedArtifactId, setSavedArtifactId, setSidebarTab],
+// `handleArtifactClick`: select artifact, switch to artifacts tab, and expand sidebar to the saved artifact width.
+export const selectArtifact = (input: {
+	readonly taskId: string
+	readonly artifactId: string
+	readonly sidebar: RightSidebarController
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		setStoredSidebarTab(input.taskId, 'artifacts')
+		useArtifactViewerStore.getState().setSelectedArtifactId(input.artifactId)
+		setSavedArtifactId(input.taskId, input.artifactId)
+		input.sidebar.resizeToMode('artifact')
+	})
+
+// `handleArtifactPanelClose`: clears selection and restores sidebar width.
+export const closeArtifactPanel = (input: {
+	readonly taskId: string
+	readonly sidebar: RightSidebarController
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		useArtifactViewerStore.getState().clearSelection()
+		setSavedArtifactId(input.taskId, null)
+		input.sidebar.resizeToMode('normal')
+	})
+
+// `handleSidebarTabChange`: the page sets `hasUserChosenSidebarTab` to true in the update that runs this.
+export const changeSidebarTab = (input: {
+	readonly taskId: string
+	readonly nextTab: SidebarTab
+	readonly selectedArtifactId: string | null
+	readonly sidebar: RightSidebarController
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		setStoredSidebarTab(input.taskId, input.nextTab)
+		const nextMode: RightSidebarMode =
+			input.selectedArtifactId && input.nextTab === 'artifacts' ? 'artifact' : 'normal'
+		input.sidebar.resizeToMode(nextMode, { skipIfCollapsed: true })
+	})
+
+// `handleWorkspaceFocus` (summary-card root click): switch to the workspace tab, un-collapse the sidebar,
+// and restore the normal (non-artifact) width.
+export const focusWorkspace = (input: {
+	readonly taskId: string
+	readonly sidebar: RightSidebarController
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		setStoredSidebarTab(input.taskId, 'workspace')
+		input.sidebar.resizeToMode('normal')
+	})
+
+// `applyDeepLinkArtifact`: open the artifact sidebar from the search params. The page also sets `pendingScrollCommentId` to
+// `commentId` when there is one, in the update that runs this.
+// `fullscreen` opens the fullscreen overlay panel directly on load, unconditionally (unlike the `f` hotkey's previewable-modal
+// split): the artifact content has not loaded yet at apply time, and the overlay panel renders every artifact type.
+// Open-only on purpose: after the applier consumes `fullscreen` from the URL it remounts (its key includes the flag) and
+// re-applies without it, so closing here would undo the open the deep link requested.
+export const applyDeepLinkArtifact = (input: {
+	readonly taskId: string
+	readonly artifactId: string
+	readonly fullscreen?: boolean | undefined
+	readonly sidebar: RightSidebarController
+}): Effect.Effect<void> =>
+	selectArtifact(input).pipe(
+		Effect.andThen(
+			Effect.sync(() => {
+				if (input.fullscreen) {
+					useArtifactViewerStore.getState().openFullscreen()
+				}
+			}),
+		),
 	)
 
-	// Handle artifact panel close - clears selection and restores sidebar width
-	const handleArtifactPanelClose = useCallback(() => {
-		clearSelection()
-		setSavedArtifactId(null)
-		resizeRightSidebarToMode('normal')
-	}, [clearSelection, resizeRightSidebarToMode, setSavedArtifactId])
+// `handleFullscreen` (the `f` hotkey). Previewable artifacts (image / HTML / PDF) open the content-only modal;
+// markdown/text/code keep the existing comment-gutter overlay.
+export const toggleArtifactFullscreen = (
+	selectedArtifact: { readonly file_name: string | null } | null | undefined,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const viewer = useArtifactViewerStore.getState()
+		if (selectedArtifact && isPreviewableFile(selectedArtifact.file_name ?? '')) {
+			viewer.openFullscreenModal()
+		} else {
+			viewer.toggleFullscreen()
+		}
+	})
 
-	const handleSidebarTabChange = useCallback(
-		(nextTab: SidebarTab) => {
-			setHasUserChosenSidebarTab(true)
-			setSidebarTab(nextTab)
+// `restoreArtifact` of the hook's artifact actions: restores the deleted artifact open in the panel.
+export const restoreDeletedArtifact = (artifactId: string): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const sync = readBridge(SyncBridge)
+		const syncInternal = readBridge(SyncInternalBridge)
+		if (sync === null || syncInternal === null) {
+			return Effect.die(new Error('useSync must be used within a SyncProvider'))
+		}
+		const actions = createArtifactActions(
+			sync.artifactsMetadataCollection,
+			{ artifacts: readBridge(ApiBridge).client.artifacts },
+			syncInternal.confirmTx.artifactsMetadata,
+		)
+		return Effect.sync(() => {
+			actions.restoreArtifact({ artifactId })
+		})
+	})
 
-			const nextMode: RightSidebarMode = selectedArtifactId && nextTab === 'artifacts' ? 'artifact' : 'normal'
-			resizeRightSidebarToMode(nextMode, { skipIfCollapsed: true })
-		},
-		[resizeRightSidebarToMode, selectedArtifactId, setSidebarTab],
-	)
-	// Pending comment scroll state — drives WiredArtifactViewer's DOM scroll for ?commentId= deep-links
-	const [pendingScrollCommentId, setPendingScrollCommentId] = useState<string | null>(null)
+export type ArtifactPanelHotkeyPress = Data.TaggedEnum<{
+	// `f`: run `toggleArtifactFullscreen(selectedArtifact)`.
+	Fullscreen: {}
+	// `e`: run `restoreDeletedArtifact(selectedArtifactId)`.
+	RestoreArtifact: {}
+}>
 
-	// Deep-link: open artifact sidebar from search params. The DeepLinkArtifactApplier
-	// rendered by the page uses a key built from the search params + useMountEffect, so
-	// re-deep-linking to a different comment on the same task remounts the applier
-	// and runs this once. The artifact selection stays in the URL; transient
-	// handoff/fullscreen flags are consumed after application.
-	const applyDeepLinkArtifact = useCallback(
-		(artifactId: string, commentId: string | undefined, fullscreen?: boolean) => {
-			handleArtifactClick(artifactId)
-			if (commentId) setPendingScrollCommentId(commentId)
-			// ?fullscreen=true opens the fullscreen overlay panel directly on load —
-			// unconditionally (unlike the `f` hotkey's previewable-modal split): the
-			// artifact content hasn't loaded yet at apply time, and the overlay panel
-			// renders every artifact type.
-			// Open-only on purpose: after the applier consumes `fullscreen` from the
-			// URL it remounts (its key includes the flag) and re-applies without it —
-			// closing here would immediately undo the open the deep link requested.
-			if (fullscreen) openFullscreen()
-		},
-		[handleArtifactClick, openFullscreen],
-	)
+export const ArtifactPanelHotkeyPress = Data.taggedEnum<ArtifactPanelHotkeyPress>()
 
-	// f to open fullscreen. Previewable artifacts (image / HTML / PDF) open the
-	// content-only modal; markdown/text/code keep the existing comment-gutter overlay.
-	const handleFullscreen = useCallback(() => {
-		if (selectedArtifact && isPreviewableFile(selectedArtifact.file_name ?? '')) openFullscreenModal()
-		else toggleFullscreen()
-	}, [selectedArtifact, openFullscreenModal, toggleFullscreen])
-
-	useAppHotkeys(
-		'f',
-		handleFullscreen,
-		{
-			// Include the panel review scope: the V2 viewer's target boundary shadows the
-			// panel/page scopes whenever a block is hover- or keyboard-focused (the
-			// instant-verdict target). Without the review scope here, `f` would fall
-			// silent almost any time the pointer sits over the document.
-			scopes: [HOTKEY_SCOPES.TASK_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL, HOTKEY_SCOPES.ARTIFACT_V2_PANEL_REVIEW],
-			enabled: editingSessionId === null && !!selectedArtifactId,
-			preventDefault: true,
-			enableOnFormTags: false,
-		},
-		[selectedArtifactId, editingSessionId, handleFullscreen],
-	)
-
-	// Handle workspace focus (summary-card root click) — sibling of
-	// handleArtifactClick: switch to the workspace tab, un-collapse the sidebar,
-	// and restore the normal (non-artifact) width.
-	const handleWorkspaceFocus = useCallback(() => {
-		setSidebarTab('workspace')
-		resizeRightSidebarToMode('normal')
-	}, [resizeRightSidebarToMode, setSidebarTab])
-
-	// E hotkey: restore deleted artifact when a tombstoned artifact is open in the panel
-	useAppHotkeys(
-		'e',
-		() => {
-			if (selectedArtifactId && selectedArtifact?.is_deleted) {
-				artifactActions.restoreArtifact({ artifactId: selectedArtifactId })
-			}
-		},
-		{
-			scopes: [HOTKEY_SCOPES.TASK_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL],
-			area: 'RIGHT_PANE',
-			enabled: !!selectedArtifactId && !!selectedArtifact?.is_deleted && editingSessionId === null,
-		},
-		[selectedArtifactId, selectedArtifact?.is_deleted, editingSessionId, artifactActions],
-	)
-
-	return {
-		artifacts,
-		deletedArtifacts,
-		sidebarArtifacts,
-		sidebarTab,
-		rightSidebarMode,
-		hasUserChosenSidebarTab,
-		isSidebarCollapsed,
-		sidebarPanelRef,
-		rightSidebarDefaultLayout,
-		handleRightSidebarResize,
-		collapseSidebar,
-		expandSidebar,
-		selectedArtifactId,
-		selectedArtifact,
-		selectedArtifactImageUrl,
-		isArtifactOwner,
-		effectiveViewMode,
-		setViewMode,
-		isFullscreen,
-		closeFullscreen,
-		isFullscreenModalOpen,
-		setFullscreenModalOpen,
-		handleArtifactClick,
-		handleArtifactPanelClose,
-		handleWorkspaceFocus,
-		handleSidebarTabChange,
-		applyDeepLinkArtifact,
-		pendingScrollCommentId,
-		setPendingScrollCommentId,
+// The hook's two `useAppHotkeys`, each declared only while it was `enabled`. Key the Subscription on every primitive in the input.
+export const artifactPanelHotkeyStream = (input: {
+	readonly editingSessionId: string | null
+	readonly selectedArtifactId: string | null
+	readonly selectedArtifactDeleted: boolean
+}): Stream.Stream<ArtifactPanelHotkeyPress> => {
+	const presses: Stream.Stream<ArtifactPanelHotkeyPress>[] = []
+	if (input.editingSessionId === null && !!input.selectedArtifactId) {
+		presses.push(
+			appHotkeyStream('f', {
+				// Include the panel review scope: the V2 viewer's target boundary shadows the
+				// panel/page scopes whenever a block is hover- or keyboard-focused (the
+				// instant-verdict target). Without the review scope here, `f` would fall
+				// silent almost any time the pointer sits over the document.
+				scopes: [
+					HOTKEY_SCOPES.TASK_DETAIL,
+					HOTKEY_SCOPES.ARTIFACT_PANEL,
+					HOTKEY_SCOPES.ARTIFACT_V2_PANEL_REVIEW,
+				],
+				preventDefault: true,
+				enableOnFormTags: false,
+			}).pipe(Stream.map(() => ArtifactPanelHotkeyPress.Fullscreen())),
+		)
 	}
+	if (!!input.selectedArtifactId && input.selectedArtifactDeleted && input.editingSessionId === null) {
+		presses.push(
+			appHotkeyStream('e', {
+				scopes: [HOTKEY_SCOPES.TASK_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL],
+				area: 'RIGHT_PANE',
+			}).pipe(Stream.map(() => ArtifactPanelHotkeyPress.RestoreArtifact())),
+		)
+	}
+	return Stream.mergeAll(presses, { concurrency: 'unbounded' })
 }

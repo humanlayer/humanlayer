@@ -1,221 +1,290 @@
 import { LAUNCHABLE_CODING_AGENT_VALUES } from '@humanlayer/schemas/coding-agent'
 import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
-import type { RichTextEditorRef } from '@humanlayer/ui/components/rich-text-editor'
-import { useNavigate } from '@tanstack/react-router'
-import type { Content } from '@tiptap/core'
-import { type RefObject, useCallback, useMemo, useState } from 'react'
+import type { Content, Editor } from '@tiptap/core'
+import { Effect } from 'effect'
 import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
+import { navigate } from '@/app/router'
 import { useFocusStore } from '@/hooks/stores/focusStore'
 import { getResponseEditorContentPort } from '@/hooks/use-response-editor-content-port'
-import type { useSessionActions } from '@/hooks/useSessionActions'
 import { isForkExcludedMessage } from '@/utils/sidebar-transforms'
 
 import type { SessionDetailSession } from './useSessionDetailData'
 
-/**
- * Fork mode for the session detail page: fork selector state, the forkable
- * message list, the fork-confirm flow (creates and navigates to the new
- * session). Keyboard bindings live in useSessionForkHotkeys.
- */
-export function useSessionForkMode({
-	sessionId,
-	session,
-	events,
-	continueEditorRef,
-	sessionActions,
-	selectedArtifactId,
-	closeArtifactPanel,
-}: {
-	sessionId: string
-	session: SessionDetailSession | undefined
-	events: ConversationEvent[]
-	continueEditorRef: RefObject<RichTextEditorRef | null>
-	sessionActions: {
-		forkSession: (input: Parameters<ReturnType<typeof useSessionActions>['forkSession']>[0]) => unknown
-	}
-	selectedArtifactId: string | null
-	closeArtifactPanel: () => void
-}) {
-	const navigate = useNavigate()
+// `useSessionForkMode(...)` as plain pieces for the session-detail owner. The Model holds a `ForkState` (start from
+// `initialForkState`); everything the hook derived is a function of `events`/`session`; each handler is a pure
+// transition on the state, plus an Effect for what it did to the editor, the focus store, the DOM or the router.
+// The owner runs the Effect from the same `update` that applies the transition. Keyboard bindings are in
+// `useSessionForkHotkeys.ts`. `getEditor` is the response editor's accessor (the hook's `continueEditorRef.current?.editor`).
 
-	// Fork mode state
-	const [isForkMode, setIsForkMode] = useState(false)
-	const [forkContent, setForkContent] = useState<Content | null>(null)
-	const [selectedForkEventId, setSelectedForkEventId] = useState<string | null>(null)
-	const [archiveOnFork, setArchiveOnFork] = useState(false)
+export interface ForkState {
+	readonly isForkMode: boolean
+	readonly forkContent: Content | null
+	readonly selectedForkEventId: string | null
+	readonly archiveOnFork: boolean
 	// Whether to show the fork selector panel in the sidebar (only via cmd+y or prompt box fork button)
-	const [showForkSelector, setShowForkSelector] = useState(false)
+	readonly showForkSelector: boolean
+}
 
-	// The API forks only the agents the daemon launches: an opencode or pi session runs on its own host.
-	const canFork =
-		session !== undefined && LAUNCHABLE_CODING_AGENT_VALUES.some((agent) => agent === session.coding_agent)
+export const initialForkState: ForkState = {
+	isForkMode: false,
+	forkContent: null,
+	selectedForkEventId: null,
+	archiveOnFork: false,
+	showForkSelector: false,
+}
 
-	// Compute user message count for enabling fork button
-	const userMessageCount = useMemo(
-		() => events.filter((e) => e.role === 'user' && !e.parentToolUseId).length,
-		[events],
-	)
+export interface ForkableMessage {
+	readonly id: string
+	readonly role: 'user' | 'assistant'
+	readonly content: string | null
+	readonly createdAt: ConversationEvent['createdAt']
+}
 
-	// ID of the first user message — forking from it is not allowed
-	const firstUserMessageId = useMemo(
-		() => events.find((e) => e.role === 'user' && !e.parentToolUseId && e.eventType === 'message')?.id ?? null,
-		[events],
-	)
+export type EditorAccessor = () => Editor | null | undefined
 
-	// Compute forkable messages — root messages (no parentToolUseId, event_type 'message')
-	const forkableMessages = useMemo(
-		() =>
-			events
-				.filter((e) => !e.parentToolUseId && e.eventType === 'message' && !isForkExcludedMessage(e.content))
-				.map((e) => ({
-					id: e.id,
-					role: e.role as 'user' | 'assistant',
-					content: e.content ?? null,
-					createdAt: e.createdAt,
-				})),
-		[events],
-	)
+// The API forks only the agents the daemon launches: an opencode or pi session runs on its own host.
+export const canForkSession = (session: SessionDetailSession | undefined): boolean =>
+	session !== undefined && LAUNCHABLE_CODING_AGENT_VALUES.some((agent) => agent === session.coding_agent)
 
-	// Derive the selected fork message content for status bar display
-	const forkedFromMessage = useMemo(() => {
-		if (!isForkMode || !selectedForkEventId) return null
-		const msg = forkableMessages.find((m) => m.id === selectedForkEventId)
-		if (!msg?.content) return null
-		return msg.content.length > 80 ? `${msg.content.substring(0, 80)}...` : msg.content
-	}, [isForkMode, selectedForkEventId, forkableMessages])
+export const userMessageCountOf = (events: readonly ConversationEvent[]): number =>
+	events.filter((e) => e.role === 'user' && !e.parentToolUseId).length
 
-	const handleForkConfirm = useCallback(
-		(text: string) => {
-			if (!selectedForkEventId || !text.trim() || !session) return
-			const newSessionId = uuidv7()
-			const newEventId = uuidv7()
-			try {
-				sessionActions.forkSession({
-					id: newSessionId,
-					eventId: newEventId,
-					sourceSessionId: sessionId,
-					forkAtEventId: selectedForkEventId,
-					text: text.trim(),
-					title: null,
-					archiveSource: archiveOnFork,
-					sourceSession: {
-						task_id: session.task_id,
-						working_directory: session.working_directory,
-						host_id: session.host_id,
-						coding_agent: session.coding_agent,
-						provider: session.provider,
-						model: session.model,
-						permissions_mode: session.permissions_mode as 'default' | 'accept_edits' | 'bypass',
-						resource_owner_user_id: session.resource_owner_user_id,
-					},
-				})
-				// Reset fork state
-				setIsForkMode(false)
-				setSelectedForkEventId(null)
-				setArchiveOnFork(false)
-				setShowForkSelector(false)
-				// Navigate to the new session
-				navigate({ to: '/sessions/$sessionId', params: { sessionId: newSessionId } })
-			} catch {
-				toast.error('Failed to fork the session')
-				navigate({ to: '/sessions/$sessionId', params: { sessionId } })
-			}
-		},
-		[selectedForkEventId, session, sessionId, archiveOnFork, sessionActions, navigate],
-	)
+// ID of the first user message: forking from it is not allowed.
+export const firstUserMessageIdOf = (events: readonly ConversationEvent[]): string | null =>
+	events.find((e) => e.role === 'user' && !e.parentToolUseId && e.eventType === 'message')?.id ?? null
 
-	const handleForkCancel = useCallback(() => {
-		setIsForkMode(false)
-		setSelectedForkEventId(null)
-		setArchiveOnFork(false)
-		setShowForkSelector(false)
-	}, [])
+// Root messages (no parentToolUseId, event_type 'message').
+export const forkableMessagesOf = (events: readonly ConversationEvent[]): ForkableMessage[] =>
+	events
+		.filter((e) => !e.parentToolUseId && e.eventType === 'message' && !isForkExcludedMessage(e.content))
+		.map((e) => ({
+			id: e.id,
+			// SAFETY: root 'message' events are written by the user or the assistant.
+			role: e.role as 'user' | 'assistant',
+			content: e.content ?? null,
+			createdAt: e.createdAt,
+		}))
 
-	const prefillForkEditorFromEvent = useCallback(
-		(eventId: string) => {
-			const message = forkableMessages.find((m) => m.id === eventId)
-			if (!message?.content) return
-
-			const editor = continueEditorRef.current?.editor
-			setForkContent(message.content)
-			if (!editor) return
-			const port = getResponseEditorContentPort(editor)
-			if (port?.mode === 'shared' || port?.mode === 'fork' || port?.mode === 'denial') return
-
-			editor.commands.setContent(message.content)
-		},
-		[forkableMessages, continueEditorRef],
-	)
-
-	const handleEnterForkMode = useCallback(() => {
-		if (!canFork || userMessageCount < 2) return
-		// Close artifact panel if open so the fork selector can take the sidebar
-		if (selectedArtifactId) {
-			closeArtifactPanel()
-		}
-		setIsForkMode(true)
-		setShowForkSelector(true)
-		// Default-select the last user message
-		const lastUserMessage = [...forkableMessages].reverse().find((m) => m.role === 'user')
-		if (lastUserMessage) {
-			setSelectedForkEventId(lastUserMessage.id)
-			prefillForkEditorFromEvent(lastUserMessage.id)
-		}
-	}, [
-		canFork,
-		userMessageCount,
-		forkableMessages,
-		selectedArtifactId,
-		closeArtifactPanel,
-		prefillForkEditorFromEvent,
-	])
-
-	const handleForkFromMessage = useCallback(
-		(eventId: string) => {
-			setIsForkMode(true)
-			setSelectedForkEventId(eventId)
-			prefillForkEditorFromEvent(eventId)
-			continueEditorRef.current?.editor?.chain().focus().selectAll().run()
-		},
-		[prefillForkEditorFromEvent, continueEditorRef],
-	)
-
-	const handleForkSelectEvent = useCallback(
-		(eventId: string) => {
-			setSelectedForkEventId(eventId)
-			prefillForkEditorFromEvent(eventId)
-			useFocusStore.getState().setFocusedEventId(eventId, 'mouse')
-			// Scroll to the selected message in the conversation stream
-			const element = document.querySelector(`[data-event-id="${eventId}"]`)
-			element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-		},
-		[prefillForkEditorFromEvent],
-	)
-
-	const handleForkSelectionConfirm = useCallback(() => {
-		continueEditorRef.current?.editor?.chain().focus().selectAll().run()
-	}, [continueEditorRef])
-
-	return {
-		canFork,
-		forkContent,
-		setForkContent,
-		isForkMode,
-		showForkSelector,
-		selectedForkEventId,
-		archiveOnFork,
-		setArchiveOnFork,
-		userMessageCount,
-		firstUserMessageId,
-		forkableMessages,
-		forkedFromMessage,
-		handleForkConfirm,
-		handleForkCancel,
-		handleEnterForkMode,
-		handleForkFromMessage,
-		handleForkSelectEvent,
-		handleForkSelectionConfirm,
+// The selected fork message content for the status bar.
+export const forkedFromMessageOf = (state: ForkState, forkableMessages: readonly ForkableMessage[]): string | null => {
+	if (!state.isForkMode || !state.selectedForkEventId) {
+		return null
 	}
+	const msg = forkableMessages.find((m) => m.id === state.selectedForkEventId)
+	if (!msg?.content) {
+		return null
+	}
+	return msg.content.length > 80 ? `${msg.content.substring(0, 80)}...` : msg.content
+}
+
+// `setForkContent`, `setArchiveOnFork`.
+export const setForkContent = (state: ForkState, forkContent: Content | null): ForkState => ({ ...state, forkContent })
+export const setArchiveOnFork = (state: ForkState, archiveOnFork: boolean): ForkState => ({
+	...state,
+	archiveOnFork,
+})
+
+// `handleForkCancel`, and the reset `handleForkConfirm` does once the fork was sent.
+export const cancelFork = (state: ForkState): ForkState => ({
+	...state,
+	isForkMode: false,
+	selectedForkEventId: null,
+	archiveOnFork: false,
+	showForkSelector: false,
+})
+
+// `prefillForkEditorFromEvent`, state half: remember the message as the fork content.
+const withForkContent = (
+	state: ForkState,
+	forkableMessages: readonly ForkableMessage[],
+	eventId: string,
+): ForkState => {
+	const message = forkableMessages.find((m) => m.id === eventId)
+	return message?.content ? { ...state, forkContent: message.content } : state
+}
+
+// `prefillForkEditorFromEvent`, editor half: set the editor's content unless a shared, fork or denial port owns it.
+export const prefillForkEditor = (
+	getEditor: EditorAccessor,
+	forkableMessages: readonly ForkableMessage[],
+	eventId: string,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const message = forkableMessages.find((m) => m.id === eventId)
+		if (!message?.content) {
+			return
+		}
+		const editor = getEditor()
+		if (!editor) {
+			return
+		}
+		const port = getResponseEditorContentPort(editor)
+		if (port?.mode === 'shared' || port?.mode === 'fork' || port?.mode === 'denial') {
+			return
+		}
+		editor.commands.setContent(message.content)
+	})
+
+const selectAllInEditor = (getEditor: EditorAccessor): Effect.Effect<void> =>
+	Effect.sync(() => {
+		getEditor()?.chain().focus().selectAll().run()
+	})
+
+export interface ForkTransition {
+	readonly state: ForkState
+	readonly effect: Effect.Effect<void>
+}
+
+// `handleEnterForkMode`. `null` when the session cannot fork or has under two user messages (nothing happens).
+// The artifact panel closes first so the fork selector can take the sidebar; the last user message is pre-selected.
+export const enterForkMode = (input: {
+	readonly state: ForkState
+	readonly canFork: boolean
+	readonly userMessageCount: number
+	readonly forkableMessages: readonly ForkableMessage[]
+	readonly selectedArtifactId: string | null
+	readonly closeArtifactPanel: Effect.Effect<void>
+	readonly getEditor: EditorAccessor
+}): ForkTransition | null => {
+	const { canFork, userMessageCount, forkableMessages, selectedArtifactId, closeArtifactPanel, getEditor } = input
+	if (!canFork || userMessageCount < 2) {
+		return null
+	}
+	const opened: ForkState = { ...input.state, isForkMode: true, showForkSelector: true }
+	const lastUserMessage = [...forkableMessages].reverse().find((m) => m.role === 'user')
+	const close = selectedArtifactId ? closeArtifactPanel : Effect.void
+	if (!lastUserMessage) {
+		return { state: opened, effect: close }
+	}
+	return {
+		state: withForkContent(
+			{ ...opened, selectedForkEventId: lastUserMessage.id },
+			forkableMessages,
+			lastUserMessage.id,
+		),
+		effect: close.pipe(Effect.andThen(prefillForkEditor(getEditor, forkableMessages, lastUserMessage.id))),
+	}
+}
+
+// `handleForkFromMessage`.
+export const forkFromMessage = (input: {
+	readonly state: ForkState
+	readonly eventId: string
+	readonly forkableMessages: readonly ForkableMessage[]
+	readonly getEditor: EditorAccessor
+}): ForkTransition => ({
+	state: withForkContent(
+		{ ...input.state, isForkMode: true, selectedForkEventId: input.eventId },
+		input.forkableMessages,
+		input.eventId,
+	),
+	effect: prefillForkEditor(input.getEditor, input.forkableMessages, input.eventId).pipe(
+		Effect.andThen(selectAllInEditor(input.getEditor)),
+	),
+})
+
+// `handleForkSelectEvent`: select, prefill, focus the event and scroll it into view.
+export const forkSelectEvent = (input: {
+	readonly state: ForkState
+	readonly eventId: string
+	readonly forkableMessages: readonly ForkableMessage[]
+	readonly getEditor: EditorAccessor
+}): ForkTransition => ({
+	state: withForkContent(
+		{ ...input.state, selectedForkEventId: input.eventId },
+		input.forkableMessages,
+		input.eventId,
+	),
+	effect: prefillForkEditor(input.getEditor, input.forkableMessages, input.eventId).pipe(
+		Effect.andThen(
+			Effect.sync(() => {
+				useFocusStore.getState().setFocusedEventId(input.eventId, 'mouse')
+				const element = document.querySelector(`[data-event-id="${input.eventId}"]`)
+				element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+			}),
+		),
+	),
+})
+
+// `handleForkSelectionConfirm`.
+export const forkSelectionConfirm = (getEditor: EditorAccessor): Effect.Effect<void> => selectAllInEditor(getEditor)
+
+// `forkSession`'s input, as the session actions take it.
+export interface ForkSessionInput {
+	readonly id: string
+	readonly eventId: string
+	readonly sourceSessionId: string
+	readonly forkAtEventId: string
+	readonly text: string
+	readonly title: null
+	readonly archiveSource: boolean
+	readonly sourceSession: {
+		readonly task_id: SessionDetailSession['task_id']
+		readonly working_directory: SessionDetailSession['working_directory']
+		readonly host_id: SessionDetailSession['host_id']
+		readonly coding_agent: SessionDetailSession['coding_agent']
+		readonly provider: SessionDetailSession['provider']
+		readonly model: SessionDetailSession['model']
+		readonly permissions_mode: 'default' | 'accept_edits' | 'bypass'
+		readonly resource_owner_user_id: SessionDetailSession['resource_owner_user_id']
+	}
+}
+
+// `handleForkConfirm(text)`: creates the fork and navigates to it. Succeeds with `true` once forked (the owner then
+// applies `cancelFork`), `false` when nothing was sent (no selection, empty text, no session) or when forking failed
+// (the user gets a toast and goes back to the source session).
+export const forkConfirm = (input: {
+	readonly state: ForkState
+	readonly text: string
+	readonly session: SessionDetailSession | undefined
+	readonly sessionId: string
+	readonly forkSession: (input: ForkSessionInput) => unknown
+}): Effect.Effect<boolean> => {
+	const { state, text, session, sessionId, forkSession } = input
+	if (!state.selectedForkEventId || !text.trim() || !session) {
+		return Effect.succeed(false)
+	}
+	const forkAtEventId = state.selectedForkEventId
+	const newSessionId = uuidv7()
+	const newEventId = uuidv7()
+	return Effect.sync(() => {
+		try {
+			forkSession({
+				id: newSessionId,
+				eventId: newEventId,
+				sourceSessionId: sessionId,
+				forkAtEventId,
+				text: text.trim(),
+				title: null,
+				archiveSource: state.archiveOnFork,
+				sourceSession: {
+					task_id: session.task_id,
+					working_directory: session.working_directory,
+					host_id: session.host_id,
+					coding_agent: session.coding_agent,
+					provider: session.provider,
+					model: session.model,
+					// SAFETY: a forkable session runs in one of these three modes.
+					permissions_mode: session.permissions_mode as 'default' | 'accept_edits' | 'bypass',
+					resource_owner_user_id: session.resource_owner_user_id,
+				},
+			})
+			return true
+		} catch {
+			return false
+		}
+	}).pipe(
+		Effect.flatMap((forked) =>
+			forked
+				? navigate({ to: '/sessions/$sessionId', params: { sessionId: newSessionId } }).pipe(Effect.as(true))
+				: Effect.sync(() => {
+						toast.error('Failed to fork the session')
+					}).pipe(
+						Effect.andThen(navigate({ to: '/sessions/$sessionId', params: { sessionId } })),
+						Effect.as(false),
+					),
+		),
+	)
 }

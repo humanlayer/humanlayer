@@ -1,4 +1,4 @@
-import { and, createLiveQueryCollection, eq } from '@tanstack/react-db'
+import { and, createLiveQueryCollection, eq } from '@tanstack/db'
 
 import { getApprovalsCollection } from '@/collections/electric/approvals'
 import { getEventsCollection } from '@/collections/electric/conversation-events'

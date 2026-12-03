@@ -1,38 +1,25 @@
-import { useLocalStorage } from '@uidotdev/usehooks'
-import { useLayoutEffect, useRef } from 'react'
+import { Effect, Queue, Stream } from 'effect'
+import { toast } from 'sonner'
 
-import { useLocalHostId } from '@/hooks/use-colocated'
-import { useMountEffect } from '@/hooks/useMountEffect'
+import { setTerminalOpenEffect, terminalOpenStream } from '@/hooks/task-detail/useTaskTerminal'
+import { localHostIdStream } from '@/hooks/use-colocated'
 import { isPtyAvailable } from '@/integrations/desktop/pty'
-import { useTask } from '@/minimalist/lib/data'
+import { taskOf, taskRowStream, taskSessionsStream } from '@/minimalist/lib/data'
 import { matchShortcut } from '@/minimalist/lib/shortcuts'
-import { useUi } from '@/minimalist/lib/ui-state'
 
-/**
- * The task's terminal: where its shell starts, whether this computer can run it, and whether it
- * is open. The open flag and the shell are shared with the standard task page, so switching
- * interfaces keeps both.
- */
-export function useTaskTerminal(taskId: string) {
-	const { task, sessions } = useTask(taskId)
-	const localHostId = useLocalHostId()
-	const { showToast } = useUi()
-	const [stored, setStored] = useLocalStorage<boolean>(`terminal-open-task-${taskId}`, false)
+/** Where the task's shell starts, why this computer can't open it (or null), and whether it is open, given the stored flag. */
+export function taskTerminalOf(input: {
+	taskId: string
+	task: { default_working_directory?: string | null } | null
+	sessions: readonly { archived: boolean; host_id: string; working_directory: string | null }[]
+	localHostId: string | null
+	stored: boolean
+}) {
+	const { task, sessions } = input
 	const latest = sessions.filter((session) => !session.archived).at(-1) ?? sessions.at(-1) ?? null
 	const directory = latest?.working_directory || task?.default_working_directory || null
-	const blocked = blockedReason(directory, latest?.host_id, localHostId)
-	const open = stored && !blocked
-	return {
-		storageKey: `task-${taskId}`,
-		directory,
-		blocked,
-		open,
-		close: () => setStored(false),
-		toggle: () => {
-			if (blocked) showToast(blocked)
-			else setStored(!open)
-		},
-	}
+	const blocked = blockedReason(directory, latest?.host_id, input.localHostId)
+	return { storageKey: `task-${input.taskId}`, directory, blocked, open: input.stored && !blocked }
 }
 
 /** Why this computer can't open the task's terminal, or null when it can. */
@@ -48,19 +35,60 @@ function blockedReason(
 	return null
 }
 
-/** Runs `onToggle` for ⌘J while the task page is mounted, including from inside the terminal. */
-export function useTerminalShortcut(onToggle: () => void) {
-	const handle = useRef(onToggle)
-	useLayoutEffect(() => {
-		handle.current = onToggle
-	})
-	useMountEffect(() => {
-		const onKey = (event: KeyboardEvent) => {
-			if (event.isComposing || matchShortcut(event)?.id !== 'terminal') return
-			event.preventDefault()
-			handle.current()
-		}
-		window.addEventListener('keydown', onKey)
-		return () => window.removeEventListener('keydown', onKey)
-	})
+type TaskTerminal = ReturnType<typeof taskTerminalOf>
+
+const sameTerminal = (left: TaskTerminal, right: TaskTerminal) =>
+	left.directory === right.directory && left.blocked === right.blocked && left.open === right.open
+
+// `useTaskTerminal(taskId)` as a Stream of `{ storageKey, directory, blocked, open }`: the task, its sessions, the local
+// host id and the open flag (shared with the standard task page: `terminalOpenStream` in `hooks/task-detail/useTaskTerminal`,
+// one copy of the `terminal-open-task-<id>` storage), combined by `taskTerminalOf` above. Key the Subscription on [taskId]:
+//   Subscription.make('terminal', [taskId], ([taskId]) => taskTerminalStream(taskId).pipe(Stream.map((terminal) => ChangedTerminal({ terminal }))))
+// `close()` is `setTerminalOpenEffect(taskId, false)` from the same file.
+export const taskTerminalStream = (taskId: string): Stream.Stream<TaskTerminal> =>
+	Stream.zipLatestAll(
+		taskRowStream(taskId),
+		taskSessionsStream(taskId),
+		localHostIdStream(),
+		terminalOpenStream(taskId),
+	).pipe(
+		Stream.map(([taskRead, sessionsRead, localHostId, stored]) => {
+			const { task, sessions } = taskOf(taskRead, sessionsRead)
+			return taskTerminalOf({ taskId, task, sessions, localHostId, stored })
+		}),
+		Stream.changesWith(sameTerminal),
+	)
+
+// `useTaskTerminal(taskId).toggle()` for a Command body. A terminal this computer can't open says why instead, through
+// Sonner, which `SonnerToastBridge` forwards to the minimalist toast.
+export const toggleTaskTerminalEffect = (
+	taskId: string,
+	terminal: Pick<TaskTerminal, 'blocked' | 'open'>,
+): Effect.Effect<void> => {
+	const { blocked, open } = terminal
+	if (blocked) {
+		return Effect.sync(() => void toast(blocked))
+	}
+	return setTerminalOpenEffect(taskId, !open)
 }
+
+// `useTerminalShortcut(onToggle)` as a Stream of ⌘J presses, for as long as the Subscription is declared (declare it while
+// the task page is mounted). It hears the key from inside the terminal too, and cancels it.
+//   Subscription.make('terminal-shortcut', terminalShortcutStream().pipe(Stream.map(() => PressedTerminalShortcut())))
+export const terminalShortcutStream = (): Stream.Stream<void> =>
+	Stream.callback<void>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const onKey = (event: KeyboardEvent) => {
+					if (event.isComposing || matchShortcut(event)?.id !== 'terminal') {
+						return
+					}
+					event.preventDefault()
+					Queue.offerUnsafe(queue, undefined)
+				}
+				window.addEventListener('keydown', onKey)
+				return () => window.removeEventListener('keydown', onKey)
+			}),
+			(stop) => Effect.sync(stop),
+		),
+	)

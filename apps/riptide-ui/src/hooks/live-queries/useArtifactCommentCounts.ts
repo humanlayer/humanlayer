@@ -1,7 +1,7 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
+import { and, eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 import type { SessionArtifact } from '@/utils/sidebar-transforms'
 
 interface OpenCommentCountRow {
@@ -20,25 +20,21 @@ export function countOpenCommentsByArtifact(
 	return counts
 }
 
-/**
- * Live count of open (unresolved, non-deleted) comments per artifact, scoped to the
- * given list. Comment sync is org-scoped, so we filter to the provided artifacts
- * client-side.
- */
-export function useArtifactCommentCounts(artifacts: SessionArtifact[]): Record<string, number> {
-	const { artifactCommentsCollection } = useSync()
+// The open (unresolved, non-deleted) comment rows, as `useArtifactCommentCounts` queried them. Comment sync is
+// org-scoped, so the Model keeps the rows and `artifactCommentCounts` scopes them to the shown artifacts in `view`.
+export const openCommentRowsStream = () =>
+	syncLiveQueryStream((q, { artifactCommentsCollection }) =>
+		q
+			.from({ comments: artifactCommentsCollection })
+			.where(({ comments }) => and(eq(comments.is_resolved, false), eq(comments.is_deleted, false)))
+			.select(({ comments }) => ({ artifact_id: comments.artifact_id })),
+	).pipe(Stream.map((read) => read.data ?? []))
 
-	const openCommentsQuery = useLiveQuery(
-		(q) =>
-			q
-				.from({ comments: artifactCommentsCollection })
-				.where(({ comments }) => and(eq(comments.is_resolved, false), eq(comments.is_deleted, false)))
-				.select(({ comments }) => ({ artifact_id: comments.artifact_id })),
-		[artifactCommentsCollection],
-	)
-
-	return useMemo(() => {
-		const artifactIds = new Set(artifacts.map((a) => a.id).filter((id): id is string => !!id))
-		return countOpenCommentsByArtifact(openCommentsQuery.data ?? [], artifactIds)
-	}, [openCommentsQuery.data, artifacts])
+// `useArtifactCommentCounts(artifacts)`: the count per artifact id from the rows `openCommentRowsStream` delivered.
+export const artifactCommentCounts = (
+	rows: ReadonlyArray<{ readonly artifact_id: string }>,
+	artifacts: ReadonlyArray<SessionArtifact>,
+): Record<string, number> => {
+	const artifactIds = new Set(artifacts.map((a) => a.id).filter((id): id is string => !!id))
+	return countOpenCommentsByArtifact([...rows], artifactIds)
 }

@@ -1,9 +1,12 @@
 import type { Theme } from '@humanlayer/ui/components/theme-provider'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Stream } from 'effect'
 
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { type TaskViewLayout, useTaskViewPreferencesStore } from '@/hooks/stores/taskViewPreferencesStore'
+import { navigate, readRouter, routerStateStream } from '@/app/router'
 import { setWindowTheme } from '@/integrations/desktop/theme'
+
+import { useSettingsStore } from './stores/settingsStore'
+import { type TaskViewLayout, useTaskViewPreferencesStore } from './stores/taskViewPreferencesStore'
 
 export function supportsMinimalistLayout(pathname: string, search: Record<string, unknown> = {}): boolean {
 	if (pathname === '/tasks/new' || pathname === '/sessions/draft' || search.tab) return false
@@ -32,10 +35,10 @@ export function minimalistLayoutOverride(search: Record<string, unknown>): boole
 	return undefined
 }
 
-const TAB_OVERRIDE_KEY = 'hl-minimal-ui'
+export const TAB_OVERRIDE_KEY = 'hl-minimal-ui'
 
 /** The override lasts for the browser tab, so in-app navigation that drops the query keeps the same interface. */
-function tabOverride(search: Record<string, unknown>): boolean | undefined {
+export function tabOverride(search: Record<string, unknown>): boolean | undefined {
 	const fromUrl = minimalistLayoutOverride(search)
 	try {
 		if (fromUrl !== undefined) {
@@ -48,21 +51,6 @@ function tabOverride(search: Record<string, unknown>): boolean | undefined {
 	} catch {
 		return fromUrl
 	}
-}
-
-export function useMinimalistLayout(): boolean {
-	const enabled = useSettingsStore((state) => state.minimalistUiEnabled)
-	const location = useLocation()
-	const search = location.search as Record<string, unknown>
-	return (tabOverride(search) ?? enabled) && supportsMinimalistLayout(location.pathname, search)
-}
-
-/**
- * The standard theme's `onThemeChange`. The minimalist frame sets the window theme from its own
- * preference (System included), so the standard theme only reports to the window outside it.
- */
-export function useWindowThemeReporter(): ((theme: Theme) => Promise<void>) | undefined {
-	return useMinimalistLayout() ? undefined : setWindowTheme
 }
 
 /**
@@ -81,39 +69,64 @@ export function boardCounterpart(
 	return null
 }
 
-/**
- * Flip between the minimalist and standard interfaces from whichever is on screen. The setting changes,
- * and a per-tab override from `?minimal_ui` or `?minui` is cleared so it can't force the old one back.
- * Either board opens the other.
- */
-export function useToggleMinimalistLayout(): () => void {
-	const navigate = useNavigate()
-	const location = useLocation()
-	return () => {
-		const search = location.search as Record<string, unknown>
-		const settings = useSettingsStore.getState()
-		const next = !(tabOverride(search) ?? settings.minimalistUiEnabled)
-		try {
-			sessionStorage.removeItem(TAB_OVERRIDE_KEY)
-		} catch {
-			// Without storage there is no tab override to clear.
-		}
-		settings.setMinimalistUiEnabled(next)
-		const preferences = useTaskViewPreferencesStore.getState()
-		const board = boardCounterpart(location.pathname, search, next, preferences.layout)
-		if (board === '/') preferences.setLayout('board')
-		if (board) {
-			void navigate({ to: board, search: {} })
-			return
-		}
-		if ('minimal_ui' in search || 'minui' in search)
-			void navigate({
-				to: '.',
-				search: (previous) => {
-					const { minimal_ui: _minimalUi, minui: _minui, ...rest } = previous as Record<string, unknown>
-					return rest
-				},
-				replace: true,
-			})
-	}
+// `useMinimalistLayout()` as a Stream: the setting, the tab override and the route's support for it, now and after
+// each change. The tab override is stored while the value is computed, as it was while the hook rendered.
+//   Subscription.make('minimalist', minimalistLayoutStream().pipe(Stream.map(toMessage)))
+export const minimalistLayoutStream = (): Stream.Stream<boolean> =>
+	Stream.zipLatest(
+		zustandStream(useSettingsStore, (state) => state.minimalistUiEnabled),
+		routerStateStream((state) => state.location),
+	).pipe(
+		Stream.map(([enabled, location]) => minimalistLayoutOf(enabled, location)),
+		Stream.changes,
+	)
+
+// The value of `useMinimalistLayout()` for the setting and the location: what `init` reads before the stream's first value.
+export const minimalistLayoutOf = (
+	enabled: boolean,
+	location: { readonly pathname: string; readonly search: unknown },
+): boolean => {
+	// SAFETY: the router parses search params into an object, as the hook assumed.
+	const search = location.search as Readonly<Record<string, unknown>>
+	return (tabOverride(search) ?? enabled) && supportsMinimalistLayout(location.pathname, search)
 }
+
+// `useWindowThemeReporter()` given the value of `minimalistLayoutStream()`: the standard theme reports to the
+// window only outside the minimalist frame.
+export const windowThemeReporter = (minimalist: boolean): ((theme: Theme) => Promise<void>) | undefined =>
+	minimalist ? undefined : setWindowTheme
+
+// The function `useToggleMinimalistLayout()` returned, for a Command body, reading the location as it is when it runs.
+export const toggleMinimalistLayout: Effect.Effect<void> = Effect.suspend(() => {
+	const { location } = readRouter().state
+	// SAFETY: the router parses search params into an object, as the hook assumed.
+	const search = location.search as Readonly<Record<string, unknown>>
+	const settings = useSettingsStore.getState()
+	const next = !(tabOverride(search) ?? settings.minimalistUiEnabled)
+	try {
+		sessionStorage.removeItem(TAB_OVERRIDE_KEY)
+	} catch {
+		// Without storage there is no tab override to clear.
+	}
+	settings.setMinimalistUiEnabled(next)
+	const preferences = useTaskViewPreferencesStore.getState()
+	const board = boardCounterpart(location.pathname, search, next, preferences.layout)
+	if (board === '/') {
+		preferences.setLayout('board')
+	}
+	if (board) {
+		return navigate({ to: board, search: {} })
+	}
+	if ('minimal_ui' in search || 'minui' in search) {
+		return navigate({
+			to: '.',
+			search: (previous) => {
+				// SAFETY: the previous search is the parsed search object.
+				const { minimal_ui: _minimalUi, minui: _minui, ...rest } = previous as Record<string, unknown>
+				return rest
+			},
+			replace: true,
+		})
+	}
+	return Effect.void
+})

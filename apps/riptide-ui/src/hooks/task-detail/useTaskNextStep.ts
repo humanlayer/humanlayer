@@ -1,69 +1,73 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
 import { PERMISSION_MODES } from '@humanlayer/ui/constants/permission-modes'
 import { RPI_SKILLS, SKILL_ID_TO_SLASH_COMMAND } from '@humanlayer/ui/constants/rpi-skills'
-import { useNavigate } from '@tanstack/react-router'
-import { Option, Schema } from 'effect'
-import { useCallback, useMemo } from 'react'
+import { Effect, Option, Schema, type Stream } from 'effect'
 
+import { type HotkeyPress, hotkeyStream } from '@/app/hotkeys'
+import { navigate } from '@/app/router'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { useExistingSessionForNextStep } from '@/hooks/live-queries/useExistingSessionForNextStep'
-import { useTaskHasNextStep } from '@/hooks/live-queries/useTaskHasNextStep'
+import type { NextStepData } from '@/hooks/live-queries/useTaskHasNextStep'
+import { bigintToNumber } from '@/utils/session-transforms'
 
 type DraftSearch = (typeof import('@/routes/_app/sessions/draft').Route)['types']['fullSearchSchema']
 
 const PermissionsMode = Schema.Literals(PERMISSION_MODES)
 
-/**
- * Next-step suggestion state for the task detail page: the most recent
- * session's suggested next step, whether a sibling session for it already
- * exists, the proceed handler (navigate to the sibling or to a pre-filled
- * draft), and its Cmd+Shift+Enter hotkey.
- */
-export function useTaskNextStep({
-	taskId,
-	canCreateSession,
-	editingSessionId,
-}: {
-	taskId: string
-	canCreateSession: boolean
-	editingSessionId: string | null
-}) {
-	const navigate = useNavigate()
+// `useTaskNextStep({ taskId, canCreateSession, editingSessionId })` as pieces, for the task detail page that owns the state.
+// The page's Model holds `nextStep` (`opaque<TaskHasNextStepResult>()`) and `siblingRead`
+// (`opaque<LiveQueryRead<...>>()`, initial `noLiveQueryRead()`), and wires:
+//   Subscription.make('taskNextStep', [taskId], ([taskId]) =>
+//     taskHasNextStepStream(taskId).pipe(Stream.map(ChangedNextStep)))                                  // `@/hooks/live-queries/useTaskHasNextStep`
+//   Subscription.make('existingSession', [taskId, targetLabel, cutoffMs, excludeSessionId], ([taskId, targetLabel, cutoffMs, excludeSessionId]) =>
+//     existingSessionForNextStepStream({ taskId, targetLabel, cutoffMs, excludeSessionId }).pipe(Stream.map(ChangedSiblings)))
+//                                                                                                       // `@/hooks/live-queries/useExistingSessionForNextStep`
+//   canProceed && Subscription.make('next-step-hotkey', taskNextStepHotkeyStream().pipe(Stream.map(PressedNextStepHotkey)))
+// with `targetLabel = nextStepTargetLabelOf(nextStep.nextStepData)`, `cutoffMs = nextStepCutoffMsOf(nextStep.sessionCreatedAt)`,
+// `excludeSessionId = nextStep.sessionId`, `siblingSessionId = siblingSessionIdOf(siblingRead.data, targetLabel)`
+// (`useExistingSessionForNextStep`) and `canProceed = taskNextStepHotkeyEnabled({ canCreateSession, nextStepData, editingSessionId })`.
+// `view` and `update` read the hook's value with `taskNextStepOf({ nextStepData, siblingSessionId })`; the click and the press run
+// `proceedToNextStepEffect({ nextStepData, siblingSessionId })` as a Command body (the press only when `nextStepData` is set).
 
-	// Check if task has a next step suggestion (from most recent session)
-	const {
-		nextStepData,
-		sessionId: nextStepSourceSessionId,
-		sessionCreatedAt: nextStepSourceCreatedAt,
-	} = useTaskHasNextStep(taskId)
+// The RPI skill the suggested next step names; its label names the target session, e.g. 'create-research' → 'rpi:research'.
+export const nextStepSkillOf = (nextStepData: NextStepData | null | undefined) =>
+	nextStepData?.nextStepType ? RPI_SKILLS.find((skill) => skill.skillId === nextStepData.nextStepType) : undefined
 
-	// Resolve the next step's skill ID to its RPI skill, whose label names the
-	// target session, e.g. 'create-research' → 'rpi:research'
-	const nextStepSkill = useMemo(
-		() =>
-			nextStepData?.nextStepType ? RPI_SKILLS.find((s) => s.skillId === nextStepData.nextStepType) : undefined,
-		[nextStepData?.nextStepType],
-	)
+export const nextStepTargetLabelOf = (nextStepData: NextStepData | null | undefined): string | null =>
+	nextStepSkillOf(nextStepData)?.label.name ?? null
+
+// Only siblings created AFTER the source session count, to handle rewind/redo scenarios.
+export const nextStepCutoffMsOf = (sessionCreatedAt: bigint | null): number | null =>
+	bigintToNumber(sessionCreatedAt) ?? null
+
+// The hook's returned value, minus its handler: `proceedToNextStepEffect` is the handler.
+// When the sibling session already exists, the TaskSummary button becomes a "View <phase> session" outline link instead of a launch action.
+export const taskNextStepOf = (input: {
+	readonly nextStepData: NextStepData | null
+	readonly siblingSessionId: string | null
+}) => {
+	const { nextStepData, siblingSessionId } = input
+	const nextStepSkill = nextStepSkillOf(nextStepData)
 	const nextStepTargetLabel = nextStepSkill?.label.name ?? null
+	const nextStepLabelOverride =
+		siblingSessionId && nextStepTargetLabel
+			? `View ${nextStepSkill?.label.title ? `${nextStepSkill.label.title} session` : 'session'}`
+			: undefined
+	return { nextStepData, nextStepTargetLabel, siblingSessionId, nextStepLabelOverride }
+}
 
-	// Check if a sibling session with the target label already exists
-	// Only consider siblings created AFTER the source session to handle rewind/redo scenarios
-	const { siblingSessionId } = useExistingSessionForNextStep(
-		taskId,
-		nextStepTargetLabel,
-		nextStepSourceCreatedAt,
-		nextStepSourceSessionId,
-	)
-
-	// Handler to proceed to next step (navigate to draft with pre-filled slash command)
-	const handleProceedToNextStep = useCallback(() => {
-		// If a sibling session with the target label exists, navigate to it
+// `handleProceedToNextStep`: to the sibling session when it exists, else to a draft with the slash command pre-filled.
+export const proceedToNextStepEffect = (input: {
+	readonly nextStepData: NextStepData | null
+	readonly siblingSessionId: string | null
+}): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const { nextStepData, siblingSessionId } = input
 		if (siblingSessionId) {
-			navigate({ to: '/sessions/$sessionId', params: { sessionId: siblingSessionId } })
-			return
+			return navigate({ to: '/sessions/$sessionId', params: { sessionId: siblingSessionId } })
 		}
 
-		if (!nextStepData) return
+		if (!nextStepData) {
+			return Effect.void
+		}
 
 		const slashCommand = SKILL_ID_TO_SLASH_COMMAND[nextStepData.nextStepType]
 		const workingDir = nextStepData.suggestedDirectory || nextStepData.workingDirectory
@@ -71,46 +75,31 @@ export function useTaskNextStep({
 			Schema.decodeUnknownOption(PermissionsMode)(nextStepData.permissionsMode),
 		)
 		const search: DraftSearch = { slashCommand, updateTaskDir: true }
-		if (nextStepData.taskId) search.taskId = nextStepData.taskId
-		if (workingDir) search.workingDirectory = workingDir
-		if (permissionsMode) search.permissionsMode = permissionsMode
+		if (nextStepData.taskId) {
+			search.taskId = nextStepData.taskId
+		}
+		if (workingDir) {
+			search.workingDirectory = workingDir
+		}
+		if (permissionsMode) {
+			search.permissionsMode = permissionsMode
+		}
 
-		navigate({
-			to: '/sessions/draft',
-			search,
-		})
-	}, [nextStepData, navigate, siblingSessionId])
+		return navigate({ to: '/sessions/draft', search })
+	})
 
-	// When the sibling session already exists, the TaskSummary button becomes a
-	// "View <phase> session" outline link instead of a launch action.
-	const nextStepLabelOverride =
-		siblingSessionId && nextStepTargetLabel
-			? `View ${nextStepSkill?.label.title ? `${nextStepSkill.label.title} session` : 'session'}`
-			: undefined
+// The hotkey's `enabled`.
+export const taskNextStepHotkeyEnabled = (input: {
+	readonly canCreateSession: boolean
+	readonly nextStepData: NextStepData | null
+	readonly editingSessionId: string | null
+}): boolean => input.canCreateSession && !!input.nextStepData && input.editingSessionId === null
 
-	// Cmd+Shift+Enter - Proceed to next step (when available)
-	useHotkeys(
-		'mod+shift+enter',
-		() => {
-			if (nextStepData) {
-				handleProceedToNextStep()
-			}
-		},
-		{
-			scopes: [HOTKEY_SCOPES.TASK_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL],
-			enabled: canCreateSession && !!nextStepData && editingSessionId === null,
-			preventDefault: true,
-			enableOnFormTags: true,
-			enableOnContentEditable: true,
-		},
-		[canCreateSession, nextStepData, handleProceedToNextStep, editingSessionId],
-	)
-
-	return {
-		nextStepData,
-		nextStepTargetLabel,
-		siblingSessionId,
-		nextStepLabelOverride,
-		handleProceedToNextStep,
-	}
-}
+// Cmd+Shift+Enter - Proceed to next step. Declare it only while `taskNextStepHotkeyEnabled`.
+export const taskNextStepHotkeyStream = (): Stream.Stream<HotkeyPress> =>
+	hotkeyStream('mod+shift+enter', {
+		scopes: [HOTKEY_SCOPES.TASK_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL],
+		preventDefault: true,
+		enableOnFormTags: true,
+		enableOnContentEditable: true,
+	})

@@ -1,36 +1,41 @@
-import { useSessionStorage } from '@uidotdev/usehooks'
+import { Stream } from 'effect'
 
-export interface DraftField {
-	/** The current draft text, kept reactive via sessionStorage. '' when there is no draft. */
-	value: string
-	/** Persist the draft; a value that is empty/whitespace removes the key. */
-	setValue: (value: string) => void
-	/** Remove the draft key. */
-	clear: () => void
+import { storeStream } from '../runtime/store'
+
+// `useSessionStorage` (@uidotdev/usehooks) stores JSON under the key and tells every reader with a window `storage` event; so does this, which keeps both worlds in step.
+const dispatchStorageEvent = (key: string, newValue: string | null) => {
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
 }
 
-/**
- * A sessionStorage-backed draft primitive for transient free-form text inputs.
- *
- * Wraps {@link useSessionStorage} from `@uidotdev/usehooks` (the same library we use
- * for `useLocalStorage`) so the value stays **reactive** — every component reading the
- * same key re-renders when the draft changes — rather than reading/writing
- * `window.sessionStorage` directly. Draft-specific semantics layered on top:
- * - an empty/whitespace value removes the key (no empty drafts linger), and
- * - a missing key reads back as `''`.
- *
- * `initialValue` is `undefined` so the hook never seeds an empty placeholder into
- * storage on mount — only real keystrokes write a key.
- */
-export function useDraftField(key: string): DraftField {
-	const [stored, setStored] = useSessionStorage<string | undefined>(key, undefined)
+export const readDraft = (key: string): string => {
+  const raw = window.sessionStorage.getItem(key)
+  const parsed: unknown = raw ? JSON.parse(raw) : ''
+  return typeof parsed === 'string' ? parsed : ''
+}
 
-	const setValue = (value: string) => {
-		// undefined removes the key in useSessionStorage; trim so whitespace-only never lingers.
-		setStored(value.trim() === '' ? undefined : value)
-	}
+// The draft under `key` ('' when there is none), now and after each change. Declare it in a Subscription keyed on the key: `Subscription.make('draft', [key], (key) => draftFieldStream(key).pipe(Stream.map(toMessage)))`.
+export const draftFieldStream = (key: string): Stream.Stream<string> =>
+  storeStream({
+    subscribe: (changed) => {
+      window.addEventListener('storage', changed)
+      return () => window.removeEventListener('storage', changed)
+    },
+    read: () => readDraft(key),
+  })
 
-	const clear = () => setStored(undefined)
+// Remove the draft key. Call inside a Command's `Effect.sync`.
+export const clearDraftField = (key: string) => {
+  window.sessionStorage.removeItem(key)
+  dispatchStorageEvent(key, null)
+}
 
-	return { value: stored ?? '', setValue, clear }
+// Persist the draft; an empty or whitespace-only value removes the key. Call inside a Command's `Effect.sync`.
+export const writeDraftField = (key: string, value: string) => {
+  if (value.trim() === '') {
+    clearDraftField(key)
+    return
+  }
+  const stringified = JSON.stringify(value)
+  window.sessionStorage.setItem(key, stringified)
+  dispatchStorageEvent(key, stringified)
 }

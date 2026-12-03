@@ -1,7 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { Stream } from 'effect'
 
-import { useRiptideApi } from '@/orpc/client'
+import { apiQueryStream } from '@/app/query'
 
 export interface OrgMember {
 	id: string
@@ -11,41 +10,39 @@ export interface OrgMember {
 	profilePictureUrl?: string
 }
 
-export function useOrgMembers() {
-	const { queryClient } = useRiptideApi()
+// `useOrgMembers()` as a Stream of `{ membersMap, isLoading }`; the Model field holds `opaque<OrgMembersState>()`.
+//   Subscription.make('org-members', orgMembersStream().pipe(Stream.map(ChangedOrgMembers)))
+export interface OrgMembersState {
+	readonly membersMap: Map<string, OrgMember>
+	readonly isLoading: boolean
+}
 
-	const { data, isLoading } = useQuery(
+export const orgMembersStream = (): Stream.Stream<OrgMembersState> =>
+	apiQueryStream(({ queryClient }) =>
 		queryClient.organization.members.list.queryOptions({
 			input: {},
 			staleTime: 0,
 			refetchOnMount: 'always',
 			refetchInterval: 900_000, // 15 min
 		}),
+	).pipe(
+		Stream.map((query) => {
+			const membersMap = new Map<string, OrgMember>()
+			if (query.data?.members) {
+				for (const member of query.data.members) {
+					membersMap.set(member.id, member)
+				}
+			}
+			return { membersMap, isLoading: query.isLoading }
+		}),
 	)
 
-	const membersMap = useMemo(() => {
-		const map = new Map<string, OrgMember>()
-		if (data?.members) {
-			for (const member of data.members) {
-				map.set(member.id, member)
-			}
-		}
-		return map
-	}, [data])
-
-	return { membersMap, isLoading }
-}
-
-export function useActiveOrgMembers() {
-	const { queryClient } = useRiptideApi()
-
-	const { data, isLoading } = useQuery(
+// `useActiveOrgMembers()` as a Stream of `{ members, isLoading }`.
+export const activeOrgMembersStream = () =>
+	apiQueryStream(({ queryClient }) =>
 		queryClient.organization.members.listActive.queryOptions({
 			input: {},
 			staleTime: 900_000,
 			refetchInterval: 900_000,
 		}),
-	)
-
-	return { members: data?.members ?? [], isLoading }
-}
+	).pipe(Stream.map((query) => ({ members: query.data?.members ?? [], isLoading: query.isLoading })))

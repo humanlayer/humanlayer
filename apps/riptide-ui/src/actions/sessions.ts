@@ -3,7 +3,7 @@ import type { PermissionsMode, sessionSelectSchema } from '@humanlayer/db/tables
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
 import type { CodingAgent } from '@humanlayer/schemas/coding-agent'
 import { resolveEffectiveContextWindow } from '@humanlayer/schemas/effect/model-context'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 import { toast } from 'sonner'
 import type z from 'zod/v4'
 

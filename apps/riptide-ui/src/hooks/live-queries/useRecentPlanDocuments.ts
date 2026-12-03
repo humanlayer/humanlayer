@@ -1,8 +1,11 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
-import { Data } from 'effect'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { type InitialQueryBuilder, and, eq } from '@tanstack/db'
+import { Data, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { SyncBridge } from '@/app/bridge-keys'
+import { syncLiveQueryStream } from '@/app/live-query'
+import type { SyncContextValue } from '@/components/providers/SyncProvider'
 import { getArtifactDocumentType } from '@/utils/artifact-document-type'
 
 const PlanDocumentType = Schema.Literals(['design-discussion', 'design-prd', 'design-tdd', 'structure-outline'])
@@ -81,42 +84,52 @@ export function selectRecentPlanDocuments(
 		.map(({ lastUpdatedAt: _, frontmatter: __, ...document }) => document)
 }
 
-export function useRecentPlanDocuments(input: RecentPlanDocumentsInput): RecentPlanDocumentsState {
-	const { artifactsMetadataCollection, tasksCollection } = useSync()
+export const recentPlanDocumentsQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsMetadataCollection, tasksCollection }: SyncContextValue,
+	input: RecentPlanDocumentsInput,
+) => {
 	const enabled = input.expanded && input.userId !== null && input.organizationId !== null
-	const query = useLiveQuery(
-		(q) => {
-			if (!enabled || !input.userId || !input.organizationId) return undefined
-			return q
-				.from({ artifact: artifactsMetadataCollection })
-				.leftJoin({ task: tasksCollection }, ({ artifact, task }) => eq(artifact.task_id, task.id))
-				.where(({ artifact }) =>
-					and(
-						eq(artifact.organization_id, input.organizationId),
-						eq(artifact.created_by, input.userId),
-						eq(artifact.is_deleted, false),
-					),
-				)
-				.select(({ artifact, task }) => ({
-					id: artifact.id,
-					taskId: artifact.task_id,
-					fileName: artifact.file_name,
-					frontmatter: artifact.frontmatter,
-					lastUpdatedAt: artifact.last_updated_at,
-					taskName: task?.name,
-					resourceOwnerUserId: artifact.resource_owner_user_id,
-					shareEnabled: artifact.share_enabled,
-					shareKey: artifact.share_key,
-				}))
-		},
-		[artifactsMetadataCollection, tasksCollection, enabled, input.userId, input.organizationId],
+	if (!enabled || !input.userId || !input.organizationId) return undefined
+	return q
+		.from({ artifact: artifactsMetadataCollection })
+		.leftJoin({ task: tasksCollection }, ({ artifact, task }) => eq(artifact.task_id, task.id))
+		.where(({ artifact }) =>
+			and(
+				eq(artifact.organization_id, input.organizationId),
+				eq(artifact.created_by, input.userId),
+				eq(artifact.is_deleted, false),
+			),
+		)
+		.select(({ artifact, task }) => ({
+			id: artifact.id,
+			taskId: artifact.task_id,
+			fileName: artifact.file_name,
+			frontmatter: artifact.frontmatter,
+			lastUpdatedAt: artifact.last_updated_at,
+			taskName: task?.name,
+			resourceOwnerUserId: artifact.resource_owner_user_id,
+			shareEnabled: artifact.share_enabled,
+			shareKey: artifact.share_key,
+		}))
+}
+
+const refetchArtifactsMetadata = () => {
+	void readBridge(SyncBridge)?.artifactsMetadataCollection.utils.refetch()
+}
+
+// `useRecentPlanDocuments(input)` as a Stream of its state. Key the Subscription on the input's primitives:
+//   Subscription.make('recentPlans', [expanded, userId, organizationId], ([expanded, userId, organizationId]) =>
+//     recentPlanDocumentsStream({ expanded, userId, organizationId }).pipe(Stream.map(toMessage)))
+// The Error state's `retry` is a function: hold the state with `opaque<RecentPlanDocumentsState>()`.
+export const recentPlanDocumentsStream = (input: RecentPlanDocumentsInput): Stream.Stream<RecentPlanDocumentsState> => {
+	const enabled = input.expanded && input.userId !== null && input.organizationId !== null
+	return syncLiveQueryStream((q, sync) => recentPlanDocumentsQuery(q, sync, input)).pipe(
+		Stream.map((read): RecentPlanDocumentsState => {
+			if (!enabled) return RecentPlanDocumentsState.Disabled()
+			if (read.isError) return RecentPlanDocumentsState.Error({ retry: refetchArtifactsMetadata })
+			if (!read.isReady) return RecentPlanDocumentsState.Loading()
+			return RecentPlanDocumentsState.Ready({ documents: selectRecentPlanDocuments(read.data ?? []) })
+		}),
 	)
-
-	if (!enabled) return RecentPlanDocumentsState.Disabled()
-	if (query.isError) {
-		return RecentPlanDocumentsState.Error({ retry: () => void artifactsMetadataCollection.utils.refetch() })
-	}
-	if (!query.isReady) return RecentPlanDocumentsState.Loading()
-
-	return RecentPlanDocumentsState.Ready({ documents: selectRecentPlanDocuments(query.data ?? []) })
 }

@@ -1,17 +1,19 @@
 import type { OnlineHost } from '@humanlayer/db/tables/online-hosts'
-import { eq, useLiveQuery } from '@tanstack/react-db'
-import { useLocalStorage } from '@uidotdev/usehooks'
-import { useAuth } from '@workos-inc/authkit-react'
-import { useMemo } from 'react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { storeStream, zustandStream } from '@humanlayer/ui/runtime/store'
+import { eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
-import { isLocalDaemonStarting, useLocalDaemonLaunchStore } from '@/hooks/stores/localDaemonLaunchStore'
-import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { useLocalHostIdState } from '@/hooks/use-colocated'
+import { AuthBridge } from '@/app/bridge-keys'
+import { syncLiveQueryStream } from '@/app/live-query'
 import { isAttachedSessionsOnly } from '@/lib/daemon-version'
-import { useHostStatsClock } from '@/lib/host-stats'
+import { hostStatsClockStream } from '@/lib/host-stats'
 import { getHostStatus } from '@/lib/host-status'
+
+import { isLocalDaemonStarting, useLocalDaemonLaunchStore } from './stores/localDaemonLaunchStore'
+import { useNewTaskFormStore } from './stores/newTaskFormStore'
+import { useSettingsStore } from './stores/settingsStore'
+import { localHostIdStateStream } from './use-colocated'
 
 export interface EffectiveHost {
 	host_id: string
@@ -84,7 +86,7 @@ export function pickPreferredHostId({
 	return onlineHosts[0]?.host_id ?? ''
 }
 
-function pickOnlineHostId(
+export function pickOnlineHostId(
 	onlineHosts: readonly EffectiveHost[],
 	userSelectedHostId: string | null,
 	lastUsedHostId: string | null,
@@ -96,70 +98,111 @@ function pickOnlineHostId(
 	return onlineHosts[0]?.host_id ?? ''
 }
 
-export function useEffectiveHost(): UseEffectiveHostResult {
-	const { user } = useAuth()
-	const [lastUsedHostId] = useLocalStorage<string | null>('riptide:lastUsedHostId', null)
-	const userSelectedHostId = useNewTaskFormStore((s) => s.userSelectedHostId)
-	const localDaemonStarting = useLocalDaemonLaunchStore((state) => isLocalDaemonStarting(state.phase))
-	const localDaemonEnabled = useSettingsStore((state) => state.localDaemonEnabled)
-	const { localHostId, isResolved: localHostIdResolved } = useLocalHostIdState()
-	const nowMs = useHostStatsClock()
+const LAST_USED_HOST_KEY = 'riptide:lastUsedHostId'
 
-	const { onlineHostsCollection } = useSync()
-	const hostsQuery = useLiveQuery(
-		(q) => {
-			if (!user?.id) return undefined
-			return q
-				.from({ hosts: onlineHostsCollection })
-				.where(({ hosts }) => eq(hosts.user_id, user.id))
-				.select(({ hosts }) => ({
-					host_id: hosts.host_id,
-					organization_id: hosts.organization_id,
-					user_id: hosts.user_id,
-					host_name: hosts.host_name,
-					capabilities: hosts.capabilities,
-					status: hosts.status,
-					last_seen: hosts.last_seen,
-				}))
-				.orderBy(({ hosts }) => hosts.host_name, 'asc')
-		},
-		[onlineHostsCollection, user?.id],
-	)
-
-	const knownHosts = useMemo(() => hostsQuery.data?.filter((h) => h.host_id) ?? [], [hostsQuery.data])
-	const availableHosts = useMemo<EffectiveHost[]>(
-		() =>
-			knownHosts.flatMap(({ host_id, organization_id, user_id, host_name, status, capabilities }) =>
-				status === 'online' && !isAttachedSessionsOnly({ capabilities })
-					? [{ host_id, organization_id, user_id, host_name }]
-					: [],
-			),
-		[knownHosts],
-	)
-	const hasHosts = availableHosts.length > 0
-
-	const hostId = pickOnlineHostId(availableHosts, userSelectedHostId, lastUsedHostId)
-	const preferredHostId = pickPreferredHostId({
-		hosts: knownHosts,
-		userSelectedHostId,
-		lastUsedHostId,
-		localHostId,
-		localDaemonStarting,
-		localDaemonEnabled,
-		nowMs,
-	})
-
-	const isColocated = Boolean(localHostId && hostId && localHostId === hostId)
-	const isRemoteHost = hostId ? !isColocated : false
-
-	return {
-		isReady: hostsQuery.isReady && localHostIdResolved,
-		availableHosts,
-		hasHosts,
-		hostId,
-		preferredHostId,
-		isColocated,
-		localHostId,
-		isRemoteHost,
+// `useLocalStorage<string | null>` (@uidotdev/usehooks) keeps JSON under the key and tells every reader with a window `storage` event.
+// An unreadable value is the hook's initial value, null.
+const lastUsedHostIdOf = (raw: string | null): string | null => {
+	if (raw === null) {
+		return null
+	}
+	try {
+		const parsed: unknown = JSON.parse(raw)
+		return typeof parsed === 'string' ? parsed : null
+	} catch {
+		return null
 	}
 }
+
+const lastUsedHostIdStream = (): Stream.Stream<string | null> =>
+	storeStream({
+		subscribe: (changed) => {
+			window.addEventListener('storage', changed)
+			return () => window.removeEventListener('storage', changed)
+		},
+		read: () => window.localStorage.getItem(LAST_USED_HOST_KEY),
+	}).pipe(Stream.map(lastUsedHostIdOf), Stream.changes)
+
+const userIdStream = (): Stream.Stream<string | null> =>
+	bridgeStream(AuthBridge).pipe(
+		Stream.map((auth) => auth.user?.id ?? null),
+		Stream.changes,
+	)
+
+const hostRowsStream = () =>
+	userIdStream().pipe(
+		Stream.switchMap((userId) =>
+			syncLiveQueryStream((q, sync) => {
+				if (!userId) {
+					return undefined
+				}
+				return q
+					.from({ hosts: sync.onlineHostsCollection })
+					.where(({ hosts }) => eq(hosts.user_id, userId))
+					.select(({ hosts }) => ({
+						host_id: hosts.host_id,
+						organization_id: hosts.organization_id,
+						user_id: hosts.user_id,
+						host_name: hosts.host_name,
+						capabilities: hosts.capabilities,
+						status: hosts.status,
+						last_seen: hosts.last_seen,
+					}))
+					.orderBy(({ hosts }) => hosts.host_name, 'asc')
+			}),
+		),
+	)
+
+// `useEffectiveHost()` as a Stream of its result (schema: `opaque<UseEffectiveHostResult>()`). Declare it with no deps:
+//   Subscription.make('effectiveHost', effectiveHostStream().pipe(Stream.map(toMessage)))
+export const effectiveHostStream = (): Stream.Stream<UseEffectiveHostResult> =>
+	Stream.zipLatestAll(
+		lastUsedHostIdStream(),
+		zustandStream(useNewTaskFormStore, (state) => state.userSelectedHostId),
+		zustandStream(useLocalDaemonLaunchStore, (state) => isLocalDaemonStarting(state.phase)),
+		zustandStream(useSettingsStore, (state) => state.localDaemonEnabled),
+		localHostIdStateStream(),
+		hostStatsClockStream(),
+		hostRowsStream(),
+	).pipe(
+		Stream.map(
+			([
+				lastUsedHostId,
+				userSelectedHostId,
+				localDaemonStarting,
+				localDaemonEnabled,
+				{ localHostId, isResolved },
+				nowMs,
+				hostsQuery,
+			]): UseEffectiveHostResult => {
+				const knownHosts = hostsQuery.data?.filter((h) => h.host_id) ?? []
+				const availableHosts = knownHosts.flatMap(
+					({ host_id, organization_id, user_id, host_name, status, capabilities }): EffectiveHost[] =>
+						status === 'online' && !isAttachedSessionsOnly({ capabilities })
+							? [{ host_id, organization_id, user_id, host_name }]
+							: [],
+				)
+				const hostId = pickOnlineHostId(availableHosts, userSelectedHostId, lastUsedHostId)
+				const preferredHostId = pickPreferredHostId({
+					hosts: knownHosts,
+					userSelectedHostId,
+					lastUsedHostId,
+					localHostId,
+					localDaemonStarting,
+					localDaemonEnabled,
+					nowMs,
+				})
+				const isColocated = Boolean(localHostId && hostId && localHostId === hostId)
+				return {
+					isReady: hostsQuery.isReady && isResolved,
+					availableHosts,
+					hasHosts: availableHosts.length > 0,
+					hostId,
+					preferredHostId,
+					isColocated,
+					localHostId,
+					isRemoteHost: hostId ? !isColocated : false,
+				}
+			},
+		),
+	)

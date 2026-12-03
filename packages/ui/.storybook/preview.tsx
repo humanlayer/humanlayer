@@ -2,9 +2,6 @@ import '../src/styles/globals.css'
 import type { Preview } from '@storybook/react'
 import { useEffect } from 'react'
 
-import { ThemeProvider } from '../src/components/theme-provider'
-import { TooltipProvider } from '../src/components/tooltip'
-
 // Allow Storybook Docs to serialize BigInt values in story args
 BigInt.prototype.toJSON = function () {
 	return this.toString()
@@ -85,17 +82,13 @@ const preview: Preview = {
 			const isLayoutCentered = context.parameters?.layout === 'centered'
 
 			return (
-				<ThemeProvider defaultTheme={theme} storageKey="storybook-theme">
-					<TooltipProvider>
-						<div
-							className={`bg-background text-foreground font-mono ${
-								isLayoutCentered ? 'flex items-center justify-center p-8' : 'min-h-screen'
-							}`}
-						>
-							<Story />
-						</div>
-					</TooltipProvider>
-				</ThemeProvider>
+				<div
+					className={`bg-background text-foreground font-mono ${
+						isLayoutCentered ? 'flex items-center justify-center p-8' : 'min-h-screen'
+					}`}
+				>
+					<Story />
+				</div>
 			)
 		},
 	],

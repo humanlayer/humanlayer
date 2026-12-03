@@ -1,15 +1,18 @@
-import { useQuery } from '@tanstack/react-query'
+import { Stream } from 'effect'
 
-import { useRiptideApi } from '@/orpc/client'
+import { apiQueryStream } from '@/app/query'
 
 /** Wait for the prompt to settle before asking the model for a task title. */
 export const TITLE_GENERATION_DEBOUNCE_MS = 3_000
 
-/**
- * Handles debounced AI title generation for structured mode.
- * Returns generated title — the parent derives form display values from it.
- */
-export function useTitleAutoGenerate({
+export interface TitleAutoGenerateState {
+	readonly isGeneratingTitle: boolean
+	readonly generatedTitle: string | null
+}
+
+// `useTitleAutoGenerate(input)` as a Stream of its state; key the Subscription on the three primitives
+// (`debouncedDescription ?? null`).
+export const titleAutoGenerateStream = ({
 	watchedMode,
 	debouncedDescription,
 	nameManuallyEdited,
@@ -17,20 +20,18 @@ export function useTitleAutoGenerate({
 	watchedMode: string
 	debouncedDescription: string | undefined
 	nameManuallyEdited: boolean
-}) {
-	const { queryClient: api } = useRiptideApi()
+}): Stream.Stream<TitleAutoGenerateState> => {
 	const trimmedDescription = debouncedDescription?.trim() ?? ''
-
-	const titleQuery = useQuery({
+	return apiQueryStream(({ queryClient: api }) => ({
 		...api.ai.generateTitle.queryOptions({
 			input: { text: trimmedDescription },
 			context: { silent: true },
 		}),
 		enabled: watchedMode === 'structured' && trimmedDescription.length >= 10 && !nameManuallyEdited,
-	})
-
-	return {
-		isGeneratingTitle: titleQuery.isFetching,
-		generatedTitle: titleQuery.data?.title ?? null,
-	}
+	})).pipe(
+		Stream.map((query) => ({
+			isGeneratingTitle: query.isFetching,
+			generatedTitle: query.data?.title ?? null,
+		})),
+	)
 }

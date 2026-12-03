@@ -10,6 +10,9 @@
     "**/*.test.tsx"
   ],
   "compilerOptions": {
+    // One type checker per program: with four (tsgo's default) this program peaks near 17 GB in `tsc` and 20 GB in
+    // type-aware oxlint, more than a 16 GB CI runner has. One checker peaks near 6 GB in about the same time.
+    "checkers": 1,
     "noUncheckedIndexedAccess": true,
     "target": "ES2022",
     "jsx": "react-jsx",

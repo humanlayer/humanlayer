@@ -4,10 +4,10 @@ import {
 	type TaskDiffFileBaselineRowType,
 	type TaskDiffFileVersionRowType,
 } from '@humanlayer/streams/diff'
-import { useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
 
-import { type TaskDiffProtocolState, useTaskDiffDatabases } from '@/components/diffs/task-diff-context'
+import { liveQueryStream } from '@/app/live-query'
+import type { TaskDiffVersionsStreamDB } from '@/collections/stream/task-diffs'
+import type { TaskDiffProtocolState, TaskDiffResource } from '@/components/diffs/task-diff-context'
 
 export interface TaskDiffVersionsResult {
 	/** Task-start bodies keyed by `fileKey`. */
@@ -19,39 +19,47 @@ export interface TaskDiffVersionsResult {
 	protocol: TaskDiffProtocolState
 }
 
+// `useTaskDiffVersions(taskId, organizationId)` as two streams of rows plus a pure function. Two Subscriptions, one per stream,
+// each rebuilt when the versions database changes (`resource.versionsStatus === 'ready' ? resource.databases.versions : null`):
+//   Subscription.make('task-diff-baselines', [dbKey], () => taskDiffBaselineRowsStream(db).pipe(Stream.map(...)))
+//   Subscription.make('task-diff-versions', [dbKey], () => taskDiffVersionRowsStream(db).pipe(Stream.map(...)))
+// Decode in `update` when a read arrives, once per read (the hook memoised on the rows): `decodeTaskDiffBaselines(read.data)` and
+// `decodeTaskDiffVersions(read.data)`, held as `opaque<ReadonlyMap<...>>()` or undefined. Then, in `view`:
+//   `taskDiffVersionsResult({ taskId, organizationId, resource: h.reads.taskDiff, baselines, versions })`.
+// `resource` is what `useTaskDiffDatabases()` returned (`TaskDiffProvider`).
+export const taskDiffBaselineRowsStream = (database: TaskDiffVersionsStreamDB | null) =>
+	liveQueryStream((q) => (database ? q.from({ baselines: database.collections.baselines }) : undefined))
+
+export const taskDiffVersionRowsStream = (database: TaskDiffVersionsStreamDB | null) =>
+	liveQueryStream((q) => (database ? q.from({ versions: database.collections.versions }) : undefined))
+
 const EMPTY_BASELINES: ReadonlyMap<string, TaskDiffFileBaselineRowType> = new Map()
 const EMPTY_VERSIONS: ReadonlyMap<string, TaskDiffFileVersionRowType> = new Map()
 
-/** Reads decoded baselines and versions once the versions stream has replayed. */
-export function useTaskDiffVersions(
-	taskId: string | null | undefined,
-	organizationId: string | null | undefined,
-): TaskDiffVersionsResult {
-	const { databases, protocol, versionsStatus, versionsError } = useTaskDiffDatabases()
-	const versionsDatabase = versionsStatus === 'ready' ? databases.versions : null
-	const { data: baselineRows } = useLiveQuery(
-		(q) => (versionsDatabase ? q.from({ baselines: versionsDatabase.collections.baselines }) : undefined),
-		[versionsDatabase],
-	)
-	const { data: versionRows } = useLiveQuery(
-		(q) => (versionsDatabase ? q.from({ versions: versionsDatabase.collections.versions }) : undefined),
-		[versionsDatabase],
-	)
-	const baselines = useMemo(
-		() =>
-			baselineRows
-				? new Map(baselineRows.map((row) => [row.id, parseTaskDiffFileBaselineRow(row)] as const))
-				: EMPTY_BASELINES,
-		[baselineRows],
-	)
-	const versions = useMemo(
-		() =>
-			versionRows
-				? new Map(versionRows.map((row) => [row.id, parseTaskDiffFileVersionRow(row)] as const))
-				: EMPTY_VERSIONS,
-		[versionRows],
-	)
+export const decodeTaskDiffBaselines = (
+	rows: readonly { readonly id: string }[] | undefined,
+): ReadonlyMap<string, TaskDiffFileBaselineRowType> =>
+	rows ? new Map(rows.map((row) => [row.id, parseTaskDiffFileBaselineRow(row)] as const)) : EMPTY_BASELINES
 
+export const decodeTaskDiffVersions = (
+	rows: readonly { readonly id: string }[] | undefined,
+): ReadonlyMap<string, TaskDiffFileVersionRowType> =>
+	rows ? new Map(rows.map((row) => [row.id, parseTaskDiffFileVersionRow(row)] as const)) : EMPTY_VERSIONS
+
+export const taskDiffVersionsResult = ({
+	taskId,
+	organizationId,
+	resource,
+	baselines,
+	versions,
+}: {
+	readonly taskId: string | null | undefined
+	readonly organizationId: string | null | undefined
+	readonly resource: Pick<TaskDiffResource, 'databases' | 'protocol' | 'versionsStatus' | 'versionsError'>
+	readonly baselines: ReadonlyMap<string, TaskDiffFileBaselineRowType>
+	readonly versions: ReadonlyMap<string, TaskDiffFileVersionRowType>
+}): TaskDiffVersionsResult => {
+	const { databases, protocol, versionsStatus, versionsError } = resource
 	if (!taskId || !organizationId) {
 		return { baselines: EMPTY_BASELINES, versions: EMPTY_VERSIONS, status: 'unavailable', error: null, protocol }
 	}
@@ -64,7 +72,7 @@ export function useTaskDiffVersions(
 			protocol,
 		}
 	}
-	if (!versionsDatabase) {
+	if (versionsStatus !== 'ready' || !databases.versions) {
 		return { baselines: EMPTY_BASELINES, versions: EMPTY_VERSIONS, status: 'loading', error: null, protocol }
 	}
 	return { baselines, versions, status: 'ready', error: null, protocol }

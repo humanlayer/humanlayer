@@ -1,10 +1,12 @@
-import { useCallback, useMemo } from 'react'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { Effect } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
 import { createCommentActions } from '@/actions/comments'
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
-import { useUserInfo } from '@/hooks/useUserInfo'
-import { useRiptideApi } from '@/orpc/client'
+import { SyncBridge, SyncInternalBridge } from '@/app/bridge-keys'
+import { readApi } from '@/app/query'
+
+import type { UserInfoState } from './useUserInfo'
 
 export interface CommentMutationScope {
 	artifactId: string
@@ -25,122 +27,85 @@ export interface CreateCommentInput extends CommentMutationScope {
 	replyToCommentId?: string
 }
 
-export interface CommentActionsResult {
-	createComment: (input: CreateCommentInput) => boolean
-	replyComment: (
-		scope: CommentMutationScope,
-		replyToCommentId: string,
-		contentText: string,
-		contentJson?: string,
-	) => boolean
-	deleteComment: (commentId: string) => void
-	editComment: (commentId: string, contentText: string, contentJson: string) => void
-	resolveComment: (commentId: string) => void
-	unresolveComment: (commentId: string) => void
-	resolveAllComments: (artifactId: string) => void
-}
+// What the hook read from `useUserInfo()`: hold `userInfoStream()` in the Model and pass it in.
+export type CommentUser = Pick<UserInfoState, 'dbOrganizationId' | 'userId'>
 
-/**
- * Shared mutation-only comment actions. This hook intentionally has no selected-
- * artifact query or UI-store dependencies so every wired comment leaf can call it.
- */
-export function useCommentActions(): CommentActionsResult {
-	const { client } = useRiptideApi()
-	const { artifactCommentsCollection } = useSync()
-	const { confirmTx } = useSyncInternal()
-	const { dbOrganizationId, userId } = useUserInfo()
-
-	const commentActions = useMemo(
-		() =>
-			createCommentActions(artifactCommentsCollection, { comments: client.comments }, confirmTx.artifactComments),
-		[artifactCommentsCollection, client, confirmTx.artifactComments],
-	)
-
-	const createComment = useCallback(
-		({
-			artifactId,
-			taskId,
-			resourceOwnerUserId,
-			contentText,
-			contentJson,
-			anchor,
-			replyToCommentId,
-		}: CreateCommentInput) => {
-			if (!dbOrganizationId || !userId) return false
-			const baseInput = {
-				id: uuidv7(),
-				organizationId: dbOrganizationId,
-				resourceOwnerUserId,
-				taskId,
-				createdByUserId: userId,
-				artifactId,
-				contentText,
-				contentJson: contentJson ?? undefined,
-			}
-			commentActions.createComment(
-				replyToCommentId
-					? { ...baseInput, replyToCommentId }
-					: {
-							...baseInput,
-							commentedUponBlockText: anchor?.commentedUponBlockText,
-							previousBlockText: anchor?.previousBlockText,
-							nextBlockText: anchor?.nextBlockText,
-						},
-			)
-			return true
-		},
-		[commentActions, dbOrganizationId, userId],
-	)
-
-	const replyComment = useCallback(
-		(scope: CommentMutationScope, replyToCommentId: string, contentText: string, contentJson?: string) =>
-			createComment({
-				...scope,
-				contentText,
-				contentJson,
-				replyToCommentId,
-			}),
-		[createComment],
-	)
-
-	const deleteComment = useCallback(
-		(commentId: string) => {
-			void commentActions.deleteComment({ commentId })
-		},
-		[commentActions],
-	)
-	const editComment = useCallback(
-		(commentId: string, contentText: string, contentJson: string) => {
-			commentActions.editComment({ commentId, contentText, contentJson })
-		},
-		[commentActions],
-	)
-	const resolveComment = useCallback(
-		(commentId: string) => {
-			commentActions.resolveComment({ commentId, isResolved: true })
-		},
-		[commentActions],
-	)
-	const unresolveComment = useCallback(
-		(commentId: string) => {
-			commentActions.resolveComment({ commentId, isResolved: false })
-		},
-		[commentActions],
-	)
-	const resolveAllComments = useCallback(
-		(artifactId: string) => {
-			commentActions.resolveAllComments({ artifactId })
-		},
-		[commentActions],
-	)
-
-	return {
-		createComment,
-		replyComment,
-		deleteComment,
-		editComment,
-		resolveComment,
-		unresolveComment,
-		resolveAllComments,
+const commentActions = () => {
+	const sync = readBridge(SyncBridge)
+	const syncInternal = readBridge(SyncInternalBridge)
+	if (sync === null || syncInternal === null) {
+		throw new Error('useCommentActions must be used within a SyncProvider')
 	}
+	return createCommentActions(
+		sync.artifactCommentsCollection,
+		{ comments: readApi().client.comments },
+		syncInternal.confirmTx.artifactComments,
+	)
 }
+
+// `useCommentActions()`, as Command bodies. `createComment` and `replyComment` resolve to false when the user's
+// organization is not known yet, as the hook returned false.
+export const createComment = (
+	user: CommentUser,
+	{ artifactId, taskId, resourceOwnerUserId, contentText, contentJson, anchor, replyToCommentId }: CreateCommentInput,
+): Effect.Effect<boolean> =>
+	Effect.sync(() => {
+		const { dbOrganizationId, userId } = user
+		if (!dbOrganizationId || !userId) {
+			return false
+		}
+		const baseInput = {
+			id: uuidv7(),
+			organizationId: dbOrganizationId,
+			resourceOwnerUserId,
+			taskId,
+			createdByUserId: userId,
+			artifactId,
+			contentText,
+			contentJson: contentJson ?? undefined,
+		}
+		commentActions().createComment(
+			replyToCommentId
+				? { ...baseInput, replyToCommentId }
+				: {
+						...baseInput,
+						commentedUponBlockText: anchor?.commentedUponBlockText,
+						previousBlockText: anchor?.previousBlockText,
+						nextBlockText: anchor?.nextBlockText,
+					},
+		)
+		return true
+	})
+
+export const replyComment = (
+	user: CommentUser,
+	scope: CommentMutationScope,
+	replyToCommentId: string,
+	contentText: string,
+	contentJson?: string,
+): Effect.Effect<boolean> => createComment(user, { ...scope, contentText, contentJson, replyToCommentId })
+
+export const deleteComment = (commentId: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		void commentActions().deleteComment({ commentId })
+	})
+
+export const editComment = (commentId: string, contentText: string, contentJson: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		commentActions().editComment({ commentId, contentText, contentJson })
+	})
+
+export const resolveComment = (commentId: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		commentActions().resolveComment({ commentId, isResolved: true })
+	})
+
+export const unresolveComment = (commentId: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		commentActions().resolveComment({ commentId, isResolved: false })
+	})
+
+export const resolveAllComments = (artifactId: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		commentActions().resolveAllComments({ artifactId })
+	})

@@ -1,33 +1,30 @@
 import { effectivePublicPermission } from '@humanlayer/db/artifact-public-permission'
-import { useCallback } from 'react'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { Effect } from 'effect'
 
+import { SyncBridge } from '@/app/bridge-keys'
 import { trackArtifactSharingDialogOpened } from '@/components/artifact-sharing/artifact-sharing-analytics'
-import { useSync } from '@/components/providers/SyncProvider'
-import {
-	type ArtifactSharingDialogTarget,
-	useArtifactSharingDialogStore,
-} from '@/hooks/stores/artifactSharingDialogStore'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
-export function useArtifactSharingDialog() {
-	const { artifactsMetadataCollection } = useSync()
-	const openDialog = useArtifactSharingDialogStore((state) => state.openDialog)
-	const openSharingDialog = useCallback(
-		(target: ArtifactSharingDialogTarget) => {
-			const artifact = artifactsMetadataCollection.state.get(target.artifactId)
-			trackArtifactSharingDialogOpened({
-				artifactId: target.artifactId,
-				source: target.source,
-				publicPermission: artifact
-					? effectivePublicPermission(artifact, {
-							publicLinksAllowed:
-								useSettingsStore.getState().orgSettings.enableCreatingPubliclyShareableLinks,
-						})
-					: 'off',
-			})
-			openDialog(target)
-		},
-		[artifactsMetadataCollection, openDialog],
-	)
-	return { openSharingDialog }
-}
+import { type ArtifactSharingDialogTarget, useArtifactSharingDialogStore } from './stores/artifactSharingDialogStore'
+import { useSettingsStore } from './stores/settingsStore'
+
+// `useArtifactSharingDialog().openSharingDialog(target)`, for a Command body: tracks the open, then opens the dialog.
+export const openSharingDialog = (target: ArtifactSharingDialogTarget): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const sync = readBridge(SyncBridge)
+		if (sync === null) {
+			throw new Error('openSharingDialog must be used within a SyncProvider')
+		}
+		const artifact = sync.artifactsMetadataCollection.state.get(target.artifactId)
+		trackArtifactSharingDialogOpened({
+			artifactId: target.artifactId,
+			source: target.source,
+			publicPermission: artifact
+				? effectivePublicPermission(artifact, {
+						publicLinksAllowed:
+							useSettingsStore.getState().orgSettings.enableCreatingPubliclyShareableLinks,
+					})
+				: 'off',
+		})
+		useArtifactSharingDialogStore.getState().openDialog(target)
+	})

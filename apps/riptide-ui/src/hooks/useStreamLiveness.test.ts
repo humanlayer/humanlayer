@@ -1,12 +1,12 @@
-import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { STREAM_PROBE_TIMEOUT_MS } from '@/lib/stream-liveness-probe'
 
 import {
+	createStreamWatch,
+	IDLE_WATCH,
 	isNotFoundError,
 	STREAM_LIVENESS_INTERVAL_MS,
-	useStreamLiveness,
 	type WatchableStream,
 } from './useStreamLiveness'
 
@@ -32,18 +32,27 @@ const respondWith = (status: number) =>
 /** One watchdog interval, with the microtasks the probe suspends on flushed. */
 const tick = async (times = 1) => {
 	for (let index = 0; index < times; index += 1) {
-		await act(async () => {
-			vi.advanceTimersByTime(STREAM_LIVENESS_INTERVAL_MS)
-			await Promise.resolve()
-			await Promise.resolve()
-			await Promise.resolve()
-		})
+		await vi.advanceTimersByTimeAsync(STREAM_LIVENESS_INTERVAL_MS)
 	}
 }
 
 const getAccessToken = () => Promise.resolve('token')
 
-describe('useStreamLiveness', () => {
+/** What `useStreamLiveness` did: a watch that runs while subscribed, read through `current.staleSince`. */
+function watchStream(input: { db: WatchableStream; enabled: boolean; onStreamLost: () => void }) {
+	const watch = input.enabled
+		? createStreamWatch(input.db, getAccessToken, input.onStreamLost, STREAM_LIVENESS_INTERVAL_MS)
+		: IDLE_WATCH
+	const unsubscribe = watch.subscribe(() => {})
+	return {
+		get staleSince() {
+			return watch.getStaleSince()
+		},
+		unsubscribe,
+	}
+}
+
+describe('createStreamWatch', () => {
 	beforeEach(() => {
 		vi.useFakeTimers()
 	})
@@ -59,7 +68,7 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		watchStream({ db, enabled: true, onStreamLost })
 		await tick()
 
 		expect(fetchImpl).toHaveBeenCalledTimes(1)
@@ -73,7 +82,7 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		watchStream({ db, enabled: true, onStreamLost })
 		await tick(3)
 
 		expect(onStreamLost).toHaveBeenCalledTimes(1)
@@ -84,11 +93,11 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		const { result } = renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		const watched = watchStream({ db, enabled: true, onStreamLost })
 		await tick(2)
 
 		expect(onStreamLost).not.toHaveBeenCalled()
-		expect(result.current.staleSince).toBeNull()
+		expect(watched.staleSince).toBeNull()
 	})
 
 	test('does not probe at all while frames are arriving', async () => {
@@ -97,7 +106,7 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		watchStream({ db, enabled: true, onStreamLost })
 		db.deliverFrame()
 		await tick()
 		db.deliverFrame()
@@ -112,7 +121,7 @@ describe('useStreamLiveness', () => {
 		vi.stubGlobal('fetch', fetchImpl)
 		const onStreamLost = vi.fn()
 
-		renderHook(() => useStreamLiveness({ db: fakeStream(), getAccessToken, enabled: false, onStreamLost }))
+		watchStream({ db: fakeStream(), enabled: false, onStreamLost })
 		await tick(2)
 
 		expect(fetchImpl).not.toHaveBeenCalled()
@@ -127,12 +136,12 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		const { result } = renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		const watched = watchStream({ db, enabled: true, onStreamLost })
 		const mountedAt = Date.now()
 		await tick()
 
 		expect(onStreamLost).not.toHaveBeenCalled()
-		expect(result.current.staleSince).toBe(mountedAt)
+		expect(watched.staleSince).toBe(mountedAt)
 	})
 
 	test('clears the stale date once the stream answers again', async () => {
@@ -144,13 +153,13 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		const { result } = renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		const watched = watchStream({ db, enabled: true, onStreamLost })
 		await tick()
-		expect(result.current.staleSince).not.toBeNull()
+		expect(watched.staleSince).not.toBeNull()
 
 		status = 200
 		await tick()
-		expect(result.current.staleSince).toBeNull()
+		expect(watched.staleSince).toBeNull()
 		expect(onStreamLost).not.toHaveBeenCalled()
 	})
 
@@ -165,34 +174,27 @@ describe('useStreamLiveness', () => {
 		const db = fakeStream()
 		const onStreamLost = vi.fn()
 
-		const { result } = renderHook(() => useStreamLiveness({ db, getAccessToken, enabled: true, onStreamLost }))
+		const watched = watchStream({ db, enabled: true, onStreamLost })
 		const mountedAt = Date.now()
 		await tick()
 		expect(fetchImpl).toHaveBeenCalledTimes(1)
-		expect(result.current.staleSince).toBeNull()
+		expect(watched.staleSince).toBeNull()
 
-		await act(async () => {
-			vi.advanceTimersByTime(STREAM_PROBE_TIMEOUT_MS)
-			await Promise.resolve()
-			await Promise.resolve()
-			await Promise.resolve()
-		})
-		expect(result.current.staleSince).toBe(mountedAt)
+		await vi.advanceTimersByTimeAsync(STREAM_PROBE_TIMEOUT_MS)
+		expect(watched.staleSince).toBe(mountedAt)
 
 		await tick()
 		expect(fetchImpl).toHaveBeenCalledTimes(2)
 		expect(onStreamLost).not.toHaveBeenCalled()
 	})
 
-	test('stops probing once unmounted', async () => {
+	test('stops probing once unsubscribed', async () => {
 		const fetchImpl = respondWith(200)
 		vi.stubGlobal('fetch', fetchImpl)
 		const onStreamLost = vi.fn()
 
-		const { unmount } = renderHook(() =>
-			useStreamLiveness({ db: fakeStream(), getAccessToken, enabled: true, onStreamLost }),
-		)
-		unmount()
+		const watched = watchStream({ db: fakeStream(), enabled: true, onStreamLost })
+		watched.unsubscribe()
 		await tick(2)
 
 		expect(fetchImpl).not.toHaveBeenCalled()

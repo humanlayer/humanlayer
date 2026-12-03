@@ -6,7 +6,7 @@ import {
 	type CreateV2CommentInput,
 	type CreateV2ReplyInput,
 } from '@humanlayer/ui/artifact-viewer-v2'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
 import type { ConfirmTxFn } from '@/components/providers/SyncProvider'

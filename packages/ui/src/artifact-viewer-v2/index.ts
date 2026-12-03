@@ -20,10 +20,7 @@ export {
 export { parseAnchorV2, resolveAnchor, resolveApproximateAnchor, resolveRangeAnchor } from './anchor/resolve'
 export type { AnchorPlacement, AnchorV2, ApproximateAnchorHint, BlockPoint, CommentKind } from './anchor/types'
 export { ArtifactCommentReply, type ArtifactCommentReplyProps } from './comments/ArtifactCommentReply'
-export {
-	ArtifactCommentActionsMenu,
-	type ArtifactCommentActionsMenuProps,
-} from './comments/ArtifactCommentActionsMenu'
+export { ArtifactCommentActionsMenu } from './comments/ArtifactCommentActionsMenu'
 export {
 	ArtifactCommentDeleteDialog,
 	type ArtifactCommentDeleteDialogProps,
@@ -31,18 +28,13 @@ export {
 export {
 	ArtifactCommentThread,
 	type ArtifactCommentEditInput,
-	type ArtifactCommentThreadProps,
 } from './comments/ArtifactCommentThread'
-export { ArtifactReviewRail, type ArtifactReviewRailProps } from './comments/ArtifactReviewRail'
+export { ArtifactReviewRail } from './comments/ArtifactReviewRail'
 export {
 	ArtifactCommentRailComposition,
 	type ArtifactCommentDeleteRequest,
-	type ArtifactCommentRailCompositionProps,
 } from './comments/ArtifactCommentRailComposition'
-export {
-	CommentVisibilityToggle,
-	type CommentVisibilityToggleProps,
-} from './comments/CommentVisibilityToggle'
+export { CommentVisibilityToggle } from './comments/CommentVisibilityToggle'
 export {
 	commentVisibilityEmptyLabel,
 	commentVisibilityIncludes,
@@ -55,7 +47,6 @@ export {
 export {
 	commentVisibilitySessionStorageKeys,
 	readCommentVisibilityPreference,
-	useCommentVisibilityPreference,
 	writeCommentVisibilityPreference,
 } from './comments/comment-visibility-preference'
 export { CommentOriginalText, type CommentOriginalTextProps } from './comments/CommentOriginalText'
@@ -79,10 +70,7 @@ export {
 	mergeDismissingThreads,
 	type DismissingThread,
 } from './comments/thread-dismissal'
-export {
-	ArtifactSelectionToolbar,
-	type ArtifactSelectionToolbarProps,
-} from './comments/ArtifactSelectionToolbar'
+export { ArtifactSelectionToolbar } from './comments/ArtifactSelectionToolbar'
 export {
 	projectArtifactComments,
 	type ArtifactCommentProjectionRow,
@@ -123,18 +111,14 @@ export type {
 	FocusSurface,
 	KeyboardScopeBinding,
 } from './controller/types'
-export { useArtifactController } from './controller/useArtifactController'
 export {
 	isArtifactCommentRootActive,
 	useArtifactCommentFocusStore,
 	type ArtifactCommentFocusState,
 } from './controller/transient-focus-store'
 export { useActiveOutlineStore, type ActiveOutlineState } from './controller/useActiveOutlineSection'
-export { BulkDeliveryControl, type BulkDeliveryControlProps } from './delivery/BulkDeliveryControl'
-export {
-	ThreadDeliveryControl,
-	type ThreadDeliveryControlProps,
-} from './delivery/ThreadDeliveryControl'
+export { BulkDeliveryControl } from './delivery/BulkDeliveryControl'
+export { ThreadDeliveryControl } from './delivery/ThreadDeliveryControl'
 export type {
 	ArtifactDeliveryCapability,
 	ArtifactDeliveryMode,
@@ -142,7 +126,6 @@ export type {
 } from './delivery/types'
 export { isSendCapable } from './delivery/types'
 export {
-	ArtifactVersionDiff,
 	getArtifactVersionDiffLineCounts,
 	type ArtifactVersionDiffProps,
 } from './diff/ArtifactVersionDiff'
@@ -154,7 +137,6 @@ export {
 } from './export/export-feedback'
 export {
 	BlockCommentComposer,
-	type BlockCommentComposerProps,
 	type BlockCommentSubmission,
 } from './compose/BlockCommentComposer'
 export { serializeCommentText } from './compose/comment-doc'
@@ -162,11 +144,10 @@ export { ReplyComposer, type ReplyComposerProps } from './compose/ReplyComposer'
 export {
 	ArtifactCommentEditDraftMark,
 	ArtifactCommentEditForm,
-	type ArtifactCommentEditDraftMarkProps,
 	type ArtifactCommentEditFormProps,
 } from './compose/ArtifactCommentEditForm'
-export { ArtifactDocument, type ArtifactDocumentProps } from './layout/ArtifactDocument'
-export { ArtifactViewerV2, type ArtifactViewerV2Props } from './layout/ArtifactViewerV2'
+export { ArtifactDocument } from './layout/ArtifactDocument'
+export { ArtifactViewerV2 } from './layout/ArtifactViewerV2'
 export {
 	ARTIFACT_TRACE_AFTER_MARK_MS,
 	ARTIFACT_TRACE_BEFORE_MARK_MS,
@@ -176,29 +157,20 @@ export {
 	type ArtifactTraceExport,
 	type ArtifactTracePort,
 } from './trace/artifact-side-panel-trace'
-export {
-	ArtifactViewerWorkspace,
-	type ArtifactViewerWorkspaceProps,
-} from './layout/ArtifactViewerWorkspace'
+export { ArtifactViewerWorkspace, type ArtifactViewerWorkspaceProps } from './layout/ArtifactViewerWorkspace'
 export {
 	CommentGutterOverlayV2,
 	type CommentGutterItemInfoV2,
 	type CommentGutterItemV2,
-	type CommentGutterOverlayV2Props,
 	type CommentGutterParticipantV2,
 } from './overlay/CommentGutterOverlayV2'
-export {
-	CommentRangeRailOverlayV2,
-	type CommentRangeRailOverlayV2Props,
-	type CommentRangeRailV2,
-} from './overlay/CommentRangeRailOverlayV2'
+export { CommentRangeRailOverlayV2, type CommentRangeRailV2 } from './overlay/CommentRangeRailOverlayV2'
 export {
 	APPROXIMATE_MARKER_ROOT_IDS_ATTRIBUTE,
 	CommentApproximateMarkerOverlayV2,
-	type CommentApproximateMarkerOverlayV2Props,
 	type CommentApproximateMarkerV2,
 } from './overlay/CommentApproximateMarkerOverlayV2'
-export { ArtifactOutline, type ArtifactOutlineProps } from './toc/ArtifactOutline'
+export { ArtifactOutline } from './toc/ArtifactOutline'
 export { addOpenCommentCounts, type CountedOutlineItem } from './toc/comment-counts'
 export { getFoldedHeadingIds, SectionFoldingExtension, setSectionFolding } from './folding/SectionFoldingExtension'
 export { buildSectionRanges, getSectionForBlock, getVisibleBlocks, type SectionRange } from './folding/section-ranges'
@@ -283,7 +255,7 @@ export {
 	REVIEW_ACTIONS,
 	type ReviewActionDescriptor,
 } from './toolbar/review-actions'
-export { SelectionToolbar, type SelectionToolbarProps } from './toolbar/SelectionToolbar'
+export { SelectionToolbar } from './toolbar/SelectionToolbar'
 export {
 	getKeyboardBlockFocus,
 	KEYBOARD_FOCUS_CLASS,
@@ -291,15 +263,12 @@ export {
 	setKeyboardBlockFocus,
 	type KeyboardFocusState,
 } from './viewer/KeyboardFocusExtension'
+export { MarkdownViewerV2 } from './viewer/MarkdownViewerV2'
+export { RawArtifactView } from './viewer/RawArtifactView'
+export { ArtifactViewerDisplay } from './viewer/ArtifactViewerDisplay'
 export {
-	MarkdownViewerV2,
-	type MarkdownViewerV2Props,
-} from './viewer/MarkdownViewerV2'
-export { RawArtifactView, type RawArtifactViewProps } from './viewer/RawArtifactView'
-export { ArtifactViewerDisplay, type ArtifactViewerDisplayProps } from './viewer/ArtifactViewerDisplay'
-export {
-	useMarkdownViewerV2Editor,
-	type UseMarkdownViewerV2EditorOptions,
+	createMarkdownViewerV2Editor,
+	type MarkdownViewerV2EditorOptions,
 } from './viewer/useMarkdownViewerV2Editor'
 export { pickSeedBlockId, type SeedBlockGeometry } from './viewer/seed-block'
 export {
@@ -313,6 +282,6 @@ export {
 } from './viewer/scroll-restoration'
 // Narrow editor seam consumed by app compositions (heading extraction, navigation,
 // keyboard focus) without taking a direct TipTap dependency.
-export type { Editor } from '@tiptap/react'
+export type { Editor } from '@tiptap/core'
 // Document-node seam for the pure anchor/thread adapters in app compositions.
 export type { Node as ProseMirrorNode } from '@tiptap/pm/model'

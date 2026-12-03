@@ -1,57 +1,58 @@
-import { type MutableRefObject, useEffect, useRef } from 'react'
+import { Effect } from 'effect'
 
 import { recordSendScrollDiagnostic } from '@/lib/send-scroll-diagnostics'
 
-/**
- * When the visible item count grows AND the user is at the bottom (per `isAtBottomRef`),
- * call `jumpToBottom()` to keep the viewport pinned to the tail.
- *
- * `itemCount` should reflect the virtualizer's visible item count (root events + expanded
- * sub-agent rows), not just `rootEvents.length`. Sub-agent events streamed under an expanded agent
- * group grow `virtualItems.length` without changing `rootEvents.length`; watching only
- * root events lets content extend below the viewport, making the user appear to drift up
- * (CORE-1179).
- *
- * Stateless: there is no persistent "is sticky" flag. Each item-count change re-evaluates
- * the at-bottom signal. If the user scrolls up between arrivals, the next growth will not
- * pull the viewport; if they scroll back to the bottom, the next growth re-engages
- * tail-following.
- */
-export function useAutoScrollOnNewEvents({
-	itemCount,
-	isAtBottomRef,
-	jumpToBottom,
-	growthBaselineKey,
-}: {
-	itemCount: number
-	isAtBottomRef: MutableRefObject<boolean>
-	jumpToBottom: () => void
-	/**
-	 * When this key changes identity, the count baseline resets without scrolling.
-	 * Callers pass a value derived from expand/collapse state so growth caused by
-	 * expanding a group near the tail does not yank the viewport to the bottom —
-	 * only genuine data growth (streamed events) engages tail-follow.
-	 */
-	growthBaselineKey?: unknown
-}): void {
-	const prevLengthRef = useRef(itemCount)
-	const prevKeyRef = useRef(growthBaselineKey)
-
-	useEffect(() => {
-		const prev = prevLengthRef.current
-		prevLengthRef.current = itemCount
-		const baselineReset = prevKeyRef.current !== growthBaselineKey
-		prevKeyRef.current = growthBaselineKey
-		if (itemCount !== prev) {
-			recordSendScrollDiagnostic('visible_item_count_changed', {
-				previousItemCount: prev,
-				itemCount,
-				isAtBottom: isAtBottomRef.current,
-				willJumpToBottom: !baselineReset && itemCount > prev && isAtBottomRef.current,
-			})
-		}
-		if (!baselineReset && itemCount > prev && isAtBottomRef.current) {
-			jumpToBottom()
-		}
-	}, [itemCount, growthBaselineKey, isAtBottomRef, jumpToBottom])
+// `useAutoScrollOnNewEvents` as a step of the owner's `update`. The hook's refs become Model fields: keep an
+// `AutoScrollState` in the Model (start it with `initAutoScroll`), and run `stepAutoScroll` whenever the visible
+// item count or the growth baseline key changes (the hook's effect dependencies). `isAtBottom` is what
+// `isAtBottomRef.current` held at that moment. Then run `runAutoScrollStep(step, jumpToBottom)` as the Command.
+//
+// Stateless as the hook was: each change re-evaluates the at-bottom signal, and a change of `growthBaselineKey`
+// (compared by identity) resets the baseline without scrolling.
+export interface AutoScrollState {
+	readonly itemCount: number
+	readonly growthBaselineKey: unknown
 }
+
+export interface AutoScrollInput {
+	readonly itemCount: number
+	readonly growthBaselineKey?: unknown
+	readonly isAtBottom: boolean
+}
+
+export interface AutoScrollStep {
+	readonly state: AutoScrollState
+	readonly jump: boolean
+	readonly diagnostic: Record<string, unknown> | null
+}
+
+export const initAutoScroll = (itemCount: number, growthBaselineKey?: unknown): AutoScrollState => ({
+	itemCount,
+	growthBaselineKey,
+})
+
+export const stepAutoScroll = (state: AutoScrollState, input: AutoScrollInput): AutoScrollStep => {
+	const baselineReset = state.growthBaselineKey !== input.growthBaselineKey
+	const grew = !baselineReset && input.itemCount > state.itemCount && input.isAtBottom
+	return {
+		state: { itemCount: input.itemCount, growthBaselineKey: input.growthBaselineKey },
+		jump: grew,
+		diagnostic:
+			input.itemCount === state.itemCount
+				? null
+				: {
+						previousItemCount: state.itemCount,
+						itemCount: input.itemCount,
+						isAtBottom: input.isAtBottom,
+						willJumpToBottom: grew,
+					},
+	}
+}
+
+// The effect's body: the diagnostic first, then the jump.
+export const runAutoScrollStep = (step: AutoScrollStep, jumpToBottom: Effect.Effect<void>): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (step.diagnostic) {
+			recordSendScrollDiagnostic('visible_item_count_changed', step.diagnostic)
+		}
+	}).pipe(Effect.andThen(step.jump ? jumpToBottom : Effect.void))

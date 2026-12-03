@@ -1,8 +1,9 @@
 import type { CodingAgent } from '@humanlayer/schemas/coding-agent'
 import { type ClaudeUsageLimits, usageLimitsForAgent } from '@humanlayer/schemas/zod/host/usage-limits'
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
+import { and, eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
 interface HostRegistrationIdentity {
 	hostId: string
@@ -10,31 +11,26 @@ interface HostRegistrationIdentity {
 	userId: string
 }
 
-export function useHostUsageLimits(
+// `useHostUsageLimits(identity, codingAgent)` as a Stream of its result. Key the Subscription on the primitives:
+//   Subscription.make('hostUsageLimits', [hostId, organizationId, userId, codingAgent], ([hostId, organizationId, userId, codingAgent]) =>
+//     hostUsageLimitsStream({ hostId, organizationId, userId }, codingAgent).pipe(Stream.map(toMessage)))
+export const hostUsageLimitsStream = (
 	identity: HostRegistrationIdentity | undefined | null,
 	codingAgent: CodingAgent | null | undefined,
-): ClaudeUsageLimits | null {
-	const { onlineHostsCollection } = useSync()
+): Stream.Stream<ClaudeUsageLimits | null> => {
 	const hostId = identity?.hostId
 	const organizationId = identity?.organizationId
 	const userId = identity?.userId
 
-	const result = useLiveQuery(
-		(q) => {
-			if (!hostId || !organizationId || !userId) return undefined
-			return q
-				.from({ hosts: onlineHostsCollection })
-				.select(({ hosts }) => ({ coding_agent_usage_limits: hosts.coding_agent_usage_limits }))
-				.where(({ hosts }) =>
-					and(
-						eq(hosts.host_id, hostId),
-						eq(hosts.organization_id, organizationId),
-						eq(hosts.user_id, userId),
-					),
-				)
-		},
-		[onlineHostsCollection, hostId, organizationId, userId],
-	)
-
-	return usageLimitsForAgent(codingAgent, result.data?.[0]?.coding_agent_usage_limits)
+	return syncLiveQueryStream((q, { onlineHostsCollection }) => {
+		if (!hostId || !organizationId || !userId) {
+			return undefined
+		}
+		return q
+			.from({ hosts: onlineHostsCollection })
+			.select(({ hosts }) => ({ coding_agent_usage_limits: hosts.coding_agent_usage_limits }))
+			.where(({ hosts }) =>
+				and(eq(hosts.host_id, hostId), eq(hosts.organization_id, organizationId), eq(hosts.user_id, userId)),
+			)
+	}).pipe(Stream.map((result) => usageLimitsForAgent(codingAgent, result.data?.[0]?.coding_agent_usage_limits)))
 }

@@ -1,56 +1,69 @@
-import { and, eq, not, useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { and, eq, not } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
-import { useUnreadTaskIds } from '@/hooks/live-queries/useUnreadTaskIds'
+import { syncLiveQueryStream } from '@/app/live-query'
+import { unreadTaskIdsStream } from '@/hooks/live-queries/useUnreadTaskIds'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 
-import { getHorizontalTabPresentation, getHorizontalTabRoute } from './horizontalTabPresentation'
+import {
+	getHorizontalTabPresentation,
+	getHorizontalTabRoute,
+	type HorizontalTabPresentation,
+} from './horizontalTabPresentation'
 
-export function useHorizontalTabPresentation(href: string) {
-	const { sessionsCollection, tasksCollection } = useSync()
-	const unreadSessionIds = useUnreadStore((state) => state.unreadSessionIds)
-	const unreadTaskIds = useUnreadTaskIds()
-	const route = useMemo(() => getHorizontalTabRoute(href), [href])
+const samePresentation = (left: HorizontalTabPresentation, right: HorizontalTabPresentation): boolean =>
+	left.label === right.label &&
+	left.icon === right.icon &&
+	JSON.stringify(left.indicator) === JSON.stringify(right.indicator)
+
+// `useHorizontalTabPresentation(href)` as a Stream of its value: the label, icon and status of a tab for its route. The
+// Model field holds `opaque<HorizontalTabPresentation>()`; start it from `getHorizontalTabPresentation({ href })`, which is
+// what the hook answers before its queries have rows. Key the Subscription on the href:
+//   Subscription.make('presentation', [href], ([href]) =>
+//     horizontalTabPresentationStream(href).pipe(Stream.map((presentation) => Message.ChangedPresentation({ presentation }))))
+export const horizontalTabPresentationStream = (href: string): Stream.Stream<HorizontalTabPresentation> => {
+	const route = getHorizontalTabRoute(href)
 	const taskId = route.kind === 'task' ? route.taskId : undefined
 	const sessionId = route.kind === 'session' ? route.sessionId : undefined
 
-	const { data: taskRows } = useLiveQuery(
-		(q) => (taskId ? q.from({ tasks: tasksCollection }).where(({ tasks }) => eq(tasks.id, taskId)) : undefined),
-		[tasksCollection, taskId],
+	const tasks = syncLiveQueryStream((q, { tasksCollection }) =>
+		taskId ? q.from({ tasks: tasksCollection }).where(({ tasks }) => eq(tasks.id, taskId)) : undefined,
 	)
-	const { data: sessionRows } = useLiveQuery(
-		(q) =>
-			sessionId
-				? q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId))
-				: undefined,
-		[sessionsCollection, sessionId],
+	const sessions = syncLiveQueryStream((q, { sessionsCollection }) =>
+		sessionId
+			? q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId))
+			: undefined,
 	)
-	const { data: taskSessionRows } = useLiveQuery(
-		(q) =>
-			taskId
-				? q
-						.from({ sessions: sessionsCollection })
-						.where(({ sessions }) =>
-							and(
-								eq(sessions.task_id, taskId),
-								not(eq(sessions.archived, true)),
-								not(eq(sessions.status, 'draft')),
-							),
-						)
-						.select(({ sessions }) => ({
-							status: sessions.status,
-							lastActivityAt: sessions.last_activity_at,
-						}))
-				: undefined,
-		[sessionsCollection, taskId],
+	const taskSessions = syncLiveQueryStream((q, { sessionsCollection }) =>
+		taskId
+			? q
+					.from({ sessions: sessionsCollection })
+					.where(({ sessions }) =>
+						and(
+							eq(sessions.task_id, taskId),
+							not(eq(sessions.archived, true)),
+							not(eq(sessions.status, 'draft')),
+						),
+					)
+					.select(({ sessions }) => ({
+						status: sessions.status,
+						lastActivityAt: sessions.last_activity_at,
+					}))
+			: undefined,
 	)
 
-	const task = taskRows?.[0]
-	const session = sessionRows?.[0]
-	return useMemo(
-		() =>
-			getHorizontalTabPresentation({
+	return Stream.zipLatestAll(
+		tasks,
+		sessions,
+		taskSessions,
+		zustandStream(useUnreadStore, (state) => state.unreadSessionIds),
+		unreadTaskIdsStream(),
+	).pipe(
+		Stream.map(([taskRead, sessionRead, taskSessionRead, unreadSessionIds, unreadTaskIds]) => {
+			const task = taskRead.data?.[0]
+			const session = sessionRead.data?.[0]
+			return getHorizontalTabPresentation({
 				href,
 				task,
 				session: session
@@ -61,10 +74,11 @@ export function useHorizontalTabPresentation(href: string) {
 							lastActivityAt: session.last_activity_at,
 						}
 					: undefined,
-				taskSessions: taskSessionRows ?? [],
+				taskSessions: taskSessionRead.data ?? [],
 				isUnread: sessionId ? unreadSessionIds.has(sessionId) : false,
 				isTaskUnread: taskId ? unreadTaskIds.has(taskId) : false,
-			}),
-		[href, session, sessionId, task, taskId, taskSessionRows, unreadSessionIds, unreadTaskIds],
+			})
+		}),
+		Stream.changesWith(samePresentation),
 	)
 }

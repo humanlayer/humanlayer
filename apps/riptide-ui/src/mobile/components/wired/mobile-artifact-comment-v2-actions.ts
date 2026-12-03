@@ -1,7 +1,7 @@
 import { userAuthoredCommentColumns } from '@humanlayer/db/artifact-comment-author'
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import type { AnchorV2 } from '@humanlayer/ui/artifact-viewer-v2'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
 import type { ConfirmTxFn } from '@/components/providers/SyncProvider'

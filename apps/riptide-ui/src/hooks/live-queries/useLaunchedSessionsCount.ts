@@ -1,21 +1,20 @@
-import { and, count, eq, not, useLiveQuery } from '@tanstack/react-db'
+import { and, count, eq, not } from '@tanstack/db'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
-export function useLaunchedSessionsCount(userId?: string | null) {
-	const { sessionsCollection } = useSync()
-	const { data } = useLiveQuery(
-		(q) => {
-			if (!userId) return undefined
-			return q
-				.from({ sessions: sessionsCollection })
-				.select(({ sessions }) => ({ count: count(sessions.id) }))
-				.where(({ sessions }) =>
-					and(not(eq(sessions.status, 'draft')), eq(sessions.resource_owner_user_id, userId)),
-				)
-		},
-		[sessionsCollection, userId],
-	)
-
-	return data?.[0]?.count ?? 0
-}
+// `useLaunchedSessionsCount(userId)` as a live-query Stream (Model field: `opaque<LiveQueryRead<...>>()`, initial
+// `noLiveQueryRead()`); the hook's result is `read.data?.[0]?.count ?? 0`:
+//   Subscription.make('launchedSessions', [userId], ([userId]) =>
+//     launchedSessionsCountStream(userId).pipe(Stream.map((read) => Message.ChangedCount({ read }))))
+export const launchedSessionsCountStream = (userId: string | null | undefined) =>
+	syncLiveQueryStream((q, { sessionsCollection }) => {
+		if (!userId) {
+			return undefined
+		}
+		return q
+			.from({ sessions: sessionsCollection })
+			.select(({ sessions }) => ({ count: count(sessions.id) }))
+			.where(({ sessions }) =>
+				and(not(eq(sessions.status, 'draft')), eq(sessions.resource_owner_user_id, userId)),
+			)
+	})

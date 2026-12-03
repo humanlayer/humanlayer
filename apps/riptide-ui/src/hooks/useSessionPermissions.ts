@@ -1,7 +1,3 @@
-import { useMemo } from 'react'
-
-import { useMultiplayerPromptingNow } from '@/hooks/useMultiplayerPromptingNow'
-
 export const SessionAccessControl = {
 	noAccess: 'no_access',
 	view: 'view',
@@ -60,16 +56,16 @@ export function computeSessionPermissions(
 	}
 }
 
-export function useSessionPermissions(
+// `useSessionPermissions(session, userId, effectiveTaskPermission, multiplayerPromptingEnabled)` as a pure step for
+// `view`. The hook's clock is a Subscription (see `multiplayerPromptingNowStream`), its `useMemo` is this call:
+//   Subscription.make('prompting-now', [expiresAt?.toString() ?? null], ([key]) =>
+//     multiplayerPromptingNowStream(key === null ? null : BigInt(key)).pipe(Stream.map((now) => Message.Ticked({ now }))))
+//   sessionPermissionsOf(session, userId, permission, enabled, model.now)
+// with `expiresAt` the session's `multiplayer_prompting_expires_at`, and `now` starting at `Date.now()` in `init`.
+export const sessionPermissionsOf = (
 	session: SessionLike | undefined,
 	userId: string | undefined,
 	effectiveTaskPermission: TaskAclPermission,
 	multiplayerPromptingEnabled: boolean,
-) {
-	const nowMillis = useMultiplayerPromptingNow(session?.multiplayer_prompting_expires_at)
-	return useMemo(
-		() =>
-			computeSessionPermissions(session, userId, effectiveTaskPermission, multiplayerPromptingEnabled, nowMillis),
-		[session, userId, effectiveTaskPermission, multiplayerPromptingEnabled, nowMillis],
-	)
-}
+	nowMillis: number,
+) => computeSessionPermissions(session, userId, effectiveTaskPermission, multiplayerPromptingEnabled, nowMillis)

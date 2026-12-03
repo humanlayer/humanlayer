@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { heldStream, storeStream } from '@humanlayer/ui/runtime/store'
+import { Stream } from 'effect'
 import { toast } from 'sonner'
 
-import { useMountEffect } from '@/hooks/useMountEffect'
 import { isRepositorySourcesRequiredError } from '@/lib/repository-sources'
 import { getTaskCreationError } from '@/lib/task-creation-error'
 import type { LauncherV3Command } from '@/modules/launcher-v3/launcher-v3-form'
@@ -18,8 +18,7 @@ import type {
 	LauncherProgressOperation,
 	LauncherProgressOperationStatus,
 	LauncherProgressRecovery,
-	LauncherV3Operations,
-} from './progress/LauncherProgress'
+} from './progress/LauncherProgress.shared'
 
 type LaunchExecutionDependencies = Omit<LauncherV3LaunchDependencies, 'operations'>
 
@@ -39,19 +38,19 @@ export interface LauncherV3LaunchAdapterDependencies extends LaunchExecutionDepe
 	}
 }
 
-interface AdapterState {
+export interface AdapterState {
 	steps: readonly LauncherProgressOperation[]
 	recovery: LauncherProgressRecovery | null
 }
 
-type RecoveryAction = 'retry' | 'skip' | 'reset'
+export type RecoveryAction = 'retry' | 'skip' | 'reset'
 
 interface PendingRecoveryAction {
 	allowed: ReadonlySet<RecoveryAction>
 	resolve(action: RecoveryAction): void
 }
 
-interface ActiveAttempt {
+export interface ActiveAttempt {
 	command: LauncherV3Command
 	ids: {
 		taskId: string
@@ -70,7 +69,7 @@ const STEP_DEFINITIONS = [
 	{ id: 'confirming-sync', name: 'Confirm task and session sync' },
 ] as const
 
-const IDLE_STATE: AdapterState = { steps: [], recovery: null }
+export const IDLE_STATE: AdapterState = { steps: [], recovery: null }
 
 function stepsWithStatuses(
 	buildingRequest: LauncherProgressOperationStatus,
@@ -85,7 +84,7 @@ function stepsWithStatuses(
 	]
 }
 
-function stateForOperation(operation: LauncherV3Operation): AdapterState {
+export function stateForOperation(operation: LauncherV3Operation): AdapterState {
 	switch (operation.phase) {
 		case 'building-request':
 			return { steps: stepsWithStatuses('running', 'pending', 'pending'), recovery: null }
@@ -98,7 +97,7 @@ function stateForOperation(operation: LauncherV3Operation): AdapterState {
 	}
 }
 
-function definiteFailureState(operation: LauncherV3Operation | null, error: unknown): AdapterState {
+export function definiteFailureState(operation: LauncherV3Operation | null, error: unknown): AdapterState {
 	const failureIndex = operation?.phase === 'creating-task' ? 1 : operation?.phase === 'confirming-sync' ? 2 : 0
 	const statuses: [
 		LauncherProgressOperationStatus,
@@ -116,201 +115,247 @@ function definiteFailureState(operation: LauncherV3Operation | null, error: unkn
 	}
 }
 
-function waitForRecoveryAction(attempt: ActiveAttempt, allowed: readonly RecoveryAction[]): Promise<RecoveryAction> {
+export function waitForRecoveryAction(
+	attempt: ActiveAttempt,
+	allowed: readonly RecoveryAction[],
+): Promise<RecoveryAction> {
 	return new Promise((resolve) => {
 		attempt.pendingAction = { allowed: new Set(allowed), resolve }
 	})
 }
 
+// What `useLauncherV3LaunchAdapter(dependencies)` returned, as one object built once (in a component's `init`, kept in the Model with `opaque<LauncherV3LaunchAdapter>()`), the way `createLauncherV3DraftController` is.
+//   `read` / `subscribe`: the progress state (`steps`, `recovery`), the hook's `operations` without its callbacks.
+//   `onSubmit(command)`: the launch loop; run it in a Command with `Effect.promise`.
+//   `onRetry` / `onSkip` / `onReset`: the three recovery clicks; call them inside a Command.
+//   `setDependencies(dependencies)`: the hook read the latest dependencies on every render (`dependenciesRef.current = dependencies`); call this from a Command whenever they change.
+//   `attach()`: the hook's mount effect. Returns the cleanup. Hold it for as long as the launcher is on screen (see `launcherV3LaunchAdapterAttachedStream`).
+export interface LauncherV3LaunchAdapter {
+	readonly read: () => AdapterState
+	readonly subscribe: (changed: () => void) => () => void
+	readonly onSubmit: (command: LauncherV3Command) => Promise<void>
+	readonly onRetry: () => void
+	readonly onSkip: () => void
+	readonly onReset: () => void
+	readonly setDependencies: (dependencies: LauncherV3LaunchAdapterDependencies) => void
+	readonly attach: () => () => void
+}
+
 /** React-owned launch loop with stable recovery identities across every retry. */
-export function useLauncherV3LaunchAdapter(dependencies: LauncherV3LaunchAdapterDependencies): {
-	onSubmit: (command: LauncherV3Command) => Promise<void>
-	operations: LauncherV3Operations
-} {
-	const [state, setState] = useState<AdapterState>(IDLE_STATE)
-	const activeAttemptRef = useRef<ActiveAttempt | null>(null)
-	const launcherUnmountedRef = useRef(false)
-	const dependenciesRef = useRef(dependencies)
-	dependenciesRef.current = dependencies
+export const createLauncherV3LaunchAdapter = (
+	initialDependencies: LauncherV3LaunchAdapterDependencies,
+): LauncherV3LaunchAdapter => {
+	let dependencies = initialDependencies
+	let state: AdapterState = IDLE_STATE
+	const listeners = new Set<() => void>()
+	const session: { attempt: ActiveAttempt | null; unmounted: boolean } = { attempt: null, unmounted: false }
 
-	const isCurrent = useCallback(
-		(attempt: ActiveAttempt) => activeAttemptRef.current === attempt && !attempt.cancelled,
-		[],
-	)
+	const setState = (next: AdapterState) => {
+		if (Object.is(state, next)) {
+			return
+		}
+		state = next
+		for (const listener of listeners) {
+			listener()
+		}
+	}
 
-	const setCurrentState = useCallback(
-		(attempt: ActiveAttempt, next: AdapterState) => {
-			if (isCurrent(attempt) && !attempt.detachedFromLauncher) setState(next)
-		},
-		[isCurrent],
-	)
+	const isCurrent = (attempt: ActiveAttempt) => session.attempt === attempt && !attempt.cancelled
 
-	const completeSuccess = useCallback(
-		async (
-			attempt: ActiveAttempt,
-			result: LauncherV3LaunchResult,
-			dependenciesForAttempt: LauncherV3LaunchAdapterDependencies,
-		) => {
-			if (!isCurrent(attempt)) return
-			let resolveOptimisticConfirmation!: () => void
-			let rejectOptimisticConfirmation!: (error: unknown) => void
-			const optimisticConfirmation = new Promise<void>((resolve, reject) => {
-				resolveOptimisticConfirmation = resolve
-				rejectOptimisticConfirmation = reject
-			})
-			dependenciesForAttempt.success.applyOptimisticLaunch(attempt.command, result, optimisticConfirmation)
-			dependenciesForAttempt.success.rememberLaunch(attempt.command)
-			const navigation = attempt.detachedFromLauncher
-				? undefined
-				: dependenciesForAttempt.success.navigate(result.navigation)
-			const confirmation = Promise.all([
-				dependenciesForAttempt.tasks.waitForTask(result.taskId, result.transactionId ?? ''),
-				dependenciesForAttempt.tasks.waitForSession(result.sessionId, result.transactionId ?? ''),
-			]).then(() => undefined)
-			void confirmation.then(resolveOptimisticConfirmation, rejectOptimisticConfirmation)
-			await navigation
-			return { confirmation }
-		},
-		[isCurrent],
-	)
+	const setCurrentState = (attempt: ActiveAttempt, next: AdapterState) => {
+		if (isCurrent(attempt) && !attempt.detachedFromLauncher) {
+			setState(next)
+		}
+	}
 
-	const onSubmit = useCallback(
-		async (command: LauncherV3Command) => {
-			if (activeAttemptRef.current) return
-			const launchIdentity = dependenciesRef.current.draftLifecycle.ensureLaunchIdentity()
+	const completeSuccess = async (
+		attempt: ActiveAttempt,
+		result: LauncherV3LaunchResult,
+		dependenciesForAttempt: LauncherV3LaunchAdapterDependencies,
+	) => {
+		if (!isCurrent(attempt)) {
+			return
+		}
+		const optimistic = { resolve: () => {}, reject: (_error: unknown) => {} }
+		const optimisticConfirmation = new Promise<void>((resolve, reject) => {
+			optimistic.resolve = resolve
+			optimistic.reject = reject
+		})
+		dependenciesForAttempt.success.applyOptimisticLaunch(attempt.command, result, optimisticConfirmation)
+		dependenciesForAttempt.success.rememberLaunch(attempt.command)
+		const navigation = attempt.detachedFromLauncher
+			? undefined
+			: dependenciesForAttempt.success.navigate(result.navigation)
+		const confirmation = Promise.all([
+			dependenciesForAttempt.tasks.waitForTask(result.taskId, result.transactionId ?? ''),
+			dependenciesForAttempt.tasks.waitForSession(result.sessionId, result.transactionId ?? ''),
+		]).then(() => undefined)
+		void confirmation.then(optimistic.resolve, optimistic.reject)
+		await navigation
+		return { confirmation }
+	}
 
-			const attempt: ActiveAttempt = {
-				command,
-				ids: {
-					taskId: launchIdentity.draftId,
-					firstSessionId: launchIdentity.firstSessionId,
-					firstEventId: launchIdentity.firstEventId,
-				},
-				cancelled: false,
-				detachedFromLauncher: launcherUnmountedRef.current,
-				lastOperation: null,
-				pendingAction: null,
+	const onSubmit = async (command: LauncherV3Command) => {
+		if (session.attempt) {
+			return
+		}
+		const launchIdentity = dependencies.draftLifecycle.ensureLaunchIdentity()
+
+		const attempt: ActiveAttempt = {
+			command,
+			ids: {
+				taskId: launchIdentity.draftId,
+				firstSessionId: launchIdentity.firstSessionId,
+				firstEventId: launchIdentity.firstEventId,
+			},
+			cancelled: false,
+			detachedFromLauncher: session.unmounted,
+			lastOperation: null,
+			pendingAction: null,
+		}
+		const dependenciesForAttempt = dependencies
+		dependenciesForAttempt.draftLifecycle.markLaunching()
+		session.attempt = attempt
+
+		if (dependenciesForAttempt.repositorySourcesMissing && dependenciesForAttempt.onRepositorySourcesRequired) {
+			const missing = await dependenciesForAttempt.repositorySourcesMissing(command)
+			attempt.detachedFromLauncher ||= session.unmounted
+			if (missing && !attempt.detachedFromLauncher) {
+				session.attempt = null
+				dependenciesForAttempt.draftLifecycle.markIdle()
+				dependenciesForAttempt.onRepositorySourcesRequired(command)
+				return
 			}
-			const dependenciesForAttempt = dependenciesRef.current
-			dependenciesForAttempt.draftLifecycle.markLaunching()
-			activeAttemptRef.current = attempt
+		}
 
-			if (dependenciesForAttempt.repositorySourcesMissing && dependenciesForAttempt.onRepositorySourcesRequired) {
-				const missing = await dependenciesForAttempt.repositorySourcesMissing(command)
-				attempt.detachedFromLauncher ||= launcherUnmountedRef.current
-				if (missing && !attempt.detachedFromLauncher) {
-					activeAttemptRef.current = null
-					dependenciesForAttempt.draftLifecycle.markIdle()
-					dependenciesForAttempt.onRepositorySourcesRequired(command)
-					return
-				}
+		const report = (operation: LauncherV3Operation) => {
+			if (!isCurrent(attempt)) {
+				return
 			}
+			attempt.lastOperation = operation
+			setCurrentState(attempt, stateForOperation(operation))
+		}
 
-			const report = (operation: LauncherV3Operation) => {
-				if (!isCurrent(attempt)) return
-				attempt.lastOperation = operation
-				setCurrentState(attempt, stateForOperation(operation))
-			}
-
-			try {
-				while (isCurrent(attempt)) {
-					dependenciesForAttempt.draftLifecycle.markLaunching()
-					let result: LauncherV3LaunchResult
-					try {
-						result = await launchTask(
-							{ command, ids: attempt.ids },
-							{ tasks: dependenciesForAttempt.tasks, operations: { report } },
-						)
-					} catch (error) {
-						if (!isCurrent(attempt)) return
-						dependenciesForAttempt.draftLifecycle.markIdle()
-						if (attempt.detachedFromLauncher) {
-							toast.error('Could not launch task', {
-								description: 'Your draft is saved on this device. Open the launcher to try again.',
-							})
-							return
-						}
-						if (
-							isRepositorySourcesRequiredError(error) &&
-							dependenciesForAttempt.onRepositorySourcesRequired
-						) {
-							setCurrentState(attempt, IDLE_STATE)
-							dependenciesForAttempt.onRepositorySourcesRequired(attempt.command)
-							return
-						}
-						setCurrentState(attempt, definiteFailureState(attempt.lastOperation, error))
-						const action = await waitForRecoveryAction(attempt, ['retry', 'reset'])
-						attempt.pendingAction = null
-						if (!isCurrent(attempt)) return
-						if (action === 'reset') {
-							setCurrentState(attempt, IDLE_STATE)
-							return
-						}
-						attempt.lastOperation = null
-						continue
+		try {
+			while (isCurrent(attempt)) {
+				dependenciesForAttempt.draftLifecycle.markLaunching()
+				let result: LauncherV3LaunchResult
+				try {
+					result = await launchTask(
+						{ command, ids: attempt.ids },
+						{ tasks: dependenciesForAttempt.tasks, operations: { report } },
+					)
+				} catch (error) {
+					if (!isCurrent(attempt)) {
+						return
 					}
-
-					const success = await completeSuccess(attempt, result, dependenciesForAttempt)
-					if (!success) return
-					void success.confirmation
-						.then(() => {
-							dependenciesForAttempt.draftLifecycle.markCommitted(result.taskId)
-							report({
-								phase: 'complete',
-								taskId: result.taskId,
-								sessionId: result.sessionId,
-								transactionId: result.transactionId,
-							})
+					dependenciesForAttempt.draftLifecycle.markIdle()
+					if (attempt.detachedFromLauncher) {
+						toast.error('Could not launch task', {
+							description: 'Your draft is saved on this device. Open the launcher to try again.',
 						})
-						.catch(() => undefined)
+						return
+					}
+					if (isRepositorySourcesRequiredError(error) && dependenciesForAttempt.onRepositorySourcesRequired) {
+						setCurrentState(attempt, IDLE_STATE)
+						dependenciesForAttempt.onRepositorySourcesRequired(attempt.command)
+						return
+					}
+					setCurrentState(attempt, definiteFailureState(attempt.lastOperation, error))
+					const action = await waitForRecoveryAction(attempt, ['retry', 'reset'])
+					attempt.pendingAction = null
+					if (!isCurrent(attempt)) {
+						return
+					}
+					if (action === 'reset') {
+						setCurrentState(attempt, IDLE_STATE)
+						return
+					}
+					attempt.lastOperation = null
+					continue
+				}
+
+				const success = await completeSuccess(attempt, result, dependenciesForAttempt)
+				if (!success) {
 					return
 				}
-			} finally {
-				if (activeAttemptRef.current === attempt) activeAttemptRef.current = null
+				void success.confirmation
+					.then(() => {
+						dependenciesForAttempt.draftLifecycle.markCommitted(result.taskId)
+						report({
+							phase: 'complete',
+							taskId: result.taskId,
+							sessionId: result.sessionId,
+							transactionId: result.transactionId,
+						})
+					})
+					.catch(() => undefined)
+				return
 			}
-		},
-		[completeSuccess, isCurrent, setCurrentState],
-	)
+		} finally {
+			if (session.attempt === attempt) {
+				session.attempt = null
+			}
+		}
+	}
 
-	const chooseRecoveryAction = useCallback((action: RecoveryAction) => {
-		const attempt = activeAttemptRef.current
+	const chooseRecoveryAction = (action: RecoveryAction) => {
+		const attempt = session.attempt
 		const pending = attempt?.pendingAction
-		if (!attempt || !pending?.allowed.has(action)) return
+		if (!attempt || !pending?.allowed.has(action)) {
+			return
+		}
 		attempt.pendingAction = null
 		pending.resolve(action)
-	}, [])
-
-	const onRetry = useCallback(() => chooseRecoveryAction('retry'), [chooseRecoveryAction])
-	const onSkip = useCallback(() => chooseRecoveryAction('skip'), [chooseRecoveryAction])
-	const onReset = useCallback(() => chooseRecoveryAction('reset'), [chooseRecoveryAction])
+	}
 
 	// A launch request in flight when the launcher unmounts still reaches the server.
-	useMountEffect(() => {
-		// StrictMode runs this effect mount → cleanup → mount in development; without this
-		// reset the cleanup's flag would outlive the fake unmount and every launch would be
-		// treated as detached, so the repository-sources dialog could never open.
-		launcherUnmountedRef.current = false
-		const draftLifecycle = dependenciesRef.current.draftLifecycle
-		draftLifecycle.enableCommitCleanup()
+	const attach = () => {
+		// A second attach after a detach must clear the flag, or every launch would count as detached and the repository-sources dialog could never open.
+		session.unmounted = false
+		dependencies.draftLifecycle.enableCommitCleanup()
 		return () => {
-			launcherUnmountedRef.current = true
-			const attempt = activeAttemptRef.current
-			if (!attempt) return
+			session.unmounted = true
+			const attempt = session.attempt
+			if (!attempt) {
+				return
+			}
 			if (attempt.pendingAction) {
 				attempt.cancelled = true
 				attempt.pendingAction.resolve('reset')
 				attempt.pendingAction = null
-				activeAttemptRef.current = null
+				session.attempt = null
 				return
 			}
 			attempt.detachedFromLauncher = true
 		}
-	})
+	}
 
-	const operations = useMemo<LauncherV3Operations>(
-		() => ({ ...state, onRetry, onSkip, onReset }),
-		[state, onRetry, onSkip, onReset],
-	)
-
-	return { onSubmit, operations }
+	return {
+		read: () => state,
+		subscribe: (changed) => {
+			listeners.add(changed)
+			return () => {
+				listeners.delete(changed)
+			}
+		},
+		onSubmit,
+		onRetry: () => chooseRecoveryAction('retry'),
+		onSkip: () => chooseRecoveryAction('skip'),
+		onReset: () => chooseRecoveryAction('reset'),
+		setDependencies: (next) => {
+			dependencies = next
+		},
+		attach,
+	}
 }
+
+// The adapter's progress state as a Stream: now, then after each change.
+//   Subscription.make('launch-progress', launcherV3LaunchProgressStream(adapter).pipe(Stream.map(toMessage)))
+export const launcherV3LaunchProgressStream = (adapter: LauncherV3LaunchAdapter): Stream.Stream<AdapterState> =>
+	storeStream({ subscribe: adapter.subscribe, read: adapter.read })
+
+// The hook's mount effect as a Subscription's stream: attached while the Subscription runs, detached when it stops. It emits nothing.
+//   Subscription.make('launch-attached', launcherV3LaunchAdapterAttachedStream(adapter))
+export const launcherV3LaunchAdapterAttachedStream = (adapter: LauncherV3LaunchAdapter): Stream.Stream<never> =>
+	heldStream({ hold: adapter.attach })

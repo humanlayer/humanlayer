@@ -1,36 +1,47 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
-import { useAuth } from '@workos-inc/authkit-react'
-import { useMemo } from 'react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { and, eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { AuthBridge } from '@/app/bridge-keys'
+import { syncLiveQueryStream } from '@/app/live-query'
 import type { CodingAgentSetupHost } from '@/lib/coding-agent-setup'
 
-import { useIsColocated } from './use-colocated'
-import { useHostAliases } from './use-host-aliases'
+import { isColocatedHost, localHostIdStateStream } from './use-colocated'
+import { hostAliasesStream } from './use-host-aliases'
 
-/** Resolves a launcher's selected daemon host into setup-dialog display context. */
-export function useCodingAgentSetupHost(hostId: string | null | undefined): CodingAgentSetupHost | null {
-	const { user } = useAuth()
-	const { onlineHostsCollection } = useSync()
-	const { data: aliases } = useHostAliases()
-	const { isColocated } = useIsColocated(hostId)
-	const hosts = useLiveQuery(
-		(q) => {
-			if (!hostId || !user?.id) return undefined
-			return q
-				.from({ hosts: onlineHostsCollection })
-				.where(({ hosts }) => and(eq(hosts.host_id, hostId), eq(hosts.user_id, user.id)))
-				.select(({ hosts }) => ({ host_name: hosts.host_name }))
-		},
-		[hostId, onlineHostsCollection, user?.id],
+// `useCodingAgentSetupHost(hostId)` as a Stream of its value (null while there is no host id). Key the Subscription on `hostId`:
+//   Subscription.make('setupHost', [hostId], ([hostId]) => codingAgentSetupHostStream(hostId).pipe(Stream.map(toMessage)))
+export const codingAgentSetupHostStream = (
+	hostId: string | null | undefined,
+): Stream.Stream<CodingAgentSetupHost | null> => {
+	if (!hostId) {
+		return Stream.make(null)
+	}
+	const hosts = bridgeStream(AuthBridge).pipe(
+		Stream.map((auth) => auth.user?.id ?? null),
+		Stream.changes,
+		Stream.switchMap((userId) =>
+			syncLiveQueryStream((q, sync) => {
+				if (!userId) {
+					return undefined
+				}
+				return q
+					.from({ hosts: sync.onlineHostsCollection })
+					.where(({ hosts }) => and(eq(hosts.host_id, hostId), eq(hosts.user_id, userId)))
+					.select(({ hosts }) => ({ host_name: hosts.host_name }))
+			}),
+		),
 	)
-
-	return useMemo(() => {
-		if (!hostId) return null
-		const name =
-			aliases?.find((alias) => alias.hostId === hostId)?.displayName ??
-			hosts.data?.[0]?.host_name ??
-			hostId.substring(0, 6)
-		return { id: hostId, name, isColocated }
-	}, [aliases, hostId, hosts.data, isColocated])
+	return Stream.zipLatestAll(hosts, hostAliasesStream(), localHostIdStateStream()).pipe(
+		Stream.map(([hostsRead, aliases, localHost]): CodingAgentSetupHost => {
+			const name =
+				aliases.data?.find((alias) => alias.hostId === hostId)?.displayName ??
+				hostsRead.data?.[0]?.host_name ??
+				hostId.substring(0, 6)
+			return { id: hostId, name, isColocated: isColocatedHost(localHost.localHostId, hostId) }
+		}),
+		Stream.changesWith(
+			(left, right) => left.id === right.id && left.name === right.name && left.isColocated === right.isColocated,
+		),
+	)
 }

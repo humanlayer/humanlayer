@@ -3,121 +3,117 @@ import type { DeleteDiffCommentInput } from '@humanlayer/riptide-api-contract/ap
 import type { EditDiffCommentInput } from '@humanlayer/riptide-api-contract/api/diff-comments/edit'
 import type { ReplyDiffCommentInput } from '@humanlayer/riptide-api-contract/api/diff-comments/reply'
 import type { ResolveDiffCommentInput } from '@humanlayer/riptide-api-contract/api/diff-comments/resolve'
-import { useCallback, useMemo } from 'react'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { Effect } from 'effect'
 import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
 import { createDiffCommentActions } from '@/actions/diff-comments'
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
-import type { DiffCommentInteractionCallbacks } from '@/hooks/diffs/useDiffCommentInteractionCallbacks'
-import { useUserInfo } from '@/hooks/useUserInfo'
-import { useRiptideApi } from '@/orpc/client'
+import { SyncBridge, SyncInternalBridge } from '@/app/bridge-keys'
+import { readApi } from '@/app/query'
+import type { UserInfoState } from '@/hooks/useUserInfo'
 
-export function useDiffCommentActions(resourceOwnerUserId: string): DiffCommentInteractionCallbacks {
-	const { client } = useRiptideApi()
-	const { diffCommentsCollection } = useSync()
-	const { confirmTx } = useSyncInternal()
-	const { dbOrganizationId, userId } = useUserInfo()
-	const actions = useMemo(
-		() =>
-			createDiffCommentActions(
-				// Electric and query collections expose the same mutation surface.
-				diffCommentsCollection as Parameters<typeof createDiffCommentActions>[0],
-				{ diffComments: client.diffComments },
-				confirmTx.diffComments,
-			),
-		[client.diffComments, confirmTx.diffComments, diffCommentsCollection],
-	)
+// `useDiffCommentActions(resourceOwnerUserId)` as Command bodies, returning what the hook's callbacks resolved to.
+// Hold `userInfoStream()` in the Model and pass what the hook read from `useUserInfo()` in as `user`. `create`, `reply` and
+// `edit` resolve to whether the write persisted (false without an identity, as the hook returned); the rest resolve to void.
+export type DiffCommentUser = Pick<UserInfoState, 'dbOrganizationId' | 'userId'>
 
-	const identity = useCallback(() => {
-		if (!dbOrganizationId || !userId || !resourceOwnerUserId) return undefined
-		return { organizationId: dbOrganizationId, createdByUserId: userId, resourceOwnerUserId }
-	}, [dbOrganizationId, resourceOwnerUserId, userId])
-
-	const create = useCallback(
-		async (input: CreateDiffCommentInput) => {
-			const optimisticIdentity = identity()
-			if (!optimisticIdentity) return false
-			try {
-				await actions.create({ ...input, ...optimisticIdentity, id: input.id ?? uuidv7() }).isPersisted.promise
-				toast.success('Comment added')
-				return true
-			} catch {
-				toast.error('Could not add comment')
-				return false
-			}
-		},
-		[actions, identity],
-	)
-
-	const reply = useCallback(
-		async (input: ReplyDiffCommentInput) => {
-			const optimisticIdentity = identity()
-			if (!optimisticIdentity) return false
-			try {
-				await actions.reply({ ...input, ...optimisticIdentity, id: input.id ?? uuidv7() }).isPersisted.promise
-				toast.success('Reply added')
-				return true
-			} catch {
-				toast.error('Could not add reply')
-				return false
-			}
-		},
-		[actions, identity],
-	)
-
-	const edit = useCallback(
-		async (input: EditDiffCommentInput) => {
-			try {
-				await actions.edit(input).isPersisted.promise
-				toast.success('Comment updated')
-				return true
-			} catch {
-				toast.error('Could not update comment')
-				return false
-			}
-		},
-		[actions],
-	)
-
-	const remove = useCallback(
-		async (input: DeleteDiffCommentInput) => {
-			try {
-				await actions.remove(input).isPersisted.promise
-				toast.success('Comment deleted')
-			} catch {
-				toast.error('Could not delete comment')
-			}
-		},
-		[actions],
-	)
-
-	const resolve = useCallback(
-		// `resolvedByUserId` only seeds the optimistic row; the server sets the real
-		// resolver from the authenticated request (see createDiffCommentActions). So
-		// never gate the whole action on a loaded userId — that silently swallowed
-		// the click (no request, no feedback) whenever `auth.user.info` was
-		// unavailable. Send it regardless and let a failed request surface a toast.
-		async (input: ResolveDiffCommentInput) => {
-			try {
-				await actions.resolve({ ...input, resolvedByUserId: userId ?? null }).isPersisted.promise
-				toast.success(input.isResolved ? 'Thread resolved' : 'Thread reopened')
-			} catch {
-				toast.error(input.isResolved ? 'Could not resolve thread' : 'Could not reopen thread')
-			}
-		},
-		[actions, userId],
-	)
-
-	const deliverThread = useCallback(async () => {
-		toast.info('Agent delivery is added in Phase 5')
-	}, [])
-	const deliverAll = useCallback(async () => {
-		toast.info('Agent delivery is added in Phase 5')
-	}, [])
-
-	return useMemo(
-		() => ({ create, reply, edit, remove, resolve, deliverThread, deliverAll }),
-		[create, deliverAll, deliverThread, edit, remove, reply, resolve],
+const diffCommentActions = () => {
+	const sync = readBridge(SyncBridge)
+	const syncInternal = readBridge(SyncInternalBridge)
+	if (sync === null || syncInternal === null) {
+		throw new Error('useSync must be used within a SyncProvider')
+	}
+	return createDiffCommentActions(
+		// SAFETY: electric and query collections expose the same mutation surface.
+		sync.diffCommentsCollection as Parameters<typeof createDiffCommentActions>[0],
+		{ diffComments: readApi().client.diffComments },
+		syncInternal.confirmTx.diffComments,
 	)
 }
+
+const identityOf = (user: DiffCommentUser, resourceOwnerUserId: string) => {
+	const { dbOrganizationId, userId } = user
+	if (!dbOrganizationId || !userId || !resourceOwnerUserId) {
+		return undefined
+	}
+	return { organizationId: dbOrganizationId, createdByUserId: userId, resourceOwnerUserId }
+}
+
+const settled = (
+	write: () => PromiseLike<unknown>,
+	messages: { readonly success: string; readonly failure: string },
+): Effect.Effect<boolean> =>
+	Effect.tryPromise(write).pipe(
+		Effect.match({
+			onSuccess: () => {
+				toast.success(messages.success)
+				return true
+			},
+			onFailure: () => {
+				toast.error(messages.failure)
+				return false
+			},
+		}),
+	)
+
+export const createDiffCommentWrite = (
+	user: DiffCommentUser,
+	resourceOwnerUserId: string,
+	input: CreateDiffCommentInput,
+): Effect.Effect<boolean> =>
+	Effect.suspend(() => {
+		const identity = identityOf(user, resourceOwnerUserId)
+		if (!identity) {
+			return Effect.succeed(false)
+		}
+		return settled(
+			() => diffCommentActions().create({ ...input, ...identity, id: input.id ?? uuidv7() }).isPersisted.promise,
+			{ success: 'Comment added', failure: 'Could not add comment' },
+		)
+	})
+
+export const replyDiffCommentWrite = (
+	user: DiffCommentUser,
+	resourceOwnerUserId: string,
+	input: ReplyDiffCommentInput,
+): Effect.Effect<boolean> =>
+	Effect.suspend(() => {
+		const identity = identityOf(user, resourceOwnerUserId)
+		if (!identity) {
+			return Effect.succeed(false)
+		}
+		return settled(
+			() => diffCommentActions().reply({ ...input, ...identity, id: input.id ?? uuidv7() }).isPersisted.promise,
+			{ success: 'Reply added', failure: 'Could not add reply' },
+		)
+	})
+
+export const editDiffCommentWrite = (input: EditDiffCommentInput): Effect.Effect<boolean> =>
+	settled(() => diffCommentActions().edit(input).isPersisted.promise, {
+		success: 'Comment updated',
+		failure: 'Could not update comment',
+	})
+
+export const removeDiffCommentWrite = (input: DeleteDiffCommentInput): Effect.Effect<void> =>
+	settled(() => diffCommentActions().remove(input).isPersisted.promise, {
+		success: 'Comment deleted',
+		failure: 'Could not delete comment',
+	}).pipe(Effect.asVoid)
+
+// `resolvedByUserId` only seeds the optimistic row; the server sets the real resolver, so a missing userId never blocks it.
+export const resolveDiffCommentWrite = (user: DiffCommentUser, input: ResolveDiffCommentInput): Effect.Effect<void> =>
+	settled(
+		() => diffCommentActions().resolve({ ...input, resolvedByUserId: user.userId ?? null }).isPersisted.promise,
+		{
+			success: input.isResolved ? 'Thread resolved' : 'Thread reopened',
+			failure: input.isResolved ? 'Could not resolve thread' : 'Could not reopen thread',
+		},
+	).pipe(Effect.asVoid)
+
+export const deliverDiffThreadPlaceholder = (): Effect.Effect<void> =>
+	Effect.sync(() => {
+		toast.info('Agent delivery is added in Phase 5')
+	})
+
+export const deliverAllDiffThreadsPlaceholder = deliverDiffThreadPlaceholder

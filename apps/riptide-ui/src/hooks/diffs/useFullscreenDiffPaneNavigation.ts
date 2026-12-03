@@ -1,8 +1,10 @@
-import type { DiffFileTreeHandle } from '@humanlayer/ui/components/diff-review/DiffFileTree'
-import { useCallback, useRef, type RefObject } from 'react'
+import { Component, Mount } from '@effect/ui'
+import type { DiffFileTreeAction } from '@humanlayer/ui/components/diff-review/DiffFileTree'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { Effect, Schema, Stream } from 'effect'
 
+import { type AppHotkeyOptions, appHotkeyStream } from '@/app/hotkeys'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { useAppHotkeys } from '@/hooks/hotkeys/useAppHotkeys'
 
 export type FullscreenDiffPane = 'tree' | 'editor' | 'comments'
 
@@ -81,7 +83,7 @@ function scrollCommentTarget(
 	else if (targetRect.top < viewportTop) alignTop(targetRect)
 }
 
-function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
+export function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
 	if (!container) return
 	const targets = getCommentNavigationTargets(container)
 	if (targets.length === 0) return
@@ -98,7 +100,7 @@ function focusRelative(container: HTMLElement | null, direction: 1 | -1): void {
 	}
 }
 
-function focusThreadRelative(container: HTMLElement | null, direction: 1 | -1): void {
+export function focusThreadRelative(container: HTMLElement | null, direction: 1 | -1): void {
 	if (!container) return
 	const roots = [...container.querySelectorAll<HTMLElement>(THREAD_SELECTOR)].flatMap((thread) => {
 		const root = thread.querySelector<HTMLElement>(COMMENT_SELECTOR)
@@ -113,124 +115,206 @@ function focusThreadRelative(container: HTMLElement | null, direction: 1 | -1): 
 	if (rootComment) scrollCommentTarget(container, rootComment, direction)
 }
 
-export function useFullscreenDiffPaneNavigation({
-	enabled,
-	owner,
-	setOwner,
-	commentsOpen,
-	openComments,
-	editorPaneRef,
-}: {
-	enabled: boolean
-	owner: FullscreenDiffPane
-	setOwner: (owner: FullscreenDiffPane) => void
-	commentsOpen: boolean
-	openComments: () => void
-	editorPaneRef: RefObject<HTMLDivElement | null>
-}) {
-	const treeRef = useRef<DiffFileTreeHandle>(null)
-	const treePaneRef = useRef<HTMLDivElement>(null)
-	const commentsPaneRef = useRef<HTMLDivElement>(null)
-	const pendingCommentsFocusRef = useRef(false)
-	const options = { scopes: [HOTKEY_SCOPES.DIFF_FULLSCREEN], preventDefault: true, enabled }
+// `useFullscreenDiffPaneNavigation({ enabled, owner, setOwner, commentsOpen, openComments, editorPaneRef })` as pieces.
+// The owner, `commentsOpen` and the tree command counter live in the consumer's Model; `setOwner` is its message.
+//
+//   init:   `panes: createFullscreenPanes()` (opaque, never changes)
+//   view:   each pane element takes one mount: `node.onMount(TrackFullscreenPane({ panes, pane: 'comments' }))`; the tree pane's
+//           node is the one `treePane` names, the editor's `editor`. (`own(pane)` is just the message that sets the owner.)
+//   hotkeys, only while `enabled`:
+//           Subscription.make('fullscreen-pane-hotkeys', [owner], ([owner]) =>
+//             fullscreenPaneHotkeyStream(owner).pipe(Stream.map((request) => Message.RequestedPaneNavigation({ request }))))
+//   update: on a request, `fullscreenPaneMove(owner, request)` is the pane to focus (or null), `fullscreenTreeAction(request)` the
+//           `DiffFileTree` `command` to set (ids must grow), `fullscreenCommentsStep(request)` the comment step to run with
+//           `stepFullscreenComments(panes, step)`. `OpenedFocusedFile` from the tree (what `openFocusedFile() === true` was)
+//           moves to the editor.
+//   focusPane(next): set the owner, `fullscreenPaneFocusPlan(next, commentsOpen)` says whether to open the comments and whether the
+//           tree takes `focusFirst`; then run `focusFullscreenPane(panes, next, commentsOpen)`.
 
-	const focusPane = useCallback(
-		(nextOwner: FullscreenDiffPane) => {
-			setOwner(nextOwner)
-			if (nextOwner === 'comments' && !commentsOpen) {
-				pendingCommentsFocusRef.current = true
-				openComments()
-			}
-			const pane =
-				nextOwner === 'tree'
-					? treePaneRef.current
-					: nextOwner === 'editor'
-						? editorPaneRef.current
-						: commentsPaneRef.current
-			pane?.focus({ preventScroll: true })
-			if (nextOwner === 'tree') treeRef.current?.focusFirst()
-			if (nextOwner === 'comments' && commentsOpen) focusRelative(commentsPaneRef.current, 1)
-		},
-		[commentsOpen, editorPaneRef, openComments, setOwner],
-	)
+export const FullscreenPaneRequest = Schema.Literals([
+	'focusPreviousPane',
+	'focusNextPane',
+	'focusNextTreeItem',
+	'focusPreviousTreeItem',
+	'focusNextTreeDirectory',
+	'focusPreviousTreeDirectory',
+	'collapseTreeItem',
+	'expandTreeItem',
+	'focusFirstTreeItem',
+	'focusLastTreeItem',
+	'openTreeFile',
+	'focusNextComment',
+	'focusPreviousComment',
+	'focusNextThread',
+	'focusPreviousThread',
+])
+export type FullscreenPaneRequest = typeof FullscreenPaneRequest.Type
 
-	useAppHotkeys(
-		'shift+h',
-		() => {
-			if (owner !== 'tree') focusPane(owner === 'comments' ? 'editor' : 'tree')
-		},
-		options,
-		[focusPane, owner],
-	)
-	useAppHotkeys(
-		'shift+l',
-		() => {
-			if (owner !== 'comments') focusPane(owner === 'tree' ? 'editor' : 'comments')
-		},
-		options,
-		[focusPane, owner],
-	)
+type PaneKey = 'treePane' | 'editorPane' | 'commentsPane'
 
-	const treeEnabled = enabled && owner === 'tree'
-	const runTreeCommand = useCallback((command: (tree: DiffFileTreeHandle) => void) => {
-		const tree = treeRef.current
-		if (tree) command(tree)
-	}, [])
-	useAppHotkeys('j', () => runTreeCommand((tree) => tree.focusNext()), { ...options, enabled: treeEnabled })
-	useAppHotkeys('k', () => runTreeCommand((tree) => tree.focusPrevious()), { ...options, enabled: treeEnabled })
-	useAppHotkeys('n', () => runTreeCommand((tree) => tree.focusSiblingDirectory(1)), {
-		...options,
-		enabled: treeEnabled,
-	})
-	useAppHotkeys('p', () => runTreeCommand((tree) => tree.focusSiblingDirectory(-1)), {
-		...options,
-		enabled: treeEnabled,
-	})
-	useAppHotkeys('h', () => runTreeCommand((tree) => tree.collapseFocused()), { ...options, enabled: treeEnabled })
-	useAppHotkeys('l', () => runTreeCommand((tree) => tree.expandFocused()), { ...options, enabled: treeEnabled })
-	useAppHotkeys('g>g', () => runTreeCommand((tree) => tree.focusFirst()), { ...options, enabled: treeEnabled })
-	useAppHotkeys('shift+g', () => runTreeCommand((tree) => tree.focusLast()), { ...options, enabled: treeEnabled })
-	useAppHotkeys(
-		'enter',
-		() => {
-			if (treeRef.current?.openFocusedFile()) focusPane('editor')
-		},
-		{ ...options, enabled: treeEnabled },
-	)
-
-	const commentsEnabled = enabled && owner === 'comments'
-	useAppHotkeys('j', () => focusRelative(commentsPaneRef.current, 1), {
-		...options,
-		enabled: commentsEnabled,
-	})
-	useAppHotkeys('k', () => focusRelative(commentsPaneRef.current, -1), {
-		...options,
-		enabled: commentsEnabled,
-	})
-	useAppHotkeys('n', () => focusThreadRelative(commentsPaneRef.current, 1), {
-		...options,
-		enabled: commentsEnabled,
-	})
-	useAppHotkeys('p', () => focusThreadRelative(commentsPaneRef.current, -1), {
-		...options,
-		enabled: commentsEnabled,
-	})
-
-	const own = useCallback((nextOwner: FullscreenDiffPane) => setOwner(nextOwner), [setOwner])
-	const commentsPaneCallbackRef = useCallback((node: HTMLDivElement | null) => {
-		commentsPaneRef.current = node
-		if (!node || !pendingCommentsFocusRef.current) return
-		pendingCommentsFocusRef.current = false
-		node.focus({ preventScroll: true })
-		focusRelative(node, 1)
-	}, [])
-
-	return {
-		treeRef,
-		treePaneRef,
-		editorPaneRef,
-		commentsPaneRef: commentsPaneCallbackRef,
-		own,
-		focusPane,
-	}
+// The panes' nodes and the "focus the comments when they mount" flag the hook kept in refs. One per hook instance.
+export interface FullscreenPanes {
+	readonly nodes: Map<PaneKey, HTMLElement>
+	pendingCommentsFocus: boolean
 }
+
+export const createFullscreenPanes = (): FullscreenPanes => ({ nodes: new Map(), pendingCommentsFocus: false })
+
+export const FullscreenPanesSchema = opaque<FullscreenPanes>()
+
+const PANE_KEYS = new Map<FullscreenDiffPane, PaneKey>([
+	['tree', 'treePane'],
+	['editor', 'editorPane'],
+	['comments', 'commentsPane'],
+])
+
+// The ref callback of each pane. The comments pane also takes the focus a `focusPane('comments')` asked for before it existed.
+export const TrackFullscreenPane = Mount.make(
+	'TrackFullscreenPane',
+	{ args: { panes: FullscreenPanesSchema, pane: Schema.Literals(['tree', 'editor', 'comments']) } },
+	(node: HTMLElement, { panes, pane }) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const key = PANE_KEYS.get(pane)
+				if (key === undefined) {
+					return
+				}
+				panes.nodes.set(key, node)
+				if (pane === 'comments' && panes.pendingCommentsFocus) {
+					panes.pendingCommentsFocus = false
+					node.focus({ preventScroll: true })
+					focusRelative(node, 1)
+				}
+			}),
+			() =>
+				Effect.sync(() => {
+					const key = PANE_KEYS.get(pane)
+					if (key !== undefined && panes.nodes.get(key) === node) {
+						panes.nodes.delete(key)
+					}
+				}),
+		).pipe(Effect.as(Component.noop)),
+)
+
+const hotkeyOptions = (): AppHotkeyOptions => ({ scopes: [HOTKEY_SCOPES.DIFF_FULLSCREEN], preventDefault: true })
+
+const press = (keys: string, request: FullscreenPaneRequest): Stream.Stream<FullscreenPaneRequest> =>
+	appHotkeyStream(keys, hotkeyOptions()).pipe(Stream.map(() => request))
+
+// Every key the hook bound while `enabled`: the pane keys always, the tree keys while the tree owns, the comment keys while the comments do.
+export const fullscreenPaneHotkeyStream = (owner: FullscreenDiffPane): Stream.Stream<FullscreenPaneRequest> => {
+	const streams = [press('shift+h', 'focusPreviousPane'), press('shift+l', 'focusNextPane')]
+	if (owner === 'tree') {
+		streams.push(
+			press('j', 'focusNextTreeItem'),
+			press('k', 'focusPreviousTreeItem'),
+			press('n', 'focusNextTreeDirectory'),
+			press('p', 'focusPreviousTreeDirectory'),
+			press('h', 'collapseTreeItem'),
+			press('l', 'expandTreeItem'),
+			press('g>g', 'focusFirstTreeItem'),
+			press('shift+g', 'focusLastTreeItem'),
+			press('enter', 'openTreeFile'),
+		)
+	}
+	if (owner === 'comments') {
+		streams.push(
+			press('j', 'focusNextComment'),
+			press('k', 'focusPreviousComment'),
+			press('n', 'focusNextThread'),
+			press('p', 'focusPreviousThread'),
+		)
+	}
+	return Stream.mergeAll(streams, { concurrency: 'unbounded' })
+}
+
+// shift+h / shift+l: the pane to focus, or null when the owner is already at that end.
+export const fullscreenPaneMove = (
+	owner: FullscreenDiffPane,
+	request: FullscreenPaneRequest,
+): FullscreenDiffPane | null => {
+	if (request === 'focusPreviousPane') {
+		if (owner === 'tree') {
+			return null
+		}
+		return owner === 'comments' ? 'editor' : 'tree'
+	}
+	if (request === 'focusNextPane') {
+		if (owner === 'comments') {
+			return null
+		}
+		return owner === 'tree' ? 'editor' : 'comments'
+	}
+	return null
+}
+
+const TREE_ACTIONS = new Map<FullscreenPaneRequest, DiffFileTreeAction>([
+	['focusNextTreeItem', 'focusNext'],
+	['focusPreviousTreeItem', 'focusPrevious'],
+	['focusNextTreeDirectory', 'focusNextSiblingDirectory'],
+	['focusPreviousTreeDirectory', 'focusPreviousSiblingDirectory'],
+	['collapseTreeItem', 'collapseFocused'],
+	['expandTreeItem', 'expandFocused'],
+	['focusFirstTreeItem', 'focusFirst'],
+	['focusLastTreeItem', 'focusLast'],
+	['openTreeFile', 'openFocusedFile'],
+])
+
+// The `DiffFileTree` command a request stands for, or null when it is not a tree key.
+export const fullscreenTreeAction = (request: FullscreenPaneRequest): DiffFileTreeAction | null =>
+	TREE_ACTIONS.get(request) ?? null
+
+export type FullscreenCommentsStep = 'nextComment' | 'previousComment' | 'nextThread' | 'previousThread'
+
+const COMMENT_STEPS = new Map<FullscreenPaneRequest, FullscreenCommentsStep>([
+	['focusNextComment', 'nextComment'],
+	['focusPreviousComment', 'previousComment'],
+	['focusNextThread', 'nextThread'],
+	['focusPreviousThread', 'previousThread'],
+])
+
+export const fullscreenCommentsStep = (request: FullscreenPaneRequest): FullscreenCommentsStep | null =>
+	COMMENT_STEPS.get(request) ?? null
+
+export const stepFullscreenComments = (panes: FullscreenPanes, step: FullscreenCommentsStep): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const container = panes.nodes.get('commentsPane') ?? null
+		switch (step) {
+			case 'nextComment':
+				focusRelative(container, 1)
+				return
+			case 'previousComment':
+				focusRelative(container, -1)
+				return
+			case 'nextThread':
+				focusThreadRelative(container, 1)
+				return
+			case 'previousThread':
+				focusThreadRelative(container, -1)
+				return
+		}
+	})
+
+// What `focusPane(next)` asked of the rest of the screen besides focusing the pane node.
+export const fullscreenPaneFocusPlan = (next: FullscreenDiffPane, commentsOpen: boolean) => ({
+	openComments: next === 'comments' && !commentsOpen,
+	focusTreeFirst: next === 'tree',
+})
+
+// The DOM half of `focusPane`: remember to focus the comments once they mount, focus the pane's node, step into the comments.
+export const focusFullscreenPane = (
+	panes: FullscreenPanes,
+	next: FullscreenDiffPane,
+	commentsOpen: boolean,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (next === 'comments' && !commentsOpen) {
+			panes.pendingCommentsFocus = true
+		}
+		const key = PANE_KEYS.get(next)
+		const pane = key === undefined ? undefined : panes.nodes.get(key)
+		pane?.focus({ preventScroll: true })
+		if (next === 'comments' && commentsOpen) {
+			focusRelative(panes.nodes.get('commentsPane') ?? null, 1)
+		}
+	})

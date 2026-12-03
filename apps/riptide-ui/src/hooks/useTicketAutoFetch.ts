@@ -1,51 +1,37 @@
-import { useQuery } from '@tanstack/react-query'
+import { Stream } from 'effect'
 
+import { apiQueryStream } from '@/app/query'
 import { parseLinearIssueInput } from '@/lib/linear-issue-input'
 import { generatePrefixedTaskSlug } from '@/lib/task-slug'
 import { getTicketLookupError } from '@/lib/ticket-lookup-error'
-import { useRiptideApi } from '@/orpc/client'
 
-function isPlausibleJiraKey(key: string): boolean {
+export function isPlausibleJiraKey(key: string): boolean {
 	return /^[A-Z][A-Z0-9]+-\d+$/i.test(key)
 }
 
-/**
- * Handles debounced ticket auto-fetching for both Linear and Jira modes.
- * Returns query data — the parent derives form values from it.
- */
-export function useTicketAutoFetch({
+type LinearMetadataResult = {
+	data: { branch?: string | null; identifier: string; title: string; url?: string | null } | undefined
+	error: unknown
+	isFetching: boolean
+}
+type JiraIssueResult = {
+	data: { summary: string; url?: string | null } | undefined
+	error: unknown
+	isFetching: boolean
+}
+
+/** Derives the form values from the two ticket queries. */
+export function deriveTicketAutoFetch({
 	watchedMode,
-	debouncedTicketId,
-	debouncedJiraTicketId,
+	trimmedJiraId,
+	linearMetadata,
+	jiraIssue,
 }: {
 	watchedMode: string
-	debouncedTicketId: string
-	debouncedJiraTicketId: string
+	trimmedJiraId: string
+	linearMetadata: LinearMetadataResult
+	jiraIssue: JiraIssueResult
 }) {
-	const { queryClient: api } = useRiptideApi()
-
-	const parsedLinearInput = parseLinearIssueInput(debouncedTicketId ?? '')
-	const normalizedLinearId = parsedLinearInput.ok ? parsedLinearInput.issueId : ''
-	const trimmedJiraId = debouncedJiraTicketId?.trim() ?? ''
-
-	// Linear metadata (identifier, title, url, branch)
-	const linearMetadata = useQuery({
-		...api.integrations.linear.getIssueMetadata.queryOptions({
-			input: { issueId: normalizedLinearId },
-			context: { silent: true },
-		}),
-		enabled: watchedMode === 'linear' && parsedLinearInput.ok,
-	})
-
-	// Jira issue
-	const jiraIssue = useQuery({
-		...api.integrations.jira.getIssue.queryOptions({
-			input: { issueKey: trimmedJiraId },
-			context: { silent: true },
-		}),
-		enabled: watchedMode === 'jira' && isPlausibleJiraKey(trimmedJiraId),
-	})
-
 	// Derive Linear slug from metadata
 	const linearSlug = linearMetadata.data
 		? (() => {
@@ -87,4 +73,43 @@ export function useTicketAutoFetch({
 		jiraTicketUrl: jiraIssue.data?.url ?? null,
 		jiraLookupError,
 	}
+}
+
+// `useTicketAutoFetch(input)` as a Stream of its derived values; key the Subscription on the three primitives.
+//   Subscription.make('ticket', [mode, ticketId, jiraId], ([watchedMode, debouncedTicketId, debouncedJiraTicketId]) =>
+//     ticketAutoFetchStream({ watchedMode, debouncedTicketId, debouncedJiraTicketId }).pipe(Stream.map(toMessage)))
+export const ticketAutoFetchStream = ({
+	watchedMode,
+	debouncedTicketId,
+	debouncedJiraTicketId,
+}: {
+	watchedMode: string
+	debouncedTicketId: string
+	debouncedJiraTicketId: string
+}) => {
+	const parsedLinearInput = parseLinearIssueInput(debouncedTicketId ?? '')
+	const normalizedLinearId = parsedLinearInput.ok ? parsedLinearInput.issueId : ''
+	const trimmedJiraId = debouncedJiraTicketId?.trim() ?? ''
+
+	const linearMetadata = apiQueryStream(({ queryClient: api }) => ({
+		...api.integrations.linear.getIssueMetadata.queryOptions({
+			input: { issueId: normalizedLinearId },
+			context: { silent: true },
+		}),
+		enabled: watchedMode === 'linear' && parsedLinearInput.ok,
+	}))
+
+	const jiraIssue = apiQueryStream(({ queryClient: api }) => ({
+		...api.integrations.jira.getIssue.queryOptions({
+			input: { issueKey: trimmedJiraId },
+			context: { silent: true },
+		}),
+		enabled: watchedMode === 'jira' && isPlausibleJiraKey(trimmedJiraId),
+	}))
+
+	return Stream.zipLatest(linearMetadata, jiraIssue).pipe(
+		Stream.map(([linear, jira]) =>
+			deriveTicketAutoFetch({ watchedMode, trimmedJiraId, linearMetadata: linear, jiraIssue: jira }),
+		),
+	)
 }

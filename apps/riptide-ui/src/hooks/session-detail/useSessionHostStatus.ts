@@ -1,29 +1,59 @@
-import { useAuth } from '@workos-inc/authkit-react'
-import { useState } from 'react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { Stream } from 'effect'
 
-import { useHostUsageLimits } from '@/hooks/live-queries/use-host-usage-limits'
-import { useSessionHostState } from '@/hooks/live-queries/use-session-host-state'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { useLaunchDaemon } from '@/hooks/use-launch-daemon'
+import { AuthBridge } from '@/app/bridge-keys'
+import { readApi } from '@/app/query'
 import { getSessionHostRegistrationIdentity } from '@/lib/session-host-identity'
 import { deriveSessionHostView } from '@/lib/session-host-state'
 import type { SessionStatusHost } from '@/lib/session-status-label'
-import { useRiptideApi } from '@/orpc/client'
 
+import { hostUsageLimitsStream } from '../live-queries/use-host-usage-limits'
+import type { SessionHostSnapshot } from '../live-queries/use-session-host-state'
+import { sessionHostStateStream } from '../live-queries/use-session-host-state'
+import { useSettingsStore } from '../stores/settingsStore'
+import type { UseLaunchDaemonOptions } from '../use-launch-daemon'
 import type { SessionDetailSession } from './useSessionDetailData'
 
-/**
- * Host status for the session detail page: online/colocated detection, the
- * launch-local-daemon flow (with its modal open state), and the resolved
- * host display name.
- */
-export function useSessionHostStatus(session: SessionDetailSession | undefined) {
-	const { user, organizationId } = useAuth()
-	const { client } = useRiptideApi()
-	const syncForceMode = useSettingsStore((s) => s.syncForceMode)
+// `useSessionHostStatus(session)` as three Subscriptions, one pure function and one options builder. The owner's
+// Model holds `snapshot: opaque<SessionHostSnapshot>()`, `usageLimits`, `auth` (`opaque<SessionHostAuth>()`),
+// `localDaemonEnabled: boolean` (`localDaemonEnabledStream`, `../use-launch-daemon`), `launchModalOpen: boolean`
+// (the hook's `useState`) and the launch state of `useLaunchDaemon` (`../use-launch-daemon`).
+//   Subscription.make('session-host', [host_id, organization_id, created_by], ([host_id, organization_id, created_by]) =>
+//     sessionHostStateStream({ host_id, organization_id, created_by }).pipe(Stream.map(ChangedHost)))
+//   Subscription.make('session-host-usage-limits', [hostId, organizationId, userId, coding_agent], ...
+//     sessionHostUsageLimitsStream(session).pipe(Stream.map(ChangedUsageLimits)))
+//   Subscription.make('session-host-auth', sessionHostAuthStream().pipe(Stream.map(ChangedAuth)))
+// `sessionHostStatus(...)` is the hook's return value (minus `usageLimits`, `launchDaemon`, `launchModalOpen`, which
+// are the Model's own fields). `launchDaemonOptions(auth)` is the hook's argument to `useLaunchDaemon`; pass it to
+// `canLaunchDaemon` / `launchDaemon` when the user asks to launch.
 
-	const usageLimits = useHostUsageLimits(getSessionHostRegistrationIdentity(session), session?.coding_agent)
-	const { state: hostState, isLocal: isColocated, hostLabel, shortHostId } = useSessionHostState(session)
+export const sessionHostSnapshotStream = sessionHostStateStream
+
+// `useHostUsageLimits(getSessionHostRegistrationIdentity(session), session?.coding_agent)`.
+export const sessionHostUsageLimitsStream = (session: SessionDetailSession | undefined) =>
+	hostUsageLimitsStream(getSessionHostRegistrationIdentity(session), session?.coding_agent)
+
+// What the hook read from `useAuth()`.
+export interface SessionHostAuth {
+	readonly userId: string | null
+	readonly organizationId: string | null
+}
+
+export const sessionHostAuthStream = (): Stream.Stream<SessionHostAuth> =>
+	bridgeStream(AuthBridge).pipe(
+		Stream.map(
+			(auth): SessionHostAuth => ({ userId: auth.user?.id ?? null, organizationId: auth.organizationId ?? null }),
+		),
+		Stream.changesWith(
+			(left, right) => left.userId === right.userId && left.organizationId === right.organizationId,
+		),
+	)
+
+export const sessionHostStatus = (input: {
+	readonly snapshot: SessionHostSnapshot
+	readonly localDaemonEnabled: boolean
+}) => {
+	const { state: hostState, isLocal: isColocated, hostLabel, shortHostId } = input.snapshot
 	const { isHostOffline, isHostStarting, isHostUpdating, canLaunchLocalDaemon } = deriveSessionHostView(
 		hostState,
 		isColocated,
@@ -32,27 +62,21 @@ export function useSessionHostStatus(session: SessionDetailSession | undefined) 
 		hostState && hostLabel ? { state: hostState, hostLabel, isLocal: isColocated } : null
 	const hostDisplayName =
 		hostLabel && shortHostId && hostLabel !== shortHostId ? `${hostLabel} (${shortHostId})` : shortHostId
-
-	const localDaemonEnabled = useSettingsStore((state) => state.localDaemonEnabled)
-	const [launchModalOpen, setLaunchModalOpen] = useState(false)
-	const launchDaemon = useLaunchDaemon({
-		syncMode: syncForceMode,
-		tokenFactory: (hostId) => client.auth.daemon.token.create({ hostId }),
-		userId: user?.id ?? null,
-		organizationId: organizationId ?? null,
-	})
-
 	return {
 		isColocated,
 		isHostOffline,
 		isHostStarting,
 		isHostUpdating,
-		canLaunchLocalDaemon: canLaunchLocalDaemon && localDaemonEnabled,
+		canLaunchLocalDaemon: canLaunchLocalDaemon && input.localDaemonEnabled,
 		hostDisplayName,
 		statusHost,
-		usageLimits,
-		launchDaemon,
-		launchModalOpen,
-		setLaunchModalOpen,
 	}
 }
+
+// The options the hook gave `useLaunchDaemon`. Reads the sync mode and the API client when called.
+export const launchDaemonOptions = (auth: SessionHostAuth): UseLaunchDaemonOptions => ({
+	syncMode: useSettingsStore.getState().syncForceMode,
+	tokenFactory: (hostId) => readApi().client.auth.daemon.token.create({ hostId }),
+	userId: auth.userId,
+	organizationId: auth.organizationId,
+})

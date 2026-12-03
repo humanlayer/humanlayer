@@ -1,27 +1,21 @@
-import { Link } from 'lucide-react'
-import { useCallback } from 'react'
+import { type IconNode, Link } from 'lucide'
 
-import { useCommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 import { copyTaskDeepLink } from '@/utils/sharing-links'
 
-/**
- * Registers the task-detail "Copy Task URL" command palette action.
- *
- * Mirrors `useTaskArchiveAction`, but is always enabled — the provider only
- * renders children once the task exists, and copying the URL requires no
- * edit permission.
- */
-export function useTaskCopyUrlAction({ taskId }: { taskId: string }): void {
-	const handleCopyTaskUrl = useCallback(() => {
-		void copyTaskDeepLink(taskId)
-	}, [taskId])
-
-	useCommandPaletteAction({
+// `useTaskCopyUrlAction` as the action it registered; always enabled. See `useTaskArchiveAction` for how to
+// register it and why the icon is lucide data.
+export const copyTaskUrlAction = (
+	taskId: string,
+): { readonly action: Omit<CommandPaletteAction, 'icon'>; readonly icon: readonly [string, IconNode] } => ({
+	action: {
 		id: 'copy-task-url',
 		label: 'Copy Task URL',
-		icon: Link,
 		shortcut: hotkeysCatalog.taskDetail.shortcuts.copyPrimaryUrl.display,
-		onSelect: handleCopyTaskUrl,
-	})
-}
+		onSelect: () => {
+			void copyTaskDeepLink(taskId)
+		},
+	},
+	icon: ['Link', Link],
+})

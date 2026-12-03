@@ -1,7 +1,7 @@
 import { useTaskDiffReviewMarksStore } from '@/hooks/stores/taskDiffReviewMarksStore'
 import { useTerminalStore } from '@/hooks/stores/terminalStore'
 import { cleanupPtyForSession } from '@/integrations/desktop/pty'
-import { showUndoToast } from '@/utils/undoToast'
+import { showUndoToast } from '@/utils/undoToast.react'
 
 import type { createTaskActions } from './tasks'
 

@@ -1,74 +1,77 @@
 import type { Virtualizer } from '@tanstack/react-virtual'
-import { type MutableRefObject, useEffect, useState } from 'react'
+import { Effect, Queue, Stream } from 'effect'
 
-/**
- * Reports whether the row keyed by `eventId` is currently within the viewport
- * of the virtualizer's scroll container.
- *
- * Source of truth: `virtualizer.getVirtualItems()`. If the target is absent
- * from that list, it is outside the overscan window and therefore outside the
- * viewport. If present, its measured `start`/`end` offsets are compared
- * against the container's `scrollTop`/`scrollTop + clientHeight`.
- *
- * No DOM querying — the hook does not touch `data-event-id` or
- * `data-conversation-container`. This survives row virtualization, where the
- * row's DOM element is unmounted once it scrolls outside the overscan window.
- */
-export function useEventInViewport(
-	virtualizerRef: MutableRefObject<Virtualizer<HTMLDivElement, Element> | null>,
-	parentRef: MutableRefObject<HTMLDivElement | null>,
+// `useEventInViewport(virtualizerRef, parentRef, eventId)` as a Stream of whether the row keyed by `eventId` is within
+// the scroll container's viewport. The Model field starts at `false`, as the hook's state did.
+//   Subscription.make('event-in-viewport', [eventId], ([eventId]) =>
+//     eventInViewportStream(virtualizerRef, parentRef, eventId).pipe(Stream.map(ChangedInViewport)))
+// Declared with a null `eventId` it emits `false` and stops. The refs are read when the stream starts, so key the
+// Subscription on whatever replaces them.
+interface Ref<T> {
+	readonly current: T
+}
+
+export const eventInViewportStream = (
+	virtualizerRef: Ref<Virtualizer<HTMLDivElement, Element> | null>,
+	parentRef: Ref<HTMLDivElement | null>,
 	eventId: string | null,
-): boolean {
-	const [inViewport, setInViewport] = useState(false)
+): Stream.Stream<boolean> => {
+	if (!eventId) {
+		return Stream.make(false)
+	}
+	return Stream.callback<boolean>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				let raf = 0
+				let attached: HTMLDivElement | null = null
+				let ro: ResizeObserver | null = null
+				let run: (() => void) | null = null
 
-	useEffect(() => {
-		if (!eventId) {
-			setInViewport(false)
-			return
-		}
+				const compute = (el: HTMLDivElement): boolean => {
+					const v = virtualizerRef.current
+					if (!v) {
+						return false
+					}
+					const target = v.getVirtualItems().find((it) => it.key === eventId)
+					if (!target) {
+						return false
+					}
+					const top = el.scrollTop
+					const bottom = top + el.clientHeight
+					return target.start < bottom && target.end > top
+				}
 
-		let raf = 0
-		let attached: HTMLDivElement | null = null
-		let ro: ResizeObserver | null = null
-		let run: (() => void) | null = null
+				const setup = () => {
+					const el = parentRef.current
+					if (!el) {
+						// The parent ref is not populated on the first frame; retry on the next.
+						raf = requestAnimationFrame(setup)
+						return
+					}
+					attached = el
+					run = () => {
+						cancelAnimationFrame(raf)
+						raf = requestAnimationFrame(() => {
+							Queue.offerUnsafe(queue, compute(el))
+						})
+					}
+					run()
+					el.addEventListener('scroll', run, { passive: true })
+					ro = new ResizeObserver(run)
+					ro.observe(el)
+				}
 
-		const compute = (el: HTMLDivElement): boolean => {
-			const v = virtualizerRef.current
-			if (!v) return false
-			const target = v.getVirtualItems().find((it) => it.key === eventId)
-			if (!target) return false // outside overscan window — not visible
-			const top = el.scrollTop
-			const bottom = top + el.clientHeight
-			// Row overlaps the viewport (1D rectangle intersection)
-			return target.start < bottom && target.end > top
-		}
+				setup()
 
-		const setup = () => {
-			const el = parentRef.current
-			if (!el) {
-				// Parent ref not yet populated by React on first render; retry next frame.
-				raf = requestAnimationFrame(setup)
-				return
-			}
-			attached = el
-			run = () => {
-				cancelAnimationFrame(raf)
-				raf = requestAnimationFrame(() => setInViewport(compute(el)))
-			}
-			run()
-			el.addEventListener('scroll', run, { passive: true })
-			ro = new ResizeObserver(run)
-			ro.observe(el)
-		}
-
-		setup()
-
-		return () => {
-			cancelAnimationFrame(raf)
-			if (attached && run) attached.removeEventListener('scroll', run)
-			ro?.disconnect()
-		}
-	}, [eventId, virtualizerRef, parentRef])
-
-	return inViewport
+				return () => {
+					cancelAnimationFrame(raf)
+					if (attached && run) {
+						attached.removeEventListener('scroll', run)
+					}
+					ro?.disconnect()
+				}
+			}),
+			(stop) => Effect.sync(stop),
+		),
+	).pipe(Stream.changes)
 }

@@ -1,22 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
-
-import { useRiptideApi } from '@/api/client'
+import { apiQueryStream } from '@/app/query'
 
 import type { MetricsRange } from './range'
 
-/**
- * Per-bucket per-model cost/kLOC cells and coverage backing CostPerKlocByModelCard.
- * Takes no filters: a models filter is moot (the series IS the breakdown),
- * and the page scopes its other filters to the scatter.
- */
-export function useCostPerKlocByModel(range: MetricsRange) {
-	const { queryClient } = useRiptideApi()
-
-	const timezoneOffset = new Date().getTimezoneOffset()
-
-	return useQuery(
-		queryClient.metrics.costPerKlocByModel.queryOptions({
-			input: { ...range, timezoneOffset },
+// `useCostPerKlocByModel(range)` as a Stream of the query result (Model field `opaque<QueryObserverResult<Data>>()`). Per-bucket per-model cost/kLOC cells and coverage backing CostPerKlocByModelCard. Takes no filters.
+//   Subscription.make('name', [...primitive keys], () => costPerKlocByModelStream(range).pipe(Stream.map(toMessage)))
+export const costPerKlocByModelStream = (range: MetricsRange) =>
+	apiQueryStream((api) =>
+		api.queryClient.metrics.costPerKlocByModel.queryOptions({
+			input: { ...range, timezoneOffset: new Date().getTimezoneOffset() },
 		}),
 	)
-}

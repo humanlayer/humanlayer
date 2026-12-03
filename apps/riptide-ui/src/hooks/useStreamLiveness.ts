@@ -1,4 +1,5 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import type { Stream } from 'effect'
 
 import { logger } from '@/lib/logger'
 import { probeStream, type StreamProbeResult } from '@/lib/stream-liveness-probe'
@@ -24,26 +25,21 @@ export interface UseStreamLivenessInput {
 	getAccessToken: () => Promise<string | null>
 	// Before the first successful read, every not-yet-created stream would look dead.
 	enabled: boolean
-	// Must be stable (`useCallback`): it restarts the watchdog when it changes.
+	// Captured when the watch starts.
 	onStreamLost: () => void
 	intervalMs?: number
 }
 
-export interface StreamLiveness {
-	staleSince: number | null
-}
-
-interface StreamWatch {
+export interface StreamWatch {
 	subscribe: (onChange: () => void) => () => void
 	getStaleSince: () => number | null
 }
 
-const IDLE_WATCH: StreamWatch = { subscribe: () => () => {}, getStaleSince: () => null }
-const getNoStaleSince = () => null
+export const IDLE_WATCH: StreamWatch = { subscribe: () => () => {}, getStaleSince: () => null }
 
 // When a stream is deleted or its server restarts, the `StreamDB` consumer dies silently:
 // `preload()` has already resolved and the 404 reaches only `console`.
-function createStreamWatch(
+export function createStreamWatch(
 	db: WatchableStream,
 	getAccessToken: () => Promise<string | null>,
 	onStreamLost: () => void,
@@ -125,17 +121,20 @@ function createStreamWatch(
 	}
 }
 
-export function useStreamLiveness({
+// `useStreamLiveness` as a Stream of `staleSince` (the hook's `StreamLiveness.staleSince`): null while the stream
+// is current, the time it was last confirmed once probes cannot confirm it. The watchdog runs for as long as the
+// Subscription does, so declare it only while `enabled` (the hook's flag) and key it on primitives:
+//   Subscription.make('streamLiveness', [url], () =>
+//     streamLivenessStream({ db, getAccessToken, onStreamLost }).pipe(Stream.map((staleSince) => Message.ChangedStaleSince({ staleSince }))))
+// The Subscription captures `db`, `getAccessToken` and `onStreamLost` when it starts (the hook restarted the watch
+// when they changed): `db` is read live for its offset, so key on `db.stream.url` and re-key when the db is rebuilt.
+export const streamLivenessStream = ({
 	db,
 	getAccessToken,
-	enabled,
+	enabled = true,
 	onStreamLost,
 	intervalMs = STREAM_LIVENESS_INTERVAL_MS,
-}: UseStreamLivenessInput): StreamLiveness {
-	const watch = useMemo(
-		() => (enabled && db ? createStreamWatch(db, getAccessToken, onStreamLost, intervalMs) : IDLE_WATCH),
-		[db, enabled, getAccessToken, onStreamLost, intervalMs],
-	)
-	const staleSince = useSyncExternalStore(watch.subscribe, watch.getStaleSince, getNoStaleSince)
-	return { staleSince }
+}: Omit<UseStreamLivenessInput, 'enabled'> & { enabled?: boolean }): Stream.Stream<number | null> => {
+	const watch = enabled && db ? createStreamWatch(db, getAccessToken, onStreamLost, intervalMs) : IDLE_WATCH
+	return storeStream({ subscribe: watch.subscribe, read: watch.getStaleSince })
 }

@@ -1,62 +1,57 @@
 import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
-import { and, eq, gt, not, useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
+import { and, eq, gt, not } from '@tanstack/db'
 
-import { useSync } from '@/components/providers/SyncProvider'
-import { bigintToNumber } from '@/utils/session-transforms'
+import { syncLiveQueryStream } from '@/app/live-query'
 
-export interface ExistingSessionForNextStepResult {
-	siblingSessionId: string | null
-	isReady: boolean
-}
+// `useExistingSessionForNextStep` as a live-query Stream (Model field: `opaque<LiveQueryRead<...>>()`, initial
+// `noLiveQueryRead()`); read the sibling with `siblingSessionIdOf(read.data, targetLabel)` and `isReady` off the read.
+// `cutoffMs` is `bigintToNumber(createdAfter) ?? null`. Key the Subscription on all four primitives:
+//   Subscription.make('existingSession', [taskId, targetLabel, cutoffMs, excludeSessionId], (deps) =>
+//     existingSessionForNextStepStream(...).pipe(Stream.map((read) => Message.ChangedSessions({ read }))))
+export const existingSessionForNextStepStream = (input: {
+	readonly taskId: string | null | undefined
+	readonly targetLabel: string | null
+	readonly cutoffMs: number | null
+	readonly excludeSessionId: string | null | undefined
+}) =>
+	syncLiveQueryStream((q, { sessionsCollection }) => {
+		const { taskId, targetLabel, cutoffMs, excludeSessionId } = input
+		if (!taskId || !targetLabel) {
+			return undefined
+		}
 
-/**
- * Check if a non-archived sibling session with the given target label exists on a task.
- * Returns the session ID if found, null otherwise. Reactive via Electric sync.
- */
-export function useExistingSessionForNextStep(
-	taskId: string | null | undefined,
+		let query = q
+			.from({ sessions: sessionsCollection })
+			.select(({ sessions }) => ({
+				id: sessions.id,
+				labels: sessions.labels,
+			}))
+			.where(({ sessions }) => and(eq(sessions.task_id, taskId), not(eq(sessions.archived, true))))
+
+		if (excludeSessionId) {
+			query = query.where(({ sessions }) => not(eq(sessions.id, excludeSessionId)))
+		}
+
+		if (cutoffMs !== null) {
+			query = query.where(({ sessions }) => gt(sessions.created_at, BigInt(cutoffMs)))
+		}
+
+		return query
+	})
+
+// The hook's `useMemo` body.
+export const siblingSessionIdOf = (
+	sessions: ReadonlyArray<{ readonly id: string; readonly labels: unknown }> | undefined,
 	targetLabel: string | null,
-	createdAfter?: bigint | number | string | Date | null,
-	excludeSessionId?: string | null,
-): ExistingSessionForNextStepResult {
-	const { sessionsCollection } = useSync()
-	const cutoffMs = bigintToNumber(createdAfter)
+): string | null => {
+	if (!sessions || !targetLabel) {
+		return null
+	}
+	const match = sessions.find((s) => {
+		// SAFETY: the labels column holds a JSON array of session labels.
+		const labels = (Array.isArray(s.labels) ? s.labels : []) as SessionLabel[]
+		return labels.some((l) => l.name === targetLabel)
+	})
 
-	const { data: sessions, isReady } = useLiveQuery(
-		(q) => {
-			if (!taskId || !targetLabel) return undefined
-
-			let query = q
-				.from({ sessions: sessionsCollection })
-				.select(({ sessions }) => ({
-					id: sessions.id,
-					labels: sessions.labels,
-				}))
-				.where(({ sessions }) => and(eq(sessions.task_id, taskId), not(eq(sessions.archived, true))))
-
-			if (excludeSessionId) {
-				query = query.where(({ sessions }) => not(eq(sessions.id, excludeSessionId)))
-			}
-
-			if (cutoffMs !== undefined) {
-				query = query.where(({ sessions }) => gt(sessions.created_at, BigInt(cutoffMs)))
-			}
-
-			return query
-		},
-		[sessionsCollection, taskId, targetLabel, cutoffMs, excludeSessionId],
-	)
-
-	const siblingSessionId = useMemo(() => {
-		if (!sessions || !targetLabel) return null
-		const match = sessions.find((s) => {
-			const labels = (Array.isArray(s.labels) ? s.labels : []) as SessionLabel[]
-			return labels.some((l) => l.name === targetLabel)
-		})
-
-		return match?.id ?? null
-	}, [sessions, targetLabel])
-
-	return { siblingSessionId, isReady }
+	return match?.id ?? null
 }

@@ -1,42 +1,53 @@
-import { and, eq, inArray, useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
+import { and, eq, inArray } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
-export function useSessionQueuedMessages(sessionId: string | undefined) {
-	const { queuedMessagesCollection, eventsCollection } = useSync()
-
-	const { data: messages } = useLiveQuery(
-		(q) =>
-			sessionId
-				? q
-						.from({ msgs: queuedMessagesCollection })
-						.where(({ msgs }) => and(eq(msgs.session_id, sessionId), eq(msgs.status, 'pending')))
-						.orderBy(({ msgs }) => msgs.created_at, 'asc')
-				: undefined,
-		[queuedMessagesCollection, sessionId],
+const pendingMessagesStream = (sessionId: string | undefined) =>
+	syncLiveQueryStream((q, { queuedMessagesCollection }) =>
+		sessionId
+			? q
+					.from({ msgs: queuedMessagesCollection })
+					.where(({ msgs }) => and(eq(msgs.session_id, sessionId), eq(msgs.status, 'pending')))
+					.orderBy(({ msgs }) => msgs.created_at, 'asc')
+			: undefined,
 	)
 
-	// Delivery writes the conversation event with the queued message's id and flips the row to
-	// delivered in one transaction, but the two tables sync on separate shapes. Until the
-	// queued-message shape catches up, the delivered message would render twice.
-	const pendingIds = useMemo(() => (messages ?? []).map((message) => message.id), [messages])
-	const pendingIdsKey = pendingIds.join(',')
-	const { data: deliveredEvents } = useLiveQuery(
-		(q) =>
-			sessionId && pendingIds.length > 0
-				? q
-						.from({ events: eventsCollection })
-						.where(({ events }) => and(eq(events.session_id, sessionId), inArray(events.id, pendingIds)))
-						.select(({ events }) => ({ id: events.id }))
-				: undefined,
-		[eventsCollection, sessionId, pendingIdsKey],
+type PendingMessage = NonNullable<Stream.Success<ReturnType<typeof pendingMessagesStream>>['data']>[number]
+
+const deliveredEventsStream = (sessionId: string | undefined, pendingIds: string[]) =>
+	syncLiveQueryStream((q, { eventsCollection }) =>
+		sessionId && pendingIds.length > 0
+			? q
+					.from({ events: eventsCollection })
+					.where(({ events }) => and(eq(events.session_id, sessionId), inArray(events.id, pendingIds)))
+					.select(({ events }) => ({ id: events.id }))
+			: undefined,
 	)
 
-	const pendingMessages = useMemo(() => {
-		const deliveredIds = new Set((deliveredEvents ?? []).map((event) => event.id))
-		return (messages ?? []).filter((message) => !deliveredIds.has(message.id))
-	}, [messages, deliveredEvents])
+export interface SessionQueuedMessages {
+	readonly messages: ReadonlyArray<PendingMessage>
+	readonly count: number
+}
 
-	return { messages: pendingMessages, count: pendingMessages.length }
+// `useSessionQueuedMessages(sessionId)` as a Stream of `{ messages, count }` (schema: `opaque<SessionQueuedMessages>()`).
+// Key the Subscription on the id: Subscription.make('queued', [sessionId], ([sessionId]) =>
+//   sessionQueuedMessagesStream(sessionId ?? undefined).pipe(Stream.map(toMessage)))
+// A message whose conversation event already synced is left out, as the hook did.
+export const sessionQueuedMessagesStream = (sessionId: string | undefined): Stream.Stream<SessionQueuedMessages> => {
+	const deliveredIds = pendingMessagesStream(sessionId).pipe(
+		Stream.map((read) => (read.data ?? []).map((message) => message.id)),
+		Stream.changesWith((left, right) => left.join(',') === right.join(',')),
+		Stream.switchMap((pendingIds) =>
+			deliveredEventsStream(sessionId, pendingIds).pipe(
+				Stream.map((read) => new Set((read.data ?? []).map((event) => event.id))),
+			),
+		),
+	)
+	return Stream.zipLatestAll(pendingMessagesStream(sessionId), deliveredIds).pipe(
+		Stream.map(([read, delivered]) => {
+			const messages = (read.data ?? []).filter((message) => !delivered.has(message.id))
+			return { messages, count: messages.length }
+		}),
+	)
 }

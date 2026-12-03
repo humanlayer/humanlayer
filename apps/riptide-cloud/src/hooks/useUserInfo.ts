@@ -1,38 +1,42 @@
-import { useQuery } from '@tanstack/react-query'
-import { useAuth } from '@workos-inc/authkit-react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { Stream } from 'effect'
 
-import { useRiptideApi } from '@/api/client'
+import { AuthBridge } from '@/app/bridge-keys'
+import { apiQueryStream } from '@/app/query'
 
-/**
- * Returns the current user's info including the database organization UUID.
- *
- * The WorkOS `organizationId` from `useAuth()` is NOT a UUID — it's a
- * WorkOS-format string like `org_01HXYZ...`.  The database `organization_id`
- * column is a real UUID, and this hook exposes it via the `auth.user.info`
- * endpoint so callers (e.g. optimistic inserts) can use the correct value.
- */
-export function useUserInfo() {
-	const { queryClient } = useRiptideApi()
-	const { organizationId } = useAuth()
-
-	const { data, isLoading } = useQuery({
-		...queryClient.auth.user.info.queryOptions({}),
-		staleTime: Number.POSITIVE_INFINITY,
-		enabled: !!organizationId,
-	})
-
-	return {
-		dbOrganizationId: data?.organizationId,
-		userId: data?.userId,
-		// True when the org's billing entitles it to Advanced Metrics: gates the collection toggles
-		// and the audience switch in settings, both of which are an admin's to set.
-		advancedMetricsAvailable: data?.advancedMetricsAvailable ?? false,
-		// True when this viewer may open the page: entitlement plus audience. Server-computed so the
-		// client never re-derives who counts as the audience.
-		advancedMetricsVisible: data?.advancedMetricsVisible ?? false,
-		// Collection flags — Advanced Metrics locks the tabs whose pipeline is off.
-		commitTrackingEnabled: data?.commitTrackingEnabled ?? false,
-		prTrackingEnabled: data?.prTrackingEnabled ?? false,
-		isLoading,
-	}
+export interface UserInfoState {
+	// The database organization UUID: the WorkOS `organizationId` is not one.
+	readonly dbOrganizationId: string | undefined
+	readonly userId: string | undefined
+	// True when the org's billing entitles it to Advanced Metrics: gates the collection toggles and the audience switch.
+	readonly advancedMetricsAvailable: boolean
+	// True when this viewer may open the page: entitlement plus audience, computed by the server.
+	readonly advancedMetricsVisible: boolean
+	readonly commitTrackingEnabled: boolean
+	readonly prTrackingEnabled: boolean
+	readonly isLoading: boolean
 }
+
+// `useUserInfo()` as a Stream of its value; the Model field holds `opaque<UserInfoState>()`.
+//   Subscription.make('user-info', userInfoStream().pipe(Stream.map(ChangedUserInfo)))
+export const userInfoStream = (): Stream.Stream<UserInfoState> =>
+	bridgeStream(AuthBridge).pipe(
+		Stream.map((auth) => !!auth.organizationId),
+		Stream.changes,
+		Stream.switchMap((enabled) =>
+			apiQueryStream(({ queryClient }) => ({
+				...queryClient.auth.user.info.queryOptions({}),
+				staleTime: Number.POSITIVE_INFINITY,
+				enabled,
+			})),
+		),
+		Stream.map((query) => ({
+			dbOrganizationId: query.data?.organizationId,
+			userId: query.data?.userId,
+			advancedMetricsAvailable: query.data?.advancedMetricsAvailable ?? false,
+			advancedMetricsVisible: query.data?.advancedMetricsVisible ?? false,
+			commitTrackingEnabled: query.data?.commitTrackingEnabled ?? false,
+			prTrackingEnabled: query.data?.prTrackingEnabled ?? false,
+			isLoading: query.isLoading,
+		})),
+	)

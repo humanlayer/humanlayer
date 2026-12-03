@@ -1,30 +1,23 @@
-import { FolderArchive } from 'lucide-react'
+import { FolderArchive, type IconNode } from 'lucide'
 
-import { useCommandPaletteAction } from '@/hooks/useCommandPaletteAction'
-import { useKeybindingDisplays } from '@/hooks/useKeybindingDisplays'
+import type { CommandPaletteAction } from '@/hooks/useCommandPaletteAction'
+import type { KeybindingDisplays } from '@/hotkeysCatalog'
 
-/**
- * Registers the task-detail "Archive Task" command palette action.
- *
- * Mirrors the provider-level registration in `useTaskTerminal` (which registers
- * the "Toggle Terminal" action). Gated on `canEditTask` so the action only
- * appears when the user can archive, and reuses the existing archive handler
- * (`useTaskArchive.handleArchiveTask`, which archives + navigates to `/sessions`).
- */
-export function useTaskArchiveAction({
-	canEditTask,
-	onArchiveTask,
-}: {
-	canEditTask: boolean
-	onArchiveTask: () => void
-}): void {
-	const keybindingDisplays = useKeybindingDisplays()
-	useCommandPaletteAction({
+// `useTaskArchiveAction` as the action it registered. Build it in `view`/`update` from the live keybinding displays
+// (`keybindingDisplaysStream`) and register it with `commandPaletteActionStream` / `updateCommandPaletteAction`
+// from `useCommandPaletteAction`, while the action's `enabled` is not false. The palette's `icon` is a React
+// component until the palette is ported, so the icon travels beside the action as lucide data.
+export const archiveTaskAction = (input: {
+	readonly canEditTask: boolean
+	readonly onArchiveTask: () => void
+	readonly keybindingDisplays: KeybindingDisplays
+}): { readonly action: Omit<CommandPaletteAction, 'icon'>; readonly icon: readonly [string, IconNode] } => ({
+	action: {
 		id: 'archive-task',
 		label: 'Archive Task',
-		icon: FolderArchive,
-		shortcut: keybindingDisplays.archive,
-		enabled: canEditTask,
-		onSelect: onArchiveTask,
-	})
-}
+		shortcut: input.keybindingDisplays.archive,
+		enabled: input.canEditTask,
+		onSelect: input.onArchiveTask,
+	},
+	icon: ['FolderArchive', FolderArchive],
+})

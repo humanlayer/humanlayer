@@ -1,6 +1,6 @@
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
 import { WorkspaceSpecSchema } from '@humanlayer/schemas/zod/workspace'
-import { createOptimisticAction, createTransaction } from '@tanstack/react-db'
+import { createOptimisticAction, createTransaction } from '@tanstack/db'
 
 import type { EventsCollection } from '@/collections/electric/conversation-events'
 import type { SessionsCollection } from '@/collections/electric/sessions'

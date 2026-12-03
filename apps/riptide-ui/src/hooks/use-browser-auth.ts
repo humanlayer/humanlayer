@@ -1,11 +1,16 @@
-import { useAuth } from '@workos-inc/authkit-react'
-import { useCallback } from 'react'
+import { bridgeStream, readBridge } from '@humanlayer/ui/runtime/bridge'
+import type { useAuth } from '@workos-inc/authkit-react'
+import { Data, Effect } from 'effect'
 
+import { AuthBridge } from '@/app/bridge-keys'
 import { logger } from '@/lib/logger'
 import { openExternal } from '@/lib/url-opener'
 import { isElectron, isTauri } from '@/lib/utils'
 
-type BrowserAuthSignInOptions = {
+/** The signed-in user AuthKit reports (what `useBrowserAuth().user` was). */
+export type BrowserAuthUser = ReturnType<typeof useAuth>['user']
+
+export type BrowserAuthSignInOptions = {
 	context?: string
 	organizationId?: string
 }
@@ -17,83 +22,63 @@ export function shouldUseSystemBrowser(): boolean {
 	return (isTauri() || isElectron()) && !import.meta.env.DEV
 }
 
-/**
- * Hook that provides auth functions that work correctly in both browser and Tauri Pro builds.
- *
- * In Tauri Pro builds:
- * - `signIn()` opens the system browser with the auth URL
- * - `switchOrganization()` opens the system browser with the org-specific auth URL
- * - Dashboard links use `openUrl()` instead of `<a>` tags
- *
- * In browser/non-Pro builds:
- * - Uses standard AuthKit functions (in-app redirects)
- */
-export function useBrowserAuth() {
-	const auth = useAuth()
-	const { signIn: authKitSignIn, switchToOrganization: authKitSwitchOrg, getSignInUrl } = auth
+// `useBrowserAuth()`'s auth data (user, isLoading, organizationId...): the AuthKit value now and after each change.
+// Its `signIn` and `switchOrganization` are the Effects below, `openExternal` and `shouldUseSystemBrowser` the same
+// functions the hook returned.
+export const browserAuthStream = () => bridgeStream(AuthBridge)
 
-	/**
-	 * Sign in - opens system browser for Tauri Pro, in-app redirect otherwise
-	 * Falls back to in-app AuthKit sign-in if browser opening fails
-	 */
-	const signIn = useCallback(
-		async (options?: BrowserAuthSignInOptions) => {
-			logger.info('[BrowserAuth] Starting sign-in', {
-				organizationId: options?.organizationId,
-				hasContext: !!options?.context,
-				shouldUseSystemBrowser: shouldUseSystemBrowser(),
-			})
-			if (shouldUseSystemBrowser()) {
-				try {
-					const url = await getSignInUrl(options)
-					logger.info('[BrowserAuth] Opening sign-in in system browser:', url)
-					await openExternal(url)
-				} catch (error) {
+// What AuthKit or the system browser rejected with.
+export class BrowserAuthError extends Data.TaggedError('BrowserAuthError')<{ readonly cause: unknown }> {}
+
+const inApp = <A>(run: () => Promise<A>) =>
+	Effect.tryPromise({ try: run, catch: (cause) => new BrowserAuthError({ cause }) })
+
+// `signIn` of the hook, for a Command body: system browser in packaged builds, in-app redirect otherwise, and the
+// in-app sign-in when opening the browser fails.
+export const browserSignIn = (options?: BrowserAuthSignInOptions) =>
+	Effect.suspend(() => {
+		const { signIn, getSignInUrl } = readBridge(AuthBridge)
+		const useSystemBrowser = shouldUseSystemBrowser()
+		logger.info('[BrowserAuth] Starting sign-in', {
+			organizationId: options?.organizationId,
+			hasContext: !!options?.context,
+			shouldUseSystemBrowser: useSystemBrowser,
+		})
+		if (!useSystemBrowser) {
+			logger.info('[BrowserAuth] Redirecting in-app with AuthKit')
+			return inApp(() => signIn(options))
+		}
+		return inApp(async () => {
+			const url = await getSignInUrl(options)
+			logger.info('[BrowserAuth] Opening sign-in in system browser:', url)
+			await openExternal(url)
+		}).pipe(
+			Effect.catch(({ cause: error }) =>
+				Effect.suspend(() => {
 					logger.error('[BrowserAuth] Failed to open sign-in in browser, falling back to in-app:', error)
-					// Fall back to in-app AuthKit sign-in
-					await authKitSignIn(options)
-				}
-			} else {
-				logger.info('[BrowserAuth] Redirecting in-app with AuthKit')
-				await authKitSignIn(options)
-			}
-		},
-		[authKitSignIn, getSignInUrl],
-	)
+					return inApp(() => signIn(options))
+				}),
+			),
+		)
+	})
 
-	/**
-	 * Switch organization - opens system browser for Tauri Pro, in-app redirect otherwise
-	 *
-	 * Note: WorkOS switchToOrganization internally does a redirect to the sign-in URL
-	 * with the organizationId, so we replicate that behavior by calling getSignInUrl
-	 * with the organizationId and opening in the browser.
-	 *
-	 * Falls back to in-app AuthKit switchToOrganization if browser opening fails.
-	 */
-	const switchOrganization = useCallback(
-		async (options: { organizationId: string }) => {
-			if (shouldUseSystemBrowser()) {
-				try {
-					const url = await getSignInUrl({ organizationId: options.organizationId })
-					logger.info('[BrowserAuth] Opening org switch in system browser:', url)
-					await openExternal(url)
-				} catch (error) {
+// `switchOrganization` of the hook, for a Command body.
+export const browserSwitchOrganization = (options: { organizationId: string }) =>
+	Effect.suspend(() => {
+		const { switchToOrganization, getSignInUrl } = readBridge(AuthBridge)
+		if (!shouldUseSystemBrowser()) {
+			return inApp(() => switchToOrganization(options))
+		}
+		return inApp(async () => {
+			const url = await getSignInUrl({ organizationId: options.organizationId })
+			logger.info('[BrowserAuth] Opening org switch in system browser:', url)
+			await openExternal(url)
+		}).pipe(
+			Effect.catch(({ cause: error }) =>
+				Effect.suspend(() => {
 					logger.error('[BrowserAuth] Failed to open org switch in browser, falling back to in-app:', error)
-					// Fall back to in-app AuthKit switchToOrganization
-					await authKitSwitchOrg(options)
-				}
-			} else {
-				await authKitSwitchOrg(options)
-			}
-		},
-		[authKitSwitchOrg, getSignInUrl],
-	)
-
-	return {
-		...auth,
-		signIn,
-		switchOrganization,
-		openExternal,
-		shouldUseSystemBrowser: shouldUseSystemBrowser(),
-	}
-}
+					return inApp(() => switchToOrganization(options))
+				}),
+			),
+		)
+	})

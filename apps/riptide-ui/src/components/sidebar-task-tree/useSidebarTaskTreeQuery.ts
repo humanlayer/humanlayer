@@ -1,14 +1,16 @@
-import { RPI_LABELS, type SessionLabel } from '@humanlayer/ui/components/session-label-badge'
+import type { SessionLabel } from '@humanlayer/ui/components/session-label-badge'
 import type { SessionStatus, SidebarSession, SidebarTask } from '@humanlayer/ui/components/sidebar/types'
-import { and, eq, not, useLiveQuery } from '@tanstack/react-db'
-import { useAuth } from '@workos-inc/authkit-react'
+import { RPI_LABELS } from '@humanlayer/ui/constants/rpi-skills'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { and, eq, not } from '@tanstack/db'
 import { formatDistanceToNowStrict } from 'date-fns'
-import { useMemo } from 'react'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
-import { useStandaloneSessions } from '@/hooks/useStandaloneSessions'
-import { type TaskWithActivity, useTasksByRecency } from '@/hooks/useTasksByRecency'
+import { standaloneSessionsStream } from '@/hooks/useStandaloneSessions'
+import type { TaskWithActivity } from '@/hooks/useTasksByRecency'
+import { tasksByRecencyStream } from '@/hooks/useTasksByRecency'
 import { aggregateTaskStatus } from '@/lib/taskStatus'
 
 export type SidebarTaskRow = {
@@ -35,8 +37,7 @@ export type SidebarSessionRow = {
 	labels: unknown
 }
 
-const _EMPTY_TASK_ROWS: SidebarTaskRow[] = []
-const EMPTY_SESSION_ROWS: SidebarSessionRow[] = []
+export const EMPTY_SESSION_ROWS: SidebarSessionRow[] = []
 
 export type SidebarTaskTreeQueryResult = {
 	tasks: SidebarTask[]
@@ -47,78 +48,11 @@ export type SidebarTaskTreeQueryResult = {
 	sessionCount: number
 }
 
-export function useSidebarTaskTreeQuery(): SidebarTaskTreeQueryResult {
-	const { sessionsCollection } = useSync()
-	const { user } = useAuth()
-	const { tasks: tasksByRecency, isReady: tasksReady } = useTasksByRecency({
-		includeSessionsCreatedBy: user?.id,
-		limit: 20,
-	})
-	const unreadSessionIds = useUnreadStore((s) => s.unreadSessionIds)
-
-	const visibleTaskRows = useMemo(() => tasksByRecency.map(toSidebarTaskRow), [tasksByRecency])
-
-	const sessionsQuery = useLiveQuery(
-		(q) => {
-			if (!user?.id) return undefined
-
-			return q
-				.from({ sessions: sessionsCollection })
-				.where(({ sessions }) => and(eq(sessions.archived, false), not(eq(sessions.status, 'draft'))))
-				.select(({ sessions }) => ({
-					sessionId: sessions.id,
-					taskId: sessions.task_id,
-					ownerUserId: sessions.resource_owner_user_id,
-					hostId: sessions.host_id,
-					sessionName: sessions.title,
-					sessionTitle: sessions.summary,
-					sessionStatus: sessions.status,
-					sessionCreatedAt: sessions.created_at,
-					sessionLastActivityAt: sessions.last_activity_at,
-					messageCount: sessions.num_events,
-					labels: sessions.labels,
-				}))
-				.orderBy(({ sessions }) => sessions.last_activity_at, 'desc')
-		},
-		[sessionsCollection, user?.id],
-	)
-
-	const sessionRows = useMemo(
-		() => ((sessionsQuery.data ?? EMPTY_SESSION_ROWS) as SidebarSessionRow[]).filter(isActiveSidebarSessionRow),
-		[sessionsQuery.data],
-	)
-	const tasks = useMemo(
-		() => buildSidebarTasks(visibleTaskRows, sessionRows, unreadSessionIds),
-		[visibleTaskRows, sessionRows, unreadSessionIds],
-	)
-	const visibleTaskIds = useMemo(() => new Set(visibleTaskRows.map((task) => task.taskId)), [visibleTaskRows])
-	const sessionCount = useMemo(
-		() => sessionRows.reduce((total, row) => total + (row.taskId && visibleTaskIds.has(row.taskId) ? 1 : 0), 0),
-		[sessionRows, visibleTaskIds],
-	)
-	const hasVisibleTasks = visibleTaskRows.length > 0
-	const sessionsReady = !hasVisibleTasks || sessionsQuery.isReady
-
-	const { sessions: standaloneSessions, isReady: standaloneReady } = useStandaloneSessions({
-		userId: user?.id,
-		limit: 5,
-	})
-
-	return {
-		tasks,
-		standaloneSessions,
-		isReady: tasksReady && sessionsReady && standaloneReady,
-		isLoading: !tasksReady || (hasVisibleTasks && sessionsQuery.isLoading),
-		taskCount: visibleTaskRows.length,
-		sessionCount,
-	}
-}
-
-function isActiveSidebarSessionRow(row: SidebarSessionRow): boolean {
+export function isActiveSidebarSessionRow(row: SidebarSessionRow): boolean {
 	return row.sessionStatus !== 'draft'
 }
 
-function toSidebarTaskRow(task: TaskWithActivity): SidebarTaskRow {
+export function toSidebarTaskRow(task: TaskWithActivity): SidebarTaskRow {
 	return {
 		taskId: task.id,
 		taskName: task.name,
@@ -251,3 +185,67 @@ function formatRelativeDate(value: bigint | null | undefined): string | undefine
 
 	return formatDistanceToNowStrict(timestamp, { unit: 'day' }).replace(/ days?$/, 'd')
 }
+
+// Disabled (a read with `isReady: true` and no data) while there is no user.
+const sidebarSessionRowsStream = (userId: string | undefined) =>
+	syncLiveQueryStream((q, { sessionsCollection }) => {
+		if (!userId) {
+			return undefined
+		}
+
+		return q
+			.from({ sessions: sessionsCollection })
+			.where(({ sessions }) => and(eq(sessions.archived, false), not(eq(sessions.status, 'draft'))))
+			.select(({ sessions }) => ({
+				sessionId: sessions.id,
+				taskId: sessions.task_id,
+				ownerUserId: sessions.resource_owner_user_id,
+				hostId: sessions.host_id,
+				sessionName: sessions.title,
+				sessionTitle: sessions.summary,
+				sessionStatus: sessions.status,
+				sessionCreatedAt: sessions.created_at,
+				sessionLastActivityAt: sessions.last_activity_at,
+				messageCount: sessions.num_events,
+				labels: sessions.labels,
+			}))
+			.orderBy(({ sessions }) => sessions.last_activity_at, 'desc')
+	})
+
+// `useSidebarTaskTreeQuery()` as a Stream of its result (Model field: `opaque<SidebarTaskTreeQueryResult>()`, initial
+// `{ tasks: [], standaloneSessions: [], isReady: false, isLoading: true, taskCount: 0, sessionCount: 0 }`). The hook read
+// the user from `useAuth()`, so key the Subscription on the id (`bridgeStream(AuthBridge)` gives it):
+//   Subscription.make('sidebarTaskTree', [userId ?? null], ([userId]) =>
+//     sidebarTaskTreeQueryStream(userId ?? undefined).pipe(Stream.map((result) => Message.ChangedTaskTree({ result }))))
+// The tasks (20 by recency), their sessions, the standalone sessions (5) and the unread set are joined as the hook did.
+export const sidebarTaskTreeQueryStream = (userId: string | undefined): Stream.Stream<SidebarTaskTreeQueryResult> =>
+	Stream.zipLatestAll(
+		tasksByRecencyStream({ includeSessionsCreatedBy: userId, limit: 20 }),
+		sidebarSessionRowsStream(userId),
+		standaloneSessionsStream({ userId, limit: 5 }),
+		zustandStream(useUnreadStore, (state) => state.unreadSessionIds),
+	).pipe(
+		Stream.map(([tasksByRecency, sessionsQuery, standalone, unreadSessionIds]) => {
+			const visibleTaskRows = tasksByRecency.tasks.map(toSidebarTaskRow)
+			// SAFETY: the select above returns exactly the SidebarSessionRow fields; the cast only widens the nullable columns' brand types.
+			const rows = (sessionsQuery.data ?? EMPTY_SESSION_ROWS) as SidebarSessionRow[]
+			const sessionRows = rows.filter(isActiveSidebarSessionRow)
+			const tasks = buildSidebarTasks(visibleTaskRows, sessionRows, unreadSessionIds)
+			const visibleTaskIds = new Set(visibleTaskRows.map((task) => task.taskId))
+			const sessionCount = sessionRows.reduce(
+				(total, row) => total + (row.taskId && visibleTaskIds.has(row.taskId) ? 1 : 0),
+				0,
+			)
+			const hasVisibleTasks = visibleTaskRows.length > 0
+			const sessionsReady = !hasVisibleTasks || sessionsQuery.isReady
+
+			return {
+				tasks,
+				standaloneSessions: standalone.sessions,
+				isReady: tasksByRecency.isReady && sessionsReady && standalone.isReady,
+				isLoading: !tasksByRecency.isReady || (hasVisibleTasks && sessionsQuery.isLoading),
+				taskCount: visibleTaskRows.length,
+				sessionCount,
+			}
+		}),
+	)

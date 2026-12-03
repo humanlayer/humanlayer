@@ -1,30 +1,22 @@
-import { and, count, eq, not, useLiveQuery } from '@tanstack/react-db'
+import { and, count, eq, not } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
-/**
- * Get the count of draft tasks owned by the user
- * Ownership filter is intentional: not syncing other users' draft tasks
- */
-export function useDraftTasksCount(userId?: string | null): number {
-	const { tasksCollection } = useSync()
-	const { data } = useLiveQuery(
-		(q) => {
-			// Intentional: Drafts tab count shows only owned task drafts (not syncing shared drafts)
-			if (!userId) return undefined
-			return q
-				.from({ tasks: tasksCollection })
-				.select(({ tasks }) => ({ count: count(tasks.id) }))
-				.where(({ tasks }) =>
-					and(
-						not(eq(tasks.archived, true)),
-						eq(tasks.is_draft, true),
-						eq(tasks.resource_owner_user_id, userId),
-					),
-				)
-		},
-		[tasksCollection, userId],
+// `useDraftTasksCount(userId)` as a Stream of the count. Key the Subscription on `userId`.
+// Ownership filter is intentional: not syncing other users' draft tasks.
+export const draftTasksCountStream = (userId: string | null | undefined): Stream.Stream<number> =>
+	syncLiveQueryStream((q, { tasksCollection }) => {
+		if (!userId) {
+			return undefined
+		}
+		return q
+			.from({ tasks: tasksCollection })
+			.select(({ tasks }) => ({ count: count(tasks.id) }))
+			.where(({ tasks }) =>
+				and(not(eq(tasks.archived, true)), eq(tasks.is_draft, true), eq(tasks.resource_owner_user_id, userId)),
+			)
+	}).pipe(
+		Stream.map((read) => read.data?.[0]?.count ?? 0),
+		Stream.changes,
 	)
-
-	return data?.[0]?.count ?? 0
-}

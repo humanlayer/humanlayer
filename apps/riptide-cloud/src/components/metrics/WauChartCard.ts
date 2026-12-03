@@ -1,0 +1,113 @@
+import { Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@humanlayer/ui/components/card'
+import { ChartEmptyState, ChartLoadingState } from '@humanlayer/ui/components/charts/chart-states'
+import { HorizontalBarChart } from '@humanlayer/ui/components/charts/horizontal-bar-chart'
+import { cn } from '@humanlayer/ui/lib/utils'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { ORPCError } from '@orpc/client'
+import type { QueryObserverResult } from '@tanstack/query-core'
+import { format } from 'date-fns'
+import { Schema, Stream } from 'effect'
+
+import { apiQueryStream } from '@/app/query'
+
+import { CaptureMetricCardError } from './MetricCardShell'
+
+type WauData = RiptideApiOutputs['metrics']['weeklyActiveUsers']
+
+export const WauChartCardProps = Schema.Struct({
+	class: Schema.optional(Schema.String),
+	weeks: Schema.Literals([4, 8, 12]),
+})
+
+const WauChartCardMessage = UiSchema.TaggedEnum({
+	ChangedQuery: { result: opaque<QueryObserverResult<WauData>>() },
+})
+
+// `WauChartCard(h, { props: { weeks, class? } })`. Fetches only the active range: an uncached range shows the loading
+// state, a visited one returns from the query cache. Draw at most one per view, or give each its own `key`.
+export const WauChartCard = Html.component({
+	name: 'WauChartCard',
+	props: WauChartCardProps,
+	model: Schema.Struct({ result: Schema.NullOr(opaque<QueryObserverResult<WauData>>()) }),
+	message: WauChartCardMessage,
+}).make({
+	init: () => ({ result: null }),
+	update: {
+		ChangedQuery: ($, { result }) => $.evolve({ result }),
+	},
+	subscriptions: ({ props }) => [
+		Subscription.make('WauChartCard.query', [props.weeks], ([weeks]) =>
+			apiQueryStream((api) =>
+				api.queryClient.metrics.weeklyActiveUsers.queryOptions({
+					input: { weeks, timezoneOffset: new Date().getTimezoneOffset() },
+				}),
+			).pipe(Stream.map((result) => WauChartCardMessage.ChangedQuery({ result }))),
+		),
+	],
+	view: (h, model) => {
+		const error = model.result?.error
+		if (error) {
+			return Card(h, { class: cn('p-4', h.props.class) })
+				.onMount(
+					CaptureMetricCardError({
+						error,
+						component: 'WauChartCard',
+						errorCode: error instanceof ORPCError && error.defined ? String(error.code) : 'unknown',
+					}),
+				)
+				.children(
+					CardHeader(h).children(
+						CardTitle(h).children('Weekly Active Users'),
+						CardDescription(h).children('Unable to load'),
+					),
+					CardContent(h).children(
+						h.p
+							.class('text-muted-foreground')
+							.children('Something went wrong loading this chart. Please try again later.'),
+					),
+				)
+		}
+
+		const chartData = model.result?.data
+		const isLoading = model.result === null || model.result.isLoading
+		const startDateFormatted = chartData?.startDate ? format(chartData.startDate, 'EEEE MMM do') : undefined
+		const endDateFormatted = chartData?.endDate ? format(chartData.endDate, 'EEEE MMM do') : undefined
+		const isEmpty = chartData?.data.length === 0
+		const data = chartData?.data ?? []
+
+		return Card(h, { class: cn('p-4', h.props.class) }).children(
+			CardHeader(h).children(
+				CardTitle(h).children('Weekly Active Users'),
+				CardDescription(h).children(
+					startDateFormatted && endDateFormatted
+						? `${startDateFormatted} - ${endDateFormatted}`
+						: 'Loading...',
+				),
+			),
+			CardContent(h).children(
+				isEmpty
+					? ChartEmptyState(h)
+					: isLoading
+						? ChartLoadingState(h)
+						: HorizontalBarChart(h, {
+								key: 'chart',
+								props: {
+									id: 'wau-chart',
+									data,
+									xDataKey: 'weekStart',
+									yDataKeys: ['users'],
+									roundedBars: false,
+									barCategoryGap: '10%',
+									config: { users: { label: 'Active Users', color: 'var(--chart-1)' } },
+									showLegend: true,
+									allowDecimals: false,
+									yAxisHeadroom: 0.2,
+								},
+							}),
+			),
+		)
+	},
+})

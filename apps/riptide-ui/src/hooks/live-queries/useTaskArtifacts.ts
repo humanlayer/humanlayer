@@ -1,6 +1,9 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
+import type { InitialQueryBuilder } from '@tanstack/db'
+import { and, eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
+import type { SyncContextValue } from '@/components/providers/SyncProvider'
 
 export interface TaskArtifact {
 	id: string
@@ -14,66 +17,62 @@ export interface TaskArtifact {
 	frontmatter?: unknown
 }
 
-/**
- * Get artifacts for a task from the artifacts metadata collection.
- * Excludes tombstoned (deleted) artifacts.
- * Returns artifacts ordered by last_updated_at descending.
- */
-export function useTaskArtifacts(taskId: string | undefined): TaskArtifact[] {
-	const { artifactsMetadataCollection } = useSync()
-
-	const { data: artifacts } = useLiveQuery(
-		(q) => {
-			if (!taskId) return undefined
-			return q
-				.from({ artifacts: artifactsMetadataCollection })
-				.where(({ artifacts }) => and(eq(artifacts.task_id, taskId), eq(artifacts.is_deleted, false)))
-				.select(({ artifacts }) => ({
-					id: artifacts.id,
-					file_name: artifacts.file_name,
-					task_id: artifacts.task_id,
-					task_slug: artifacts.task_slug,
-					last_updated_at: artifacts.last_updated_at,
-					resource_owner_user_id: artifacts.resource_owner_user_id,
-					share_key: artifacts.share_key,
-					share_enabled: artifacts.share_enabled,
-					frontmatter: artifacts.frontmatter,
-				}))
-				.orderBy(({ artifacts }) => artifacts.last_updated_at, 'desc')
-		},
-		[artifactsMetadataCollection, taskId],
-	)
-
-	return artifacts ?? []
+export const taskArtifactsQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsMetadataCollection }: SyncContextValue,
+	taskId: string | undefined,
+) => {
+	if (!taskId) return undefined
+	return q
+		.from({ artifacts: artifactsMetadataCollection })
+		.where(({ artifacts }) => and(eq(artifacts.task_id, taskId), eq(artifacts.is_deleted, false)))
+		.select(({ artifacts }) => ({
+			id: artifacts.id,
+			file_name: artifacts.file_name,
+			task_id: artifacts.task_id,
+			task_slug: artifacts.task_slug,
+			last_updated_at: artifacts.last_updated_at,
+			resource_owner_user_id: artifacts.resource_owner_user_id,
+			share_key: artifacts.share_key,
+			share_enabled: artifacts.share_enabled,
+			frontmatter: artifacts.frontmatter,
+		}))
+		.orderBy(({ artifacts }) => artifacts.last_updated_at, 'desc')
 }
 
-/**
- * Get deleted (tombstoned) artifacts for a task.
- * Returns artifacts ordered by last_updated_at descending.
- */
-export function useDeletedTaskArtifacts(taskId: string | undefined): TaskArtifact[] {
-	const { artifactsMetadataCollection } = useSync()
+export const deletedTaskArtifactsQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsMetadataCollection }: SyncContextValue,
+	taskId: string | undefined,
+) => {
+	if (!taskId) return undefined
+	return q
+		.from({ artifacts: artifactsMetadataCollection })
+		.where(({ artifacts }) => and(eq(artifacts.task_id, taskId), eq(artifacts.is_deleted, true)))
+		.select(({ artifacts }) => ({
+			id: artifacts.id,
+			file_name: artifacts.file_name,
+			task_id: artifacts.task_id,
+			task_slug: artifacts.task_slug,
+			last_updated_at: artifacts.last_updated_at,
+			resource_owner_user_id: artifacts.resource_owner_user_id,
+			share_key: artifacts.share_key,
+			share_enabled: artifacts.share_enabled,
+		}))
+		.orderBy(({ artifacts }) => artifacts.last_updated_at, 'desc')
+}
 
-	const { data: artifacts } = useLiveQuery(
-		(q) => {
-			if (!taskId) return undefined
-			return q
-				.from({ artifacts: artifactsMetadataCollection })
-				.where(({ artifacts }) => and(eq(artifacts.task_id, taskId), eq(artifacts.is_deleted, true)))
-				.select(({ artifacts }) => ({
-					id: artifacts.id,
-					file_name: artifacts.file_name,
-					task_id: artifacts.task_id,
-					task_slug: artifacts.task_slug,
-					last_updated_at: artifacts.last_updated_at,
-					resource_owner_user_id: artifacts.resource_owner_user_id,
-					share_key: artifacts.share_key,
-					share_enabled: artifacts.share_enabled,
-				}))
-				.orderBy(({ artifacts }) => artifacts.last_updated_at, 'desc')
-		},
-		[artifactsMetadataCollection, taskId],
+const NO_ARTIFACTS: TaskArtifact[] = []
+
+// `useTaskArtifacts(taskId)` as a Stream of its array. Key the Subscription on taskId:
+//   Subscription.make('taskArtifacts', [taskId], ([taskId]) => taskArtifactsStream(taskId).pipe(Stream.map(toMessage)))
+export const taskArtifactsStream = (taskId: string | undefined): Stream.Stream<TaskArtifact[]> =>
+	syncLiveQueryStream((q, sync) => taskArtifactsQuery(q, sync, taskId)).pipe(
+		Stream.map((read) => read.data ?? NO_ARTIFACTS),
 	)
 
-	return artifacts ?? []
-}
+// `useDeletedTaskArtifacts(taskId)` as a Stream of its array.
+export const deletedTaskArtifactsStream = (taskId: string | undefined): Stream.Stream<TaskArtifact[]> =>
+	syncLiveQueryStream((q, sync) => deletedTaskArtifactsQuery(q, sync, taskId)).pipe(
+		Stream.map((read) => read.data ?? NO_ARTIFACTS),
+	)

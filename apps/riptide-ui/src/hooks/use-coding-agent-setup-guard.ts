@@ -1,42 +1,40 @@
 import type { SelectableModelProvider } from '@humanlayer/schemas/model-provider'
-import { useCallback } from 'react'
+import { Effect } from 'effect'
 
-import { useCodingAgentSetupStore } from '@/hooks/stores/codingAgentSetupStore'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { useCodingAgentAuthService } from '@/hooks/use-coding-agent-auth'
 import {
 	getCodingAgentSetupTarget,
 	isCodingAgentSetupAcknowledged,
 	type CodingAgentSetupHost,
 } from '@/lib/coding-agent-setup'
 
-export function useCodingAgentSetupGuard() {
-	const acknowledgements = useSettingsStore((state) => state.codingAgentSetupAcknowledgements)
-	const openSetup = useCodingAgentSetupStore((state) => state.open)
-	const auth = useCodingAgentAuthService()
+import { useCodingAgentSetupStore } from './stores/codingAgentSetupStore'
+import { useSettingsStore } from './stores/settingsStore'
+import { codingAgentAuthService } from './use-coding-agent-auth'
 
-	const guardSetup = useCallback(
-		(input: {
-			readonly agent: 'codelayer' | 'fold'
-			readonly provider: SelectableModelProvider
-			readonly host: CodingAgentSetupHost | null
-			readonly onContinue: () => void
-			readonly onCancel?: () => void
-		}) => {
-			const target = getCodingAgentSetupTarget(input)
-			if (
-				!target ||
-				isCodingAgentSetupAcknowledged(acknowledgements, target) ||
-				(target.variant.signInProvider !== null &&
-					auth.getState(target.host, target.variant.signInProvider, target.variant.agent) !== 'unknown')
-			) {
-				input.onContinue()
-				return
-			}
-			openSetup({ target, onContinue: input.onContinue, onCancel: input.onCancel })
-		},
-		[acknowledgements, openSetup, auth],
-	)
-
-	return { guardSetup }
+export interface CodingAgentSetupGuardInput {
+	readonly agent: 'codelayer' | 'fold'
+	readonly provider: SelectableModelProvider
+	readonly host: CodingAgentSetupHost | null
+	readonly onContinue: () => void
+	readonly onCancel?: () => void
 }
+
+// `useCodingAgentSetupGuard().guardSetup(input)`, for a Command body. It reads the acknowledgements and the sign-in
+// state when it runs, which is what the hook's callback saw after its last render. `onContinue` runs at once when
+// no setup is needed, otherwise the setup dialog (driven by `useCodingAgentSetupStore`) calls it or `onCancel` later.
+export const guardCodingAgentSetup = (input: CodingAgentSetupGuardInput): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const acknowledgements = useSettingsStore.getState().codingAgentSetupAcknowledgements
+		const auth = codingAgentAuthService()
+		const target = getCodingAgentSetupTarget(input)
+		if (
+			!target ||
+			isCodingAgentSetupAcknowledged(acknowledgements, target) ||
+			(target.variant.signInProvider !== null &&
+				auth.getState(target.host, target.variant.signInProvider, target.variant.agent) !== 'unknown')
+		) {
+			input.onContinue()
+			return
+		}
+		useCodingAgentSetupStore.getState().open({ target, onContinue: input.onContinue, onCancel: input.onCancel })
+	})

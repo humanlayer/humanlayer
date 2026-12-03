@@ -1,26 +1,26 @@
-import type { RichTextEditorRef } from '@humanlayer/ui/components/rich-text-editor'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
 import { isDefinedError } from '@orpc/client'
-import { useMutation } from '@tanstack/react-query'
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef, useState } from 'react'
+import type { Editor } from '@tiptap/core'
+import { Effect, type Stream } from 'effect'
 import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
 import { requestResponseContinuation } from '@/actions/sessions'
+import { SyncInternalBridge } from '@/app/bridge-keys'
+import { readApi } from '@/app/query'
 import type { RunningSubAgent } from '@/components/InterruptConfirmDialog'
-import { useSyncInternal } from '@/components/providers/SyncProvider'
 import { useDraftsStore } from '@/hooks/stores/draftsStore'
 import { type ModelType, useSettingsStore } from '@/hooks/stores/settingsStore'
 import { getResponseEditorContentPort, type ResponseEditorSubmission } from '@/hooks/use-response-editor-content-port'
-import { useOptimisticMutation } from '@/hooks/useOptimisticMutation'
-import type { useSessionActions } from '@/hooks/useSessionActions'
+import { optimisticMutation } from '@/hooks/useOptimisticMutation'
+import type { sessionActions } from '@/hooks/useSessionActions'
 import { captureException } from '@/integrations/sentry/sentry'
 import { logger } from '@/lib/logger'
 import { recordSendScrollDiagnostic, startSendScrollDiagnostic } from '@/lib/send-scroll-diagnostics'
-import { useRiptideApi } from '@/orpc/client'
 import type { RiptideApiClient } from '@/orpc/client'
 
 import type { SessionDetailSession } from './useSessionDetailData'
-
 export type PendingInterruptIntent =
 	| { kind: 'editor_interrupt_and_send' }
 	| { kind: 'queued_send_now'; queuedMessageId: string }
@@ -57,107 +57,48 @@ export function clearLocalInterruptResponse(
 	useDraftsStore.getState().clearDraft(sessionId)
 }
 
-/**
- * Message delivery controls for the session detail page: continue-session
- * submit, interrupt (with sub-agent confirmation gating), interrupt-and-send,
- * and sending queued messages immediately.
- *
- * `pendingInterruptIntent` state is owned by the page because it feeds
- * `isModalOpen`, which other hooks need before this one can run.
- */
-export function useSessionSendControls({
-	sessionId,
-	session,
-	sessionActions,
-	continueEditorRef,
-	jumpToBottom,
-	runningSubAgents,
-	pendingInterruptIntent,
-	setPendingInterruptIntent,
-}: {
-	sessionId: string
-	session: SessionDetailSession | undefined
-	sessionActions: ReturnType<typeof useSessionActions>
-	continueEditorRef: RefObject<RichTextEditorRef | null>
-	jumpToBottom: () => void
-	runningSubAgents: RunningSubAgent[]
-	pendingInterruptIntent: PendingInterruptIntent | null
-	setPendingInterruptIntent: Dispatch<SetStateAction<PendingInterruptIntent | null>>
-}) {
-	const { client } = useRiptideApi()
-	const { confirmTx } = useSyncInternal()
-	const confirmBeforeInterruptingSubAgents = useSettingsStore((s) => s.confirmBeforeInterruptingSubAgents)
+// `useSessionSendControls(...)` as pieces for the session-detail owner. The owner's Model holds
+// `isSubmittingContinue: Schema.Boolean` (false) and `pendingInterruptIntent` (it already owned it: it feeds `isModalOpen`).
+// `sessionActions` is the owner's `useSessionActions()` value; `getEditor` is `() => continueEditorRef.current?.editor`.
+//   handleInterruptCancel: the update sets `pendingInterruptIntent` to null (nothing else; the text stays in the editor).
+//   handleContinueSubmit: the update sets `isSubmittingContinue` true when a session exists and runs `continueSubmit`;
+//     the Command's result message sets it false once the optimistic transaction settled.
+//   handleInterruptConfirm: the update sets `pendingInterruptIntent` to null and runs `interruptConfirm` with the intent it held.
 
-	const [isSubmittingContinue, setIsSubmittingContinue] = useState(false)
+type SessionActions = ReturnType<typeof sessionActions>
 
-	const handleSendQueuedMessageNowError = useCallback(
-		(err: unknown) => {
-			if (isDefinedError(err) && (err as { code?: string }).code === 'QUEUED_MESSAGE_SEND_FAILED') {
-				toast.error('That message was already delivered')
-			} else {
-				toast.error('Could not send queued message')
-			}
-			captureException(err instanceof Error ? err : new Error(String(err)), {
-				tags: { error_type: 'send_queued_now_failed' },
-				extra: { sessionId },
-			})
-		},
-		[sessionId],
-	)
-	const { mutate: sendQueuedMessageNow } = useOptimisticMutation(sessionActions.sendQueuedMessageNow, {
-		onError: handleSendQueuedMessageNowError,
-	})
+export interface SessionSubmitParams {
+	readonly text: string
+	readonly sharedSubmission?: ResponseEditorSubmission
+	readonly model: ModelType
+	readonly permissionsMode: 'default' | 'accept_edits' | 'bypass' | 'auto'
+}
 
-	const requestInterruptAndSend = useCallback(
-		({ text, sharedSubmission }: { text: string; sharedSubmission?: ResponseEditorSubmission }) =>
-			requestInterruptAndSendAndAwaitSync({
-				sessionId,
-				text,
-				request: client.sessions.v2.continue,
-				sharedSubmission,
-				confirmTx: confirmTx.sessions,
-			}),
-		[client.sessions.v2, confirmTx.sessions, sessionId],
-	)
-	const handleInterruptAndSendSuccess = useCallback(
-		(_response: unknown, variables: { sharedSubmission?: ResponseEditorSubmission }) => {
-			if (variables.sharedSubmission) return
-			clearLocalInterruptResponse(sessionId, continueEditorRef.current?.editor)
-		},
-		[sessionId, continueEditorRef],
-	)
-	const handleInterruptAndSendError = useCallback(
-		(err: unknown) => {
-			toast.error('Failed to interrupt and send')
-			captureException(err instanceof Error ? err : new Error(String(err)), {
-				tags: { error_type: 'interrupt_and_send_failed' },
-				extra: { sessionId },
-			})
-		},
-		[sessionId],
-	)
-	const { mutate: interruptAndSendMessage } = useMutation({
-		mutationFn: requestInterruptAndSend,
-		onSuccess: handleInterruptAndSendSuccess,
-		onError: handleInterruptAndSendError,
-	})
+// `useSettingsStore((s) => s.confirmBeforeInterruptingSubAgents)`.
+export const confirmBeforeInterruptingSubAgentsStream = (): Stream.Stream<boolean> =>
+	zustandStream(useSettingsStore, (s) => s.confirmBeforeInterruptingSubAgents)
 
-	// Handle continue session submit (internal - use handleSubmitWithApprovalCheck for ContinueSessionInput)
-	const handleContinueSubmit = useCallback(
-		async (params: {
-			text: string
-			sharedSubmission?: ResponseEditorSubmission
-			model: ModelType
-			permissionsMode: 'default' | 'accept_edits' | 'bypass' | 'auto'
-		}) => {
-			if (!session) return
+const noop = () => {}
 
+// `handleContinueSubmit`: the optimistic send, then a jump to the new tail. It finishes when the transaction settled
+// (the hook's `finally`), so the owner clears `isSubmittingContinue` from the Command's result.
+export const continueSubmit = (input: {
+	readonly session: SessionDetailSession | undefined
+	readonly sessionActions: SessionActions
+	readonly jumpToBottom: () => void
+	readonly params: SessionSubmitParams
+}): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const { session, sessionActions, jumpToBottom, params } = input
+		if (!session) {
+			return
+		}
+		const transaction = yield* Effect.sync(() => {
 			startSendScrollDiagnostic(session.id)
-			setIsSubmittingContinue(true)
 			const messageId = uuidv7()
 			const eventId = uuidv7()
 			recordSendScrollDiagnostic('before_optimistic_mutation')
-			const transaction = sessionActions.continueV2({
+			const created = sessionActions.continueV2({
 				sessionId: session.id,
 				messageId,
 				eventId,
@@ -166,136 +107,191 @@ export function useSessionSendControls({
 				sharedSubmission: params.sharedSubmission,
 			})
 			recordSendScrollDiagnostic('after_optimistic_mutation')
-
-			// Snap to the optimistically-inserted user message at the new tail. The optimistic row
-			// is already in rootEvents (synchronous onMutate), so jumpToBottom's rAF retries land
-			// on the just-inserted row.
+			// The optimistic row is already in rootEvents, so jumpToBottom's retries land on it.
 			jumpToBottom()
 			recordSendScrollDiagnostic('direct_jump_returned')
+			return created
+		})
+		yield* Effect.promise(() => transaction.isPersisted.promise.then(noop, noop))
+		yield* Effect.sync(() => {
+			recordSendScrollDiagnostic('optimistic_transaction_settled')
+		})
+	})
 
-			void transaction.isPersisted.promise.finally(() => {
-				recordSendScrollDiagnostic('optimistic_transaction_settled')
-				setIsSubmittingContinue(false)
-			})
-		},
-		[session, sessionActions, jumpToBottom],
-	)
-
-	// Handle interrupt session
-	const handleInterrupt = useCallback(
-		async (message?: string) => {
-			if (!session) return
-
-			const transaction = sessionActions.interruptSession({
-				sessionId: session.id,
-				message,
-			})
-
-			// Interrupt-with-text counts as "sending a message" per CORE-1118. interruptSession does
-			// not optimistically insert an event row, so this lands on the previous tail; sticky-bottom
-			// re-engages once Electric delivers the actual user message.
-			if (message && message.length > 0) {
-				jumpToBottom()
-			}
-
-			// NO toast on success - optimistic update instantly reflects the change
-			// Only toast on failure
-			transaction.isPersisted.promise.catch((error) => {
-				toast.error('Failed to interrupt session')
-				logger.error('Interrupt session error:', error)
-				captureException(error, {
-					extra: { action: 'interruptSession', sessionId: session.id, taskId: session.task_id },
-				})
-			})
-		},
-		[session, sessionActions, jumpToBottom],
-	)
-
-	// Refs for values that change frequently (every event) to keep handleInterruptWithConfirmation stable.
-	// Without refs, the callback would be recreated on every agentGroups change, causing ContinueSessionInput
-	// to re-render on every event — a behavioral change from main where onInterrupt was very stable.
-	const runningSubAgentsRef = useRef(runningSubAgents)
-	runningSubAgentsRef.current = runningSubAgents
-	const confirmBeforeInterruptingSubAgentsRef = useRef(confirmBeforeInterruptingSubAgents)
-	confirmBeforeInterruptingSubAgentsRef.current = confirmBeforeInterruptingSubAgents
-
-	// Gate function that decides whether to show interrupt confirmation dialog
-	// Returns false to signal ContinueSessionInput to preserve editor text
-	const handleInterruptWithConfirmation = useCallback(
-		(message?: string): boolean | undefined => {
-			if (message && runningSubAgentsRef.current.length > 0 && confirmBeforeInterruptingSubAgentsRef.current) {
-				setPendingInterruptIntent({ kind: 'editor_interrupt_and_send' })
-				return false
-			}
-			if (message) {
-				const port = getResponseEditorContentPort(continueEditorRef.current?.editor)
-				interruptAndSendMessage({
-					text: message,
-					sharedSubmission: port?.mode === 'shared' ? port.beginSubmission() : undefined,
-				})
-				jumpToBottom()
-				return false
-			}
-			void handleInterrupt(message)
-		},
-		[handleInterrupt, interruptAndSendMessage, jumpToBottom, setPendingInterruptIntent, continueEditorRef],
-	)
-
-	const handleSendNow = useCallback(
-		(messageId: string) => {
-			if (runningSubAgentsRef.current.length > 0 && confirmBeforeInterruptingSubAgentsRef.current) {
-				setPendingInterruptIntent({ kind: 'queued_send_now', queuedMessageId: messageId })
-				return
-			}
-
-			sendQueuedMessageNow({ sessionId, queuedMessageId: messageId })
-		},
-		[sendQueuedMessageNow, sessionId, setPendingInterruptIntent],
-	)
-
-	// Confirm callback — executes the deferred interrupt intent.
-	const handleInterruptConfirm = useCallback(() => {
-		const intent = pendingInterruptIntent
-		setPendingInterruptIntent(null)
-		if (!intent) return
-
-		if (intent.kind === 'queued_send_now') {
-			sendQueuedMessageNow({ sessionId, queuedMessageId: intent.queuedMessageId })
+// `handleInterrupt(message)`: silent on success (the optimistic update shows it), a toast on failure.
+export const interruptSession = (input: {
+	readonly session: SessionDetailSession | undefined
+	readonly sessionActions: SessionActions
+	readonly jumpToBottom: () => void
+	readonly message?: string
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const { session, sessionActions, jumpToBottom, message } = input
+		if (!session) {
 			return
 		}
+		const transaction = sessionActions.interruptSession({ sessionId: session.id, message })
+		// Interrupt-with-text counts as sending a message; sticky-bottom re-engages once the user message arrives.
+		if (message && message.length > 0) {
+			jumpToBottom()
+		}
+		transaction.isPersisted.promise.catch((error: unknown) => {
+			toast.error('Failed to interrupt session')
+			logger.error('Interrupt session error:', error)
+			captureException(error, {
+				extra: { action: 'interruptSession', sessionId: session.id, taskId: session.task_id },
+			})
+		})
+	})
 
-		const editor = continueEditorRef.current?.editor
+export type InterruptGate = 'confirm' | 'interrupt-and-send' | 'interrupt'
+
+// The decision at the top of `handleInterruptWithConfirmation`: ask first (set `pendingInterruptIntent` to
+// `{ kind: 'editor_interrupt_and_send' }`), interrupt and send the text, or plain interrupt.
+export const interruptGateOf = (input: {
+	readonly message?: string
+	readonly runningSubAgents: readonly RunningSubAgent[]
+	readonly confirmBeforeInterruptingSubAgents: boolean
+}): InterruptGate => {
+	if (input.message && input.runningSubAgents.length > 0 && input.confirmBeforeInterruptingSubAgents) {
+		return 'confirm'
+	}
+	return input.message ? 'interrupt-and-send' : 'interrupt'
+}
+
+// What `handleInterruptWithConfirmation` returned to ContinueSessionInput: `false` preserves the editor text.
+export const interruptKeepsEditorText = (gate: InterruptGate): false | undefined =>
+	gate === 'interrupt' ? undefined : false
+
+export type SendNowGate = 'confirm' | 'send'
+
+// The decision in `handleSendNow`: ask first (set `pendingInterruptIntent` to `{ kind: 'queued_send_now', queuedMessageId }`) or send.
+export const sendNowGateOf = (input: {
+	readonly runningSubAgents: readonly RunningSubAgent[]
+	readonly confirmBeforeInterruptingSubAgents: boolean
+}): SendNowGate => (input.runningSubAgents.length > 0 && input.confirmBeforeInterruptingSubAgents ? 'confirm' : 'send')
+
+// `sendQueuedMessageNow({ sessionId, queuedMessageId })` with the hook's `onError`.
+export const sendQueuedMessageNow = (input: {
+	readonly sessionActions: SessionActions
+	readonly sessionId: string
+	readonly queuedMessageId: string
+}): Effect.Effect<void> =>
+	optimisticMutation(input.sessionActions.sendQueuedMessageNow, {
+		sessionId: input.sessionId,
+		queuedMessageId: input.queuedMessageId,
+	}).pipe(
+		Effect.match({
+			onSuccess: noop,
+			onFailure: (err: unknown) => {
+				if (isDefinedError(err) && (err as { code?: string }).code === 'QUEUED_MESSAGE_SEND_FAILED') {
+					toast.error('That message was already delivered')
+				} else {
+					toast.error('Could not send queued message')
+				}
+				captureException(err instanceof Error ? err : new Error(String(err)), {
+					tags: { error_type: 'send_queued_now_failed' },
+					extra: { sessionId: input.sessionId },
+				})
+			},
+		}),
+	)
+
+// `interruptAndSendMessage({ text, sharedSubmission })` (the hook's mutation): request, wait for sync, then clear the
+// local editor, or toast and report on failure. `jumpToBottom` runs as the request starts, as the callers did right after `mutate`.
+export const interruptAndSend = (input: {
+	readonly sessionId: string
+	readonly text: string
+	readonly sharedSubmission?: ResponseEditorSubmission
+	readonly getEditor: () => Editor | null | undefined
+	readonly jumpToBottom: () => void
+}): Effect.Effect<void> =>
+	Effect.sync(input.jumpToBottom).pipe(
+		Effect.andThen(
+			Effect.tryPromise(() => {
+				const syncInternal = readBridge(SyncInternalBridge)
+				if (!syncInternal) {
+					throw new Error('useSyncInternal must be used within a SyncProvider')
+				}
+				return requestInterruptAndSendAndAwaitSync({
+					sessionId: input.sessionId,
+					text: input.text,
+					request: readApi().client.sessions.v2.continue,
+					sharedSubmission: input.sharedSubmission,
+					confirmTx: syncInternal.confirmTx.sessions,
+				})
+			}),
+		),
+		Effect.match({
+			onSuccess: () => {
+				if (input.sharedSubmission) {
+					return
+				}
+				clearLocalInterruptResponse(input.sessionId, input.getEditor())
+			},
+			onFailure: (err: unknown) => {
+				toast.error('Failed to interrupt and send')
+				const cause = err instanceof Error ? err : new Error(String(err))
+				captureException(cause, {
+					tags: { error_type: 'interrupt_and_send_failed' },
+					extra: { sessionId: input.sessionId },
+				})
+			},
+		}),
+	)
+
+// `interruptAndSendMessage` for the text the editor holds now: what `handleInterruptWithConfirmation` ran for `interrupt-and-send`.
+export const interruptAndSendMessage = (input: {
+	readonly sessionId: string
+	readonly message: string
+	readonly getEditor: () => Editor | null | undefined
+	readonly jumpToBottom: () => void
+}): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const port = getResponseEditorContentPort(input.getEditor())
+		return interruptAndSend({
+			sessionId: input.sessionId,
+			text: input.message,
+			sharedSubmission: port?.mode === 'shared' ? port.beginSubmission() : undefined,
+			getEditor: input.getEditor,
+			jumpToBottom: input.jumpToBottom,
+		})
+	})
+
+// `handleInterruptConfirm`: runs the deferred intent (the owner has already cleared `pendingInterruptIntent`).
+export const interruptConfirm = (input: {
+	readonly intent: PendingInterruptIntent | null
+	readonly sessionId: string
+	readonly sessionActions: SessionActions
+	readonly getEditor: () => Editor | null | undefined
+	readonly jumpToBottom: () => void
+}): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const { intent } = input
+		if (!intent) {
+			return Effect.void
+		}
+		if (intent.kind === 'queued_send_now') {
+			return sendQueuedMessageNow({
+				sessionActions: input.sessionActions,
+				sessionId: input.sessionId,
+				queuedMessageId: intent.queuedMessageId,
+			})
+		}
+		const editor = input.getEditor()
 		const port = getResponseEditorContentPort(editor)
-		if (port && (port.mode === 'denial' || port.mode === 'fork' || !editor?.isEditable)) return
+		if (port && (port.mode === 'denial' || port.mode === 'fork' || !editor?.isEditable)) {
+			return Effect.void
+		}
 		const message = port?.mode === 'shared' ? port.serialize() : editor?.getText().trim()
-		if (!message) return
-		interruptAndSendMessage({
+		if (!message) {
+			return Effect.void
+		}
+		return interruptAndSend({
+			sessionId: input.sessionId,
 			text: message,
 			sharedSubmission: port?.mode === 'shared' ? port.beginSubmission() : undefined,
+			getEditor: input.getEditor,
+			jumpToBottom: input.jumpToBottom,
 		})
-		jumpToBottom()
-	}, [
-		interruptAndSendMessage,
-		jumpToBottom,
-		pendingInterruptIntent,
-		sendQueuedMessageNow,
-		sessionId,
-		setPendingInterruptIntent,
-		continueEditorRef,
-	])
-
-	// Cancel callback — close dialog, text stays in editor
-	const handleInterruptCancel = useCallback(() => {
-		setPendingInterruptIntent(null)
-	}, [setPendingInterruptIntent])
-
-	return {
-		isSubmittingContinue,
-		handleContinueSubmit,
-		handleInterrupt,
-		handleInterruptWithConfirmation,
-		handleInterruptConfirm,
-		handleInterruptCancel,
-		handleSendNow,
-	}
-}
+	})

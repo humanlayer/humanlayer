@@ -1,10 +1,11 @@
-import { createContext, use } from 'react'
-import { useStore } from 'zustand'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import type { Stream } from 'effect'
 import { createStore } from 'zustand/vanilla'
 
 type BooleanUpdate = boolean | ((previous: boolean) => boolean)
 
-interface SessionUiState {
+export interface SessionUiState {
 	modelSelectorOpen: boolean
 	isTerminalOpen: boolean
 	setModelSelectorOpen: (open: BooleanUpdate) => void
@@ -32,15 +33,11 @@ export function createSessionUiStore() {
 	}))
 }
 
-export const SessionUiStoreContext = createContext<ReturnType<typeof createSessionUiStore> | null>(null)
+export type SessionUiStore = ReturnType<typeof createSessionUiStore>
 
-/** Non-subscribing access for command owners; never republish getState() as page context. */
-export function useSessionUiStoreApi() {
-	const store = use(SessionUiStoreContext)
-	if (!store) throw new Error('useSessionUiStoreApi must be used within SessionUiStoreProvider')
-	return store
-}
+// The store `SessionUiStoreProvider` creates has no bridge key: the caller reads `useSessionUiStoreApi()` and passes it in as a prop with this Schema.
+export const SessionUiStoreSchema = opaque<SessionUiStore>()
 
-export function useSessionUiStore<T>(selector: (state: SessionUiState) => T): T {
-	return useStore(useSessionUiStoreApi(), selector)
-}
+// `useSessionUiStore(selector)`: pipe into a Subscription. Select a primitive. Actions: `store.getState().setIsTerminalOpen(...)` in a Command.
+export const sessionUiStream = <A>(store: SessionUiStore, select: (state: SessionUiState) => A): Stream.Stream<A> =>
+	zustandStream(store, select)

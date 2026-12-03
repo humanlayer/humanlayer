@@ -1,21 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
-
-import { useRiptideApi } from '@/api/client'
+import { apiQueryStream } from '@/app/query'
 
 import type { MetricsRange } from './range'
 
-/**
- * Per-bucket spend by model backing ModelSpendCard. Takes no filters: this chart
- * IS the model breakdown, and the page scopes its filters to the scatter.
- */
-export function useModelSpendTrend(range: MetricsRange) {
-	const { queryClient } = useRiptideApi()
-
-	const timezoneOffset = new Date().getTimezoneOffset()
-
-	return useQuery(
-		queryClient.metrics.modelSpendTrend.queryOptions({
-			input: { ...range, timezoneOffset },
+// `useModelSpendTrend(range)` as a Stream of the query result (Model field `opaque<QueryObserverResult<Data>>()`). Per-bucket spend by model backing ModelSpendCard. Takes no filters.
+//   Subscription.make('name', [...primitive keys], () => modelSpendTrendStream(range).pipe(Stream.map(toMessage)))
+export const modelSpendTrendStream = (range: MetricsRange) =>
+	apiQueryStream((api) =>
+		api.queryClient.metrics.modelSpendTrend.queryOptions({
+			input: { ...range, timezoneOffset: new Date().getTimezoneOffset() },
 		}),
 	)
-}

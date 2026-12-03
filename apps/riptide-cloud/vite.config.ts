@@ -28,7 +28,16 @@ export default defineConfig(({ mode }) => {
 		}
 	}
 
-	const plugins = [TanStackRouterVite({ autoCodeSplitting: true }), react(), tailwindcss()]
+	const plugins = [
+		TanStackRouterVite({
+			autoCodeSplitting: true,
+			// A route's page is `x.page.ts` beside its registration `x.ts`; neither it nor a test is a route.
+			routeFileIgnorePattern: '\\.(page|test)\\.',
+		}),
+		,
+		react(),
+		tailwindcss(),
+	]
 
 	// Source map upload — pattern from riptide-ui vite.config.ts:40-55
 	if (mode === 'production' && env.SENTRY_ORG && env.SENTRY_PROJECT && env.SENTRY_AUTH_TOKEN) {

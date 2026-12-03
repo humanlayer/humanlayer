@@ -1,5 +1,7 @@
+import { Html } from '@effect/ui/html'
 import type { WorkspaceState } from '@humanlayer/schemas/effect/workspace'
-import { createContext, use } from 'react'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { Schema } from 'effect'
 
 import type { TaskDiffDatabases, TaskDiffProtocol } from '@/collections/stream/task-diffs'
 
@@ -21,10 +23,19 @@ export interface TaskDiffResource {
 	versionsError: Error | null
 }
 
-export const TaskDiffContext = createContext<TaskDiffResource | null>(null)
-
-export function useTaskDiffDatabases(): TaskDiffResource {
-	const resource = use(TaskDiffContext)
-	if (resource === null) throw new Error('useTaskDiffDatabases must be used within TaskDiffScope')
-	return resource
-}
+// The port of `TaskDiffContext` and `useTaskDiffDatabases`: an owner that shares the resource with everything drawn in its closure.
+// Provide: `TaskDiffProvider(h, { props: { resource }, view: () => children })`.
+// Read: `reads: { taskDiff: TaskDiffProvider }` on a component, then `h.reads.taskDiff` (or `$.reads.taskDiff` in `update`) is the
+// resource. A reader with no owner above it fails at mount, where `useTaskDiffDatabases` threw.
+export const TaskDiffProvider = Html.component({
+	name: 'TaskDiffProvider',
+	props: Schema.Struct({ resource: opaque<TaskDiffResource>() }),
+	model: Schema.Null,
+	message: Schema.Never,
+	shares: {
+		value: ({ props }) => props.resource,
+	},
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+})

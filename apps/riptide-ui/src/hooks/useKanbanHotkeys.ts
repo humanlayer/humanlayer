@@ -1,141 +1,143 @@
 import type { KanbanColumns } from '@humanlayer/ui/components/kanban'
-import { useNavigate } from '@tanstack/react-router'
+import { Data, Effect, Stream } from 'effect'
 
+import { type AppHotkeyOptions, appHotkeyStream } from '@/app/hotkeys'
+import { navigate } from '@/app/router'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { useAppHotkeys } from '@/hooks/hotkeys/useAppHotkeys'
-import { useArchiveHotkey } from '@/hooks/hotkeys/useArchiveHotkey'
-import { useCommandPaletteStore } from '@/hooks/stores/commandPaletteStore'
+import {
+	archiveAdoptionHotkeyStream,
+	archiveFallbackEnabled,
+	archiveHotkeyStream,
+	showArchiveAdoptionToastEffect,
+} from '@/hooks/hotkeys/useArchiveHotkey'
 import { useKanbanFocusStore } from '@/hooks/stores/kanbanFocusStore'
+import type { ArchiveKeybinding } from '@/hooks/stores/settingsStore'
 import { hotkeysCatalog } from '@/hotkeysCatalog'
 import { copyTaskDeepLink } from '@/utils/sharing-links'
 
-export interface UseKanbanHotkeysOptions {
-	/**
-	 * Archive the focused task. Ownership-agnostic: WiredBoardTasksView supplies a resolver
-	 * that routes to owner-archive vs admin force-archive based on the focused card,
-	 * keeping this hook unaware of ownership. Bound to `e`.
-	 */
-	onArchiveTask?: (taskId: string) => void
-	/** Admin force-rename the focused task (board-level shared dialog). Bound to `⇧R`. */
-	onRenameTask?: (taskId: string) => void
-	enabled?: boolean
-}
+// What a Kanban hotkey asked for. The archive and rename presses carry the focused task read at the press.
+export type KanbanHotkeyAction = Data.TaggedEnum<{
+	FocusDown: {}
+	FocusUp: {}
+	FocusLeft: {}
+	FocusRight: {}
+	OpenFocused: {}
+	ClearFocus: {}
+	ArchiveFocused: { readonly taskId: string }
+	RenameFocused: { readonly taskId: string }
+	CopyFocusedUrl: {}
+	ExplainArchiveBinding: {}
+}>
 
-/**
- * Keyboard navigation for the Kanban board.
- *
- * Mounted by the (live-only) Kanban tab, so it is active exactly while the board
- * is on screen. Movement keys delegate to `kanbanFocusStore`, which derives the
- * next focused card from the current `columns` array.
- *
- * - `j` / ArrowDown, `k` / ArrowUp  : move within a column (clamped)
- * - `h` / ArrowLeft, `l` / ArrowRight: move across non-empty columns (row preserved)
- * - `Enter`                          : open the focused task
- * - `Esc`                            : clear focus
- * - `e`                              : archive the focused task (when permitted)
- */
+export const KanbanHotkeyAction = Data.taggedEnum<KanbanHotkeyAction>()
+
 const KANBAN_SCOPES = [HOTKEY_SCOPES.SESSIONS_LIST]
 
-export function useKanbanHotkeys(columns: KanbanColumns, options: UseKanbanHotkeysOptions = {}) {
-	const { onArchiveTask, onRenameTask, enabled = true } = options
-	const navigate = useNavigate()
-	const isCommandPaletteOpen = useCommandPaletteStore((s) => s.isOpen)
+// The hook's `isEnabled`: declare the Subscriptions only while this holds.
+export const kanbanHotkeysEnabled = (input: {
+	readonly enabled?: boolean
+	readonly isCommandPaletteOpen?: boolean
+}): boolean => (input.enabled ?? true) && !(input.isCommandPaletteOpen ?? false)
 
-	const isEnabled = enabled && !isCommandPaletteOpen
+const focusedTaskId = (): string | null => useKanbanFocusStore.getState().focusedTaskId
 
-	useAppHotkeys(
-		'j, down',
-		() => useKanbanFocusStore.getState().focusDown(columns),
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled, preventDefault: true, enableOnFormTags: false },
-		[columns, isEnabled],
-	)
-
-	useAppHotkeys(
-		'k, up',
-		() => useKanbanFocusStore.getState().focusUp(columns),
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled, preventDefault: true, enableOnFormTags: false },
-		[columns, isEnabled],
-	)
-
-	useAppHotkeys(
-		'h, left',
-		() => useKanbanFocusStore.getState().focusLeft(columns),
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled, preventDefault: true, enableOnFormTags: false },
-		[columns, isEnabled],
-	)
-
-	useAppHotkeys(
-		'l, right',
-		() => useKanbanFocusStore.getState().focusRight(columns),
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled, preventDefault: true, enableOnFormTags: false },
-		[columns, isEnabled],
-	)
-
-	useAppHotkeys(
-		'enter',
-		() => {
-			const taskId = useKanbanFocusStore.getState().focusedTaskId
-			if (!taskId) return
-			// Drafts open the new-task form; launched tasks open their detail page.
-			const focusedCard = columns.flatMap((column) => column.cards).find((card) => card.id === taskId)
-			if (focusedCard?.isDraft) {
-				navigate({ to: '/tasks/new', search: { draftId: taskId } })
-			} else {
-				navigate({ to: '/tasks/$taskId', params: { taskId } })
-			}
-		},
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled, preventDefault: true, enableOnFormTags: false },
-		[navigate, isEnabled, columns],
-	)
-
-	useAppHotkeys(
-		'escape',
-		() => useKanbanFocusStore.getState().clearFocus(),
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled },
-		[isEnabled],
-	)
-
-	// Archive focused task (settings-selected binding)
-	useArchiveHotkey(
-		() => {
-			const taskId = useKanbanFocusStore.getState().focusedTaskId
-			if (taskId) onArchiveTask?.(taskId)
-		},
-		{
-			scopes: KANBAN_SCOPES,
-			area: 'MAIN',
-			enabled: isEnabled && onArchiveTask !== undefined,
-			preventDefault: true,
-			enableOnFormTags: false,
-		},
-		[onArchiveTask, isEnabled],
-	)
-
-	useAppHotkeys(
-		'shift+r',
-		() => {
-			const taskId = useKanbanFocusStore.getState().focusedTaskId
-			if (taskId) onRenameTask?.(taskId)
-		},
-		{
-			scopes: KANBAN_SCOPES,
-			area: 'MAIN',
-			enabled: isEnabled && onRenameTask !== undefined,
-			preventDefault: true,
-			enableOnFormTags: false,
-		},
-		[onRenameTask, isEnabled],
-	)
-
-	useAppHotkeys(
-		hotkeysCatalog.global.shortcuts.copyPrimaryUrl.reactHotkeys,
-		(e) => {
-			e.preventDefault()
-			const taskId = useKanbanFocusStore.getState().focusedTaskId
-			const card = columns.flatMap((column) => column.cards).find((candidate) => candidate.id === taskId)
-			if (taskId && !card?.isDraft) void copyTaskDeepLink(taskId)
-		},
-		{ scopes: KANBAN_SCOPES, area: 'MAIN', enabled: isEnabled, preventDefault: true, enableOnFormTags: false },
-		[columns, isEnabled],
-	)
+const plainOptions: AppHotkeyOptions = {
+	scopes: KANBAN_SCOPES,
+	area: 'MAIN',
+	preventDefault: true,
+	enableOnFormTags: false,
 }
+
+const press = (keys: string, options: AppHotkeyOptions, action: () => KanbanHotkeyAction | null) =>
+	appHotkeyStream(keys, options).pipe(
+		Stream.flatMap(() => {
+			const next = action()
+			return next === null ? Stream.empty : Stream.make(next)
+		}),
+	)
+
+// `useKanbanHotkeys(columns, { onArchiveTask, onRenameTask, enabled })` as one Stream of actions. Declare it only
+// while `kanbanHotkeysEnabled(...)`, keyed on the primitives (the columns are not an input: `runKanbanHotkeyAction`
+// reads them when the action runs):
+//   Subscription.make('kanban-hotkeys', [binding, canArchive, canRename], ([binding, canArchive, canRename]) =>
+//     kanbanHotkeyStream({ binding, canArchive, canRename }).pipe(Stream.map(toMessage)))
+// `binding` is the settings-selected Archive binding (`archiveBindingStream()`); `canArchive` is
+// `onArchiveTask !== undefined` and `canRename` is `onRenameTask !== undefined`. Run `ArchiveFocused` and
+// `RenameFocused` with the caller's own callbacks.
+export const kanbanHotkeyStream = (input: {
+	readonly binding: ArchiveKeybinding
+	readonly canArchive: boolean
+	readonly canRename: boolean
+}): Stream.Stream<KanbanHotkeyAction> => {
+	const streams: Stream.Stream<KanbanHotkeyAction>[] = [
+		press('j, down', plainOptions, () => KanbanHotkeyAction.FocusDown()),
+		press('k, up', plainOptions, () => KanbanHotkeyAction.FocusUp()),
+		press('h, left', plainOptions, () => KanbanHotkeyAction.FocusLeft()),
+		press('l, right', plainOptions, () => KanbanHotkeyAction.FocusRight()),
+		press('enter', plainOptions, () => KanbanHotkeyAction.OpenFocused()),
+		press('escape', { scopes: KANBAN_SCOPES, area: 'MAIN' }, () => KanbanHotkeyAction.ClearFocus()),
+		press('shift+r', plainOptions, () => {
+			const taskId = focusedTaskId()
+			return input.canRename && taskId ? KanbanHotkeyAction.RenameFocused({ taskId }) : null
+		}),
+		press(hotkeysCatalog.global.shortcuts.copyPrimaryUrl.reactHotkeys, plainOptions, () =>
+			KanbanHotkeyAction.CopyFocusedUrl(),
+		),
+	]
+	if (input.canArchive) {
+		streams.push(
+			archiveHotkeyStream(input.binding, plainOptions).pipe(
+				Stream.flatMap(() => {
+					const taskId = focusedTaskId()
+					return taskId ? Stream.make(KanbanHotkeyAction.ArchiveFocused({ taskId })) : Stream.empty
+				}),
+			),
+		)
+	}
+	if (archiveFallbackEnabled(input.binding, input.canArchive)) {
+		streams.push(
+			archiveAdoptionHotkeyStream(plainOptions).pipe(
+				Stream.map(() => KanbanHotkeyAction.ExplainArchiveBinding()),
+			),
+		)
+	}
+	return Stream.mergeAll(streams, { concurrency: 'unbounded' })
+}
+
+const focusedCard = (columns: KanbanColumns, taskId: string) =>
+	columns.flatMap((column) => column.cards).find((card) => card.id === taskId)
+
+// The effect of an action, for a Command body. `ArchiveFocused` and `RenameFocused` do nothing here: they belong to
+// the caller's callbacks.
+export const runKanbanHotkeyAction = (action: KanbanHotkeyAction, columns: KanbanColumns): Effect.Effect<void> =>
+	KanbanHotkeyAction.$match(action, {
+		FocusDown: () => Effect.sync(() => useKanbanFocusStore.getState().focusDown(columns)),
+		FocusUp: () => Effect.sync(() => useKanbanFocusStore.getState().focusUp(columns)),
+		FocusLeft: () => Effect.sync(() => useKanbanFocusStore.getState().focusLeft(columns)),
+		FocusRight: () => Effect.sync(() => useKanbanFocusStore.getState().focusRight(columns)),
+		ClearFocus: () => Effect.sync(() => useKanbanFocusStore.getState().clearFocus()),
+		OpenFocused: () =>
+			Effect.suspend(() => {
+				const taskId = focusedTaskId()
+				if (!taskId) {
+					return Effect.void
+				}
+				// Drafts open the new-task form; launched tasks open their detail page.
+				if (focusedCard(columns, taskId)?.isDraft) {
+					return navigate({ to: '/tasks/new', search: { draftId: taskId } })
+				}
+				return navigate({ to: '/tasks/$taskId', params: { taskId } })
+			}),
+		CopyFocusedUrl: () =>
+			Effect.suspend(() => {
+				const taskId = focusedTaskId()
+				const card = taskId ? focusedCard(columns, taskId) : undefined
+				if (taskId && !card?.isDraft) {
+					return Effect.tryPromise(() => copyTaskDeepLink(taskId)).pipe(Effect.ignore)
+				}
+				return Effect.void
+			}),
+		ExplainArchiveBinding: () => showArchiveAdoptionToastEffect,
+		ArchiveFocused: () => Effect.void,
+		RenameFocused: () => Effect.void,
+	})

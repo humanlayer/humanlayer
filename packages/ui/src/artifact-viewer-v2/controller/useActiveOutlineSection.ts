@@ -1,148 +1,158 @@
+import { Component, Mount } from '@effect/ui'
 import type { Editor } from '@tiptap/react'
-import { useCallback, useRef, type RefObject } from 'react'
+import { Effect, Schema, Stream } from 'effect'
 import { create } from 'zustand'
 
-import { flattenOutline, type OutlineItem } from '../toc/build-outline'
+import { opaque } from '../../runtime/opaque'
 import { selectActiveOutlineSection, type ObservedHeadingPosition } from '../toc/active-outline-section'
+import { flattenOutline, type OutlineItem } from '../toc/build-outline'
 
 export const ACTIVATION_LINE_PX = 80
 
-const BOTTOM_EPSILON_PX = 2
-const SCROLL_SETTLE_MS = 200
+export const BOTTOM_EPSILON_PX = 2
+export const SCROLL_SETTLE_MS = 200
 
-function bindOutlineScroll(
-	element: HTMLElement,
-	handleScroll: () => void,
-	scheduleMeasure: () => void,
+export function bindOutlineScroll(
+  element: HTMLElement,
+  handleScroll: () => void,
+  scheduleMeasure: () => void,
 ): () => void {
-	let observer: ResizeObserver | null = null
-	element.addEventListener('scroll', handleScroll, { passive: true })
-	if (typeof ResizeObserver !== 'undefined') {
-		observer = new ResizeObserver(scheduleMeasure)
-		observer.observe(element)
-	}
-	return () => {
-		element.removeEventListener('scroll', handleScroll)
-		observer?.disconnect()
-	}
-}
-
-interface ActiveOutlineSection {
-	setActiveHeadingId: (id: string | null) => void
-	documentScrollRef: (el: HTMLElement | null) => void
-	scrollElRef: RefObject<HTMLElement | null>
-	suppressScrollTracking: () => void
+  let observer: ResizeObserver | null = null
+  element.addEventListener('scroll', handleScroll, { passive: true })
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(scheduleMeasure)
+    observer.observe(element)
+  }
+  return () => {
+    element.removeEventListener('scroll', handleScroll)
+    observer?.disconnect()
+  }
 }
 
 export interface ActiveOutlineState {
-	activeHeadingId: string | null
+  activeHeadingId: string | null
 }
 
 /** Module-level active-heading state; outline rows subscribe to it directly. */
 export const useActiveOutlineStore = create<ActiveOutlineState>(() => ({ activeHeadingId: null }))
 
-/**
- * Keep the active outline row synchronized with the artifact document's own
- * scroll container. This lives beside the controller because both the editor
- * and the resulting document ref now share the controller lifecycle.
- */
-export function useActiveOutlineSection({
-	editor,
-	outlineItems,
-}: {
-	editor: Editor | null
-	outlineItems: OutlineItem[]
-}): ActiveOutlineSection {
-	const scrollElRef = useRef<HTMLElement | null>(null)
-	const cleanupScrollRef = useRef<(() => void) | null>(null)
-	const rafRef = useRef<number | null>(null)
-	const suppressedRef = useRef(false)
-	const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+export interface TrackerArgs {
+  readonly editor: Editor | null
+  readonly outlineItems: OutlineItem[]
+  readonly suppressions: number
+}
 
-	const armSettleTimer = useCallback(() => {
-		if (settleTimerRef.current) clearTimeout(settleTimerRef.current)
-		settleTimerRef.current = setTimeout(() => {
-			settleTimerRef.current = null
-			suppressedRef.current = false
-		}, SCROLL_SETTLE_MS)
-	}, [])
+export interface OutlineTracker {
+  readonly update: (args: TrackerArgs) => void
+  readonly dispose: () => void
+}
 
-	const suppressScrollTracking = useCallback(() => {
-		suppressedRef.current = true
-		armSettleTimer()
-	}, [armSettleTimer])
+// The hook's measuring, rAF batching and scroll-settle suppression for one scroll element, as plain code the mount holds.
+export function trackOutlineScroll(el: HTMLElement, first: TrackerArgs): OutlineTracker {
+  let latest = first
+  let raf: number | null = null
+  let suppressed = false
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
 
-	const measure = useCallback(() => {
-		const el = scrollElRef.current
-		const view = editor?.view
-		if (!el || !view) return
+  const armSettleTimer = () => {
+    if (settleTimer) {
+      clearTimeout(settleTimer)
+    }
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      suppressed = false
+    }, SCROLL_SETTLE_MS)
+  }
 
-		const orderedItems = flattenOutline(outlineItems)
-		if (orderedItems.length === 0) return
+  const measure = () => {
+    const view = latest.editor?.view
+    if (!view) {
+      return
+    }
+    const orderedItems = flattenOutline(latest.outlineItems)
+    if (orderedItems.length === 0) {
+      return
+    }
 
-		const containerTop = el.getBoundingClientRect().top
-		const headings: ObservedHeadingPosition[] = []
-		for (const item of orderedItems) {
-			const dom = view.nodeDOM(item.pos)
-			if (dom instanceof HTMLElement) {
-				headings.push({ id: item.id, top: dom.getBoundingClientRect().top - containerTop })
-			}
-		}
+    const containerTop = el.getBoundingClientRect().top
+    const headings: ObservedHeadingPosition[] = []
+    for (const item of orderedItems) {
+      const dom = view.nodeDOM(item.pos)
+      if (dom instanceof HTMLElement) {
+        headings.push({ id: item.id, top: dom.getBoundingClientRect().top - containerTop })
+      }
+    }
 
-		const atBottom =
-			el.scrollHeight > el.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - BOTTOM_EPSILON_PX
-		const next = selectActiveOutlineSection({ headings, activationLine: ACTIVATION_LINE_PX, atBottom })
-		if (useActiveOutlineStore.getState().activeHeadingId !== next) useActiveOutlineStore.setState({ activeHeadingId: next })
-	}, [editor, outlineItems])
+    const atBottom =
+      el.scrollHeight > el.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - BOTTOM_EPSILON_PX
+    const next = selectActiveOutlineSection({ headings, activationLine: ACTIVATION_LINE_PX, atBottom })
+    if (useActiveOutlineStore.getState().activeHeadingId !== next) {
+      useActiveOutlineStore.setState({ activeHeadingId: next })
+    }
+  }
 
-	const setActiveHeadingId = useCallback((id: string | null) => {
-		if (useActiveOutlineStore.getState().activeHeadingId !== id) useActiveOutlineStore.setState({ activeHeadingId: id })
-	}, [])
+  const scheduleMeasure = () => {
+    if (raf !== null) {
+      return
+    }
+    raf = requestAnimationFrame(() => {
+      raf = null
+      measure()
+    })
+  }
 
-	const scheduleMeasure = useCallback(() => {
-		if (rafRef.current !== null) return
-		rafRef.current = requestAnimationFrame(() => {
-			rafRef.current = null
-			measure()
-		})
-	}, [measure])
+  const handleScroll = () => {
+    if (suppressed) {
+      armSettleTimer()
+      return
+    }
+    scheduleMeasure()
+  }
 
-	const handleScroll = useCallback(() => {
-		if (suppressedRef.current) {
-			armSettleTimer()
-			return
-		}
-		scheduleMeasure()
-	}, [armSettleTimer, scheduleMeasure])
+  const unbindScroll = bindOutlineScroll(el, handleScroll, scheduleMeasure)
 
-	const documentScrollRef = useCallback(
-		(el: HTMLElement | null) => {
-			cleanupScrollRef.current?.()
-			cleanupScrollRef.current = null
-			scrollElRef.current = el
-			if (!el) return
+  return {
+    update: (args) => {
+      if (args.suppressions !== latest.suppressions) {
+        suppressed = true
+        armSettleTimer()
+      }
+      latest = args
+    },
+    dispose: () => {
+      unbindScroll()
+      if (raf !== null) {
+        cancelAnimationFrame(raf)
+        raf = null
+      }
+      if (settleTimer) {
+        clearTimeout(settleTimer)
+        settleTimer = null
+        suppressed = false
+      }
+    },
+  }
+}
 
-			const unbindScroll = bindOutlineScroll(el, handleScroll, scheduleMeasure)
-			cleanupScrollRef.current = () => {
-				unbindScroll()
-				if (rafRef.current !== null) {
-					cancelAnimationFrame(rafRef.current)
-					rafRef.current = null
-				}
-				if (settleTimerRef.current) {
-					clearTimeout(settleTimerRef.current)
-					settleTimerRef.current = null
-					suppressedRef.current = false
-				}
-			}
-		},
-		[handleScroll, scheduleMeasure],
-	)
+// Put on the artifact document's scroll element: keeps `useActiveOutlineStore` in step with its scroll position and resizes. Raising `suppressions` (the port of `suppressScrollTracking()`) mutes scroll tracking until the scroll settles; the value it has when the element mounts is the baseline.
+// The port has no `scrollElRef`: keep the element with `Html.ref` and read it from a Command.
+export const TrackActiveOutline = Mount.make(
+  'TrackActiveOutline',
+  { args: { editor: opaque<Editor | null>(), outlineItems: opaque<OutlineItem[]>(), suppressions: Schema.Number } },
+  (node: HTMLElement, args, changes) =>
+    Effect.gen(function* () {
+      const tracker = yield* Effect.acquireRelease(
+        Effect.sync(() => trackOutlineScroll(node, args)),
+        (held) => Effect.sync(held.dispose),
+      )
+      yield* Stream.runForEach(changes, (next) => Effect.sync(() => tracker.update(next)))
+      return Component.noop
+    }),
+)
 
-	return {
-		setActiveHeadingId,
-		documentScrollRef,
-		scrollElRef,
-		suppressScrollTracking,
-	}
+// The port of the hook's `setActiveHeadingId`: call it inside a Command's `Effect.sync`.
+export const setActiveHeadingId = (id: string | null) => {
+  if (useActiveOutlineStore.getState().activeHeadingId !== id) {
+    useActiveOutlineStore.setState({ activeHeadingId: id })
+  }
 }

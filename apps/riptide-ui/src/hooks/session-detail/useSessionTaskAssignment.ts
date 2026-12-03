@@ -1,71 +1,85 @@
-import { and, eq, or, useLiveQuery } from '@tanstack/react-db'
-import { useAuth } from '@workos-inc/authkit-react'
-import { useCallback, useMemo } from 'react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { and, eq, or } from '@tanstack/db'
+import { Effect, Stream } from 'effect'
 import { toast } from 'sonner'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { AuthBridge } from '@/app/bridge-keys'
+import { syncLiveQueryStream } from '@/app/live-query'
 import { useTerminalStore } from '@/hooks/stores/terminalStore'
-import { useSessionActions } from '@/hooks/useSessionActions'
+import { type SessionActionsUser, sessionActions } from '@/hooks/useSessionActions'
 import { cleanupPtyForSession } from '@/integrations/desktop/pty'
 
-/**
- * Supplies the task assignment dialog with valid target tasks and the action
- * that adds, moves, or removes the current session.
- */
-export function useSessionTaskAssignment({
-	session,
-	onDone,
-}: {
-	session: { id: string; task_id: string | null }
-	onDone: () => void
-}) {
-	const { tasksCollection } = useSync()
-	const { user } = useAuth()
-	const sessionActions = useSessionActions()
+// `useSessionTaskAssignment({ session, onDone })`, as a Stream and a Command body.
+//   - `taskOptions` is `sessionTaskOptionsStream(session.task_id)` (the Model field holds
+//     `opaque<ReadonlyArray<SessionTaskOption>>()`, initial `[]`). The query closes over the session's task id: key the
+//     Subscription on it, so it restarts when the session moves.
+//       Subscription.make('task-options', [session.task_id], ([taskId]) =>
+//         sessionTaskOptionsStream(taskId).pipe(Stream.map((options) => Message.ChangedTaskOptions({ options }))))
+//   - `handleTaskChange(taskId)`: when `taskId === session.task_id` only `onDone()` ran. Otherwise `onDone()` and then
+//     `assignSessionTask(user, ...)` (`user` is what `useSessionActions()` read from `useUserInfo()`: hold
+//     `userInfoStream()` in the Model). `onDone` is the caller's: emit its event in the same `update`.
 
-	// Users can move their sessions to active tasks they own. Keep the current
-	// task visible even when it is archived or shared so the dialog has context.
-	const { data: rawTasks } = useLiveQuery(
-		(q) => {
-			if (!user?.id) return undefined
-			return q
-				.from({ tasks: tasksCollection })
-				.where(({ tasks }) => {
-					const ownedActiveTask = and(eq(tasks.resource_owner_user_id, user.id), eq(tasks.archived, false))
-					return session.task_id ? or(ownedActiveTask, eq(tasks.id, session.task_id)) : ownedActiveTask
-				})
-				.orderBy(({ tasks }) => tasks.updated_at, 'desc')
-		},
-		[tasksCollection, user?.id, session.task_id],
-	)
-	const taskOptions = useMemo(
-		() => (rawTasks ?? []).map((task) => ({ id: task.id, name: task.name, archived: task.archived })),
-		[rawTasks],
-	)
-
-	const handleTaskChange = useCallback(
-		(taskId: string | null) => {
-			if (taskId === session.task_id) {
-				onDone()
-				return
-			}
-			// Clean up session-scoped terminal before transitioning to task-scoped
-			if (!session.task_id) {
-				cleanupPtyForSession(session.id)
-				useTerminalStore.getState().clearTerminalState(session.id)
-			}
-			onDone()
-			const transaction = sessionActions.updateSessionTask({ sessionId: session.id, taskId })
-			transaction.isPersisted.promise
-				.then(() => {
-					if (!taskId) toast.success('Removed from task')
-					else if (!session.task_id) toast.success('Added to task')
-					else toast.success('Changed task')
-				})
-				.catch(() => toast.error('Failed to update task'))
-		},
-		[session.id, session.task_id, sessionActions, onDone],
-	)
-
-	return { taskOptions, handleTaskChange }
+export interface SessionTaskOption {
+	readonly id: string
+	readonly name: string
+	readonly archived: boolean
 }
+
+// Users can move their sessions to active tasks they own. The current task stays visible even when it is archived or
+// shared so the dialog has context.
+export const sessionTaskOptionsStream = (
+	currentTaskId: string | null,
+): Stream.Stream<ReadonlyArray<SessionTaskOption>> =>
+	bridgeStream(AuthBridge).pipe(
+		Stream.map((auth) => auth.user?.id ?? null),
+		Stream.changes,
+		Stream.switchMap((userId) =>
+			syncLiveQueryStream((q, { tasksCollection }) => {
+				if (!userId) {
+					return undefined
+				}
+				return q
+					.from({ tasks: tasksCollection })
+					.where(({ tasks }) => {
+						const ownedActiveTask = and(eq(tasks.resource_owner_user_id, userId), eq(tasks.archived, false))
+						return currentTaskId ? or(ownedActiveTask, eq(tasks.id, currentTaskId)) : ownedActiveTask
+					})
+					.orderBy(({ tasks }) => tasks.updated_at, 'desc')
+			}),
+		),
+		Stream.map((read) =>
+			(read.data ?? []).map((task) => ({ id: task.id, name: task.name, archived: task.archived })),
+		),
+	)
+
+export interface SessionTaskAssignment {
+	readonly sessionId: string
+	// The session's task before the change.
+	readonly currentTaskId: string | null
+	readonly taskId: string | null
+}
+
+// Adds, moves or removes the session. The write is optimistic and its failure is toasted, so this resolves at once.
+export const assignSessionTask = (
+	user: SessionActionsUser,
+	{ sessionId, currentTaskId, taskId }: SessionTaskAssignment,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		// Clean up session-scoped terminal before transitioning to task-scoped
+		if (!currentTaskId) {
+			cleanupPtyForSession(sessionId)
+			useTerminalStore.getState().clearTerminalState(sessionId)
+		}
+		const transaction = sessionActions(user).updateSessionTask({ sessionId, taskId })
+		void transaction.isPersisted.promise
+			.then(() => {
+				if (!taskId) {
+					toast.success('Removed from task')
+				} else if (!currentTaskId) {
+					toast.success('Added to task')
+				} else {
+					toast.success('Changed task')
+				}
+			})
+			.catch(() => toast.error('Failed to update task'))
+	})

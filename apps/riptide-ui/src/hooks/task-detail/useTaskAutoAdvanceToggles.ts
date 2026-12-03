@@ -1,45 +1,40 @@
-import { useMemo } from 'react'
 import { toast } from 'sonner'
 
 import type { TaskDetailTask } from '@/hooks/task-detail/useTaskDetailData'
-import type { useTaskSettings } from '@/hooks/useTaskSettings'
+import type { taskSettingsActionsOf } from '@/hooks/useTaskSettings'
 import { captureException } from '@/integrations/sentry/sentry'
 
-type UpdateAutoAdvance = ReturnType<typeof useTaskSettings>['updateAutoAdvance']
+type UpdateAutoAdvance = ReturnType<typeof taskSettingsActionsOf>['updateAutoAdvance']
+type AutoAdvanceField = keyof Omit<Parameters<UpdateAutoAdvance>[0], 'taskId'>
 
-/**
- * Toggle handlers for the per-phase auto-advance settings on the task detail
- * page sidebar. All five follow the same optimistic-update + error-toast
- * pattern via a shared factory.
- */
-export function useTaskAutoAdvanceToggles({
+// `useTaskAutoAdvanceToggles`: each handler optimistically updates the setting and toasts on failure. Call a handler inside a Command (`Effect.sync`), never in `update` or `view`.
+export const taskAutoAdvanceToggles = ({
 	task,
 	updateAutoAdvance,
 }: {
 	task: TaskDetailTask | undefined
 	updateAutoAdvance: UpdateAutoAdvance
-}) {
-	// Factory for auto-advance toggle handlers — all follow the same pattern
-	type AutoAdvanceField = keyof Omit<Parameters<UpdateAutoAdvance>[0], 'taskId'>
-	return useMemo(() => {
-		const makeToggle = (field: AutoAdvanceField) => (checked: boolean) => {
-			if (!task) return
-			const transaction = updateAutoAdvance({
-				taskId: task.id,
-				[field]: checked,
-			} as Parameters<UpdateAutoAdvance>[0])
-			transaction.isPersisted.promise.catch((error) => {
-				toast.error('Failed to update auto-advance setting')
-				captureException(error, { extra: { action: 'updateAutoAdvance', taskId: task.id } })
-			})
+}) => {
+	const makeToggle = (field: AutoAdvanceField) => (checked: boolean) => {
+		if (!task) {
+			return
 		}
+		const transaction = updateAutoAdvance({
+			taskId: task.id,
+			[field]: checked,
+			// SAFETY: `field` names one of the update's own optional boolean keys.
+		} as Parameters<UpdateAutoAdvance>[0])
+		transaction.isPersisted.promise.catch((error) => {
+			toast.error('Failed to update auto-advance setting')
+			captureException(error, { extra: { action: 'updateAutoAdvance', taskId: task.id } })
+		})
+	}
 
-		return {
-			handleAutoAdvanceToggle: makeToggle('autoAdvanceQuestionsToResearch'),
-			handleResearchToDesignToggle: makeToggle('autoAdvanceResearchToDesign'),
-			handlePlanToWorktreeToggle: makeToggle('autoAdvancePlanToWorktree'),
-			handleWorktreeToImplementationToggle: makeToggle('autoAdvanceWorktreeToImplementation'),
-			handleImplementationToPrToggle: makeToggle('autoAdvanceImplementationToPr'),
-		}
-	}, [task, updateAutoAdvance])
+	return {
+		handleAutoAdvanceToggle: makeToggle('autoAdvanceQuestionsToResearch'),
+		handleResearchToDesignToggle: makeToggle('autoAdvanceResearchToDesign'),
+		handlePlanToWorktreeToggle: makeToggle('autoAdvancePlanToWorktree'),
+		handleWorktreeToImplementationToggle: makeToggle('autoAdvanceWorktreeToImplementation'),
+		handleImplementationToPrToggle: makeToggle('autoAdvanceImplementationToPr'),
+	}
 }

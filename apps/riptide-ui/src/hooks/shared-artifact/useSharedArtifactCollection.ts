@@ -1,19 +1,19 @@
 import { publicArtifactSelectSchema } from '@humanlayer/db/tables/artifacts'
 import { DEFAULT_BACKOFF_OPTIONS } from '@humanlayer/sync'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { heldStream } from '@humanlayer/ui/runtime/store'
 import * as Sentry from '@sentry/react'
-import { BasicIndex } from '@tanstack/db'
+import { BasicIndex, createCollection } from '@tanstack/db'
 import { electricCollectionOptions } from '@tanstack/electric-db-collection'
-import { createCollection } from '@tanstack/react-db'
+import type { Stream } from 'effect'
 import * as Option from 'effect/Option'
 import * as Predicate from 'effect/Predicate'
 import * as Schema from 'effect/Schema'
-import { useRef, useState } from 'react'
 
 import { VITE_PUBLIC_SYNC_ORIGIN } from '@/collections/config'
-import { useMountEffect } from '@/hooks/useMountEffect'
 import { logger } from '@/lib/logger'
 
-const ElectricFetchError = Schema.Struct({
+export const ElectricFetchError = Schema.Struct({
 	name: Schema.Literal('FetchError'),
 	status: Schema.Finite,
 	url: Schema.String,
@@ -50,17 +50,29 @@ export function createSharedArtifactCollection(input: { artifactId: string; shar
 
 export type SharedArtifactCollection = ReturnType<typeof createSharedArtifactCollection>
 
-export function useSharedArtifactCollection(input: { artifactId: string; shareKey: string }) {
-	const [collection] = useState(() => createSharedArtifactCollection(input))
-	const mounted = useRef(false)
-	useMountEffect(() => {
-		mounted.current = true
-		return () => {
-			mounted.current = false
-			queueMicrotask(() => {
-				if (!mounted.current) void collection.cleanup()
-			})
-		}
+// `useSharedArtifactCollection({ artifactId, shareKey })` for an owner component. The Model holds
+//   collection: SharedArtifactCollectionSchema, from `init: () => ({ collection: createSharedArtifactCollection({ artifactId, shareKey }) })`
+// (the hook's `useState` initialiser: one collection per instance; re-key the owner when the ids change) and the owner
+// keeps the collection alive for as long as it is shown with
+//   Subscription.make('shared-artifact-collection', collectionLeaseStream(model.collection))
+export const SharedArtifactCollectionSchema = opaque<SharedArtifactCollection>()
+
+// How many leases each collection holds right now.
+const leases = new WeakMap<object, number>()
+
+// While declared, the collection is in use. When the last lease ends it is cleaned up after a microtask, unless a new
+// lease began meanwhile (a remount in the same tick keeps it, as the hook's mounted ref did).
+export const collectionLeaseStream = (collection: { readonly cleanup: () => Promise<void> }): Stream.Stream<never> =>
+	heldStream({
+		hold: () => {
+			leases.set(collection, (leases.get(collection) ?? 0) + 1)
+			return () => {
+				leases.set(collection, (leases.get(collection) ?? 1) - 1)
+				queueMicrotask(() => {
+					if ((leases.get(collection) ?? 0) === 0) {
+						void collection.cleanup()
+					}
+				})
+			}
+		},
 	})
-	return collection
-}

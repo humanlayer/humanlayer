@@ -1,49 +1,33 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Stream } from 'effect'
 
-import { revisionBase } from '@/minimalist/lib/doc-diff'
-import { useRiptideApi } from '@/orpc/client'
+import { apiQueryStream } from '@/app/query'
 
-/**
- * A document's saved versions: reading an older one as it was, and comparing the latest with the
- * text from before the agent's latest revision. Versions load quietly; a failure shows in place.
- */
-export function useDocHistory(artifactId: string) {
-	const { queryClient: orpc } = useRiptideApi()
-	const versions = useQuery({
-		...orpc.artifacts.versions.list.queryOptions({ input: { artifactId }, context: { silent: true } }),
+import { revisionBase } from './doc-diff'
+
+// `useDocHistory(artifactId)`: its two `useState`s (`readingId`, `comparing`) are the consumer's Model fields; its three
+// queries are these Streams (Model fields `opaque<QueryObserverResult<...>>()`), declared in Subscriptions keyed on the ids:
+//   Subscription.make('doc-versions', [artifactId], (id) => docVersionsStream(id).pipe(Stream.map(ChangedVersions)))
+//   Subscription.make('doc-version', [artifactId, readingId], (id, version) => docVersionStream(id, version, true).pipe(...))
+//   base = revisionBase(versions.archived), and the compared version streams with `enabled: comparing` and `base?.id ?? null`.
+// `old` is the read result's `data`, `oldFailed` its `isError`, `oldLoading` is `readingId !== null && isPending`, and
+// `comparing` is `comparing && base !== null`.
+export const docVersionsStream = (artifactId: string) =>
+	apiQueryStream((api) => ({
+		...api.queryClient.artifacts.versions.list.queryOptions({ input: { artifactId }, context: { silent: true } }),
 		retry: false,
-	}).data
-	const version = (versionId: string | null, enabled: boolean) => ({
-		...orpc.artifacts.versions.get.queryOptions({
+	}))
+
+export const docVersionStream = (artifactId: string, versionId: string | null, enabled: boolean) =>
+	apiQueryStream((api) => ({
+		...api.queryClient.artifacts.versions.get.queryOptions({
 			input: { artifactId, versionId: versionId ?? '' },
 			context: { silent: true },
 		}),
 		enabled: enabled && versionId !== null,
 		retry: false,
-	})
+	}))
 
-	const [readingId, setReadingId] = useState<string | null>(null)
-	const reading = useQuery(version(readingId, true))
-	const [comparing, setComparing] = useState(false)
-	const base = versions ? revisionBase(versions.archived) : null
-	const compared = useQuery(version(base?.id ?? null, comparing))
+type Versions = Stream.Success<ReturnType<typeof docVersionsStream>>['data']
 
-	return {
-		versions,
-		/** The older version on screen, or null while the latest is. */
-		readingId,
-		read: setReadingId,
-		old: reading.data,
-		oldFailed: reading.isError,
-		oldLoading: readingId !== null && reading.isPending,
-		/** What "Show changes" compares against; null until there is an earlier version. */
-		base,
-		comparing: comparing && base !== null,
-		compare: setComparing,
-		baseContent: compared.data?.content,
-		baseFailed: compared.isError,
-	}
-}
-
-export type DocHistory = ReturnType<typeof useDocHistory>
+// What "Show changes" compares against: null until there is an earlier version.
+export const docHistoryBase = (versions: Versions) => (versions ? revisionBase(versions.archived) : null)

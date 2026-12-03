@@ -1,43 +1,41 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
+import { Effect } from 'effect'
+import { toast } from 'sonner'
 
+import { readApi } from '@/app/query'
 import { handoffBlockedReason } from '@/lib/harness-handoff'
-import { useSessionAccess } from '@/minimalist/lib/access'
-import { useHost } from '@/minimalist/lib/data'
-import { type ComposerSettings, modelCatalog } from '@/minimalist/lib/models'
-import { useUi } from '@/minimalist/lib/ui-state'
-import { useRiptideApi } from '@/orpc/client'
+import type { ComposerSettings } from '@/minimalist/lib/models'
 
-/**
- * The models a session's host offers, and `change` to save new settings; `sessionSettings`
- * reads the current ones. `done` names the change in a toast, and failures always show one.
- * The agent stays fixed: the other agent's models hand off to a new session instead, and
- * `handoffBlocked` says why that can't happen yet.
- */
-export function useSessionSettings(session: Session | null) {
-	const { client: api } = useRiptideApi()
-	const { showToast } = useUi()
-	const { host } = useHost(session?.host_id, session?.created_by)
-	const { canManageSession } = useSessionAccess(session ?? undefined)
-	const change = (next: ComposerSettings, done?: string) => {
-		if (!session) return
-		void api.sessions
-			.update({
-				sessionId: session.id,
-				model: next.model,
-				effort: next.effort,
-				fastMode: next.fastMode,
-				permissionsMode: next.permissionsMode,
-			})
-			.then(
-				() => {
-					if (done) showToast(done)
-				},
-				() => showToast('Could not change the session settings. Try again.'),
-			)
-	}
-	return {
-		catalog: modelCatalog(host?.host),
-		change,
-		handoffBlocked: session ? handoffBlockedReason(session, canManageSession, host !== null && !host.online) : null,
-	}
-}
+// `useSessionSettings(session)` as pure steps and a Command body. The hook read the session's host (`hostViewOf` in
+// `./data`, the host row is its `host.host`) and the access (`canManageSession` from `./access`); with those:
+//   catalog:        modelCatalog(hostRow)   (`./models`)
+//   handoffBlocked: sessionHandoffBlocked(session, canManageSession, hostOffline)   (`hostOffline` is `host !== null && !host.online`)
+//   change:         changeSessionSettings(session.id, next, 'Model set to ...')
+export const sessionHandoffBlocked = (
+	session: Session | null,
+	canManageSession: boolean,
+	hostOffline: boolean,
+): string | null => (session ? handoffBlockedReason(session, canManageSession, hostOffline) : null)
+
+// `change(next, done)`: saves the new settings; `done` names the change in a toast, and a failure always shows one.
+// The toasts go through Sonner, which `SonnerToastBridge` forwards to the minimalist toast.
+export const changeSessionSettings = (sessionId: string, next: ComposerSettings, done?: string): Effect.Effect<void> =>
+	Effect.tryPromise(() =>
+		readApi().client.sessions.update({
+			sessionId,
+			model: next.model,
+			effort: next.effort,
+			fastMode: next.fastMode,
+			permissionsMode: next.permissionsMode,
+		}),
+	).pipe(
+		Effect.matchEffect({
+			onSuccess: () =>
+				Effect.sync(() => {
+					if (done) {
+						toast(done)
+					}
+				}),
+			onFailure: () => Effect.sync(() => void toast('Could not change the session settings. Try again.')),
+		}),
+	)

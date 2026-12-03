@@ -1,34 +1,18 @@
-import {
-	exportFeedbackMarkdown,
-	type ArtifactDeliveryCapability,
-	type ProjectedCommentThread,
-} from '@humanlayer/ui/artifact-viewer-v2'
-import { useCallback } from 'react'
+import { exportFeedbackMarkdown, type ProjectedCommentThread } from '@humanlayer/ui/artifact-viewer-v2'
 
-import { useArtifactFeedbackDelivery, type ArtifactFeedbackDeliveryState } from './useArtifactFeedbackDelivery'
-
-export type BulkArtifactDeliveryState = ArtifactFeedbackDeliveryState
-
-/**
- * Bulk delivery over the controller's authoritative open-thread projection:
- * the shared delivery state machine fed with the every-open-thread payload.
- */
-export function useBulkArtifactDelivery({
-	artifactId,
-	fileName,
-	threads,
-	capability,
-	resolveBatch,
-}: {
-	artifactId: string
-	fileName: string
-	threads: readonly ProjectedCommentThread[]
-	capability: ArtifactDeliveryCapability
-	resolveBatch: (input: { artifactId: string; rootCommentIds: string[] }) => Promise<unknown>
-}): BulkArtifactDeliveryState {
-	const exportFeedback = useCallback(
-		() => exportFeedbackMarkdown({ artifactId, fileName }, threads),
-		[artifactId, fileName, threads],
-	)
-	return useArtifactFeedbackDelivery({ artifactId, capability, exportFeedback, resolveBatch })
-}
+// `useBulkArtifactDelivery(...)` over the controller's open-thread projection, for the delivery helpers of
+// `useArtifactFeedbackDelivery`: the hook only fed the shared delivery state machine this exporter.
+//   deliverArtifactFeedback({ artifactId, capability, mode, exportFeedback: bulkArtifactFeedbackExporter({ artifactId, fileName, threads }), resolveBatch })
+// `copyArtifactFeedback(exporter)` and the progress transitions take the same exporter. Exports every open thread.
+export const bulkArtifactFeedbackExporter =
+	({
+		artifactId,
+		fileName,
+		threads,
+	}: {
+		readonly artifactId: string
+		readonly fileName: string
+		readonly threads: readonly ProjectedCommentThread[]
+	}) =>
+	() =>
+		exportFeedbackMarkdown({ artifactId, fileName }, threads)

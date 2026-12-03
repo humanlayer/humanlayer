@@ -1,30 +1,29 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
+import { and, eq, type InitialQueryBuilder } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
+import type { SyncContextValue } from '@/components/providers/SyncProvider'
 
-/**
- * Finds the current user's most recently active session host for one task.
- * Activity is scoped to the session creator so shared-task collaborators do
- * not change each other's launch defaults.
- */
-export function useTaskLastUsedHost(taskId: string | null, userId: string | null | undefined) {
-	const { sessionsCollection } = useSync()
-	const sessions = useLiveQuery(
-		(q) => {
-			if (!taskId || !userId) return undefined
-			return q
-				.from({ sessions: sessionsCollection })
-				.where(({ sessions }) => and(eq(sessions.task_id, taskId), eq(sessions.created_by, userId)))
-				.orderBy(({ sessions }) => sessions.last_activity_at, 'desc')
-				.limit(1)
-				.select(({ sessions }) => ({
-					host_id: sessions.host_id,
-				}))
-		},
-		[sessionsCollection, taskId, userId],
-	)
-
-	const hostId = sessions.data?.[0]?.host_id ?? null
-
-	return { hostId, isReady: sessions.isReady }
+export const taskLastUsedHostQuery = (
+	q: InitialQueryBuilder,
+	{ sessionsCollection }: SyncContextValue,
+	taskId: string | null,
+	userId: string | null | undefined,
+) => {
+	if (!taskId || !userId) return undefined
+	return q
+		.from({ sessions: sessionsCollection })
+		.where(({ sessions }) => and(eq(sessions.task_id, taskId), eq(sessions.created_by, userId)))
+		.orderBy(({ sessions }) => sessions.last_activity_at, 'desc')
+		.limit(1)
+		.select(({ sessions }) => ({
+			host_id: sessions.host_id,
+		}))
 }
+
+// `useTaskLastUsedHost(taskId, userId)` as a Stream of `{ hostId, isReady }`. Key the Subscription on [taskId, userId]:
+//   Subscription.make('lastUsedHost', [taskId, userId], ([taskId, userId]) => taskLastUsedHostStream(taskId, userId).pipe(Stream.map(toMessage)))
+export const taskLastUsedHostStream = (taskId: string | null, userId: string | null | undefined) =>
+	syncLiveQueryStream((q, sync) => taskLastUsedHostQuery(q, sync, taskId, userId)).pipe(
+		Stream.map((read) => ({ hostId: read.data?.[0]?.host_id ?? null, isReady: read.isReady })),
+	)

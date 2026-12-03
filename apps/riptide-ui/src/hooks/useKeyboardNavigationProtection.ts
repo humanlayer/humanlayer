@@ -1,39 +1,37 @@
-import { useCallback, useRef } from 'react'
+import { Effect, Stream } from 'effect'
 
-/**
- * Hook to protect keyboard navigation from being overridden by mouse events
- * that occur due to scrolling content under a stationary cursor.
- *
- * When keyboard navigation occurs, mouse events are suppressed for a short period
- * to prevent them from overriding the keyboard-set focus.
- *
- * Held in a ref, not state: callers only read it inside event handlers via
- * shouldIgnoreMouseEvent, and startKeyboardNavigation fires on every j/k — as
- * state it would re-render the session detail provider (and everything under
- * it) twice per keypress.
- */
-export function useKeyboardNavigationProtection(delay: number = 300) {
-	const isKeyboardNavigatingRef = useRef(false)
-	const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-	const startKeyboardNavigation = useCallback(() => {
-		isKeyboardNavigatingRef.current = true
-
-		// Clear any existing timeout
-		if (timeoutRef.current) {
-			clearTimeout(timeoutRef.current)
-		}
-
-		// Re-enable mouse events after the delay
-		timeoutRef.current = setTimeout(() => {
-			isKeyboardNavigatingRef.current = false
-		}, delay)
-	}, [delay])
-
-	const shouldIgnoreMouseEvent = useCallback((): boolean => isKeyboardNavigatingRef.current, [])
-
-	return {
-		startKeyboardNavigation,
-		shouldIgnoreMouseEvent,
-	}
+// `useKeyboardNavigationProtection(delay)`: mouse events are ignored for `delay` ms after each keyboard navigation,
+// so content scrolling under a stationary cursor cannot override the focus the keys set.
+//
+// Keep a `KeyboardNavigationProtection` in the owner's Model (start it with `initKeyboardNavigationProtection`).
+// Run `startKeyboardNavigation` in `update` on every j/k, and declare the Subscription only while `navigating`, keyed
+// on `generation`: each new key press restarts the timer, as the hook's `clearTimeout` did.
+//   Subscription.make('keyboard-navigation', [generation], ([generation]) =>
+//     keyboardNavigationEndStream().pipe(Stream.map(() => EndedKeyboardNavigation({ generation }))))
+// The owner's view does not depend on these fields, so the press does not redraw it.
+export interface KeyboardNavigationProtection {
+	readonly navigating: boolean
+	readonly generation: number
 }
+
+export const KEYBOARD_NAVIGATION_DELAY_MS = 300
+
+export const initKeyboardNavigationProtection: KeyboardNavigationProtection = { navigating: false, generation: 0 }
+
+export const startKeyboardNavigation = (state: KeyboardNavigationProtection): KeyboardNavigationProtection => ({
+	navigating: true,
+	generation: state.generation + 1,
+})
+
+// Ignore an end for a press that a newer press replaced.
+export const endKeyboardNavigation = (
+	state: KeyboardNavigationProtection,
+	generation: number,
+): KeyboardNavigationProtection =>
+	generation === state.generation ? { navigating: false, generation: state.generation } : state
+
+export const shouldIgnoreMouseEvent = (state: KeyboardNavigationProtection): boolean => state.navigating
+
+// Emits once, `delay` ms after the Subscription starts.
+export const keyboardNavigationEndStream = (delay: number = KEYBOARD_NAVIGATION_DELAY_MS): Stream.Stream<void> =>
+	Stream.fromEffect(Effect.sleep(delay))

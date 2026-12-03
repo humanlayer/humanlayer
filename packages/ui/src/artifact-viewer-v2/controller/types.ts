@@ -14,7 +14,7 @@ import type { CountedOutlineItem } from '../toc/comment-counts'
 import type { NavigableBlock } from '../viewer/build-navigable-blocks'
 import type { CommentHighlightRange } from '../viewer/CommentHighlightExtension'
 import type { SelectionIntent } from '../viewer/selection'
-import type { UseMarkdownViewerV2EditorOptions } from '../viewer/useMarkdownViewerV2Editor'
+import type { MarkdownViewerV2EditorOptions } from '../viewer/useMarkdownViewerV2Editor'
 import type { ArtifactTracePort } from '../trace/artifact-side-panel-trace'
 
 /**
@@ -177,7 +177,7 @@ export interface ArtifactOutlinePreferencePort {
  * lifecycle without an app-side ref bridge.
  */
 export interface ArtifactControllerPorts {
-	document: UseMarkdownViewerV2EditorOptions
+	document: MarkdownViewerV2EditorOptions
 	persistence: ArtifactCommentPersistence
 	comments: CommentFeed
 	keyboard: KeyboardScopeBinding

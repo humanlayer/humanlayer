@@ -1,25 +1,32 @@
-import { useLayoutEffect, useRef } from 'react'
+import { Mount } from '@effect/ui'
+import { Effect, Queue, Schema, Stream } from 'effect'
 
-import { useMountEffect } from '@/hooks/useMountEffect'
-import { registerViewportFileDrop, type ViewportFileDropHandler } from '@/lib/viewport-file-drop'
+import { registerViewportFileDrop } from '@/lib/viewport-file-drop'
 
-/**
- * Lets a file dropped anywhere in the viewport reach this surface's upload.
- *
- * Pass `null` while the surface cannot take a file (no task, host offline);
- * the drop then falls through to whichever surface can, or to the navigation
- * guard. The handler is read through a ref, so the registration itself is
- * mount-scoped and never re-runs.
- */
-export function useViewportFileDrop(handler: ViewportFileDropHandler | null): void {
-	const handlerRef = useRef(handler)
-
-	// Written after render, not during it: React may replay or discard a render.
-	// A drop can only arrive from a later user event, so it always reads the
-	// handler this pass committed.
-	useLayoutEffect(() => {
-		handlerRef.current = handler
-	}, [handler])
-
-	useMountEffect(() => registerViewportFileDrop({ getHandler: () => handlerRef.current }))
-}
+// `useViewportFileDrop(handler)` as a Mount on the surface's root element. It registers for as long as the element
+// lives, keeps its place in the registration stack, and reads `enabled` as it changes (`false` where the hook got
+// `null`: no task, host offline). A file dropped anywhere in the viewport arrives as a message:
+//   h.div.onMount(ViewportFileDrop({ enabled: canUpload }).pipe(Mount.map((files) => Message.DroppedFiles({ files }))))
+// Map it with a `Schema` for `File[]` (`opaque<File[]>()`) in the message.
+export const ViewportFileDrop = Mount.makeStream(
+	'app/ViewportFileDrop',
+	{ args: { enabled: Schema.Boolean } },
+	(_node: HTMLElement, { enabled }, changes) =>
+		Stream.callback<File[]>((queue) =>
+			Effect.gen(function* () {
+				const state = { enabled }
+				const handler = (files: File[]) => {
+					Queue.offerUnsafe(queue, files)
+				}
+				yield* Effect.acquireRelease(
+					Effect.sync(() => registerViewportFileDrop({ getHandler: () => (state.enabled ? handler : null) })),
+					(unregister) => Effect.sync(unregister),
+				)
+				yield* Stream.runForEach(changes, (args) =>
+					Effect.sync(() => {
+						state.enabled = args.enabled
+					}),
+				).pipe(Effect.forkScoped)
+			}),
+		),
+)

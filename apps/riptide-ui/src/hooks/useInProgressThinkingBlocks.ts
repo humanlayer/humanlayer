@@ -1,27 +1,27 @@
-import { eq, useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
+import { eq } from '@tanstack/db'
+import type { Stream } from 'effect'
 
+import { liveQueryStream } from '@/app/live-query'
 import type { RiptideStreamDB } from '@/collections/stream'
 
-export const useInProgressThinkingBlocks = (
-	sessionId: string,
-	db: RiptideStreamDB,
+// `useInProgressThinkingBlocks(sessionId, db, savedEventIds)` as a live query plus a filter. The query depends on
+// `sessionId` and `db`; the filter depends on `savedEventIds`, so a change of the saved ids does not restart the query.
+//   Subscription.make('thinking-blocks', [sessionId], ([sessionId]) =>
+//     inProgressThinkingBlocksStream(sessionId, db).pipe(Stream.map((read) => ChangedThinkingBlocks({ read }))))
+// Key it on every other thing `db` stands for (the stream db is per session). Then, wherever the hook's `data` was used:
+//   unsavedThinkingBlockStarts(model.read.data ?? [], savedEventIds)
+export const inProgressThinkingBlocksStream = (sessionId: string, db: RiptideStreamDB) =>
+	liveQueryStream((q) =>
+		q
+			.from({ start: db.collections.thinkingBlockStarts })
+			.where(({ start }) => eq(start.session_id, sessionId))
+			.orderBy(({ start }) => start.message_seq, 'asc')
+			.orderBy(({ start }) => start.block_seq, 'asc'),
+	)
+
+type ThinkingBlockStartsRead = Stream.Success<ReturnType<typeof inProgressThinkingBlocksStream>>
+
+export const unsavedThinkingBlockStarts = (
+	data: NonNullable<ThinkingBlockStartsRead['data']>,
 	savedEventIds: ReadonlySet<string>,
-) => {
-	const startsQuery = useLiveQuery(
-		(q) =>
-			q
-				.from({ start: db.collections.thinkingBlockStarts })
-				.where(({ start }) => eq(start.session_id, sessionId))
-				.orderBy(({ start }) => start.message_seq, 'asc')
-				.orderBy(({ start }) => start.block_seq, 'asc'),
-		[db.collections.thinkingBlockStarts, sessionId],
-	)
-
-	const data = useMemo(
-		() => startsQuery.data.filter((start) => !savedEventIds.has(start.conversation_event_id)),
-		[startsQuery.data, savedEventIds],
-	)
-
-	return { ...startsQuery, data }
-}
+) => data.filter((start) => !savedEventIds.has(start.conversation_event_id))

@@ -1,43 +1,31 @@
+import type { Stream } from 'effect'
+
+import { appHotkeyStream, type HotkeyPress } from '@/app/hotkeys'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { useAppHotkeys } from '@/hooks/hotkeys/useAppHotkeys'
 
-import type { useSessionArtifactPanel } from './useSessionArtifactPanel'
+// The `enabled` of the `e` hotkey: declare its Subscription only while this holds.
+export const sessionArtifactRestoreHotkeyEnabled = (input: {
+	readonly selectedArtifactId: string | null | undefined
+	readonly selectedArtifactIsDeleted: boolean | null | undefined
+	readonly isModalOpen: boolean
+}): boolean => !!input.selectedArtifactId && !!input.selectedArtifactIsDeleted && !input.isModalOpen
 
-/** Bind the existing artifact model; this hook owns no artifact or sidebar state. */
-export function useSessionArtifactPanelHotkeys({
-	artifactPanel,
-	isModalOpen,
-}: {
-	artifactPanel: Pick<
-		ReturnType<typeof useSessionArtifactPanel>,
-		'selectedArtifactId' | 'selectedArtifact' | 'handleRestoreSelectedArtifact' | 'handleArtifactPanelClose'
-	>
-	isModalOpen: boolean
-}) {
-	const { selectedArtifactId, selectedArtifact, handleRestoreSelectedArtifact, handleArtifactPanelClose } =
-		artifactPanel
+// The `enabled` of the Escape hotkey: declare its Subscription only while this holds.
+export const sessionArtifactPanelCloseHotkeyEnabled = (input: {
+	readonly selectedArtifactId: string | null | undefined
+	readonly isModalOpen: boolean
+}): boolean => !!input.selectedArtifactId && !input.isModalOpen
 
-	// E restores a tombstoned artifact open in the panel.
-	useAppHotkeys(
-		'e',
-		() => handleRestoreSelectedArtifact(),
-		{
-			scopes: [HOTKEY_SCOPES.SESSION_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL],
-			area: 'RIGHT_PANE',
-			enabled: !!selectedArtifactId && !!selectedArtifact?.is_deleted && !isModalOpen,
-		},
-		[selectedArtifactId, selectedArtifact?.is_deleted, isModalOpen, handleRestoreSelectedArtifact],
-	)
+// `useSessionArtifactPanelHotkeys(...)` as two Streams. E restores the tombstoned artifact open in the panel; Escape
+// closes the preview side panel (matches the X button). The press runs the artifact panel's `handleRestoreSelectedArtifact`
+// / `handleArtifactPanelClose`. Key each Subscription on what its `enabled` reads:
+//   sessionArtifactRestoreHotkeyEnabled({...}) && Subscription.make('artifact-restore-hotkey', sessionArtifactRestoreHotkeyStream().pipe(Stream.map(toMessage)))
+//   sessionArtifactPanelCloseHotkeyEnabled({...}) && Subscription.make('artifact-close-hotkey', sessionArtifactPanelCloseHotkeyStream().pipe(Stream.map(toMessage)))
+export const sessionArtifactRestoreHotkeyStream = (): Stream.Stream<HotkeyPress> =>
+	appHotkeyStream('e', {
+		scopes: [HOTKEY_SCOPES.SESSION_DETAIL, HOTKEY_SCOPES.ARTIFACT_PANEL],
+		area: 'RIGHT_PANE',
+	})
 
-	// Escape closes the preview side panel (matches the X button).
-	useAppHotkeys(
-		'Escape',
-		() => handleArtifactPanelClose(),
-		{
-			scopes: [HOTKEY_SCOPES.ARTIFACT_PANEL],
-			area: 'MAIN',
-			enabled: !!selectedArtifactId && !isModalOpen,
-		},
-		[handleArtifactPanelClose, selectedArtifactId, isModalOpen],
-	)
-}
+export const sessionArtifactPanelCloseHotkeyStream = (): Stream.Stream<HotkeyPress> =>
+	appHotkeyStream('Escape', { scopes: [HOTKEY_SCOPES.ARTIFACT_PANEL], area: 'MAIN' })

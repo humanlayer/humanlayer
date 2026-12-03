@@ -1,74 +1,51 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
+import { Data, Stream } from 'effect'
 
-import type { TableTask } from '@/components/task-table/TaskTable'
+import { hotkeyStream } from '@/app/hotkeys'
 
 import type { HotkeyScope } from './hotkeys/scopes'
 
-export interface UseTaskTableHotkeysOptions {
-	tasks: TableTask[]
-	focusedTaskId: string | null
-	scope: HotkeyScope
-	enabled?: boolean
+// What a task-table hotkey asked for. `Activate` carries the focused task id: look it up in the table's tasks and do
+// nothing when it is not there, as the hook's `focusedTask` (null when not found) did.
+export type TaskTableHotkeyAction = Data.TaggedEnum<{
+	FocusNext: {}
+	FocusPrevious: {}
+	Activate: { readonly taskId: string }
+}>
 
-	// Navigation
-	onFocusNext: () => void
-	onFocusPrevious: () => void
+export const TaskTableHotkeyAction = Data.taggedEnum<TaskTableHotkeyAction>()
 
-	// Actions
-	onActivateTask: (task: TableTask) => void
-}
+// The hook's `focusedTask` / `hasFocus` return values, for the view and the Command that handles `Activate`.
+export const focusedTaskOf = <T extends { readonly id: string }>(
+	tasks: readonly T[],
+	focusedTaskId: string | null,
+): T | null => tasks.find((task) => task.id === focusedTaskId) ?? null
 
-export function useTaskTableHotkeys({
-	tasks,
-	focusedTaskId,
-	scope,
-	enabled = true,
-	onFocusNext,
-	onFocusPrevious,
-	onActivateTask,
-}: UseTaskTableHotkeysOptions) {
-	const focusedTask = tasks.find((t) => t.id === focusedTaskId) ?? null
-	const hasFocus = focusedTaskId !== null
-
-	// j - Navigate down
-	useHotkeys(
-		'j',
-		() => onFocusNext(),
-		{
-			scopes: [scope],
-			enabled,
-		},
-		[onFocusNext],
-	)
-
-	// k - Navigate up
-	useHotkeys(
-		'k',
-		() => onFocusPrevious(),
-		{
-			scopes: [scope],
-			enabled,
-		},
-		[onFocusPrevious],
-	)
-
-	// enter - Activate focused task
-	useHotkeys(
-		'enter',
-		() => {
-			if (focusedTask) {
-				onActivateTask(focusedTask)
-			}
-		},
-		{
-			scopes: [scope],
-			enabled: enabled && hasFocus,
-		},
-		[focusedTask, onActivateTask],
-	)
-
-	return {
-		focusedTask,
-		hasFocus,
+// `useTaskTableHotkeys({ tasks, focusedTaskId, scope, enabled, onFocusNext, onFocusPrevious, onActivateTask })` as one
+// Stream of actions, keyed on the primitives:
+//   Subscription.make('task-table-hotkeys', [scope, enabled, focusedTaskId],
+//     ([scope, enabled, focusedTaskId]) =>
+//       taskTableHotkeyStream({ scope, enabled, focusedTaskId }).pipe(Stream.map(toMessage)))
+// `enabled` defaults to true as in the hook; `hasFocus` is `focusedTaskId !== null`.
+export const taskTableHotkeyStream = (input: {
+	readonly scope: HotkeyScope
+	readonly enabled?: boolean | undefined
+	readonly focusedTaskId: string | null
+}): Stream.Stream<TaskTableHotkeyAction> => {
+	const { scope, enabled = true, focusedTaskId } = input
+	if (!enabled) {
+		return Stream.empty
 	}
+	const options = { scopes: [scope] }
+	const streams: Stream.Stream<TaskTableHotkeyAction>[] = [
+		hotkeyStream('j', options).pipe(Stream.map(() => TaskTableHotkeyAction.FocusNext())),
+		hotkeyStream('k', options).pipe(Stream.map(() => TaskTableHotkeyAction.FocusPrevious())),
+	]
+	if (focusedTaskId !== null) {
+		streams.push(
+			hotkeyStream('enter', options).pipe(
+				Stream.map(() => TaskTableHotkeyAction.Activate({ taskId: focusedTaskId })),
+			),
+		)
+	}
+	return Stream.mergeAll(streams, { concurrency: 'unbounded' })
 }

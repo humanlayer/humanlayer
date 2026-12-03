@@ -1,34 +1,34 @@
-import { useSyncExternalStore } from 'react'
+import { Command, Component } from '@effect/ui'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import { Effect, type Stream } from 'effect'
 
-import { useMountEffect } from '@/hooks/useMountEffect'
 import { setWindowAppearance } from '@/integrations/desktop/theme'
 
-import { useUi } from './ui-state'
+import type { ThemePreference } from './ui-state'
 
-function subscribeScheme(onChange: () => void) {
+export function subscribeScheme(onChange: () => void) {
 	const media = matchMedia('(prefers-color-scheme: dark)')
 	media.addEventListener('change', onChange)
 	return () => media.removeEventListener('change', onChange)
 }
 
-export function useMinimalistDark(): boolean {
-	const { theme } = useUi()
-	const systemDark = useSyncExternalStore(
-		subscribeScheme,
-		() => matchMedia('(prefers-color-scheme: dark)').matches,
-		() => false,
-	)
-	return theme === 'dark' || (theme === 'system' && systemDark)
-}
+// `useMinimalistDark()` in two parts. The preference is `h.reads.ui.theme` from the `UiProvider` in `./ui-state`;
+// the system side is this Stream (the Model field starts at `false`, as the hook's server snapshot did):
+//   Subscription.make('system-dark', systemDarkStream().pipe(Stream.map((systemDark) => ChangedSystemDark({ systemDark }))))
+// and `isMinimalistDark(theme, systemDark)` is the hook's result.
+export const systemDarkStream = (): Stream.Stream<boolean> =>
+	storeStream({ subscribe: subscribeScheme, read: () => matchMedia('(prefers-color-scheme: dark)').matches })
 
-/**
- * Hands the preference to the desktop window when the frame mounts; `setTheme` sends later changes.
- * The window decides what prefers-color-scheme reports, so the preference goes to it as is. Sending a
- * resolved light or dark for System would pin the media query, and System would stop following the OS.
- */
-export function useWindowAppearance(): void {
-	const { theme } = useUi()
-	useMountEffect(() => {
-		void setWindowAppearance(theme)
-	})
-}
+export const isMinimalistDark = (theme: ThemePreference, systemDark: boolean): boolean =>
+	theme === 'dark' || (theme === 'system' && systemDark)
+
+// `useWindowAppearance()`: hands the preference to the desktop window. Run it from the frame's `init` with the theme
+// there; `UiProvider`'s `PickedTheme` sends later changes. The window decides what prefers-color-scheme reports, so the
+// preference goes as is: a resolved light or dark for System would pin the media query.
+//   init: ($) => $.set(model).run(HandWindowAppearance.make({ theme }))
+export const HandWindowAppearance = Command.make(
+	'app/minimalist/HandWindowAppearance',
+	{ args: { theme: opaque<ThemePreference>() } },
+	({ theme }) => Effect.ignore(Effect.tryPromise(() => setWindowAppearance(theme))).pipe(Effect.as(Component.noop)),
+)

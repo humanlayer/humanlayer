@@ -1,4 +1,4 @@
-import { type OrgMember, useOrgMembers } from '@/hooks/useOrgMembers'
+import type { OrgMember } from '@/hooks/useOrgMembers'
 
 function getUserInitials(firstName?: string, lastName?: string, email?: string): string {
 	if (firstName && lastName) return `${firstName[0]}${lastName[0]}`.toUpperCase()
@@ -16,14 +16,4 @@ export function resolveTaskOwnerDisplay(resourceOwnerUserId: string, ownerMember
 		: '?'
 
 	return { ownerFullName, ownerInitials }
-}
-
-/** Resolve the task owner's display name/initials/avatar for task detail. */
-export function useTaskOwnerDisplay(resourceOwnerUserId: string) {
-	const { membersMap } = useOrgMembers()
-
-	const ownerMember = membersMap.get(resourceOwnerUserId)
-	const { ownerFullName, ownerInitials } = resolveTaskOwnerDisplay(resourceOwnerUserId, ownerMember)
-
-	return { ownerMember, ownerFullName, ownerInitials }
 }

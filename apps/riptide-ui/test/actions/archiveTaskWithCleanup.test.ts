@@ -4,7 +4,7 @@ import { archiveTaskWithCleanup } from '@/actions/archiveTaskWithCleanup'
 import { DEFAULT_DIFF_COMPARISON, useTaskDiffReviewMarksStore } from '@/hooks/stores/taskDiffReviewMarksStore'
 
 vi.mock('@/integrations/desktop/pty', () => ({ cleanupPtyForSession: vi.fn() }))
-vi.mock('@/utils/undoToast', () => ({ showUndoToast: vi.fn() }))
+vi.mock('@/utils/undoToast.react', () => ({ showUndoToast: vi.fn() }))
 
 const file = { fileKey: 'repo-1:a.ts', versionId: 'repo-1:a.ts:blob-a' }
 

@@ -1,11 +1,12 @@
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import { Stream } from 'effect'
 
 const MINUTE_MS = 60_000
 const listeners = new Set<() => void>()
 let currentTime = Date.now()
 let timer: ReturnType<typeof setInterval> | undefined
 
-function subscribe(listener: () => void): () => void {
+const subscribe = (listener: () => void): (() => void) => {
 	listeners.add(listener)
 	if (listeners.size === 1) {
 		currentTime = Date.now()
@@ -20,6 +21,11 @@ function subscribe(listener: () => void): () => void {
 	}
 }
 
-export function useMinuteClock(): number {
-	return useSyncExternalStore(subscribe, () => currentTime)
-}
+// `useMinuteClock()` as a Stream of epoch milliseconds: the value now, then once a minute. All readers share one
+// listener set and timer.
+//   Subscription.make('minute-clock', minuteClockStream().pipe(Stream.map((now) => Message.Ticked({ now }))))
+export const minuteClockStream = (): Stream.Stream<number> =>
+	storeStream({
+		subscribe,
+		read: () => currentTime,
+	})
