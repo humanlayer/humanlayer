@@ -33,6 +33,7 @@ import {
 import { deriveTicketAutoFetch } from '@/hooks/useTicketAutoFetch'
 import { ticketAutoFetchStream } from '@/hooks/useTicketAutoFetch.ui'
 import { formatShortcut, hotkeysCatalog } from '@/hotkeysCatalog'
+import { integrationNotSetUpMessage } from '@/lib/integration-capabilities'
 import { parseLinearIssueInput } from '@/lib/linear-issue-input'
 import { generatePrefixedTaskSlug, generateTaskSlug } from '@/lib/task-slug'
 import type { LauncherV3TicketAttachment, LauncherV3TicketProvider } from '@/modules/launcher-v3/launcher-v3-form'
@@ -49,13 +50,18 @@ export const PROVIDER_SHORTCUTS = {
 
 export function settingsIntegrationState({
 	provider,
+	configured,
 	enabled,
 	needsReauth,
 }: {
 	provider: 'Linear' | 'Jira'
+	configured: boolean
 	enabled: boolean
 	needsReauth: boolean
 }): LauncherTicketIntegrationState {
+	if (!configured) {
+		return { status: 'unsupported', description: integrationNotSetUpMessage(provider) }
+	}
 	if (needsReauth) {
 		return {
 			status: 'unavailable',
@@ -72,6 +78,9 @@ const TicketProvider = Schema.Literals(['linear', 'github', 'jira'])
 const PROVIDERS = ['linear', 'github', 'jira'] as const
 
 const Settings = Schema.Struct({
+	linearConfigured: Schema.Boolean,
+	jiraConfigured: Schema.Boolean,
+	githubConfigured: Schema.Boolean,
 	linearEnabled: Schema.Boolean,
 	linearNeedsReauth: Schema.Boolean,
 	jiraEnabled: Schema.Boolean,
@@ -146,6 +155,9 @@ type Model = typeof LauncherAttachmentControlWiredModel.Type
 type Message = typeof LauncherAttachmentControlWiredMessage.Type
 
 const settingsOf = (state: ReturnType<typeof useSettingsStore.getState>) => ({
+	linearConfigured: state.linearConfigured,
+	jiraConfigured: state.jiraConfigured,
+	githubConfigured: state.githubConfigured,
 	linearEnabled: state.linearEnabled,
 	linearNeedsReauth: state.linearNeedsReauth,
 	jiraEnabled: state.jiraEnabled,
@@ -186,6 +198,7 @@ const githubOf = (model: Model) => {
 	const { repositories, selectableRepositories } = githubRepositoryOptions(usableConnections, model.repositoryResults)
 	const summary = githubIssuePreviewSummary({
 		issueInput: githubIssueInputOf(model),
+		isConfigured: model.settings.githubConfigured,
 		connections,
 		repositoryResults: model.repositoryResults,
 		preview: model.preview ?? IDLE_PREVIEW,
@@ -213,8 +226,12 @@ const integrationsOf = (
 	model: Model,
 	github: GitHubRead,
 ): Readonly<Record<LauncherV3TicketProvider, LauncherTicketIntegrationState>> => {
-	const { linearEnabled, linearNeedsReauth, jiraEnabled, jiraNeedsReauth } = model.settings
+	const { linearConfigured, linearEnabled, linearNeedsReauth, jiraConfigured, jiraEnabled, jiraNeedsReauth } =
+		model.settings
 	const githubState = ((): LauncherTicketIntegrationState => {
+		if (!github.isConfigured) {
+			return { status: 'unsupported', description: integrationNotSetUpMessage('GitHub') }
+		}
 		if (github.isLoadingRepositories) {
 			return { status: 'loading', description: 'Checking installed GitHub repositories' }
 		}
@@ -229,11 +246,17 @@ const integrationsOf = (
 	return {
 		linear: settingsIntegrationState({
 			provider: 'Linear',
+			configured: linearConfigured,
 			enabled: linearEnabled,
 			needsReauth: linearNeedsReauth,
 		}),
 		github: githubState,
-		jira: settingsIntegrationState({ provider: 'Jira', enabled: jiraEnabled, needsReauth: jiraNeedsReauth }),
+		jira: settingsIntegrationState({
+			provider: 'Jira',
+			configured: jiraConfigured,
+			enabled: jiraEnabled,
+			needsReauth: jiraNeedsReauth,
+		}),
 	}
 }
 
@@ -366,7 +389,7 @@ export const LauncherAttachmentControlWired = Html.component({
 		ChangedRememberedRepositoryKey: ($, { key }) => $.evolve({ rememberedRepositoryKey: key }),
 		RequestedProvider: ($, { provider }) => {
 			const integration = integrationsOf($.model, githubOf($.model))[provider]
-			if ($.props.disabled === true || integration.status === 'loading') {
+			if ($.props.disabled === true || integration.status === 'loading' || integration.status === 'unsupported') {
 				return $.model
 			}
 			return integration.status === 'unavailable'
@@ -410,8 +433,10 @@ export const LauncherAttachmentControlWired = Html.component({
 		const { model } = $
 		const { activeProvider, debouncedInput } = model
 		const usableConnections = model.connections === null ? [] : usableGitHubConnections(model.connections)
+		// Without GitHub keys on this deployment nothing can answer, so no query runs.
+		const githubEnabled = model.settings.githubConfigured
 		const request = githubIssuePreviewRequest({
-			enabled: true,
+			enabled: githubEnabled,
 			selectedRepository: githubOf(model).selectedRepository,
 			debouncedIssueInput: model.debouncedIssueInput,
 		})
@@ -443,18 +468,20 @@ export const LauncherAttachmentControlWired = Html.component({
 						Stream.map((fetch) => LauncherAttachmentControlWiredMessage.ChangedTicketFetch({ fetch })),
 					),
 			),
-			Subscription.make(
-				'github-connections',
-				githubConnectionsStream(true).pipe(
+			Subscription.make('github-connections', [githubEnabled], ([enabled]) =>
+				githubConnectionsStream(enabled).pipe(
 					Stream.map((result) => LauncherAttachmentControlWiredMessage.ChangedGitHubConnections({ result })),
 				),
 			),
-			Subscription.make('github-repositories', [githubConnectionIds(usableConnections)], ([connectionIds]) =>
-				githubRepositoriesStream(connectionIds, true).pipe(
-					Stream.map((results) =>
-						LauncherAttachmentControlWiredMessage.ChangedGitHubRepositories({ results }),
+			Subscription.make(
+				'github-repositories',
+				[githubConnectionIds(usableConnections), githubEnabled],
+				([connectionIds, enabled]) =>
+					githubRepositoriesStream(connectionIds, enabled).pipe(
+						Stream.map((results) =>
+							LauncherAttachmentControlWiredMessage.ChangedGitHubRepositories({ results }),
+						),
 					),
-				),
 			),
 			Subscription.make(
 				'github-preview',

@@ -84,6 +84,7 @@ import {
 	type GitHubConnectionsResult,
 	type GitHubIssuePreviewResult,
 	type GitHubRepositoriesResult,
+	githubConfiguredStream,
 	githubConnectionIds,
 	githubConnectionsStream,
 	githubIssuePreviewRequest,
@@ -1213,6 +1214,7 @@ const Message = UiSchema.TaggedEnum({
 	DebouncedDescription: { value: Schema.String },
 	ChangedTicketFetch: { ticket: opaque<TicketFetch>() },
 	ChangedTitleGeneration: { title: opaque<TitleAutoGenerateState>() },
+	ChangedGitHubConfigured: { configured: Schema.Boolean },
 	ChangedGitHubConnections: { result: opaque<GitHubConnectionsResult>() },
 	ChangedGitHubRepositories: { results: opaque<ReadonlyArray<GitHubRepositoriesResult>>() },
 	ChangedGitHubPreview: { result: opaque<GitHubIssuePreviewResult>() },
@@ -1271,6 +1273,8 @@ const Model = Schema.Struct({
 	debouncedDescription: Schema.String,
 	ticketFetch: opaque<TicketFetch>(),
 	title: opaque<TitleAutoGenerateState>(),
+	// The settings store's `githubConfigured`: without GitHub keys on this deployment no GitHub query runs.
+	githubConfigured: Schema.Boolean,
 	githubConnections: Schema.NullOr(opaque<GitHubConnectionsResult>()),
 	githubRepositoryResults: opaque<ReadonlyArray<GitHubRepositoriesResult>>(),
 	githubPreview: Schema.NullOr(opaque<GitHubIssuePreviewResult>()),
@@ -1695,6 +1699,7 @@ const githubOf = (model: ModelType, props: Props) => {
 	)
 	const summary = githubIssuePreviewSummary({
 		issueInput: model.values.ticketId,
+		isConfigured: model.githubConfigured,
 		connections,
 		repositoryResults: model.githubRepositoryResults,
 		preview: model.githubPreview ?? IDLE_PREVIEW,
@@ -1788,6 +1793,7 @@ const initialModel = (props: Props): ModelType => {
 		debouncedDescription: values.ticketDescription.trim(),
 		ticketFetch: IDLE_TICKET_FETCH,
 		title: INITIAL_TITLE,
+		githubConfigured: useSettingsStore.getState().githubConfigured,
 		githubConnections: null,
 		githubRepositoryResults: [],
 		githubPreview: null,
@@ -1826,6 +1832,7 @@ export const NewTaskFormV2Wired = Html.component({
 		DebouncedDescription: ($, { value }) => $.evolve({ debouncedDescription: value }),
 		ChangedTicketFetch: ($, { ticket }) => settle($, { ticketFetch: ticket }),
 		ChangedTitleGeneration: ($, { title }) => settle($, { title }),
+		ChangedGitHubConfigured: ($, { configured }) => settle($, { githubConfigured: configured }),
 		ChangedGitHubConnections: ($, { result }) => settle($, { githubConnections: result }),
 		ChangedGitHubRepositories: ($, { results }) => settle($, { githubRepositoryResults: results }),
 		ChangedGitHubPreview: ($, { result }) => settle($, { githubPreview: result }),
@@ -1975,7 +1982,7 @@ export const NewTaskFormV2Wired = Html.component({
 			values.issueSource === 'linear' ? 'linear' : values.issueSource === 'jira' ? 'jira' : 'freeform'
 		const derived = derive(model, props)
 		const { github } = derived
-		const githubEnabled = values.issueSource === 'github'
+		const githubEnabled = values.issueSource === 'github' && model.githubConfigured
 		const usableConnections =
 			model.githubConnections === null ? [] : usableGitHubConnections(model.githubConnections)
 		const previewRequest = githubIssuePreviewRequest({
@@ -2082,6 +2089,12 @@ export const NewTaskFormV2Wired = Html.component({
 					titleAutoGenerateStream({ watchedMode, debouncedDescription, nameManuallyEdited }).pipe(
 						Stream.map((title) => Message.ChangedTitleGeneration({ title })),
 					),
+			),
+			Subscription.make(
+				'github-configured',
+				githubConfiguredStream().pipe(
+					Stream.map((configured) => Message.ChangedGitHubConfigured({ configured })),
+				),
 			),
 			Subscription.make('github-connections', [githubEnabled], ([enabled]) =>
 				githubConnectionsStream(enabled).pipe(

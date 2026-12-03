@@ -4,7 +4,7 @@ import * as HttpClient from 'effect/http/HttpClient'
 import { exportPKCS8, generateKeyPair } from 'jose'
 import { beforeAll, expect } from 'vitest'
 
-import { GitHubService, GitHubServiceLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { computeGitHubSignature } from '../../src/effects/services/github/github.webhooks'
 
 const WEBHOOK_SECRET = 'test-webhook-secret'
@@ -35,7 +35,7 @@ describe('GitHub webhook verification', () => {
 			HttpClient.make(() => Effect.die('verifyWebhook must not make an HTTP request')),
 		)
 		const dependencies = Layer.mergeAll(configuration, transport)
-		return GitHubServiceLive.pipe(Layer.provide(dependencies))
+		return GitHubService.layer.pipe(Layer.provide(dependencies))
 	}
 
 	const signedHeaders = (rawBody: string, event: string, deliveryId = 'delivery-1') =>

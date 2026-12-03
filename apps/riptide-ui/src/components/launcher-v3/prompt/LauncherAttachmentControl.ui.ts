@@ -29,7 +29,7 @@ const PROVIDER_OPTIONS: ReadonlyArray<{ value: LauncherV3TicketProvider; label: 
 
 const TicketProvider = Schema.Literals(['linear', 'github', 'jira'])
 const IntegrationState = Schema.Struct({
-	status: Schema.Literals(['available', 'loading', 'unavailable']),
+	status: Schema.Literals(['available', 'loading', 'unavailable', 'unsupported']),
 	description: Schema.String,
 	actionLabel: Schema.optional(Schema.String),
 })
@@ -123,7 +123,11 @@ const attachmentControlView = (
 		...PROVIDER_OPTIONS.map((provider) => ({
 			value: provider.value,
 			label: provider.label,
-			disabled: isDisabled || integrations[provider.value].status === 'loading',
+			// Unsupported integrations have no action, so the item is disabled and its description says who can set it up.
+			disabled:
+				isDisabled ||
+				integrations[provider.value].status === 'loading' ||
+				integrations[provider.value].status === 'unsupported',
 		})),
 	]
 

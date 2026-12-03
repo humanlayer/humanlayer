@@ -1,8 +1,11 @@
 import { Component } from '@effect/ui'
+import { HtmlServer } from '@effect/ui/html'
 import { Story } from '@effect/ui/testing'
 import { it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { expect } from 'vitest'
+import { expect, test } from 'vitest'
+
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
 import {
 	ConnectChipIntegration,
@@ -48,3 +51,16 @@ it.effect('dismissing a chip writes the suggestions store', () =>
 		s.resolve(DismissSuggestionChip, Component.noop)
 	}),
 )
+
+test('offers no connect chip for an integration this deployment has no keys for', async () => {
+	useSettingsStore.setState({
+		linearConfigured: false,
+		linearEnabled: false,
+		jiraConfigured: true,
+		jiraEnabled: false,
+	})
+	const { html } = await Effect.runPromise(HtmlServer.renderToHtml(LauncherSuggestionChipsWired, {}))
+	useSettingsStore.setState({ linearConfigured: true })
+	expect(html).toContain('Connect Jira')
+	expect(html).not.toContain('Connect Linear')
+})

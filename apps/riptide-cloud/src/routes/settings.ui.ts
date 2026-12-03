@@ -4,7 +4,6 @@ import { Button } from '@humanlayer/ui/components/button.ui'
 import { Separator } from '@humanlayer/ui/components/separator.ui'
 import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
 import { Icon } from '@humanlayer/ui/effect-ui/icon'
-import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 import { Check, Copy } from 'lucide'
 import { toast } from 'sonner'
@@ -18,9 +17,8 @@ import { TaskSharingSection } from '@/components/settings/TaskSharingSection.ui'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { navigate, searchParamStream } from '@/effect-ui/router.ui'
-import { env } from '@/env'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { userInfoStream } from '@/hooks/useUserInfo.ui'
+import { billingVisibleStream, initialBillingVisible } from '@/lib/billing-visibility.ui'
 import { BillingRedirectResult } from '@/lib/billing/components/BillingRedirectResult.ui'
 
 const COPIED_RESET_DELAY = '2 seconds'
@@ -128,7 +126,7 @@ export const SettingsRoute = Html.component({
 }).make({
 	init: () => ({
 		access: 'loading' as const,
-		billingVisible: env.billingEnforcementEnabled || useSettingsStore.getState().billingPreviewEnabled,
+		billingVisible: initialBillingVisible(),
 		billing: undefined,
 		billingError: undefined,
 		dbOrganizationId: undefined,
@@ -157,10 +155,8 @@ export const SettingsRoute = Html.component({
 		),
 		Subscription.make(
 			'billing-visible',
-			zustandStream(useSettingsStore, (state) => state.billingPreviewEnabled).pipe(
-				Stream.map((preview) =>
-					SettingsRouteMessage.ChangedBillingVisible({ visible: env.billingEnforcementEnabled || preview }),
-				),
+			billingVisibleStream().pipe(
+				Stream.map((visible) => SettingsRouteMessage.ChangedBillingVisible({ visible })),
 			),
 		),
 		Subscription.make(

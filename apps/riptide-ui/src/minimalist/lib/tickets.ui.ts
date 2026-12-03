@@ -73,19 +73,40 @@ export function withTicket(text: string, slug: string, ticket: Ticket | null): s
 	return text.trim() ? `${text}\n\nSee ${reference}` : `Work on ${ticketLabel(ticket)}. See ${reference}`
 }
 
-// `useIssueSourceConnected(provider)` as a Stream of the boolean. GitHub counts as connected once the organization has
-// any installation, and, until the answer is in, it reads as connected so the menu doesn't flicker.
-//   Subscription.make('issue-source', [provider], ([provider]) =>
-//     issueSourceConnectedStream(provider).pipe(Stream.map((connected) => Message.ChangedConnected({ connected }))))
-// The Model starts at `true`, the value the hook returned before the answer was in.
-export const issueSourceConnectedStream = (provider: TicketProvider): Stream.Stream<boolean> => {
+/**
+ * - `connected`: issues can come from this provider.
+ * - `disconnected`: the organization has to connect it first.
+ * - `not-set-up`: this deployment has no keys for it, so connecting cannot work.
+ */
+export type IssueSourceState = 'connected' | 'disconnected' | 'not-set-up'
+
+export function issueSourceState({
+	configured,
+	connected,
+}: {
+	configured: boolean
+	connected: boolean
+}): IssueSourceState {
+	if (!configured) {
+		return 'not-set-up'
+	}
+	return connected ? 'connected' : 'disconnected'
+}
+
+const CONFIGURED_FIELDS = {
+	linear: 'linearConfigured',
+	jira: 'jiraConfigured',
+	github: 'githubConfigured',
+} as const satisfies Record<TicketProvider, keyof ReturnType<typeof useSettingsStore.getState>>
+
+const issueSourceConnectedStream = (provider: TicketProvider, configured: boolean): Stream.Stream<boolean> => {
 	if (provider === 'github') {
 		return apiQueryStream((api) => ({
 			...api.queryClient.integrations.github.listConnections.queryOptions({
 				input: {},
 				context: { silent: true },
 			}),
-			enabled: true,
+			enabled: configured,
 		})).pipe(Stream.map((github) => (github.data ? github.data.connections.length > 0 : true)))
 	}
 	return zustandStream(useSettingsStore, (state) =>
@@ -94,6 +115,21 @@ export const issueSourceConnectedStream = (provider: TicketProvider): Stream.Str
 			: state.jiraEnabled && !state.jiraNeedsReauth,
 	)
 }
+
+// `useIssueSourceState(provider)` as a Stream: whether issues can come from `provider`, it needs connecting first, or
+// this deployment lacks it. GitHub counts as connected once the organization has any installation, and, until the
+// answer is in, it reads as connected so the menu doesn't flicker.
+//   Subscription.make('issue-source', [provider], ([provider]) =>
+//     issueSourceStateStream(provider).pipe(Stream.map((state) => Message.ChangedState({ state }))))
+// The Model starts at `'connected'`, the value the hook returned before the answer was in.
+export const issueSourceStateStream = (provider: TicketProvider): Stream.Stream<IssueSourceState> =>
+	zustandStream(useSettingsStore, (state) => state[CONFIGURED_FIELDS[provider]]).pipe(
+		Stream.switchMap((configured) =>
+			issueSourceConnectedStream(provider, configured).pipe(
+				Stream.map((connected) => issueSourceState({ configured, connected })),
+			),
+		),
+	)
 
 // `useTicketPreview(provider, input)` and `useGitHubTicketPreview`'s `useDebounce(input, 300)`: the Model holds the
 // debounced input, starting at the initial `input`, and a Subscription keyed on `input` moves it, as

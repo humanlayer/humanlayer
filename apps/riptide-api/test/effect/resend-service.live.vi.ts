@@ -1,8 +1,8 @@
 import { describe, it } from '@effect/vitest'
 import { DateTime, Duration, Effect, Layer } from 'effect'
+import * as FetchHttpClient from 'effect/http/FetchHttpClient'
 
-import { ResendConfigLive } from '../../src/effects/services/resend/resend-config.service'
-import { ResendServiceWithFetchHttpClientLive } from '../../src/effects/services/resend/resend-service-live'
+import { ResendHttpClient } from '../../src/effects/services/resend/resend-http-client.service'
 import { ResendService } from '../../src/effects/services/resend/resend.service'
 
 const requireEnvironmentVariable = (name: string): string => {
@@ -29,6 +29,11 @@ const requireLiveTestConfiguration = () => {
 	}
 }
 
+const liveResendLayer = ResendService.layer.pipe(
+	Layer.provide(ResendHttpClient.layer),
+	Layer.provide(FetchHttpClient.layer),
+)
+
 describe('ResendService live', () => {
 	it.live('sends an email through the real Resend HTTP adapter', ({ expect }) =>
 		Effect.sync(requireLiveTestConfiguration).pipe(
@@ -45,7 +50,7 @@ describe('ResendService live', () => {
 					expect(result.emailId).toMatch(/\S/)
 				}),
 			),
-			Effect.provide(ResendServiceWithFetchHttpClientLive.pipe(Layer.provide(ResendConfigLive))),
+			Effect.provide(liveResendLayer),
 		),
 	)
 
@@ -69,7 +74,7 @@ describe('ResendService live', () => {
 					yield* resend.cancelScheduled({ emailId: scheduled.emailId })
 				}),
 			),
-			Effect.provide(ResendServiceWithFetchHttpClientLive.pipe(Layer.provide(ResendConfigLive))),
+			Effect.provide(liveResendLayer),
 		),
 	)
 
@@ -99,7 +104,7 @@ describe('ResendService live', () => {
 					expect(contact.properties.onboarding__disabled).toBe(disabled)
 				}),
 			),
-			Effect.provide(ResendServiceWithFetchHttpClientLive.pipe(Layer.provide(ResendConfigLive))),
+			Effect.provide(liveResendLayer),
 		),
 	)
 
@@ -117,7 +122,7 @@ describe('ResendService live', () => {
 					expect(result).toBeUndefined()
 				}),
 			),
-			Effect.provide(ResendServiceWithFetchHttpClientLive.pipe(Layer.provide(ResendConfigLive))),
+			Effect.provide(liveResendLayer),
 		),
 	)
 })

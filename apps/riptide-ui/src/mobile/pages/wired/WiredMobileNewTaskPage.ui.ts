@@ -51,6 +51,7 @@ import { GitHubIssuePreview } from '@/components/GitHubIssuePreview.ui'
 import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { GitHubRepositoryPicker } from '@/components/GitHubRepositoryPicker.ui'
 import { IntegrationCTA } from '@/components/IntegrationCTA.ui'
+import { IntegrationNotSetUpNotice } from '@/components/IntegrationNotSetUpNotice.ui'
 import { LaunchDaemonEntryPoint } from '@/components/launch-daemon/LaunchDaemonEntryPoint.ui'
 import { LaunchDaemonModal } from '@/components/launch-daemon/LaunchDaemonModal.ui'
 import {
@@ -326,6 +327,10 @@ const settingsOf = (state: SettingsState) => ({
 	jiraEnabled: state.jiraEnabled,
 	linearNeedsReauth: state.linearNeedsReauth,
 	jiraNeedsReauth: state.jiraNeedsReauth,
+	// Whether this deployment has the keys at all; without them there is nothing to connect.
+	linearConfigured: state.linearConfigured,
+	jiraConfigured: state.jiraConfigured,
+	githubConfigured: state.githubConfigured,
 	syncForceMode: state.syncForceMode,
 	localDaemonEnabled: state.localDaemonEnabled,
 })
@@ -1556,6 +1561,7 @@ const githubOf = (model: ModelState, props: Props) => {
 	)
 	const summary = githubIssuePreviewSummary({
 		issueInput: model.values.ticketId,
+		isConfigured: model.settings.githubConfigured,
 		connections,
 		repositoryResults: model.githubRepositoryResults,
 		preview: model.githubPreview ?? IDLE_PREVIEW,
@@ -1925,13 +1931,34 @@ const hostDirectorySection = (h: H, model: ModelState) => {
 	})
 }
 
+// An issue source's choice description: that this deployment lacks it, what it imports, or how to connect it.
+const mobileSourceDescription = (
+	configured: boolean,
+	enabled: boolean,
+	enabledDescription: string,
+	connectDescription: string,
+): string => {
+	if (!configured) {
+		return 'Not set up on this instance.'
+	}
+	return enabled ? enabledDescription : connectDescription
+}
+
 const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 	const { values, settings, isAdmin, store, ticketFetch } = model
 	const { issueSource, ticketDescription, ticketId, ticketIdError } = values
 	const isSubmitting = store.submitState.isSubmitting
 	const { github } = derived
 	const githubEnabled = github.isEnabled
-	const { linearEnabled, jiraEnabled, linearNeedsReauth, jiraNeedsReauth } = settings
+	const {
+		linearEnabled,
+		jiraEnabled,
+		linearNeedsReauth,
+		jiraNeedsReauth,
+		linearConfigured,
+		jiraConfigured,
+		githubConfigured,
+	} = settings
 	const settingsUrl = getOrgSettingsUrl()
 	const onOpenSettings = () => Message.RequestedOpenSettings()
 
@@ -1940,17 +1967,32 @@ const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 		{
 			value: 'linear',
 			label: 'Linear',
-			description: linearEnabled ? 'Import ticket details.' : 'Connect Linear in settings.',
+			description: mobileSourceDescription(
+				linearConfigured,
+				linearEnabled,
+				'Import ticket details.',
+				'Connect Linear in settings.',
+			),
 		},
 		{
 			value: 'jira',
 			label: 'Jira',
-			description: jiraEnabled ? 'Import issue details.' : 'Connect Jira in settings.',
+			description: mobileSourceDescription(
+				jiraConfigured,
+				jiraEnabled,
+				'Import issue details.',
+				'Connect Jira in settings.',
+			),
 		},
 		{
 			value: 'github',
 			label: 'GitHub',
-			description: githubEnabled ? 'Preview an installed issue.' : 'Connect GitHub in settings.',
+			description: mobileSourceDescription(
+				githubConfigured,
+				githubEnabled,
+				'Preview an installed issue.',
+				'Connect GitHub in settings.',
+			),
 		},
 	]
 
@@ -1978,6 +2020,10 @@ const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 				),
 
 			issueSource === 'linear' &&
+				!linearConfigured &&
+				IntegrationNotSetUpNotice(h, { name: 'Linear' }).key('linear-not-set-up'),
+			issueSource === 'linear' &&
+				linearConfigured &&
 				!linearEnabled &&
 				IntegrationCTA(h, {
 					key: 'linear-cta',
@@ -1986,6 +2032,10 @@ const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 				}),
 
 			issueSource === 'jira' &&
+				!jiraConfigured &&
+				IntegrationNotSetUpNotice(h, { name: 'Jira' }).key('jira-not-set-up'),
+			issueSource === 'jira' &&
+				jiraConfigured &&
 				!jiraEnabled &&
 				IntegrationCTA(h, {
 					key: 'jira-cta',
@@ -1994,6 +2044,10 @@ const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 				}),
 
 			issueSource === 'github' &&
+				!githubConfigured &&
+				IntegrationNotSetUpNotice(h, { name: 'GitHub' }).key('github-not-set-up'),
+			issueSource === 'github' &&
+				githubConfigured &&
 				!githubEnabled &&
 				h.div.class('space-y-2').children(
 					IntegrationCTA(h, {
@@ -2005,6 +2059,7 @@ const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 				),
 
 			issueSource === 'linear' &&
+				linearConfigured &&
 				linearEnabled &&
 				Field(h)
 					.key('linear-ticket')
@@ -2046,6 +2101,7 @@ const issueSourceSection = (h: H, model: ModelState, derived: Derived) => {
 					),
 
 			issueSource === 'jira' &&
+				jiraConfigured &&
 				jiraEnabled &&
 				Field(h)
 					.key('jira-ticket')
@@ -2761,7 +2817,7 @@ export const WiredMobileNewTaskPage = Html.component({
 			values.issueSource === 'linear' ? 'linear' : values.issueSource === 'jira' ? 'jira' : 'freeform'
 		const derived = derive(model, props)
 		const { github } = derived
-		const githubEnabled = values.issueSource === 'github'
+		const githubEnabled = values.issueSource === 'github' && model.settings.githubConfigured
 		const usableConnections =
 			model.githubConnections === null ? [] : usableGitHubConnections(model.githubConnections)
 		const previewRequest = githubIssuePreviewRequest({

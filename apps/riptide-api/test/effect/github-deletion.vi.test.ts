@@ -15,7 +15,7 @@ import { TestClock } from 'effect/testing'
 import { exportPKCS8, generateKeyPair } from 'jose'
 import { afterAll, beforeAll, expect } from 'vitest'
 
-import { GitHubService, GitHubServiceLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { PrStatusStream } from '../../src/effects/services/pr-status-stream/pr-status-stream.service'
 import { createTestDb } from '../utils/test-db'
@@ -98,7 +98,7 @@ describe('GitHub installation deletion and disconnect', () => {
 			PostgresDbLive(database),
 			transport,
 			unusedPrStatusStreamLayer,
-			GitHubServiceLive.pipe(Layer.provide(dependencies)),
+			GitHubService.layer.pipe(Layer.provide(dependencies)),
 		)
 	}
 

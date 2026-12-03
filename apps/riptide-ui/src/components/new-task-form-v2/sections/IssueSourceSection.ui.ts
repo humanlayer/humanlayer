@@ -29,6 +29,7 @@ import { GitHubIssuePreview } from '@/components/GitHubIssuePreview.ui'
 import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { GitHubRepositoryPicker } from '@/components/GitHubRepositoryPicker.ui'
 import { IntegrationCTA } from '@/components/IntegrationCTA.ui'
+import { IntegrationNotSetUpNotice } from '@/components/IntegrationNotSetUpNotice.ui'
 import type { NewTaskFormV2Input } from '@/components/NewTaskFormV2.shared'
 import { AuthBridge } from '@/effect-ui/bridge-keys'
 import { readApi } from '@/effect-ui/query.ui'
@@ -36,6 +37,7 @@ import { useNewTaskFormStore } from '@/hooks/stores/newTaskFormStore'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useTaskSettingsStore } from '@/hooks/stores/taskSettingsStore'
 import { browserAuthStream } from '@/hooks/use-browser-auth.ui'
+import { integrationNotSetUpMessage } from '@/lib/integration-capabilities'
 import { isLookupError, type TicketLookupError } from '@/lib/ticket-lookup-error'
 import { openCloudUrl, openExternal } from '@/lib/url-opener'
 import { getOrgSettingsUrl } from '@/utils/artifact-links'
@@ -80,6 +82,10 @@ const IssueSourceSectionModel = Schema.Struct({
 	jiraEnabled: Schema.Boolean,
 	linearNeedsReauth: Schema.Boolean,
 	jiraNeedsReauth: Schema.Boolean,
+	// Whether this deployment has the keys at all; without them there is nothing to connect.
+	linearConfigured: Schema.Boolean,
+	jiraConfigured: Schema.Boolean,
+	githubConfigured: Schema.Boolean,
 	isAdmin: Schema.Boolean,
 })
 
@@ -97,6 +103,9 @@ const IssueSourceSectionMessage = UiSchema.TaggedEnum({
 		jiraEnabled: Schema.Boolean,
 		linearNeedsReauth: Schema.Boolean,
 		jiraNeedsReauth: Schema.Boolean,
+		linearConfigured: Schema.Boolean,
+		jiraConfigured: Schema.Boolean,
+		githubConfigured: Schema.Boolean,
 	},
 	ChangedAdmin: { isAdmin: Schema.Boolean },
 	ClickedIssueSource: { value: IssueSource },
@@ -217,6 +226,14 @@ const OpenOrgSettings = Command.make('app/new-task-form/OpenOrgSettings', { args
 )
 
 // The Linear or Jira ticket field. `error` is the form's error for the field, or a ticket lookup error with its hint.
+// An issue source's axis description: who can set it up, how to connect it, or what it imports.
+const sourceDescription = (configured: boolean, enabled: boolean, name: string, enabledDescription: string): string => {
+	if (!configured) {
+		return integrationNotSetUpMessage(name)
+	}
+	return enabled ? enabledDescription : `Connect ${name} in settings to enable`
+}
+
 const TicketInputField = <Msg>(
 	h: Html.H<Msg>,
 	input: {
@@ -297,6 +314,9 @@ export const IssueSourceSection = Html.component({
 			jiraEnabled: settings.jiraEnabled,
 			linearNeedsReauth: settings.linearNeedsReauth,
 			jiraNeedsReauth: settings.jiraNeedsReauth,
+			linearConfigured: settings.linearConfigured,
+			jiraConfigured: settings.jiraConfigured,
+			githubConfigured: settings.githubConfigured,
 			isAdmin: hasBridge(AuthBridge) ? isAdminOf(readBridge(AuthBridge)) : false,
 		}
 	},
@@ -339,13 +359,19 @@ export const IssueSourceSection = Html.component({
 				jiraEnabled: state.jiraEnabled,
 				linearNeedsReauth: state.linearNeedsReauth,
 				jiraNeedsReauth: state.jiraNeedsReauth,
+				linearConfigured: state.linearConfigured,
+				jiraConfigured: state.jiraConfigured,
+				githubConfigured: state.githubConfigured,
 			})).pipe(
 				Stream.changesWith(
 					(left, right) =>
 						left.linearEnabled === right.linearEnabled &&
 						left.jiraEnabled === right.jiraEnabled &&
 						left.linearNeedsReauth === right.linearNeedsReauth &&
-						left.jiraNeedsReauth === right.jiraNeedsReauth,
+						left.jiraNeedsReauth === right.jiraNeedsReauth &&
+						left.linearConfigured === right.linearConfigured &&
+						left.jiraConfigured === right.jiraConfigured &&
+						left.githubConfigured === right.githubConfigured,
 				),
 				Stream.map((integrations) => IssueSourceSectionMessage.ChangedIntegrations(integrations)),
 			),
@@ -388,21 +414,32 @@ export const IssueSourceSection = Html.component({
 			{
 				value: 'linear',
 				label: 'Linear',
-				description: model.linearEnabled
-					? 'Import from a Linear ticket'
-					: 'Connect Linear in settings to enable',
+				description: sourceDescription(
+					model.linearConfigured,
+					model.linearEnabled,
+					'Linear',
+					'Import from a Linear ticket',
+				),
 			},
 			{
 				value: 'jira',
 				label: 'Jira',
-				description: model.jiraEnabled ? 'Import from a Jira ticket' : 'Connect Jira in settings to enable',
+				description: sourceDescription(
+					model.jiraConfigured,
+					model.jiraEnabled,
+					'Jira',
+					'Import from a Jira ticket',
+				),
 			},
 			{
 				value: 'github',
 				label: 'GitHub',
-				description: githubEnabled
-					? 'Import from an installed repository'
-					: 'Connect GitHub in settings to enable',
+				description: sourceDescription(
+					model.githubConfigured,
+					githubEnabled,
+					'GitHub',
+					'Import from an installed repository',
+				),
 			},
 		]
 		const isLinear = issueSource === 'linear'
@@ -436,6 +473,10 @@ export const IssueSourceSection = Html.component({
 
 			// Linear: connection CTA or ticket ID input
 			isLinear &&
+				!model.linearConfigured &&
+				IntegrationNotSetUpNotice(h, { name: 'Linear' }).key('linear-not-set-up'),
+			isLinear &&
+				model.linearConfigured &&
 				!model.linearEnabled &&
 				IntegrationCTA(h, {
 					key: 'linear-cta',
@@ -449,6 +490,7 @@ export const IssueSourceSection = Html.component({
 					onEmit: { RequestedOpenSettings: onOpenSettings },
 				}),
 			isLinear &&
+				model.linearConfigured &&
 				model.linearEnabled &&
 				TicketInputField(h, {
 					ticketLabel: 'Linear Ticket ID or URL',
@@ -463,7 +505,9 @@ export const IssueSourceSection = Html.component({
 				}).key('linear-ticket'),
 
 			// Jira: connection CTA or ticket key input
+			isJira && !model.jiraConfigured && IntegrationNotSetUpNotice(h, { name: 'Jira' }).key('jira-not-set-up'),
 			isJira &&
+				model.jiraConfigured &&
 				!model.jiraEnabled &&
 				IntegrationCTA(h, {
 					key: 'jira-cta',
@@ -477,6 +521,7 @@ export const IssueSourceSection = Html.component({
 					onEmit: { RequestedOpenSettings: onOpenSettings },
 				}),
 			isJira &&
+				model.jiraConfigured &&
 				model.jiraEnabled &&
 				TicketInputField(h, {
 					ticketLabel: 'Jira Ticket Key',
@@ -491,6 +536,10 @@ export const IssueSourceSection = Html.component({
 				}).key('jira-ticket'),
 
 			isGitHub &&
+				!model.githubConfigured &&
+				IntegrationNotSetUpNotice(h, { name: 'GitHub' }).key('github-not-set-up'),
+			isGitHub &&
+				model.githubConfigured &&
 				!githubEnabled &&
 				h.div.class('space-y-2').children(
 					IntegrationCTA(h, {

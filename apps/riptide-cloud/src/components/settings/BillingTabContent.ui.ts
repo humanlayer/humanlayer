@@ -13,12 +13,9 @@ import type {
 } from '@humanlayer/ui/components/billing/types'
 import { Button } from '@humanlayer/ui/components/button.ui'
 import { opaque } from '@humanlayer/ui/effect-ui/opaque'
-import { zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { Effect, Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 
-import { env } from '@/env'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import {
 	applyPromotionCode,
 	billingAdminStream,
@@ -29,6 +26,7 @@ import {
 	resyncSeats,
 	startUpgrade,
 } from '@/hooks/useBillingInfo.ui'
+import { billingVisibleStream, initialBillingVisible } from '@/lib/billing-visibility.ui'
 import { DowngradeToStarterAction } from '@/lib/billing/components/DowngradeToStarterAction.ui'
 import { getDowngradeCapacityMessage, getStarterDowngradeEligibility } from '@/lib/billing/downgrade'
 
@@ -239,8 +237,6 @@ const notice = <Msg>(h: Html.H<Msg>, tone: 'text-destructive' | 'text-muted-fore
 		.class(tone === 'text-destructive' ? 'py-4 text-sm text-destructive' : 'py-4 text-sm text-muted-foreground')
 		.children(text)
 
-const isBillingVisible = (billingPreviewEnabled: boolean) => env.billingEnforcementEnabled || billingPreviewEnabled
-
 const subscriptionStatusOf = (billing: BillingResult): SubscriptionStatus =>
 	(billing.data?.subscriptionStatus as SubscriptionStatus | null | undefined) ?? 'none'
 
@@ -260,7 +256,7 @@ const BillingTabContentDef = Html.component({
 // The billing settings tab. `BillingTabContent(h, { props: {} })`.
 export const BillingTabContent = BillingTabContentDef.make({
 	init: () => ({
-		visible: isBillingVisible(useSettingsStore.getState().billingPreviewEnabled),
+		visible: initialBillingVisible(),
 		isOrgAdmin: false,
 		isUserInfoLoading: true,
 		billing: null,
@@ -307,11 +303,7 @@ export const BillingTabContent = BillingTabContentDef.make({
 	subscriptions: ({ model }) => [
 		Subscription.make(
 			'visible',
-			zustandStream(useSettingsStore, (state) => state.billingPreviewEnabled).pipe(
-				Stream.map((preview) =>
-					BillingTabContentMessage.ChangedVisible({ visible: isBillingVisible(preview) }),
-				),
-			),
+			billingVisibleStream().pipe(Stream.map((visible) => BillingTabContentMessage.ChangedVisible({ visible }))),
 		),
 		Subscription.make(
 			'admin',

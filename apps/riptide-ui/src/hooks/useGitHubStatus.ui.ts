@@ -5,10 +5,11 @@ import { Stream } from 'effect'
 import { apiQueryStream } from '@/effect-ui/query.ui'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
-// `useGitHubStatus()` as a Stream of its value: null while the answer is not in, it failed, or the GitHub tab experiment is off.
+// `useGitHubStatus()` as a Stream of its value: null while the answer is not in, it failed, the GitHub tab experiment is
+// off, or this deployment has no GitHub app (the call is skipped then; the server would only refuse it).
 //   Subscription.make('github-status', gitHubStatusStream().pipe(Stream.map(ChangedGitHubStatus)))
 export const gitHubStatusStream = (): Stream.Stream<GetGitHubStatusOutput | null> =>
-	zustandStream(useSettingsStore, (state) => state.githubPrPanelEnabled).pipe(
+	zustandStream(useSettingsStore, (state) => state.githubPrPanelEnabled && state.githubConfigured).pipe(
 		Stream.switchMap((enabled) =>
 			apiQueryStream(({ queryClient }) => ({
 				...queryClient.integrations.github.getStatus.queryOptions({ input: {}, context: { silent: true } }),

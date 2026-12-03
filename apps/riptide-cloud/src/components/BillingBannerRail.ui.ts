@@ -12,23 +12,22 @@ import { recoveryRequired } from '@humanlayer/ui/lib/billing-recovery'
 import { Effect, Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 
-import { env } from '@/env'
 import type { BillingBannerType } from '@/hooks/stores/billingBannerStore'
 import { useBillingBannerStore } from '@/hooks/stores/billingBannerStore'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import {
 	billingAdminStream,
 	billingInfoStream,
 	createCheckoutSession,
 	createPortalSession,
 } from '@/hooks/useBillingInfo.ui'
+import { billingVisibleStream, initialBillingVisible } from '@/lib/billing-visibility.ui'
 
 type BillingInfoResult = ReturnType<typeof billingInfoStream> extends Stream.Stream<infer A> ? A : never
 
 const BillingBannerName = Schema.Literals(['trial', 'trial_ended', 'past_due', 'unpaid'])
 
 const BillingBannerRailMessage = UiSchema.TaggedEnum({
-	ChangedBillingPreviewEnabled: { enabled: Schema.Boolean },
+	ChangedBillingVisible: { visible: Schema.Boolean },
 	ChangedDismissedBanners: { dismissed: opaque<ReadonlySet<BillingBannerType>>() },
 	ChangedBillingAdmin: { isOrgAdmin: Schema.Boolean, isUserInfoLoading: Schema.Boolean },
 	ChangedBillingInfo: { info: opaque<BillingInfoResult>() },
@@ -105,7 +104,8 @@ export const BillingBannerRail = Html.component({
 	name: 'BillingBannerRail',
 	props: Schema.Struct({}),
 	model: Schema.Struct({
-		billingPreviewEnabled: Schema.Boolean,
+		// `useBillingVisible()`.
+		billingVisible: Schema.Boolean,
 		dismissed: opaque<ReadonlySet<BillingBannerType>>(),
 		isOrgAdmin: Schema.Boolean,
 		isUserInfoLoading: Schema.Boolean,
@@ -116,7 +116,7 @@ export const BillingBannerRail = Html.component({
 	message: BillingBannerRailMessage,
 }).make({
 	init: () => ({
-		billingPreviewEnabled: useSettingsStore.getState().billingPreviewEnabled,
+		billingVisible: initialBillingVisible(),
 		dismissed: useBillingBannerStore.getState().dismissedBanners,
 		isOrgAdmin: false,
 		isUserInfoLoading: true,
@@ -125,7 +125,7 @@ export const BillingBannerRail = Html.component({
 		openingPortal: false,
 	}),
 	update: {
-		ChangedBillingPreviewEnabled: ($, { enabled }) => $.evolve({ billingPreviewEnabled: enabled }),
+		ChangedBillingVisible: ($, { visible }) => $.evolve({ billingVisible: visible }),
 		ChangedDismissedBanners: ($, { dismissed }) => $.evolve({ dismissed }),
 		ChangedBillingAdmin: ($, { isOrgAdmin, isUserInfoLoading }) => $.evolve({ isOrgAdmin, isUserInfoLoading }),
 		ChangedBillingInfo: ($, { info }) => $.evolve({ info }),
@@ -149,9 +149,9 @@ export const BillingBannerRail = Html.component({
 	},
 	subscriptions: ({ model }) => [
 		Subscription.make(
-			'billing-preview',
-			zustandStream(useSettingsStore, (state) => state.billingPreviewEnabled).pipe(
-				Stream.map((enabled) => BillingBannerRailMessage.ChangedBillingPreviewEnabled({ enabled })),
+			'billing-visible',
+			billingVisibleStream().pipe(
+				Stream.map((visible) => BillingBannerRailMessage.ChangedBillingVisible({ visible })),
 			),
 		),
 		Subscription.make(
@@ -169,17 +169,14 @@ export const BillingBannerRail = Html.component({
 			),
 		),
 		// `useBillingInfo({ enabled: billingVisible })` runs its query while `enabled && isOrgAdmin`.
-		Subscription.make(
-			'billing-info',
-			[(env.billingEnforcementEnabled || model.billingPreviewEnabled) && model.isOrgAdmin],
-			([enabled]) =>
-				billingInfoStream(enabled).pipe(
-					Stream.map((info) => BillingBannerRailMessage.ChangedBillingInfo({ info })),
-				),
+		Subscription.make('billing-info', [model.billingVisible && model.isOrgAdmin], ([enabled]) =>
+			billingInfoStream(enabled).pipe(
+				Stream.map((info) => BillingBannerRailMessage.ChangedBillingInfo({ info })),
+			),
 		),
 	],
 	view: (h, model) => {
-		const billingVisible = env.billingEnforcementEnabled || model.billingPreviewEnabled
+		const { billingVisible } = model
 		const data = model.info?.data
 		const { isOrgAdmin } = model
 		if (

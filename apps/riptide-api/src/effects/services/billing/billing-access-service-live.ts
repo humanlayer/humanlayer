@@ -4,7 +4,6 @@ import * as Sentry from '@sentry/node'
 import { type Context, Duration, Effect, Layer, Predicate } from 'effect'
 
 import { StripeService } from '../stripe/stripe.service'
-import type { StripeServiceShape } from '../stripe/stripe.types'
 import { decideFromCache, decisionForFailure } from './billing-access-decision'
 import { captureBlocked, captureRefreshRequired } from './billing-access-telemetry'
 import {
@@ -28,7 +27,7 @@ const undecodableCache = { malformed: true, cache: null as ReadableStripeSubscri
  */
 export const makeBillingAccess = (services: {
 	readonly kv: BillingKvServiceShape
-	readonly stripe: StripeServiceShape
+	readonly stripe: typeof StripeService.Service
 	readonly dependencies: Context.Context<BillingDependencies>
 }) => {
 	const { kv, stripe, dependencies } = services

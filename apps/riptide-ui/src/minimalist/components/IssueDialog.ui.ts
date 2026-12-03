@@ -4,6 +4,7 @@ import { opaque } from '@humanlayer/ui/effect-ui/opaque'
 import { Effect, Schema, Stream } from 'effect'
 
 import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import {
 	changeGitHubIssueInput,
 	debouncedIssueInputStream,
@@ -11,6 +12,7 @@ import {
 	type GitHubConnectionsResult,
 	type GitHubIssuePreviewResult,
 	type GitHubRepositoriesResult,
+	githubConfiguredStream,
 	githubConnectionIds,
 	githubConnectionsStream,
 	githubIssuePreviewRequest,
@@ -177,6 +179,7 @@ const TrackerIssueDialog = Html.component({
 })
 
 const GitHubMessage = UiSchema.TaggedEnum({
+	ChangedConfigured: { configured: Schema.Boolean },
 	ChangedConnections: { result: opaque<GitHubConnectionsResult>() },
 	ChangedRepositories: { results: opaque<ReadonlyArray<GitHubRepositoriesResult>>() },
 	ChangedPreview: { result: opaque<GitHubIssuePreviewResult>() },
@@ -190,6 +193,8 @@ const GitHubMessage = UiSchema.TaggedEnum({
 
 const GitHubModel = Schema.Struct({
 	value: Schema.String,
+	// The settings store's `githubConfigured`: without GitHub keys on this deployment no GitHub query runs.
+	configured: Schema.Boolean,
 	// What `useGitHubIssuePreviewSource` kept: the connections are null until their Subscription answered.
 	connections: Schema.NullOr(opaque<GitHubConnectionsResult>()),
 	repositoryResults: opaque<ReadonlyArray<GitHubRepositoriesResult>>(),
@@ -218,6 +223,7 @@ const githubOf = (model: GitHubModelType, projectRepository: string | null) => {
 	const { repositories, selectableRepositories } = githubRepositoryOptions(usableConnections, model.repositoryResults)
 	const summary = githubIssuePreviewSummary({
 		issueInput: model.value,
+		isConfigured: model.configured,
 		connections,
 		repositoryResults: model.repositoryResults,
 		preview: model.preview ?? IDLE_PREVIEW,
@@ -259,6 +265,7 @@ const GitHubIssueDialog = Html.component({
 	init: ($) =>
 		$.set({
 			value: '',
+			configured: useSettingsStore.getState().githubConfigured,
 			connections: null,
 			repositoryResults: [],
 			preview: null,
@@ -267,6 +274,7 @@ const GitHubIssueDialog = Html.component({
 			selectedRepositoryKey: null,
 		}).run(EnsureRememberedKey.make()),
 	update: {
+		ChangedConfigured: ($, { configured }) => $.evolve({ configured }),
 		ChangedConnections: ($, { result }) => $.evolve({ connections: result }),
 		ChangedRepositories: ($, { results }) => $.evolve({ repositoryResults: results }),
 		ChangedPreview: ($, { result }) => $.evolve({ preview: result }),
@@ -293,21 +301,29 @@ const GitHubIssueDialog = Html.component({
 	subscriptions: ({ props, model }) => {
 		const usableConnections = model.connections === null ? [] : usableGitHubConnections(model.connections)
 		const request = githubIssuePreviewRequest({
-			enabled: true,
+			enabled: model.configured,
 			selectedRepository: githubOf(model, props.projectRepository).repository,
 			debouncedIssueInput: model.debouncedIssueInput,
 		})
 		return [
 			Subscription.make(
-				'github-connections',
-				githubConnectionsStream(true).pipe(
+				'github-configured',
+				githubConfiguredStream().pipe(
+					Stream.map((configured) => GitHubMessage.ChangedConfigured({ configured })),
+				),
+			),
+			Subscription.make('github-connections', [model.configured], ([enabled]) =>
+				githubConnectionsStream(enabled).pipe(
 					Stream.map((result) => GitHubMessage.ChangedConnections({ result })),
 				),
 			),
-			Subscription.make('github-repositories', [githubConnectionIds(usableConnections)], ([connectionIds]) =>
-				githubRepositoriesStream(connectionIds, true).pipe(
-					Stream.map((results) => GitHubMessage.ChangedRepositories({ results })),
-				),
+			Subscription.make(
+				'github-repositories',
+				[githubConnectionIds(usableConnections), model.configured],
+				([connectionIds, enabled]) =>
+					githubRepositoriesStream(connectionIds, enabled).pipe(
+						Stream.map((results) => GitHubMessage.ChangedRepositories({ results })),
+					),
 			),
 			Subscription.make(
 				'github-preview',

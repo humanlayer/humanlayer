@@ -7,9 +7,15 @@ import { File as FileIcon, Gauge, Paperclip, Plus, Ticket, Users, X } from 'luci
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import type { ConnectIntegrationOutcome } from '@/hooks/useConnectIntegrationAction'
 import { connectIntegration } from '@/hooks/useConnectIntegrationAction.ui'
+import { integrationNotSetUpMessage } from '@/lib/integration-capabilities'
 import { formatTokens } from '@/minimalist/lib/format'
-import { PROVIDER_NAMES, type TicketProvider } from '@/minimalist/lib/tickets.ui'
-import { issueSourceConnectedStream } from '@/minimalist/lib/tickets.ui'
+import {
+	type IssueSourceState,
+	issueSourceState,
+	issueSourceStateStream,
+	PROVIDER_NAMES,
+	type TicketProvider,
+} from '@/minimalist/lib/tickets.ui'
 import type { Attachment } from '@/minimalist/lib/use-attachments.ui'
 
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from './Menu.ui'
@@ -62,20 +68,25 @@ export const AttachmentChips = <Msg>(
 			),
 		)
 
-// What the hook returned before its answer was in: connected, so the menu does not flicker. A tracker's answer is
-// in the settings store already.
-const initialConnected = (provider: TicketProvider): boolean => {
-	if (provider === 'github') {
-		return true
-	}
+// What the hook returned before its answer was in: connected, so the menu does not flicker. A tracker's answer, and
+// whether this deployment has the keys, are in the settings store already.
+const initialState = (provider: TicketProvider): IssueSourceState => {
 	const state = useSettingsStore.getState()
+	if (provider === 'github') {
+		return issueSourceState({ configured: state.githubConfigured, connected: true })
+	}
 	return provider === 'linear'
-		? state.linearEnabled && !state.linearNeedsReauth
-		: state.jiraEnabled && !state.jiraNeedsReauth
+		? issueSourceState({
+				configured: state.linearConfigured,
+				connected: state.linearEnabled && !state.linearNeedsReauth,
+			})
+		: issueSourceState({ configured: state.jiraConfigured, connected: state.jiraEnabled && !state.jiraNeedsReauth })
 }
 
+const IssueSourceStateSchema = Schema.Literals(['connected', 'disconnected', 'not-set-up'])
+
 const IssueItemMessage = UiSchema.TaggedEnum({
-	ChangedConnected: { connected: Schema.Boolean },
+	ChangedState: { state: IssueSourceStateSchema },
 	ClickedItem: {},
 })
 
@@ -83,30 +94,45 @@ const IssueItemEvents = UiSchema.TaggedEnum({ Picked: { provider: IssueProvider,
 
 /**
  * "Linear issue" when connected; otherwise "Connect Linear", which starts the install and then opens the dialog.
+ * When this deployment has no Linear keys, a disabled "Linear issue" says who can set it up.
  * It only reports the pick: the menu closes with it, and the connect work is the caller's.
  */
 const IssueItem = Html.component({
 	name: 'IssueItem',
 	props: Schema.Struct({ provider: IssueProvider }),
-	model: Schema.Struct({ connected: Schema.Boolean }),
+	model: Schema.Struct({ state: IssueSourceStateSchema }),
 	message: IssueItemMessage,
 	events: IssueItemEvents,
 }).make({
-	init: ({ props }) => ({ connected: initialConnected(props.provider) }),
+	init: ({ props }) => ({ state: initialState(props.provider) }),
 	update: {
-		ChangedConnected: ($, { connected }) => $.evolve({ connected }),
+		ChangedState: ($, { state }) => $.evolve({ state }),
 		ClickedItem: ($) =>
-			$.emit(IssueItemEvents.Picked({ provider: $.props.provider, connected: $.model.connected })),
+			$.model.state === 'not-set-up'
+				? $.model
+				: $.emit(
+						IssueItemEvents.Picked({
+							provider: $.props.provider,
+							connected: $.model.state === 'connected',
+						}),
+					),
 	},
 	subscriptions: ({ props }) => [
 		Subscription.make('issue-source', [props.provider], ([provider]) =>
-			issueSourceConnectedStream(provider).pipe(
-				Stream.map((connected) => IssueItemMessage.ChangedConnected({ connected })),
-			),
+			issueSourceStateStream(provider).pipe(Stream.map((state) => IssueItemMessage.ChangedState({ state }))),
 		),
 	],
-	view: (h, { connected }) => {
+	view: (h, { state }) => {
 		const name = PROVIDER_NAMES[h.props.provider]
+		if (state === 'not-set-up') {
+			return MenuItem(h, {
+				icon: Icon(h, 'Ticket', Ticket, { class: 'i sm', strokeWidth: 1.6 }),
+				label: `${name} issue`,
+				detail: integrationNotSetUpMessage(name),
+				disabled: true,
+			})
+		}
+		const connected = state === 'connected'
 		return MenuItem(h, {
 			icon: Icon(h, 'Ticket', Ticket, { class: 'i sm', strokeWidth: 1.6 }),
 			label: connected ? `${name} issue` : `Connect ${name}`,

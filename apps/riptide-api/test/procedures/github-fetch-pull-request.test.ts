@@ -12,7 +12,7 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse'
 import { exportPKCS8, generateKeyPair } from 'jose'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-import { GitHubService, GitHubServiceLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
@@ -67,7 +67,7 @@ describe('GitHubService.fetchPullRequest', () => {
 				GITHUB_APP_WEBHOOK_SECRET: 'test-webhook-secret',
 			}),
 		)
-		githubLayer = GitHubServiceLive.pipe(
+		githubLayer = GitHubService.layer.pipe(
 			Layer.provide(Layer.mergeAll(configuration, forbiddenTransport)),
 			Layer.orDie,
 		)
@@ -154,7 +154,7 @@ describe('GitHubService.fetchPullRequest', () => {
 				}),
 			),
 		)
-		const recordingGitHub = GitHubServiceLive.pipe(
+		const recordingGitHub = GitHubService.layer.pipe(
 			Layer.provide(Layer.mergeAll(configuration, recordingTransport)),
 			Layer.orDie,
 		)
@@ -240,7 +240,7 @@ describe('GitHubService.fetchPullRequest', () => {
 				return Effect.succeed(rawJsonResponse(request, '{"message":"Not Found"}', 404))
 			}),
 		)
-		const refusingGitHub = GitHubServiceLive.pipe(
+		const refusingGitHub = GitHubService.layer.pipe(
 			Layer.provide(Layer.mergeAll(configuration, refusingTransport)),
 			Layer.orDie,
 		)

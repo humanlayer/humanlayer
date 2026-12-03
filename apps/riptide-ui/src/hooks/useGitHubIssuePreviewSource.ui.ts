@@ -1,18 +1,21 @@
 import { bridgeStream } from '@humanlayer/ui/effect-ui/bridge'
-import { storeStream } from '@humanlayer/ui/effect-ui/store'
+import { storeStream, zustandStream } from '@humanlayer/ui/effect-ui/store'
 import { QueriesObserver, type QueryObserverResult } from '@tanstack/query-core'
 import { Effect, Stream } from 'effect'
 
 import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker.ui'
 import { ApiBridge } from '@/effect-ui/bridge-keys'
 import { apiQueryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { parseGitHubIssueInput } from '@/lib/github-issue-input'
+import { integrationNotSetUpMessage } from '@/lib/integration-capabilities'
 
 export const LAST_GITHUB_REPOSITORY_KEY = 'riptide:lastUsedGitHubRepository'
 
 // `useGitHubIssuePreviewSource(input)` as streams, a few Effects and pure functions over what they read. The component
 // that used the hook keeps these in its Model:
 //
+//   githubConfigured    `githubConfiguredStream()` (initial `useSettingsStore.getState().githubConfigured`)
 //   connections         `githubConnectionsStream(enabled)`
 //   repositoryResults   `githubRepositoriesStream(connectionIds, enabled)`
 //   preview             `githubIssuePreviewStream(githubIssuePreviewRequest(...))`
@@ -20,6 +23,8 @@ export const LAST_GITHUB_REPOSITORY_KEY = 'riptide:lastUsedGitHubRepository'
 //   remembered          `rememberedRepositoryKeyStream()` (`useLocalStorage`'s value)
 //   selectedKey         set by `selectRepository`'s first half: `repositoryKeyOf(repository)`
 //
+// Every `enabled` the streams take is the caller's `enabled && githubConfigured`: without GitHub keys on this deployment
+// nothing can answer, so no query runs. The component
 // then derives the hook's result with `usableGitHubConnections`, `githubRepositoryOptions`, `selectedGitHubRepository`
 // and `githubIssuePreviewSummary`, in that order. `selectRepository` is `rememberRepositoryKey(key)` as a Command plus
 // the Model write; `changeIssueInput` is `changeGitHubIssueInput`, whose answer says what to select and what to store.
@@ -32,6 +37,10 @@ type GitHubConnection = ConnectionsData['connections'][number]
 
 export type GitHubConnectionsResult = QueryObserverResult<ConnectionsData>
 export type GitHubRepositoriesResult = QueryObserverResult<RepositoriesData>
+
+// The hook's `useSettingsStore((state) => state.githubConfigured)`: whether this deployment has GitHub keys at all.
+export const githubConfiguredStream = (): Stream.Stream<boolean> =>
+	zustandStream(useSettingsStore, (state) => state.githubConfigured)
 
 // The hook's `connectionsQuery`, as a Stream of its result (schema: `opaque<GitHubConnectionsResult>()`).
 export const githubConnectionsStream = (enabled: boolean) =>
@@ -278,6 +287,8 @@ function githubDisabledReason({
 // The rest of the hook's result: what the form shows, from the raw results and the input as the user typed it.
 export const githubIssuePreviewSummary = (input: {
 	readonly issueInput: string
+	/** The settings store's `githubConfigured`. */
+	readonly isConfigured: boolean
 	// What the hook read before a query had answered is these fields alone: a component may stand in for a result it has not got yet.
 	readonly connections: Pick<GitHubConnectionsResult, 'data' | 'isLoading'>
 	readonly repositoryResults: ReadonlyArray<Pick<GitHubRepositoriesResult, 'isLoading'>>
@@ -306,21 +317,26 @@ export const githubIssuePreviewSummary = (input: {
 	const hasPermissionBlockedConnections = input.connections.data?.connections.some(
 		(connection) => !connection.capabilities.previewIssue,
 	)
-	const disabledReason = githubDisabledReason({
-		hasConnections,
-		hasSuspendedConnections: hasSuspendedConnections === true,
-		hasPermissionBlockedConnections: hasPermissionBlockedConnections === true,
-		hasUsableConnections: input.usableConnections.length > 0,
-		enabled: input.connections.data?.enabled,
-		hasSelectableRepositories: input.selectableRepositories.length > 0,
-	})
+	const disabledReason = !input.isConfigured
+		? integrationNotSetUpMessage('GitHub')
+		: githubDisabledReason({
+				hasConnections,
+				hasSuspendedConnections: hasSuspendedConnections === true,
+				hasPermissionBlockedConnections: hasPermissionBlockedConnections === true,
+				hasUsableConnections: input.usableConnections.length > 0,
+				enabled: input.connections.data?.enabled,
+				hasSelectableRepositories: input.selectableRepositories.length > 0,
+			})
 
 	return {
 		preview: input.preview.data ?? null,
 		isLoadingRepositories: input.connections.isLoading || input.repositoryResults.some((query) => query.isLoading),
 		isFetchingPreview: input.preview.isFetching,
 		inputError: localInputError ?? previewErrorMessage(input.preview.error),
-		isEnabled: input.connections.data?.enabled === true && input.selectableRepositories.length > 0,
+		isEnabled:
+			input.isConfigured && input.connections.data?.enabled === true && input.selectableRepositories.length > 0,
+		/** False when this deployment has no GitHub app: show `disabledReason` with no connect action. */
+		isConfigured: input.isConfigured,
 		disabledReason,
 	}
 }

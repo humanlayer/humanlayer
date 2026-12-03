@@ -5,7 +5,7 @@ import { vi } from 'vitest'
 
 import { assignOnboardingSequence, fullSequencePercent } from '../../src/effects/services/onboarding/onboarding-config'
 import { OnboardingProperties } from '../../src/effects/services/onboarding/onboarding-properties'
-import { OnboardingService, OnboardingServiceLive } from '../../src/effects/services/onboarding/onboarding.service'
+import { OnboardingService } from '../../src/effects/services/onboarding/onboarding.service'
 import { type EffectPostgresDbService, PostgresDb } from '../../src/effects/services/postgres/postgres-db.service'
 import { ResendOperationError } from '../../src/effects/services/resend/resend-errors'
 import {
@@ -40,6 +40,8 @@ const resendOperationError = (retryable: boolean) =>
 
 function fakeResendLayer(store: FakeResendStore) {
 	return Layer.succeed(ResendService, {
+		configured: true,
+		fromAddress: 'notifications@example.test',
 		sendPlaintext: () => Effect.fail(resendOperationError(false)),
 		schedulePlaintext: () => Effect.fail(resendOperationError(false)),
 		cancelScheduled: () => Effect.succeed(undefined),
@@ -146,7 +148,7 @@ function layer(store: FakeResendStore, opts: { workosFail?: boolean; postgres?: 
 		versionCount: opts.postgres?.versionCount ?? 0,
 		artifactRow: opts.postgres?.artifactRow ?? null,
 	}
-	return OnboardingServiceLive.pipe(
+	return OnboardingService.layer.pipe(
 		Layer.provide(
 			Layer.mergeAll(
 				fakeResendLayer(store),
@@ -325,6 +327,8 @@ describe('OnboardingService.recordRpiTaskCreated', () => {
 			message: 'Contact not found',
 		})
 		const resendLayer = Layer.succeed(ResendService, {
+			configured: true,
+			fromAddress: 'notifications@example.test',
 			sendPlaintext: () => Effect.fail(resendOperationError(false)),
 			schedulePlaintext: () => Effect.fail(resendOperationError(false)),
 			cancelScheduled: () => Effect.succeed(undefined),
@@ -340,7 +344,7 @@ describe('OnboardingService.recordRpiTaskCreated', () => {
 				return Effect.void
 			},
 		})
-		const testLayer = OnboardingServiceLive.pipe(
+		const testLayer = OnboardingService.layer.pipe(
 			Layer.provide(
 				Layer.mergeAll(
 					resendLayer,

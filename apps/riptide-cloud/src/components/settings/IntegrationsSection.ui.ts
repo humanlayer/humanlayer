@@ -16,9 +16,13 @@ import { toast } from 'sonner'
 
 import { apiQueryStream, mutate, queryStream, readApi, readQueryClient } from '@/effect-ui/query.ui'
 import { readRouter, searchParamStream } from '@/effect-ui/router.ui'
+import { initialIntegrationCapabilities, integrationCapabilitiesStream } from '@/hooks/useIntegrationCapabilities.ui'
+import { type CapabilitiesState, isIntegrationAvailable, isIntegrationNotSetUp } from '@/lib/integration-capabilities'
 
+import { EmailIntegrationCard } from './EmailIntegrationCard.ui'
 import { GitHubConnectionRow } from './GitHubConnectionRow.ui'
 import { GitHubIntegrationCard, GitHubIntegrationCardProps } from './GitHubIntegrationCard.ui'
+import { IntegrationUnavailableNotice } from './IntegrationUnavailableNotice.ui'
 import { SlackIntegrationCard } from './SlackIntegrationCard.ui'
 
 const JIRA_INTEGRATION_DOCS_URL = 'https://docs.humanlayer.com/guide/jira-integration'
@@ -449,6 +453,7 @@ const OrgSettingsVariables = Schema.Struct({
 const IntegrationProvider = Schema.Literals(['jira', 'linear'])
 
 const IntegrationsSectionMessage = UiSchema.TaggedEnum({
+	ChangedCapabilities: { capabilities: opaque<CapabilitiesState>() },
 	ChangedOrgSettings: { settings: opaque<QueryObserverResult<OrgSettings>>() },
 	ChangedJiraStatus: { status: opaque<QueryObserverResult<JiraStatus>>() },
 	ChangedLinearStatus: { status: opaque<QueryObserverResult<LinearStatus>>() },
@@ -658,6 +663,9 @@ const searchOf = (name: string): unknown => {
 export const IntegrationsSection = Html.component({
 	name: 'IntegrationsSection',
 	model: Schema.Struct({
+		// `useIntegrationCapabilities()`: fetched once per session. An integration's status polling starts only after this
+		// answers and says the integration is set up.
+		capabilities: opaque<CapabilitiesState>(),
 		// Each `useQuery`: null until the observer has reported, as the hook's first render was loading.
 		orgSettings: Schema.NullOr(opaque<QueryObserverResult<OrgSettings>>()),
 		jiraStatus: Schema.NullOr(opaque<QueryObserverResult<JiraStatus>>()),
@@ -673,6 +681,7 @@ export const IntegrationsSection = Html.component({
 	message: IntegrationsSectionMessage,
 }).make({
 	init: () => ({
+		capabilities: initialIntegrationCapabilities(),
 		orgSettings: null,
 		jiraStatus: null,
 		linearStatus: null,
@@ -683,6 +692,7 @@ export const IntegrationsSection = Html.component({
 		orgSettingsPending: false,
 	}),
 	update: {
+		ChangedCapabilities: ($, { capabilities }) => $.evolve({ capabilities }),
 		ChangedOrgSettings: ($, { settings }) => $.evolve({ orgSettings: settings }),
 		ChangedJiraStatus: ($, { status }) => $.evolve({ jiraStatus: status }),
 		ChangedLinearStatus: ($, { status }) => $.evolve({ linearStatus: status }),
@@ -701,7 +711,13 @@ export const IntegrationsSection = Html.component({
 				: $.evolve({ disconnectLinearPending: false }),
 		SettledOrgSettingsUpdate: ($) => $.evolve({ orgSettingsPending: false }),
 	},
-	subscriptions: () => [
+	subscriptions: ({ model }) => [
+		Subscription.make(
+			'capabilities',
+			integrationCapabilitiesStream().pipe(
+				Stream.map((capabilities) => IntegrationsSectionMessage.ChangedCapabilities({ capabilities })),
+			),
+		),
 		Subscription.make(
 			'org-settings',
 			apiQueryStream((api) =>
@@ -711,16 +727,22 @@ export const IntegrationsSection = Html.component({
 				}),
 			).pipe(Stream.map((settings) => IntegrationsSectionMessage.ChangedOrgSettings({ settings }))),
 		),
-		Subscription.make(
-			'jira-status',
+		Subscription.make('jira-status', [isIntegrationAvailable(model.capabilities, 'jira')], ([enabled]) =>
 			apiQueryStream((api) =>
-				api.queryClient.integrations.jira.getStatus.queryOptions({ input: {}, refetchInterval: 10_000 }),
+				api.queryClient.integrations.jira.getStatus.queryOptions({
+					input: {},
+					enabled,
+					refetchInterval: 10_000,
+				}),
 			).pipe(Stream.map((status) => IntegrationsSectionMessage.ChangedJiraStatus({ status }))),
 		),
-		Subscription.make(
-			'linear-status',
+		Subscription.make('linear-status', [isIntegrationAvailable(model.capabilities, 'linear')], ([enabled]) =>
 			apiQueryStream((api) =>
-				api.queryClient.integrations.linear.getStatus.queryOptions({ input: {}, refetchInterval: 10_000 }),
+				api.queryClient.integrations.linear.getStatus.queryOptions({
+					input: {},
+					enabled,
+					refetchInterval: 10_000,
+				}),
 			).pipe(Stream.map((status) => IntegrationsSectionMessage.ChangedLinearStatus({ status }))),
 		),
 		Subscription.make(
@@ -747,65 +769,89 @@ export const IntegrationsSection = Html.component({
 		const linear = model.linearStatus?.data
 		const switchDisabled = model.orgSettings === null || model.orgSettings.isLoading || model.orgSettingsPending
 		const githubCallbackResult = model.githubError ?? model.github ?? undefined
+		const { capabilities } = model
+
+		const heading = h.div
+			.class('mb-4')
+			.children(
+				h.h2.class('text-base font-semibold').children('Integrations'),
+				h.p
+					.class('text-sm text-muted-foreground')
+					.children('Connect the tools your organization already uses.'),
+			)
+
+		if (capabilities.status === 'checking') {
+			return h.section
+				.attr('aria-busy', 'true')
+				.children(
+					heading,
+					h.p.class('text-sm text-muted-foreground').children('Checking which integrations are set up…'),
+				)
+		}
 
 		return h.section.children(
-			h.div
-				.class('mb-4')
-				.children(
-					h.h2.class('text-base font-semibold').children('Integrations'),
-					h.p
-						.class('text-sm text-muted-foreground')
-						.children('Connect the tools your organization already uses.'),
-				),
+			heading,
 			h.div.class('space-y-6').children(
-				WiredGitHubIntegrationCard(h, {
-					props: { callbackResult: githubCallbackResult },
-					onEmit: {
-						ChangedEnabled: ({ enabled }) =>
-							msg.RequestedOrgSettingsUpdate({ variables: { githubIntegrationEnabled: enabled } }),
-					},
-				}),
+				isIntegrationNotSetUp(capabilities, 'github')
+					? IntegrationUnavailableNotice(h, { integration: 'GitHub' })
+					: WiredGitHubIntegrationCard(h, {
+							props: { callbackResult: githubCallbackResult },
+							onEmit: {
+								ChangedEnabled: ({ enabled }) =>
+									msg.RequestedOrgSettingsUpdate({
+										variables: { githubIntegrationEnabled: enabled },
+									}),
+							},
+						}),
 				Separator(h),
 				// Jira Integration
-				providerBlock(h, {
-					key: 'jira',
-					label: 'Jira',
-					docsUrl: JIRA_INTEGRATION_DOCS_URL,
-					description: 'Connect your Jira Cloud instance to create tasks from Jira tickets.',
-					enableLabel: 'Enable Jira Integration',
-					enableDescription: 'Allow users to create tasks from Jira tickets.',
-					connected: jira?.connected === true,
-					needsReauth: jira?.needsReauth === true,
-					enabled: orgSettings?.jiraIntegrationEnabled ?? false,
-					switchDisabled,
-					disconnectPending: model.disconnectJiraPending,
-					siteUrl: { value: jira?.siteUrl },
-					onDisconnect: msg.RequestedDisconnect({ provider: 'jira' }),
-					onToggle: (checked) =>
-						msg.RequestedOrgSettingsUpdate({ variables: { jiraIntegrationEnabled: checked } }),
-					onInstall: msg.RequestedConnect({ provider: 'jira' }),
-				}),
+				isIntegrationNotSetUp(capabilities, 'jira')
+					? IntegrationUnavailableNotice(h, { integration: 'Jira' })
+					: providerBlock(h, {
+							key: 'jira',
+							label: 'Jira',
+							docsUrl: JIRA_INTEGRATION_DOCS_URL,
+							description: 'Connect your Jira Cloud instance to create tasks from Jira tickets.',
+							enableLabel: 'Enable Jira Integration',
+							enableDescription: 'Allow users to create tasks from Jira tickets.',
+							connected: jira?.connected === true,
+							needsReauth: jira?.needsReauth === true,
+							enabled: orgSettings?.jiraIntegrationEnabled ?? false,
+							switchDisabled,
+							disconnectPending: model.disconnectJiraPending,
+							siteUrl: { value: jira?.siteUrl },
+							onDisconnect: msg.RequestedDisconnect({ provider: 'jira' }),
+							onToggle: (checked) =>
+								msg.RequestedOrgSettingsUpdate({ variables: { jiraIntegrationEnabled: checked } }),
+							onInstall: msg.RequestedConnect({ provider: 'jira' }),
+						}),
 				Separator(h),
 				// Linear Integration
-				providerBlock(h, {
-					key: 'linear',
-					label: 'Linear',
-					docsUrl: LINEAR_INTEGRATION_DOCS_URL,
-					description: 'Connect your Linear workspace to sync issue status and link artifacts.',
-					enableLabel: 'Enable Linear Integration',
-					enableDescription: 'Allow users to create tasks from Linear issues.',
-					connected: linear?.connected === true,
-					needsReauth: linear?.needsReauth === true,
-					enabled: orgSettings?.linearIntegrationEnabled ?? false,
-					switchDisabled,
-					disconnectPending: model.disconnectLinearPending,
-					onDisconnect: msg.RequestedDisconnect({ provider: 'linear' }),
-					onToggle: (checked) =>
-						msg.RequestedOrgSettingsUpdate({ variables: { linearIntegrationEnabled: checked } }),
-					onInstall: msg.RequestedConnect({ provider: 'linear' }),
-				}),
+				isIntegrationNotSetUp(capabilities, 'linear')
+					? IntegrationUnavailableNotice(h, { integration: 'Linear' })
+					: providerBlock(h, {
+							key: 'linear',
+							label: 'Linear',
+							docsUrl: LINEAR_INTEGRATION_DOCS_URL,
+							description: 'Connect your Linear workspace to sync issue status and link artifacts.',
+							enableLabel: 'Enable Linear Integration',
+							enableDescription: 'Allow users to create tasks from Linear issues.',
+							connected: linear?.connected === true,
+							needsReauth: linear?.needsReauth === true,
+							enabled: orgSettings?.linearIntegrationEnabled ?? false,
+							switchDisabled,
+							disconnectPending: model.disconnectLinearPending,
+							onDisconnect: msg.RequestedDisconnect({ provider: 'linear' }),
+							onToggle: (checked) =>
+								msg.RequestedOrgSettingsUpdate({ variables: { linearIntegrationEnabled: checked } }),
+							onInstall: msg.RequestedConnect({ provider: 'linear' }),
+						}),
 				Separator(h),
-				SlackIntegrationCard(h, {}),
+				isIntegrationNotSetUp(capabilities, 'slack')
+					? IntegrationUnavailableNotice(h, { integration: 'Slack' })
+					: SlackIntegrationCard(h, {}),
+				capabilities.status === 'known' && Separator(h),
+				capabilities.status === 'known' && EmailIntegrationCard(h, { email: capabilities.capabilities.email }),
 			),
 		)
 	},

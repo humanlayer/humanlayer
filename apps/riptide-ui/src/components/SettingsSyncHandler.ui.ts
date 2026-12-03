@@ -42,8 +42,44 @@ const settingsSyncStream = bridgeStream(AuthBridge).pipe(
 	Stream.drain,
 )
 
+// Once the capabilities query settles (per scope, status and `dataUpdatedAt`, as the React `CapabilitiesStoreSync`
+// remounted), its answer goes into the store; null (request failed) counts every integration as set up.
+const capabilitiesSyncStream = bridgeStream(AuthBridge).pipe(
+	Stream.map(({ user, organizationId }) => (user?.id && organizationId ? `${user.id}:${organizationId}` : null)),
+	Stream.changes,
+	Stream.switchMap((scope) =>
+		apiQueryStream((api) => {
+			const options = api.queryClient.integrations.getCapabilities.queryOptions({
+				input: {},
+				context: { silent: true },
+			})
+			return {
+				...options,
+				queryKey: [...options.queryKey, api.authScope],
+				enabled: scope !== null,
+				staleTime: Number.POSITIVE_INFINITY,
+				gcTime: Number.POSITIVE_INFINITY,
+				retry: false,
+			}
+		}).pipe(
+			Stream.filter((result) => !result.isPending),
+			Stream.map((result) => ({
+				key: `${scope ?? 'signed-out'}:${result.status}:${result.dataUpdatedAt}`,
+				capabilities: result.data ?? null,
+			})),
+		),
+	),
+	Stream.changesWith((left, right) => left.key === right.key),
+	Stream.tap(({ capabilities }) =>
+		Effect.sync(() => useSettingsStore.getState().applyIntegrationCapabilities(capabilities)),
+	),
+	Stream.drain,
+)
+
 // Polls user settings every 10s and writes effective/org/user settings into the Zustand settings store so they are
-// available app-wide. Draws nothing: `SettingsSyncHandler(h, { props: {} })`.
+// available app-wide. Also fetches which integrations this deployment has set up, once per auth scope: the server
+// fixes that answer at startup, so it never goes stale and is not retried. Draws nothing:
+// `SettingsSyncHandler(h, { props: {} })`.
 export const SettingsSyncHandler = Html.component({
 	name: 'SettingsSyncHandler',
 	props: Schema.Struct({}),
@@ -52,6 +88,9 @@ export const SettingsSyncHandler = Html.component({
 }).make({
 	init: () => ({}),
 	update: {},
-	subscriptions: () => [Subscription.make('settings-sync', settingsSyncStream)],
+	subscriptions: () => [
+		Subscription.make('settings-sync', settingsSyncStream),
+		Subscription.make('capabilities-sync', capabilitiesSyncStream),
+	],
 	view: (h) => h.text(''),
 })

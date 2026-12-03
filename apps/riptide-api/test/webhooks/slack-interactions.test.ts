@@ -4,8 +4,9 @@ import { afterEach, describe, expect, test } from 'vitest'
 
 import type { AppRuntime } from '../../src/effects/app-runtime'
 import { computeSlackSignature } from '../../src/effects/services/slack/slack.interactions'
-import { SlackService, SlackServiceLiveBase } from '../../src/effects/services/slack/slack.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
 import type { SlackInteractionPayload } from '../../src/effects/services/slack/slack.types'
+import { slackServiceLayer } from '../fixtures/slack-service-layer'
 import { createMockStripeService, createMockWorkosService } from '../mocks'
 import { createApp } from '../test-factory'
 import { createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
@@ -27,7 +28,7 @@ const configLayer = ConfigProvider.layer(
 	}),
 )
 
-// Verification never touches HTTP, but SlackServiceLiveBase builds its SDK client from an
+// Verification never touches HTTP, but slackServiceLayer builds its provider client from an
 // HttpClient. This fake satisfies the layer and dies if it is ever called.
 const fakeHttpClientLayer = Layer.succeed(
 	HttpClient.HttpClient,
@@ -36,9 +37,9 @@ const fakeHttpClientLayer = Layer.succeed(
 
 // The REAL Slack service (real recipe) provided with the known test secret. `Layer.orDie`
 // discharges the residual `ConfigError` (the injected config always decodes, so a failure
-// would be a test-setup defect), matching the production `SlackServiceLive.pipe(Layer.orDie)`
+// would be a test-setup defect), matching the production `SlackServiceWithClientLive.pipe(Layer.orDie)`
 // and satisfying the runtime seam's `Layer<SlackService, never>` requirement.
-const realSlackLayer = SlackServiceLiveBase.pipe(
+const realSlackLayer = slackServiceLayer.pipe(
 	Layer.provide(Layer.mergeAll(configLayer, fakeHttpClientLayer)),
 	Layer.orDie,
 )
@@ -229,6 +230,7 @@ describe('POST /webhooks/slack/interactions', () => {
 	test('returns 200 even when the forked handler defects', async () => {
 		const fakePayload: SlackInteractionPayload = { type: 'block_actions' }
 		const defectSlackLayer = Layer.succeed(SlackService, {
+			configured: true,
 			createInstallUrl: () => Effect.die('createInstallUrl not used'),
 			exchangeCode: () => Effect.die('exchangeCode not used'),
 			getStatus: () => Effect.die('getStatus not used'),

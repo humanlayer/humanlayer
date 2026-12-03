@@ -11,6 +11,7 @@ import { deriveTicketAutoFetch } from '@/hooks/useTicketAutoFetch'
 import { LauncherAttachmentControl } from './LauncherAttachmentControl.ui'
 import {
 	ConnectProviderIntegration,
+	settingsIntegrationState,
 	EnsureRememberedRepositoryKey,
 	LauncherAttachmentControlWired,
 	LauncherAttachmentControlWiredEvents,
@@ -37,6 +38,9 @@ const reset = () =>
 		linearNeedsReauth: false,
 		jiraEnabled: false,
 		jiraNeedsReauth: false,
+		jiraConfigured: true,
+		linearConfigured: true,
+		githubConfigured: true,
 	})
 beforeEach(reset)
 afterEach(reset)
@@ -137,5 +141,24 @@ it.effect('listens for the three provider hotkeys', () =>
 	Effect.gen(function* () {
 		const s = yield* start()
 		expect(s.subscriptions.filter((key) => key.includes('-hotkey'))).toHaveLength(3)
+	}),
+)
+
+test('an integration this deployment has no keys for says who can set it up', () => {
+	expect(settingsIntegrationState({ provider: 'Jira', configured: false, enabled: true, needsReauth: true })).toEqual(
+		{
+			status: 'unsupported',
+			description: 'Jira is not set up on this instance. Check with your admin.',
+		},
+	)
+})
+
+it.effect('a provider this deployment has no keys for neither connects nor opens the dialog', () =>
+	Effect.gen(function* () {
+		useSettingsStore.setState({ jiraConfigured: false })
+		const s = yield* start()
+		s.send(LauncherAttachmentControlWiredMessage.RequestedProvider({ provider: 'jira' }))
+		expect(s.model.activeProvider).toBeNull()
+		expect(s.pending).toHaveLength(0)
 	}),
 )

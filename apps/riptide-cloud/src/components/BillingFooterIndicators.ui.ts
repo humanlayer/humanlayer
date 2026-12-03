@@ -8,16 +8,15 @@ import { recoveryRequired } from '@humanlayer/ui/lib/billing-recovery'
 import { Schema, Stream } from 'effect'
 import { AlertTriangle, Clock3 } from 'lucide'
 
-import { env } from '@/env'
 import { useBillingBannerStore } from '@/hooks/stores/billingBannerStore'
 import type { BillingBannerType } from '@/hooks/stores/billingBannerStore'
-import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { billingAdminStream, billingInfoStream } from '@/hooks/useBillingInfo.ui'
+import { billingVisibleStream, initialBillingVisible } from '@/lib/billing-visibility.ui'
 
 type BillingInfoResult = ReturnType<typeof billingInfoStream> extends Stream.Stream<infer A> ? A : never
 
 const BillingFooterIndicatorsMessage = UiSchema.TaggedEnum({
-	ChangedBillingPreviewEnabled: { enabled: Schema.Boolean },
+	ChangedBillingVisible: { visible: Schema.Boolean },
 	ChangedDismissedBanners: { dismissed: opaque<ReadonlySet<BillingBannerType>>() },
 	ChangedOrgAdmin: { isOrgAdmin: Schema.Boolean },
 	ChangedBillingInfo: { info: opaque<BillingInfoResult>() },
@@ -61,7 +60,8 @@ export const BillingFooterIndicators = Html.component({
 	name: 'BillingFooterIndicators',
 	props: Schema.Struct({}),
 	model: Schema.Struct({
-		billingPreviewEnabled: Schema.Boolean,
+		// `useBillingVisible()`.
+		billingVisible: Schema.Boolean,
 		dismissed: opaque<ReadonlySet<BillingBannerType>>(),
 		isOrgAdmin: Schema.Boolean,
 		info: Schema.NullOr(opaque<BillingInfoResult>()),
@@ -69,22 +69,22 @@ export const BillingFooterIndicators = Html.component({
 	message: BillingFooterIndicatorsMessage,
 }).make({
 	init: () => ({
-		billingPreviewEnabled: useSettingsStore.getState().billingPreviewEnabled,
+		billingVisible: initialBillingVisible(),
 		dismissed: useBillingBannerStore.getState().dismissedBanners,
 		isOrgAdmin: false,
 		info: null,
 	}),
 	update: {
-		ChangedBillingPreviewEnabled: ($, { enabled }) => $.evolve({ billingPreviewEnabled: enabled }),
+		ChangedBillingVisible: ($, { visible }) => $.evolve({ billingVisible: visible }),
 		ChangedDismissedBanners: ($, { dismissed }) => $.evolve({ dismissed }),
 		ChangedOrgAdmin: ($, { isOrgAdmin }) => $.evolve({ isOrgAdmin }),
 		ChangedBillingInfo: ($, { info }) => $.evolve({ info }),
 	},
 	subscriptions: ({ model }) => [
 		Subscription.make(
-			'billing-preview',
-			zustandStream(useSettingsStore, (state) => state.billingPreviewEnabled).pipe(
-				Stream.map((enabled) => BillingFooterIndicatorsMessage.ChangedBillingPreviewEnabled({ enabled })),
+			'billing-visible',
+			billingVisibleStream().pipe(
+				Stream.map((visible) => BillingFooterIndicatorsMessage.ChangedBillingVisible({ visible })),
 			),
 		),
 		Subscription.make(
@@ -102,17 +102,14 @@ export const BillingFooterIndicators = Html.component({
 			),
 		),
 		// `useBillingInfo({ enabled: billingVisible })` runs its query while `enabled && isOrgAdmin`.
-		Subscription.make(
-			'billing-info',
-			[(env.billingEnforcementEnabled || model.billingPreviewEnabled) && model.isOrgAdmin],
-			([enabled]) =>
-				billingInfoStream(enabled).pipe(
-					Stream.map((info) => BillingFooterIndicatorsMessage.ChangedBillingInfo({ info })),
-				),
+		Subscription.make('billing-info', [model.billingVisible && model.isOrgAdmin], ([enabled]) =>
+			billingInfoStream(enabled).pipe(
+				Stream.map((info) => BillingFooterIndicatorsMessage.ChangedBillingInfo({ info })),
+			),
 		),
 	],
 	view: (h, model) => {
-		const billingVisible = env.billingEnforcementEnabled || model.billingPreviewEnabled
+		const { billingVisible } = model
 		const data = model.info?.data
 		if (!billingVisible || model.info === null || model.info.error || !data?.rolloutDisplayState) {
 			return h.text('')

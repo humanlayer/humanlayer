@@ -34,6 +34,9 @@ export const LauncherSuggestionChipsWiredProps = Schema.Struct({
 })
 
 const Settings = Schema.Struct({
+	linearConfigured: Schema.Boolean,
+	jiraConfigured: Schema.Boolean,
+	githubConfigured: Schema.Boolean,
 	linearEnabled: Schema.Boolean,
 	linearNeedsReauth: Schema.Boolean,
 	jiraEnabled: Schema.Boolean,
@@ -58,6 +61,9 @@ export const LauncherSuggestionChipsWiredMessage = UiSchema.TaggedEnum({
 })
 
 const settingsOf = (state: ReturnType<typeof useSettingsStore.getState>) => ({
+	linearConfigured: state.linearConfigured,
+	jiraConfigured: state.jiraConfigured,
+	githubConfigured: state.githubConfigured,
 	linearEnabled: state.linearEnabled,
 	linearNeedsReauth: state.linearNeedsReauth,
 	jiraEnabled: state.jiraEnabled,
@@ -117,6 +123,8 @@ export const LauncherSuggestionChipsWired = Html.component({
 	},
 	subscriptions: ($) => {
 		const usableConnections = $.model.connections === null ? [] : usableGitHubConnections($.model.connections)
+		// Without GitHub keys on this deployment nothing can answer, so no query runs.
+		const githubEnabled = $.model.settings.githubConfigured
 		return [
 			Subscription.make(
 				'settings',
@@ -132,24 +140,37 @@ export const LauncherSuggestionChipsWired = Html.component({
 					Stream.map((ids) => LauncherSuggestionChipsWiredMessage.ChangedDismissedSuggestions({ ids })),
 				),
 			),
-			Subscription.make(
-				'github-connections',
-				githubConnectionsStream(true).pipe(
+			Subscription.make('github-connections', [githubEnabled], ([enabled]) =>
+				githubConnectionsStream(enabled).pipe(
 					Stream.map((result) => LauncherSuggestionChipsWiredMessage.ChangedGitHubConnections({ result })),
 				),
 			),
-			Subscription.make('github-repositories', [githubConnectionIds(usableConnections)], ([connectionIds]) =>
-				githubRepositoriesStream(connectionIds, true).pipe(
-					Stream.map((results) => LauncherSuggestionChipsWiredMessage.ChangedGitHubRepositories({ results })),
-				),
+			Subscription.make(
+				'github-repositories',
+				[githubConnectionIds(usableConnections), githubEnabled],
+				([connectionIds, enabled]) =>
+					githubRepositoriesStream(connectionIds, enabled).pipe(
+						Stream.map((results) =>
+							LauncherSuggestionChipsWiredMessage.ChangedGitHubRepositories({ results }),
+						),
+					),
 			),
 		]
 	},
 	view: (h, model) => {
-		const { linearEnabled, linearNeedsReauth, jiraEnabled, jiraNeedsReauth } = model.settings
+		const {
+			linearConfigured,
+			linearEnabled,
+			linearNeedsReauth,
+			jiraConfigured,
+			jiraEnabled,
+			jiraNeedsReauth,
+			githubConfigured,
+		} = model.settings
 		const { connections, repositoryResults } = model
+		// Integrations this deployment has no keys for get no chip: connecting them cannot work.
 		const availableChips: LauncherSuggestionChip[] = []
-		if (linearNeedsReauth || !linearEnabled) {
+		if (linearConfigured && (linearNeedsReauth || !linearEnabled)) {
 			availableChips.push({
 				id: 'connect-linear',
 				label: linearNeedsReauth ? 'Reconnect Linear' : 'Connect Linear',
@@ -164,12 +185,13 @@ export const LauncherSuggestionChipsWired = Html.component({
 				connections.isLoading ||
 				repositoryResults.length !== usableConnections.length ||
 				repositoryResults.some((query) => query.isLoading)
-			const isEnabled = connections.data?.enabled === true && selectableRepositories.length > 0
-			if (!isLoadingRepositories && !isEnabled) {
+			const isEnabled =
+				githubConfigured && connections.data?.enabled === true && selectableRepositories.length > 0
+			if (githubConfigured && !isLoadingRepositories && !isEnabled) {
 				availableChips.push({ id: 'connect-github', label: 'Connect GitHub', kind: 'integration' })
 			}
 		}
-		if (jiraNeedsReauth || !jiraEnabled) {
+		if (jiraConfigured && (jiraNeedsReauth || !jiraEnabled)) {
 			availableChips.push({
 				id: 'connect-jira',
 				label: jiraNeedsReauth ? 'Reconnect Jira' : 'Connect Jira',
