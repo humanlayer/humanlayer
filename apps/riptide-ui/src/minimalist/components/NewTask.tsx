@@ -15,11 +15,13 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { uuidv7 } from 'uuidv7'
 
+import { useTaskWorkspaceSetup } from '@/hooks/live-queries/useTaskWorkspaceSetup'
 import { missingRepositorySources } from '@/lib/repository-sources'
 import { Composer } from '@/minimalist/components/Composer'
 import { IssueDialog } from '@/minimalist/components/IssueDialog'
 import { DirectoryMenu, HostIcon, HostMenu, TargetMenu } from '@/minimalist/components/LaunchMenus'
 import { Menu, MenuItem, MenuSeparator } from '@/minimalist/components/Menu'
+import { RepositoryLocationNotice } from '@/minimalist/components/RepositoryLocationNotice'
 import { WiredTaskNavigation } from '@/minimalist/components/WiredTaskNavigation'
 import { withAttachments } from '@/minimalist/lib/attachments'
 import {
@@ -50,6 +52,7 @@ import {
 	workingCopy,
 } from '@/minimalist/lib/launch'
 import { fitSettings, modelCatalog } from '@/minimalist/lib/models'
+import { needsRepositoryLocation, repositoryLocation, worktreeSpec } from '@/minimalist/lib/repository-location'
 import {
 	TASK_SIZES,
 	type TaskSize,
@@ -105,7 +108,17 @@ export function NewTask({
 	const moved = Boolean(
 		existingTaskId && host && latestExisting?.host_id && host.host.host_id !== latestExisting.host_id,
 	)
-	const directoryTask = Boolean(existingTaskId && existing.task && !existing.task.workspace_id)
+	// A directory task with worktrees made up front gets them set up again on another host, from that
+	// host's checkout, so it has no directory to choose there. A host that never set the task up, as
+	// when a teammate set it up on their own host, is asked where that checkout is.
+	const spec = existingTaskId ? worktreeSpec(existing.task) : null
+	const directoryTask = Boolean(existingTaskId && existing.task && !existing.task.workspace_id && !spec)
+	const setup = useTaskWorkspaceSetup(spec ? existingTaskId : null)
+	const needsRepository = needsRepositoryLocation(existing.task, setup.rowsByHost, host?.host.host_id ?? null)
+	// A repository location belongs to the host it was entered for.
+	const [repositoryEntry, setRepositoryEntry] = useState<{ hostId: string; path: string } | null>(null)
+	const repositoryInput = repositoryEntry && repositoryEntry.hostId === host?.host.host_id ? repositoryEntry.path : ''
+	const repositoryDirectory = needsRepository ? repositoryLocation(repositoryInput) : null
 	// A directory chosen for a moved directory task belongs to the host it was chosen on.
 	const [pickedDirectory, setPickedDirectory] = useState<{ hostId: string; path: string } | null>(null)
 	const sessionDirectory = resolveSessionDirectory({
@@ -232,6 +245,8 @@ export function NewTask({
 	)
 		blocker = 'Choose a task with a workspace or directory'
 	else if (host && moved && directoryTask && !sessionDirectory) blocker = `Choose a directory on ${host.name}`
+	else if (spec && !setup.isReady) blocker = 'Loading workspace…'
+	else if (host && needsRepository && !repositoryDirectory) blocker = `Enter where the repository is on ${host.name}`
 
 	const launch = async () => {
 		if (
@@ -255,6 +270,7 @@ export function NewTask({
 					text: withAttachments(draft, existing.task.slug ?? '', attachments.metadata),
 					hostId,
 					workingDirectory: sessionDirectory ?? taskDirectory ?? '',
+					repositoryDirectory,
 					settings,
 				})
 				rememberSettings(settings)
@@ -282,7 +298,7 @@ export function NewTask({
 			setDraft('')
 			void navigate({ to: '/tasks/$taskId', params: { taskId: ids.taskId } })
 		} catch (error) {
-			showToast(launchError(error))
+			showToast(launchError(error, existingTaskId ? 'session' : 'task'))
 		} finally {
 			launchLock.current = false
 			setLaunching(false)
@@ -358,6 +374,15 @@ export function NewTask({
 			)}
 			<div className="col">
 				{hostsReady && hosts.length === 0 ? <NoHostsNotice /> : null}
+				{spec && host && needsRepository ? (
+					<RepositoryLocationNotice
+						spec={spec}
+						hostName={host.name}
+						value={repositoryInput}
+						onChange={(path) => setRepositoryEntry({ hostId: host.host.host_id, path })}
+						disabled={launching}
+					/>
+				) : null}
 				<Composer
 					value={draft}
 					onChange={setDraft}
