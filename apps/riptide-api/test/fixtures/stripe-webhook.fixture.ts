@@ -8,9 +8,8 @@ import Stripe from 'stripe'
 
 import type { EffectPostgresDbService, PostgresDbClient } from '../../src/effects/services/postgres/postgres-db.service'
 import { PostgresDb } from '../../src/effects/services/postgres/postgres-db.service'
-import { StripeHttpClientLive } from '../../src/effects/services/stripe/stripe-http-client.layer'
 import { StripeHttpClient } from '../../src/effects/services/stripe/stripe-http-client.service'
-import { StripeServiceLive } from '../../src/effects/services/stripe/stripe-service-live'
+import { StripeService } from '../../src/effects/services/stripe/stripe.service'
 import { createMockStripeService, createMockWorkosService } from '../mocks'
 import { createApp } from '../test-factory'
 import { createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
@@ -81,8 +80,8 @@ export async function createStripeWebhookFixture(options: { failSync?: boolean }
 			HttpClient.make((request) => Effect.succeed(stripeResponse(request))),
 		),
 	)
-	const stripeHttpClientLayer = StripeHttpClientLive.pipe(Layer.provide(dependencies), Layer.orDie)
-	const stripeLayer = StripeServiceLive.pipe(
+	const stripeHttpClientLayer = StripeHttpClient.layer.pipe(Layer.provide(dependencies), Layer.orDie)
+	const stripeLayer = StripeService.layer.pipe(
 		Layer.provideMerge(stripeHttpClientLayer),
 		Layer.provideMerge(dependencies),
 		Layer.provideMerge(

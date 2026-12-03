@@ -16,7 +16,7 @@ import type {
 
 export type { CheckoutCompletionRedirect, CheckoutRedirectInput, Client, ResolvedCheckoutOrganization }
 
-export type BillingCheckoutCompletionServiceShape = {
+export type BillingCheckoutCompletionServiceApi = {
 	readonly finalizeStarterToProUpgradeFromRedirect: (
 		input: CheckoutRedirectInput,
 	) => Effect.Effect<

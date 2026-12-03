@@ -17,7 +17,7 @@ import { exportPKCS8, generateKeyPair, importPKCS8 } from 'jose'
 import { afterAll, beforeAll, expect } from 'vitest'
 
 import { getOrRefreshGitHubInstallationToken } from '../../src/effects/services/github/github.auth'
-import { GitHubService, GitHubServiceLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { createTestDb } from '../utils/test-db'
 
@@ -102,7 +102,7 @@ describe('GitHub connection workflow', () => {
 		return Layer.mergeAll(
 			PostgresDbLive(database),
 			dependencies,
-			GitHubServiceLive.pipe(Layer.provide(dependencies)),
+			GitHubService.layer.pipe(Layer.provide(dependencies)),
 		)
 	}
 

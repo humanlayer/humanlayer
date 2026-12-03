@@ -18,7 +18,7 @@ import { Hono } from 'hono'
 import { exportPKCS8, generateKeyPair } from 'jose'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { GitHubServiceLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { computeGitHubSignature } from '../../src/effects/services/github/github.webhooks'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { PrStatusStream } from '../../src/effects/services/pr-status-stream/pr-status-stream.service'
@@ -209,7 +209,7 @@ describe('GitHub webhook merge state refresh', () => {
 			),
 		)
 		runtime = createRuntimeWithTestPostgresLayer(database, {
-			github: GitHubServiceLive.pipe(
+			github: GitHubService.layer.pipe(
 				Layer.provide(Layer.mergeAll(PostgresDbLive(database), configuration, transport)),
 				Layer.orDie,
 			),
