@@ -17,14 +17,16 @@ import {
 export const readIntegrationKeyGroupStatus = <Key extends string>(
 	group: IntegrationKeyGroup<Key>,
 ): Effect.Effect<IntegrationKeyGroupStatus<Key>, Config.ConfigError> =>
-	Effect.gen(function* () {
-		const setKeys = new Set<Key>()
-		for (const key of group.keys) {
-			const value = yield* Config.option(Config.String(key))
-			if (isEnvironmentValueSet(Option.getOrUndefined(value))) setKeys.add(key)
-		}
-		return classifyIntegrationKeyGroup(group, (key) => setKeys.has(key))
-	})
+	Effect.forEach(group.keys, (key) =>
+		Config.option(Config.String(key)).pipe(
+			Config.map((value) => [key, isEnvironmentValueSet(Option.getOrUndefined(value))] as const),
+		),
+	).pipe(
+		Effect.map((presence) => {
+			const isSet = new Map(presence)
+			return classifyIntegrationKeyGroup(group, (key) => isSet.get(key) === true)
+		}),
+	)
 
 /** Logs why an integration is not set up: `info` when no key is set, `warning` when some are. */
 export const reportIntegrationKeyGroupStatus = <Key extends string>(

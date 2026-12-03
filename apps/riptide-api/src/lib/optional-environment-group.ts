@@ -6,7 +6,13 @@ import {
 	isEnvironmentValueSet,
 } from './integration-key-groups'
 
-type OptionalEnvironmentGroupLogger = Pick<typeof defaultLogger, 'info' | 'warn'>
+type MissingKeysLogFields = { readonly integration: string; readonly missingKeys: readonly string[] }
+
+/** The two logger methods this reads; the app logger satisfies it, and tests pass a recorder. */
+type OptionalEnvironmentGroupLogger = {
+	readonly info: (fields: MissingKeysLogFields, message: string) => void
+	readonly warn: (fields: MissingKeysLogFields, message: string) => void
+}
 
 /**
  * Reads a group of environment variables for a class-based integration (Jira, Linear, the classic
@@ -26,11 +32,12 @@ export function optionalEnvironmentGroup<Key extends string>(
 	const environment = options.environment ?? process.env
 	const logger = options.logger ?? defaultLogger
 	const group: IntegrationKeyGroup<Key> = { name, keys }
-	const values = new Map<Key, string>()
-	for (const key of keys) {
-		const value = environment[key]
-		if (isEnvironmentValueSet(value)) values.set(key, value)
-	}
+	const values = new Map(
+		keys.flatMap((key) => {
+			const value = environment[key]
+			return isEnvironmentValueSet(value) ? [[key, value] as const] : []
+		}),
+	)
 	const status = classifyIntegrationKeyGroup(group, (key) => values.has(key))
 	if (!status.configured) {
 		const message = describeUnconfiguredIntegrationKeyGroup(group, status)
@@ -39,6 +46,6 @@ export function optionalEnvironmentGroup<Key extends string>(
 		else logger.info(fields, message)
 		return null
 	}
-	// Every key in the group is in `values`: the classification above found none missing.
+	// SAFETY: every key in the group is in `values`, since the classification above found none missing.
 	return Object.fromEntries(values) as Readonly<Record<Key, string>>
 }

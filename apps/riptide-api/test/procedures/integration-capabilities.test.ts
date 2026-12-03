@@ -1,12 +1,19 @@
 import { call } from '@orpc/server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
+import { db } from '../../src/db/db'
 import type { AppRuntime } from '../../src/effects/app-runtime'
-import { GitHubServiceNotConfiguredLive } from '../../src/effects/services/github/github.service'
-import { ResendServiceNotConfiguredLive } from '../../src/effects/services/resend/resend-service-live'
-import { SlackServiceNotConfiguredLive } from '../../src/effects/services/slack/slack.service'
-import { StripeServiceNotConfiguredLive } from '../../src/effects/services/stripe/stripe-service-live'
+import { GitHubService } from '../../src/effects/services/github/github.service'
+import { ResendService } from '../../src/effects/services/resend/resend.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
+import { StripeService } from '../../src/effects/services/stripe/stripe.service'
 import { getIntegrationCapabilitiesProcedure as liveGetIntegrationCapabilitiesProcedure } from '../../src/orpc/api/integrations/get-capabilities.effect'
+import {
+	gitHubNotSetUpLayer,
+	resendNotSetUpLayer,
+	slackNotSetUpLayer,
+	stripeNotSetUpLayer,
+} from '../fixtures/integrations-not-set-up'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
 
@@ -20,7 +27,7 @@ describe('integrations.getCapabilities', () => {
 
 		beforeAll(() => {
 			// The default test runtime's Slack, GitHub, Stripe, and Resend fakes all report configured.
-			runtime = createRuntimeWithTestPostgresLayer({} as never)
+			runtime = createRuntimeWithTestPostgresLayer(db)
 			getCapabilities = bindProcedureToRuntime(liveGetIntegrationCapabilitiesProcedure, runtime)
 		})
 
@@ -45,11 +52,11 @@ describe('integrations.getCapabilities', () => {
 		let getCapabilities: typeof liveGetIntegrationCapabilitiesProcedure
 
 		beforeAll(() => {
-			runtime = createRuntimeWithTestPostgresLayer({} as never, {
-				slack: SlackServiceNotConfiguredLive,
-				github: GitHubServiceNotConfiguredLive,
-				stripe: StripeServiceNotConfiguredLive,
-				resend: ResendServiceNotConfiguredLive,
+			runtime = createRuntimeWithTestPostgresLayer(db, {
+				slack: slackNotSetUpLayer,
+				github: gitHubNotSetUpLayer,
+				stripe: stripeNotSetUpLayer,
+				resend: resendNotSetUpLayer,
 			})
 			getCapabilities = bindProcedureToRuntime(liveGetIntegrationCapabilitiesProcedure, runtime)
 		})
@@ -73,7 +80,7 @@ describe('integrations.getCapabilities', () => {
 	})
 
 	test('requires an organization', async () => {
-		const runtime = createRuntimeWithTestPostgresLayer({} as never)
+		const runtime = createRuntimeWithTestPostgresLayer(db)
 		const getCapabilities = bindProcedureToRuntime(liveGetIntegrationCapabilitiesProcedure, runtime)
 		try {
 			await expect(

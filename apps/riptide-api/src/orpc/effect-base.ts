@@ -275,9 +275,11 @@ export const effectOrpcBaseForAdvancedMetrics = effectOrpcBaseOrganizationRequir
  * have no Effect layer yet (Jira, Linear). Everything with a layer comes from the runtime instead.
  */
 export const classicServicesEffectMiddleware = effectImplementer.middleware<{ services: Services }, unknown>(
-	// The handler always passes `services`; the Effect context type only hides it.
-	async ({ context, next }) =>
-		next({ context: { services: (context as typeof context & { services: Services }).services } }),
+	async ({ context, next }) => {
+		// SAFETY: the oRPC handler always passes `services`; the Effect context type only hides it.
+		const { services } = context as typeof context & { services: Services }
+		return next({ context: { services } })
+	},
 )
 
 /**

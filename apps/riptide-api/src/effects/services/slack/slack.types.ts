@@ -28,12 +28,6 @@ import type { SlackOAuthAccessResponse } from './slack.schema'
 
 export type SlackChannel = { id: string; name: string; isPrivate: boolean }
 
-export type SlackClientConfig = {
-	clientId: string
-	clientSecret: Redacted.Redacted<string>
-	oauthRedirectUrl: string
-}
-
 export type SlackPostMessageInput = {
 	botToken: Redacted.Redacted<string>
 	channelId: string
@@ -319,7 +313,7 @@ export type SlackInteractionRequestInput = {
 	headers: Headers
 }
 
-export type SlackServiceShape = {
+export type SlackServiceApi = {
 	/**
 	 * Whether this deployment has a Slack app (every SLACK_* key set). When false, the service is
 	 * a stand-in: status reads report "not connected", dispatch does nothing, and user actions

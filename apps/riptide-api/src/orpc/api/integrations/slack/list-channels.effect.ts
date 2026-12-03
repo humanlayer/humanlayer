@@ -1,11 +1,17 @@
 import { Effect } from 'effect'
 
+import type {
+	SlackIntegrationUnavailableError,
+	SlackNeedsReauthError,
+	SlackNotConnectedError,
+} from '../../../../effects/services/slack/slack.errors'
 import { SlackService } from '../../../../effects/services/slack/slack.service'
 import { Sentry } from '../../../../instrument'
 import { effectOrpcBaseForOrganizationAdmin } from '../../../effect-base'
 
-const captureSlackChannelListFailure = (error: unknown) =>
-	Effect.logError(error).pipe(Effect.andThen(Effect.sync(() => Sentry.captureException(error))))
+const captureSlackChannelListFailure = (
+	error: SlackNotConnectedError | SlackNeedsReauthError | SlackIntegrationUnavailableError,
+) => Effect.logError(error).pipe(Effect.andThen(Effect.sync(() => Sentry.captureException(error))))
 
 export const listSlackChannelsProcedure = effectOrpcBaseForOrganizationAdmin.integrations.slack.listChannels.effect(
 	function* ({ context, errors }) {

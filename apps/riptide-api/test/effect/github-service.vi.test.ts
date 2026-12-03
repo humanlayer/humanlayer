@@ -4,11 +4,8 @@ import * as HttpClient from 'effect/http/HttpClient'
 import { exportPKCS8, generateKeyPair } from 'jose'
 
 import { db } from '../../src/db/db'
-import {
-	GitHubPrivateKeyImportError,
-	GitHubService,
-	GitHubServiceLive,
-} from '../../src/effects/services/github/github.service'
+import { GitHubIntegrationNotConfiguredError } from '../../src/effects/services/github/github.errors'
+import { GitHubPrivateKeyImportError, GitHubService } from '../../src/effects/services/github/github.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { S3 } from '../../src/effects/services/s3/s3.service'
 import { makeCapturedEffectLogs } from '../utils/captured-effect-logs'
@@ -24,8 +21,9 @@ const makePrivateKey = () =>
 		return exportPKCS8(privateKey)
 	})
 
+// The production layer: the real service when every GitHub key is set, otherwise the stand-in.
 const makeLayer = (configuration: Record<string, unknown>) =>
-	GitHubServiceLive.pipe(
+	GitHubService.layer.pipe(
 		Layer.provide(
 			Layer.mergeAll(ConfigProvider.layer(ConfigProvider.fromUnknown(configuration)), fakeHttpClientLayer),
 		),
@@ -97,7 +95,7 @@ describe('GitHubService configuration', () => {
 			const failure = yield* github
 				.createInstallUrl({ organizationId: 'org-1', requestedByUserId: 'user-1' })
 				.pipe(Effect.flip, Effect.provide(standInDependencies))
-			expect(failure).toMatchObject({ _tag: 'GitHubIntegrationNotConfiguredError' })
+			expect(failure).toEqual(new GitHubIntegrationNotConfiguredError({ operation: 'create_install_url' }))
 		}),
 	)
 
@@ -127,7 +125,9 @@ describe('GitHubService configuration', () => {
 					issueInput: '42',
 				})
 				.pipe(Effect.flip, Effect.provide(standInDependencies))
-			expect(issueImportFailure).toMatchObject({ _tag: 'GitHubIntegrationNotConfiguredError' })
+			expect(issueImportFailure).toEqual(
+				new GitHubIntegrationNotConfiguredError({ operation: 'prepare_issue_import' }),
+			)
 		}),
 	)
 

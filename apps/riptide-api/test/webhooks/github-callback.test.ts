@@ -13,7 +13,7 @@ import { Hono } from 'hono'
 import { exportPKCS8, generateKeyPair } from 'jose'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { GitHubService, GitHubServiceLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { registerGitHubSetupCallbackRoute } from '../../src/webhooks/github'
 import { createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
@@ -91,7 +91,7 @@ describe('GitHub setup callback', () => {
 			),
 		)
 		const githubDependencies = Layer.mergeAll(PostgresDbLive(database), configuration, transport)
-		const githubLayer = GitHubServiceLive.pipe(Layer.provide(githubDependencies), Layer.orDie)
+		const githubLayer = GitHubService.layer.pipe(Layer.provide(githubDependencies), Layer.orDie)
 		runtime = createRuntimeWithTestPostgresLayer(database, { github: githubLayer, httpClient: transport })
 		app = new Hono()
 		registerGitHubSetupCallbackRoute(app, {

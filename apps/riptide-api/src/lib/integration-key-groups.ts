@@ -4,7 +4,7 @@
  * up, and startup says which keys are missing instead of stopping the API.
  *
  * Stripe is the exception: when billing enforcement is on, its keys stay required (see
- * `StripeServiceWithFetchHttpClientLive`).
+ * `loadStripeDeployment` in `stripe-deployment.ts`).
  */
 export type IntegrationKeyGroup<Key extends string = string> = {
 	readonly name: string

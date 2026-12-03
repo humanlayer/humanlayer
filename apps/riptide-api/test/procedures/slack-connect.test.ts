@@ -2,12 +2,14 @@ import { call } from '@orpc/server'
 import { Effect, Layer } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
+import { db } from '../../src/db/db'
 import { SlackIntegrationUnavailableError } from '../../src/effects/services/slack/slack.errors'
-import { SlackService, SlackServiceNotConfiguredLive } from '../../src/effects/services/slack/slack.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
 import { createSlackInstallUrlProcedure as liveCreateSlackInstallUrlProcedure } from '../../src/orpc/api/integrations/slack/create-install-url.effect'
 import { disconnectSlackProcedure as liveDisconnectSlackProcedure } from '../../src/orpc/api/integrations/slack/disconnect.effect'
 import { getSlackStatusProcedure as liveGetSlackStatusProcedure } from '../../src/orpc/api/integrations/slack/get-status.effect'
 import { listSlackChannelsProcedure as liveListSlackChannelsProcedure } from '../../src/orpc/api/integrations/slack/list-channels.effect'
+import { slackNotSetUpLayer } from '../fixtures/integrations-not-set-up'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
 
@@ -20,7 +22,7 @@ describe('Slack connect procedures', () => {
 	let disconnectCalls = 0
 
 	beforeAll(() => {
-		runtime = createRuntimeWithTestPostgresLayer({} as never, {
+		runtime = createRuntimeWithTestPostgresLayer(db, {
 			slack: Layer.succeed(SlackService, {
 				configured: true,
 				createInstallUrl: ({ organizationId: org, requestedByUserId }) =>
@@ -95,7 +97,7 @@ describe('Slack connect procedures', () => {
 	})
 
 	test('maps Slack service unavailability to service unavailable', async () => {
-		const unavailableRuntime = createRuntimeWithTestPostgresLayer({} as never, {
+		const unavailableRuntime = createRuntimeWithTestPostgresLayer(db, {
 			slack: Layer.succeed(SlackService, {
 				configured: true,
 				createInstallUrl: () => Effect.fail(new SlackIntegrationUnavailableError({ cause: 'db-down' })),
@@ -118,8 +120,8 @@ describe('Slack connect procedures', () => {
 	})
 
 	test('answers user actions with a 400 when this deployment has no Slack app', async () => {
-		const unconfiguredRuntime = createRuntimeWithTestPostgresLayer({} as never, {
-			slack: SlackServiceNotConfiguredLive,
+		const unconfiguredRuntime = createRuntimeWithTestPostgresLayer(db, {
+			slack: slackNotSetUpLayer,
 		})
 		const notSetUp = { code: 'BAD_REQUEST', data: { message: 'Slack is not set up on this deployment' } }
 		try {

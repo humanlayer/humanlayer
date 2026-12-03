@@ -17,8 +17,9 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { type PostgresDb, PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
-import { SlackService, SlackServiceLiveBase } from '../../src/effects/services/slack/slack.service'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
 import { WorkosService } from '../../src/effects/services/workos/workos.service'
+import { slackServiceLayer } from '../fixtures/slack-service-layer'
 import { makeTestWorkosService } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
@@ -91,7 +92,7 @@ describe('Slack dispatch threading', () => {
 		})
 
 		runtime = ManagedRuntime.make(
-			Layer.mergeAll(SlackServiceLiveBase, PostgresDbLive(db), workosLayer).pipe(
+			Layer.mergeAll(slackServiceLayer, PostgresDbLive(db), workosLayer).pipe(
 				Layer.provide(Layer.mergeAll(configLayer, httpClientLayer)),
 			),
 		)

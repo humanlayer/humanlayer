@@ -9,8 +9,8 @@ import {
 	type PostgresDbClient,
 	PostgresDb,
 } from '../../src/effects/services/postgres/postgres-db.service'
-import { StripeHttpClientLive } from '../../src/effects/services/stripe/stripe-http-client.layer'
-import { StripeServiceLive } from '../../src/effects/services/stripe/stripe-service-live'
+import { StripeHttpClient } from '../../src/effects/services/stripe/stripe-http-client.service'
+import { StripeService } from '../../src/effects/services/stripe/stripe.service'
 import { billingKvLayerFromTestService, TestBillingKvService } from './billing-kv-runtime'
 
 type ResponseSpec = { readonly status: number; readonly body: unknown; readonly requestId: string | null }
@@ -115,8 +115,8 @@ export function makeStripeTestLayer(input: {
 			STRIPE_PRICE_STARTER: 'price_starter',
 		}),
 	)
-	const layer = StripeServiceLive.pipe(
-		Layer.provideMerge(StripeHttpClientLive.pipe(Layer.provideMerge(transport))),
+	const layer = StripeService.layer.pipe(
+		Layer.provideMerge(StripeHttpClient.layer.pipe(Layer.provideMerge(transport))),
 		Layer.provideMerge(postgres),
 		Layer.provideMerge(billingKvLayerFromTestService(kv)),
 		Layer.provideMerge(

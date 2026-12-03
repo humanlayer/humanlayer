@@ -26,7 +26,7 @@ import { DurableStreamSessionServiceLive } from '../../src/effects/services/dura
 import { ExperimentAnalyticsService } from '../../src/effects/services/experiment-analytics/experiment-analytics.service'
 import { GitHubService } from '../../src/effects/services/github/github.service'
 import { PersonSpendAnalyticsLive } from '../../src/effects/services/metrics/person-spend-analytics.service'
-import { OnboardingServiceLive } from '../../src/effects/services/onboarding/onboarding.service'
+import { OnboardingService } from '../../src/effects/services/onboarding/onboarding.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
 import { PostgresReadReplicaDbLive } from '../../src/effects/services/postgres/postgres-read-replica.service'
 import { PrStatusStream } from '../../src/effects/services/pr-status-stream/pr-status-stream.service'
@@ -139,7 +139,7 @@ export const createTestOnboardingLayer = (
 	db: PgDatabase<PostgresJsQueryResultHKT>,
 	workosLayer = defaultTestWorkosLayer,
 ) =>
-	OnboardingServiceLive.pipe(
+	OnboardingService.layer.pipe(
 		Layer.provide(Layer.mergeAll(PostgresDbLive(db), workosLayer, fakeResendLayer, OnboardingConfigTestLayer)),
 	)
 

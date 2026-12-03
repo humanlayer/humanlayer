@@ -33,7 +33,8 @@ describe('settingsStore integration capabilities', () => {
 
 	test('keeps the flags out of storage so each session asks again', () => {
 		const partialize = useSettingsStore.persist.getOptions().partialize
-		const persisted = partialize?.(useSettingsStore.getState()) as Record<string, unknown>
+		const persisted = partialize?.(useSettingsStore.getState())
+		expect(persisted).toBeDefined()
 		expect(persisted).not.toHaveProperty('jiraConfigured')
 		expect(persisted).not.toHaveProperty('linearConfigured')
 		expect(persisted).not.toHaveProperty('githubConfigured')

@@ -116,14 +116,19 @@ describe('Jira and Linear without keys', () => {
 })
 
 describe('billing procedures without Stripe', () => {
-	test.each([
-		['billing.resyncSeats', resyncSeatsProcedure, {}],
-		['billing.createPortalSession', createPortalSessionProcedure, { returnUrl: 'https://example.com/settings' }],
-		['auth.admin.billing.info', billingInfoProcedure, {}],
-	] as const)('%s rejects with BAD_REQUEST', async (_name, procedure, input) => {
+	const withoutStripe = () => ({ context: adminContext({ stripe: null }) })
+
+	test('billing.resyncSeats rejects with BAD_REQUEST', async () => {
+		await expect(call(resyncSeatsProcedure, {}, withoutStripe())).rejects.toMatchObject(notSetUp('Billing'))
+	})
+
+	test('billing.createPortalSession rejects with BAD_REQUEST', async () => {
 		await expect(
-			// The tuple widens each procedure to a union; each one accepts its own input.
-			call(procedure as typeof resyncSeatsProcedure, input as never, { context: adminContext({ stripe: null }) }),
+			call(createPortalSessionProcedure, { returnUrl: 'https://example.com/settings' }, withoutStripe()),
 		).rejects.toMatchObject(notSetUp('Billing'))
+	})
+
+	test('auth.admin.billing.info rejects with BAD_REQUEST', async () => {
+		await expect(call(billingInfoProcedure, {}, withoutStripe())).rejects.toMatchObject(notSetUp('Billing'))
 	})
 })

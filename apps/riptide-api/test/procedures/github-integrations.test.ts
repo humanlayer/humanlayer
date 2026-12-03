@@ -2,11 +2,12 @@ import { call } from '@orpc/server'
 import { Effect, Layer } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
+import { db } from '../../src/db/db'
 import {
 	GitHubConnectionNotFoundError,
 	GitHubDisconnectFailedError,
 } from '../../src/effects/services/github/github.errors'
-import { GitHubService, GitHubServiceNotConfiguredLive } from '../../src/effects/services/github/github.service'
+import { GitHubService } from '../../src/effects/services/github/github.service'
 import { createGitHubInstallUrlProcedure as liveCreateInstallUrlProcedure } from '../../src/orpc/api/integrations/github/create-install-url.effect'
 import { disconnectGitHubProcedure as liveDisconnectProcedure } from '../../src/orpc/api/integrations/github/disconnect.effect'
 import { getGitHubConnectionProcedure as liveGetConnectionProcedure } from '../../src/orpc/api/integrations/github/get-connection.effect'
@@ -14,6 +15,7 @@ import { getGitHubIssuePreviewProcedure as liveGetIssuePreviewProcedure } from '
 import { listGitHubConnectionsProcedure as liveListConnectionsProcedure } from '../../src/orpc/api/integrations/github/list-connections.effect'
 import { listGitHubRepositoriesProcedure as liveListRepositoriesProcedure } from '../../src/orpc/api/integrations/github/list-repositories.effect'
 import { refreshGitHubConnectionProcedure as liveRefreshConnectionProcedure } from '../../src/orpc/api/integrations/github/refresh-connection.effect'
+import { gitHubNotSetUpLayer } from '../fixtures/integrations-not-set-up'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
 
@@ -58,7 +60,7 @@ describe('GitHub integration procedures', () => {
 	}
 
 	beforeAll(() => {
-		runtime = createRuntimeWithTestPostgresLayer({} as never, {
+		runtime = createRuntimeWithTestPostgresLayer(db, {
 			github: Layer.succeed(GitHubService, {
 				configured: true,
 				createInstallUrl: ({ organizationId: requestedOrganizationId, requestedByUserId }) =>
@@ -242,8 +244,8 @@ describe('GitHub integration procedures', () => {
 	})
 
 	test('answers user actions with a 400 when this deployment has no GitHub App', async () => {
-		const unconfiguredRuntime = createRuntimeWithTestPostgresLayer({} as never, {
-			github: GitHubServiceNotConfiguredLive,
+		const unconfiguredRuntime = createRuntimeWithTestPostgresLayer(db, {
+			github: gitHubNotSetUpLayer,
 		})
 		const notSetUp = { code: 'BAD_REQUEST', data: { message: 'GitHub is not set up on this deployment' } }
 		try {

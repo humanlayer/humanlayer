@@ -69,7 +69,7 @@ export interface GitHubDisconnectResult {
 
 type GitHubApiOperationServices = PostgresDb | HttpClient
 
-export interface GitHubServiceShape {
+export interface GitHubServiceApi {
 	/**
 	 * Whether this deployment has a GitHub App (every GITHUB_APP_* key set). When false, the
 	 * service is a stand-in: `listConnections` reports none, webhook handling does nothing, and

@@ -148,7 +148,7 @@ export type ProcessWebhookInput = Schema.Schema.Type<typeof ProcessWebhookInput>
 export const CheckoutSessionCreateResult = Schema.Struct({ url: Schema.NonEmptyString })
 export type CheckoutSessionCreateResult = Schema.Schema.Type<typeof CheckoutSessionCreateResult>
 
-export type StripeServiceShape = {
+export type StripeServiceApi = {
 	/**
 	 * Whether this deployment has a Stripe account: always true with billing enforcement on (a
 	 * missing key stops startup), and true with it off only when every STRIPE_* key is set. When

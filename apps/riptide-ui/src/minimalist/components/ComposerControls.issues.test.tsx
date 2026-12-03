@@ -25,7 +25,15 @@ vi.mock('@/minimalist/lib/tickets', async (importOriginal) => ({
 		({ linear: 'connected', github: 'disconnected', jira: 'not-set-up' })[provider],
 }))
 
-const attachments = { add: vi.fn() } as unknown as ComposerAttachments
+const attachments: ComposerAttachments = {
+	files: [],
+	add: vi.fn(),
+	retry: vi.fn(),
+	remove: vi.fn(),
+	clear: vi.fn(),
+	blocked: false,
+	metadata: [],
+}
 
 describe('the + menu issue items', () => {
 	it('says who can set up an integration this deployment lacks, and offers no connect', () => {

@@ -1,4 +1,4 @@
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { BillingKvService } from '@humanlayer/billing/billing-kv'
 import { RedisService } from '@humanlayer/billing/redis'
 import { Cause, ConfigProvider, Effect, Exit, Layer } from 'effect'
@@ -6,22 +6,17 @@ import * as HttpClient from 'effect/http/HttpClient'
 
 import { db } from '../../src/db/db'
 import { notifyAdmin } from '../../src/effects/services/access-request/access-request-notify'
-import { BillingCheckoutCompletionServiceLive } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.live'
 import { BillingCheckoutCompletionService } from '../../src/effects/services/billing-checkout-completion/billing-checkout-completion.service'
-import { OnboardingService, OnboardingServiceLive } from '../../src/effects/services/onboarding/onboarding.service'
+import { OnboardingService } from '../../src/effects/services/onboarding/onboarding.service'
 import { PostgresDbLive } from '../../src/effects/services/postgres/postgres-db.service'
-import {
-	ResendServiceNotConfiguredLive,
-	ResendServiceWithFetchHttpClientLive,
-} from '../../src/effects/services/resend/resend-service-live'
+import { EmailNotConfiguredError } from '../../src/effects/services/resend/resend-errors'
+import { ResendHttpClient } from '../../src/effects/services/resend/resend-http-client.service'
 import { ResendService } from '../../src/effects/services/resend/resend.service'
 import { S3 } from '../../src/effects/services/s3/s3.service'
-import { SlackService, SlackServiceLiveBase } from '../../src/effects/services/slack/slack.service'
+import { SlackIntegrationNotConfiguredError } from '../../src/effects/services/slack/slack.errors'
+import { SlackService } from '../../src/effects/services/slack/slack.service'
 import { StripeHttpClient } from '../../src/effects/services/stripe/stripe-http-client.service'
-import {
-	StripeServiceNotConfiguredLive,
-	StripeServiceWithFetchHttpClientLive,
-} from '../../src/effects/services/stripe/stripe-service-live'
+import { BillingNotConfiguredError } from '../../src/effects/services/stripe/stripe.errors'
 import { StripeService } from '../../src/effects/services/stripe/stripe.service'
 import { WorkosService } from '../../src/effects/services/workos/workos.service'
 import { isBillingEnforcementEnabled, parseBillingEnforcementFlag } from '../../src/lib/environment'
@@ -31,9 +26,14 @@ import {
 	SlackKeyGroup,
 } from '../../src/lib/integration-key-groups'
 import { optionalEnvironmentGroup } from '../../src/lib/optional-environment-group'
+import { resendNotSetUpLayer, stripeNotSetUpLayer } from '../fixtures/integrations-not-set-up'
+import { slackServiceLayer } from '../fixtures/slack-service-layer'
 import { makeCapturedEffectLogs } from '../utils/captured-effect-logs'
 
-const configLayer = (configuration: Record<string, unknown>) =>
+/** Environment variables for one test, by name. */
+type TestConfiguration = Readonly<Record<string, string>>
+
+const configLayer = (configuration: TestConfiguration) =>
 	ConfigProvider.layer(ConfigProvider.fromUnknown(configuration))
 
 const httpMustNotBeCalled = Layer.succeed(
@@ -83,28 +83,25 @@ describe('integration key groups', () => {
 			missingKeys: ['SLACK_CLIENT_SECRET', 'SLACK_APP_ID', 'SLACK_SIGNING_SECRET'],
 			partiallySet: true,
 		})
-		if (!status.configured) {
-			expect(describeUnconfiguredIntegrationKeyGroup(SlackKeyGroup, status)).toBe(
-				'Slack is not set up: missing SLACK_CLIENT_SECRET, SLACK_APP_ID, SLACK_SIGNING_SECRET',
-			)
-		}
+		assert(!status.configured)
+		expect(describeUnconfiguredIntegrationKeyGroup(SlackKeyGroup, status)).toBe(
+			'Slack is not set up: missing SLACK_CLIENT_SECRET, SLACK_APP_ID, SLACK_SIGNING_SECRET',
+		)
 	})
 
 	it('names the key prefix when none are set', ({ expect }) => {
 		const status = classifyIntegrationKeyGroup(SlackKeyGroup, () => false)
-		expect(status.configured).toBe(false)
-		if (!status.configured) {
-			expect(describeUnconfiguredIntegrationKeyGroup(SlackKeyGroup, status)).toBe(
-				'Slack is not set up: no SLACK_* keys are set',
-			)
-		}
+		assert(!status.configured)
+		expect(describeUnconfiguredIntegrationKeyGroup(SlackKeyGroup, status)).toBe(
+			'Slack is not set up: no SLACK_* keys are set',
+		)
 	})
 
 	it('optionalEnvironmentGroup returns every value or null, treating blank values as missing', ({ expect }) => {
-		const lines: Array<{ level: string; message: unknown }> = []
+		const lines: Array<{ level: string; message: string }> = []
 		const logger = {
-			info: (_fields: unknown, message: unknown) => lines.push({ level: 'info', message }),
-			warn: (_fields: unknown, message: unknown) => lines.push({ level: 'warn', message }),
+			info: (_fields: object, message: string) => lines.push({ level: 'info', message }),
+			warn: (_fields: object, message: string) => lines.push({ level: 'warn', message }),
 		}
 		expect(
 			optionalEnvironmentGroup('Jira', ['JIRA_CLIENT_ID', 'JIRA_CLIENT_SECRET'], {
@@ -150,13 +147,11 @@ describe('IS_BILLING_ENFORCEMENT_ENABLED', () => {
 })
 
 describe('SlackService configuration', () => {
-	const loadSlack = (configuration: Record<string, unknown>) => {
+	const loadSlack = (configuration: TestConfiguration) => {
 		const captured = makeCapturedEffectLogs()
 		return SlackService.pipe(
 			Effect.provide(
-				SlackServiceLiveBase.pipe(
-					Layer.provide(Layer.mergeAll(configLayer(configuration), httpMustNotBeCalled)),
-				),
+				slackServiceLayer.pipe(Layer.provide(Layer.mergeAll(configLayer(configuration), httpMustNotBeCalled))),
 			),
 			Effect.provide(captured.layer),
 			Effect.map((slack) => ({ slack, logs: captured.logs })),
@@ -188,7 +183,7 @@ describe('SlackService configuration', () => {
 			const installFailure = yield* slack
 				.createInstallUrl({ organizationId: 'org-1', requestedByUserId: 'user-1' })
 				.pipe(Effect.flip, Effect.provide(dependenciesStandInsMustNotUse))
-			expect(installFailure).toMatchObject({ _tag: 'SlackIntegrationNotConfiguredError' })
+			expect(installFailure).toEqual(new SlackIntegrationNotConfiguredError({ operation: 'create_install_url' }))
 		}),
 	)
 
@@ -209,10 +204,15 @@ describe('SlackService configuration', () => {
 })
 
 describe('ResendService configuration', () => {
-	const loadResend = (configuration: Record<string, unknown>) => {
+	const loadResend = (configuration: TestConfiguration) => {
 		const captured = makeCapturedEffectLogs()
 		return ResendService.pipe(
-			Effect.provide(ResendServiceWithFetchHttpClientLive.pipe(Layer.provide(configLayer(configuration)))),
+			Effect.provide(
+				ResendService.layer.pipe(
+					Layer.provide(ResendHttpClient.layer),
+					Layer.provide(Layer.mergeAll(configLayer(configuration), httpMustNotBeCalled)),
+				),
+			),
 			Effect.provide(captured.layer),
 			Effect.map((resend) => ({ resend, logs: captured.logs })),
 		)
@@ -234,7 +234,7 @@ describe('ResendService configuration', () => {
 			const sendFailure = yield* resend
 				.sendPlaintext({ to: 'a@example.test', subject: 's', text: 't', idempotencyKey: 'k' })
 				.pipe(Effect.flip)
-			expect(sendFailure).toMatchObject({ _tag: 'EmailNotConfiguredError' })
+			expect(sendFailure).toEqual(new EmailNotConfiguredError({ operation: 'send_plaintext' }))
 			yield* resend.cancelScheduled({ emailId: 'email-1' })
 		}),
 	)
@@ -255,10 +255,15 @@ describe('ResendService configuration', () => {
 })
 
 describe('StripeService at startup', () => {
-	const loadStripe = (configuration: Record<string, unknown>) => {
+	const loadStripe = (configuration: TestConfiguration) => {
 		const captured = makeCapturedEffectLogs()
 		return StripeService.pipe(
-			Effect.provide(StripeServiceWithFetchHttpClientLive.pipe(Layer.provide(configLayer(configuration)))),
+			Effect.provide(
+				StripeService.layer.pipe(
+					Layer.provideMerge(StripeHttpClient.layer),
+					Layer.provide(Layer.mergeAll(configLayer(configuration), httpMustNotBeCalled)),
+				),
+			),
 			Effect.provide(captured.layer),
 			Effect.map((stripe) => ({ stripe, logs: captured.logs })),
 		)
@@ -282,8 +287,8 @@ describe('StripeService at startup', () => {
 					IS_BILLING_ENFORCEMENT_ENABLED: 'true',
 				}),
 			)
-			expect(Exit.isFailure(exit)).toBe(true)
-			if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain('STRIPE_PRICE_PRO')
+			assert(Exit.isFailure(exit))
+			expect(Cause.pretty(exit.cause)).toContain('STRIPE_PRICE_PRO')
 		}),
 	)
 
@@ -303,7 +308,7 @@ describe('StripeService at startup', () => {
 			const failure = yield* stripe
 				.syncCustomerBillingToKv({ customerId: 'cus_1' })
 				.pipe(Effect.flip, Effect.provide(dependenciesStandInsMustNotUse))
-			expect(failure).toMatchObject({ _tag: 'BillingNotConfiguredError' })
+			expect(failure).toEqual(new BillingNotConfiguredError({ operation: 'sync_customer_billing_to_kv' }))
 		}),
 	)
 
@@ -341,9 +346,9 @@ describe('BillingCheckoutCompletionService without Stripe', () => {
 			})
 		}).pipe(
 			Effect.provide(
-				BillingCheckoutCompletionServiceLive.pipe(
+				BillingCheckoutCompletionService.layer.pipe(
 					Layer.provide(configLayer(ORIGINS)),
-					Layer.provideMerge(StripeServiceNotConfiguredLive),
+					Layer.provideMerge(stripeNotSetUpLayer),
 				),
 			),
 		),
@@ -364,10 +369,10 @@ describe('OnboardingService without email', () => {
 			})
 		}).pipe(
 			Effect.provide(
-				OnboardingServiceLive.pipe(
+				OnboardingService.layer.pipe(
 					Layer.provide(
 						Layer.mergeAll(
-							ResendServiceNotConfiguredLive,
+							resendNotSetUpLayer,
 							Layer.mock(WorkosService, {}),
 							PostgresDbLive(db),
 							configLayer({}),
@@ -417,6 +422,6 @@ describe('access request admin notification without email', () => {
 
 			expect(result).toEqual({ ok: false, skipped: true, admin, error: 'email_not_configured' })
 			expect(captured.logs.filter((log) => log.level === 'Error')).toEqual([])
-		}).pipe(Effect.provide(ResendServiceNotConfiguredLive)),
+		}).pipe(Effect.provide(resendNotSetUpLayer)),
 	)
 })

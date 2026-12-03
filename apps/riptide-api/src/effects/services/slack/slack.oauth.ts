@@ -1,4 +1,4 @@
-import { Effect, Redacted } from 'effect'
+import { Config, Effect, Redacted } from 'effect'
 
 import { SlackOAuthError } from './slack.errors'
 import type {
@@ -14,6 +14,15 @@ export const slackOAuthRedirectUrlFromApiOrigin = (apiOrigin: URL): URL => {
 	url.hash = ''
 	return url
 }
+
+/** SLACK_OAUTH_REDIRECT_URL, defaulting to the Slack callback route on RIPTIDE_API_ORIGIN. */
+export const loadSlackOAuthRedirectUrl: Effect.Effect<string, Config.ConfigError> = Effect.gen(function* () {
+	const apiOrigin = yield* Config.URL('RIPTIDE_API_ORIGIN').pipe(Config.withDefault(new URL('http://localhost:8700')))
+	return yield* Config.URL('SLACK_OAUTH_REDIRECT_URL').pipe(
+		Config.withDefault(slackOAuthRedirectUrlFromApiOrigin(apiOrigin)),
+		Config.map((url) => url.toString()),
+	)
+})
 
 export const buildInstallUrl = (input: BuildSlackInstallUrlInput): string => {
 	const url = new URL('/oauth/v2/authorize', input.slackApiBaseUrl)
