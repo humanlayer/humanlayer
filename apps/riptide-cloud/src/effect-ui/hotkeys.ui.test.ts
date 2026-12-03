@@ -72,8 +72,11 @@ describe('scopes', () => {
 		await press({ key: 'j', code: 'KeyJ' })
 		expect(presses).toHaveLength(0)
 		publishScopes([HOTKEY_SCOPES.ARTIFACT_DETAIL, '.'])
-		await tick()
-		await press({ key: 'j', code: 'KeyJ' })
+		// The stream re-subscribes after the scope change; a slow runner needs more than a tick, so press until it hears.
+		for (let tries = 0; tries < 100 && presses.length === 0; tries++) {
+			await tick()
+			await press({ key: 'j', code: 'KeyJ' })
+		}
 		expect(presses.map((p) => p.hotkey)).toEqual(['j'])
 		publishScopes(['tasks.list'])
 		await tick()

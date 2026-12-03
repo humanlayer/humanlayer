@@ -8,6 +8,12 @@ import { hrefOf, navigate, pathnameStream, pathParamStream, routerStateStream, s
 
 // Streams start on Effect's scheduler: give them a few macrotasks.
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10))
+// CI runners can be slow to subscribe: wait for the condition, not a fixed time.
+const until = async (check: () => boolean) => {
+	for (let tries = 0; tries < 400 && !check(); tries++) {
+		await new Promise((resolve) => setTimeout(resolve, 5))
+	}
+}
 
 const rootRoute = createRootRoute()
 const tasksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tasks' })
@@ -33,13 +39,13 @@ it('selects primitives from the router state and emits only when the selection c
 	const tab = collect(searchParamStream('tab'))
 	const taskId = collect(pathParamStream('taskId'))
 	const matchCount = collect(routerStateStream((state) => state.matches.length))
-	await tick()
+	await until(() => [pathname, tab, taskId, matchCount].every((c) => c.values.length >= 1))
 	expect(pathname.values).toEqual(['/tasks'])
 	expect(tab.values).toEqual(['open'])
 	expect(taskId.values).toEqual([undefined])
 
 	await Effect.runPromise(navigate({ to: '/tasks/$taskId', params: { taskId: 't1' } }))
-	await tick()
+	await until(() => pathname.values.length >= 2 && tab.values.length >= 2 && taskId.values.length >= 2)
 	expect(pathname.values).toEqual(['/tasks', '/tasks/t1'])
 	expect(tab.values).toEqual(['open', undefined])
 	expect(taskId.values).toEqual([undefined, 't1'])

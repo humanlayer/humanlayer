@@ -7,7 +7,12 @@ import { QueryClientBridge } from './bridge-keys'
 import { mutate, queryStream } from './query.ui'
 
 // Streams start on Effect's scheduler: give them a few macrotasks.
-const tick = () => new Promise((resolve) => setTimeout(resolve, 10))
+// CI runners can be slow to subscribe: wait for the condition, not a fixed time.
+const until = async (check: () => boolean) => {
+	for (let tries = 0; tries < 400 && !check(); tries++) {
+		await new Promise((resolve) => setTimeout(resolve, 5))
+	}
+}
 
 it('emits the query result now and after every change', async () => {
 	const queryClient = new QueryClient()
@@ -20,13 +25,13 @@ it('emits the query result now and after every change', async () => {
 			Stream.runForEach((result) => Effect.sync(() => results.push(result))),
 		),
 	)
-	await tick()
+	await until(() => results.at(-1)?.data === 42)
 	// The first read is the pending query unless the fetch already settled (only the latest value is kept).
 	expect(['pending', 'success']).toContain(results[0]?.status)
 	expect(results.at(-1)?.data).toBe(42)
 
 	await queryClient.invalidateQueries({ queryKey: ['answer'] })
-	await tick()
+	await until(() => results.at(-1)?.data === 43)
 	expect(results.at(-1)?.data).toBe(43)
 	await Effect.runPromise(Fiber.interrupt(fiber))
 })
