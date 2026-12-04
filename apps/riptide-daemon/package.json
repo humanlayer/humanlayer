@@ -86,7 +86,7 @@
     "effect": "4.0.0",
     "gray-matter": "^4.0.3",
     "jose": "^6.1.3",
-    "minimatch": "^10.1.1",
+    "minimatch": "^11.0.8",
     "ohash": "^2.0.11",
     "systeminformation": "5.33.16",
     "uuidv7": "^1.0.2",
