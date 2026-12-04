@@ -14,13 +14,13 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@vue/compiler-dom": "3.5.38",
-    "@vue/server-renderer": "3.5.38",
+    "@vue/compiler-dom": "3.5.42",
+    "@vue/server-renderer": "3.5.42",
     "medium-zoom": "1.1.0",
-    "mermaid": "11.16.0",
+    "mermaid": "11.16.1",
     "typescript": "catalog:",
     "vite": "^5.4.14",
     "vitepress": "^1.6.4",
-    "vue": "3.5.38"
+    "vue": "3.5.42"
   }
 }
