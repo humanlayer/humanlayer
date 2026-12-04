@@ -177,7 +177,7 @@
 		"storybook": "catalog:",
 		"tailwindcss": "^4.1.15",
 		"typescript": "catalog:",
-		"vite": "^7.1.9",
+		"vite": "^7.3.7",
 		"vitest": "catalog:"
 	}
 }
