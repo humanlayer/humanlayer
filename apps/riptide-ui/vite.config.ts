@@ -7,6 +7,14 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type PluginOption } from 'vite'
 
+// Each build:* script names its channel's URL scheme in RIPTIDE_DEFAULT_DEEP_LINK_SCHEME. An exported
+// VITE_PUBLIC_DEEP_LINK_SCHEME wins, so a self-hosted desktop build can use the scheme its own
+// tauri.<channel>.conf.json registers. The default is applied here rather than with `${VAR:-default}`
+// in package.json, which Bun's own shell (Windows, `--shell=bun`) passes through literally.
+if (!process.env.VITE_PUBLIC_DEEP_LINK_SCHEME && process.env.RIPTIDE_DEFAULT_DEEP_LINK_SCHEME) {
+	process.env.VITE_PUBLIC_DEEP_LINK_SCHEME = process.env.RIPTIDE_DEFAULT_DEEP_LINK_SCHEME
+}
+
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/+$/, '')
 const env = { ...loadEnv(process.env.NODE_ENV ?? 'development', repoRoot, ''), ...process.env }
 const isElectronPackageBuild = env.RIPTIDE_ELECTRON_PACKAGE_BUILD === 'true'
