@@ -452,9 +452,19 @@ fn queue_terminal_cli_self_update() {
     });
 }
 
+/// npm package the CLI update installs. Self-hosted builds that publish their own CLI under another
+/// name set HUMANLAYER_CLI_PACKAGE_NAME at compile time.
+fn cli_package_name() -> &'static str {
+    match option_env!("HUMANLAYER_CLI_PACKAGE_NAME") {
+        Some(name) if !name.is_empty() => name,
+        _ => "@humanlayer/cli",
+    }
+}
+
 async fn run_terminal_cli_self_update() {
+    let package = format!("{}@latest", cli_package_name());
     let child = tokio::process::Command::new("npm")
-        .args(["install", "-g", "@humanlayer/cli@latest"])
+        .args(["install", "-g", package.as_str()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

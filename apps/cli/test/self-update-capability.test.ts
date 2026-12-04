@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
 	isSelfUpdateDisabled,
@@ -119,5 +119,25 @@ describe('isSelfUpdateDisabled', () => {
 
 	it.each(['', '0', 'false', 'no'])('ignores HUMANLAYER_DISABLE_SELF_UPDATE=%j', (value) => {
 		expect(isSelfUpdateDisabled(false, { HUMANLAYER_DISABLE_SELF_UPDATE: value })).toBe(false)
+	})
+})
+
+describe('HUMANLAYER_CLI_PACKAGE_NAME', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs()
+		vi.resetModules()
+	})
+
+	it('updates the package this build was published as', async () => {
+		vi.stubEnv('HUMANLAYER_CLI_PACKAGE_NAME', '@example/cli')
+		vi.resetModules()
+		const { resolveSelfUpdateCapability: resolve } = await import('../src/commands/self-update-capability')
+
+		expect(
+			resolve(input({ execPath: '/usr/lib/node_modules/@example/cli-linux-x64/bin/humanlayer' }))
+				?.packageSpecifier,
+		).toBe('@example/cli')
+		// A binary installed from the default package is not this build's npm install.
+		expect(resolve(input())).toBeNull()
 	})
 })

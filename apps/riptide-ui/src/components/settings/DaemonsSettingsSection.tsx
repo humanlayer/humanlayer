@@ -2,7 +2,7 @@ import type { HostMachine, HostStats } from '@humanlayer/db/tables/online-hosts'
 import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import { Button } from '@humanlayer/ui/components/button'
 import { Input } from '@humanlayer/ui/components/input'
-import { getHumanLayerCliInstallCommand } from '@humanlayer/ui/lib/humanlayer-cli'
+import { getHumanLayerCliInstallCommand, getHumanLayerCliPackageName } from '@humanlayer/ui/lib/humanlayer-cli'
 import { eq, useLiveQuery } from '@tanstack/react-db'
 import { useMutation } from '@tanstack/react-query'
 import { useCopyToClipboard } from '@uidotdev/usehooks'
@@ -175,7 +175,7 @@ export function DaemonsSettingsSection() {
 	const requestHostUpdate = useRequestHostUpdate()
 
 	const installCommand = targetDaemonVersion
-		? `npm install -g @humanlayer/cli@${targetDaemonVersion}`
+		? `npm install -g ${getHumanLayerCliPackageName()}@${targetDaemonVersion}`
 		: getHumanLayerCliInstallCommand(cliStage)
 
 	const requestUpdate = (hostId: string) => {

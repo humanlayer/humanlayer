@@ -45,7 +45,13 @@ The CLI embeds the daemon and bakes in **three** environments: dev, beta and pro
 
 The workflow reads the origins with `pulumi stack output` from each stage's stacks. Without a beta stage, point the `BETA_*` values at dev or prod. `BETA_WORKOS_CLIENT_ID` is `PLACEHOLDER_BETA_WORKOS_CLIENT_ID_PLACEHOLDER` in the copy.
 
-The CLI publishes to npm as `@humanlayer/cli` (plus platform packages). Rename the packages in `apps/cli` to publish under your own scope.
+The CLI publishes to npm as `@humanlayer/cli` (plus platform packages named `@humanlayer/cli-<platform>`). To publish under your own scope, for example `@example/cli`:
+
+- At publish time, rename the staged packages: the main package to `@example/cli`, each platform package to `@example/cli-<platform>`, and the main package's `optionalDependencies` to match. The npm launcher (`apps/cli/bin/humanlayer`) finds its platform package from its own package name, so it needs no change.
+- Set `HUMANLAYER_CLI_PACKAGE_NAME=@example/cli` for the CLI build, so self-update installs your package.
+- Set the same name for the apps that show or run CLI install commands: `VITE_PUBLIC_HUMANLAYER_CLI_PACKAGE_NAME` for the riptide-ui build, and `HUMANLAYER_CLI_PACKAGE_NAME` for the Electron (`tsup`) and Tauri (`cargo`) builds.
+
+Unset, all of them use `@humanlayer/cli`.
 
 ## GitHub Actions secrets
 
