@@ -22,9 +22,22 @@ async function loadManifest(key) {
 	return JSON.parse(await resp.Body.transformToString())
 }
 
+// Self-hosted deployments can serve DMGs from their own host instead of HumanLayer's public
+// GitHub releases: `${RELEASE_DOWNLOAD_BASE}/${version}/${DMG_FILENAME}`.
+const RELEASE_DOWNLOAD_BASE = process.env.RELEASE_DOWNLOAD_BASE?.replace(/\/+$/, '')
+const RELEASE_VERSION_PATTERN = /^[0-9A-Za-z.+-]+$/
+
 function getDmgUrl(latestJson) {
 	if (!DMG_FILENAME) {
 		throw new Error('DMG_FILENAME is not configured')
+	}
+
+	if (RELEASE_DOWNLOAD_BASE) {
+		const version = latestJson.version
+		if (typeof version !== 'string' || !RELEASE_VERSION_PATTERN.test(version)) {
+			throw new Error(`Manifest has an invalid version: ${version}`)
+		}
+		return `${RELEASE_DOWNLOAD_BASE}/${version}/${DMG_FILENAME}`
 	}
 
 	const artifactUrl = latestJson.platforms?.[DARWIN_PLATFORM]?.url

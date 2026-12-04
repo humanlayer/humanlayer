@@ -29,6 +29,7 @@ const originalEnvironment = {
 	BUCKET_NAME: process.env.BUCKET_NAME,
 	DMG_FILENAME: process.env.DMG_FILENAME,
 	MANIFEST_PREFIX: process.env.MANIFEST_PREFIX,
+	RELEASE_DOWNLOAD_BASE: process.env.RELEASE_DOWNLOAD_BASE,
 }
 
 function s3Response(manifest) {
@@ -39,10 +40,12 @@ function s3Response(manifest) {
 	}
 }
 
-async function importHandler({ dmgFilename, manifestPrefix }) {
+async function importHandler({ dmgFilename, manifestPrefix, releaseDownloadBase }) {
 	process.env.BUCKET_NAME = 'test-updater-bucket'
 	process.env.DMG_FILENAME = dmgFilename
 	process.env.MANIFEST_PREFIX = manifestPrefix
+	if (releaseDownloadBase === undefined) delete process.env.RELEASE_DOWNLOAD_BASE
+	else process.env.RELEASE_DOWNLOAD_BASE = releaseDownloadBase
 	vi.resetModules()
 	return (await import('./index.js')).handler
 }
@@ -249,5 +252,43 @@ describe('semverGt', () => {
 		expect(semverGt('0.0.1', '0.0.0')).toBe(true)
 		expect(semverGt('0.0.0', '0.0.0')).toBe(false)
 		expect(semverGt('10.0.0', '9.9.9')).toBe(true)
+	})
+})
+
+describe('download redirect from a self-hosted release base', () => {
+	test('redirects to the DMG under RELEASE_DOWNLOAD_BASE for the manifest version', async () => {
+		const handler = await importHandler({
+			manifestPrefix: 'stable',
+			dmgFilename: 'HumanLayer-SelfHosted.dmg',
+			releaseDownloadBase: 'https://update.example.com/releases/',
+		})
+		sendMock.mockResolvedValue(
+			s3Response({
+				version: '0.204.0',
+				platforms: { 'darwin-aarch64': { url: 'https://update.example.com/releases/0.204.0/app.tar.gz' } },
+			}),
+		)
+
+		const response = await handler({ rawPath: '/download/darwin-arm64' })
+
+		expect(response).toEqual({
+			statusCode: 302,
+			headers: { Location: 'https://update.example.com/releases/0.204.0/HumanLayer-SelfHosted.dmg' },
+			body: '',
+		})
+	})
+
+	test.each([undefined, '../0.204.0', '0.204.0/evil'])('returns 500 for manifest version %s', async (version) => {
+		const handler = await importHandler({
+			manifestPrefix: 'stable',
+			dmgFilename: 'HumanLayer-SelfHosted.dmg',
+			releaseDownloadBase: 'https://update.example.com/releases',
+		})
+		sendMock.mockResolvedValue(s3Response({ version, platforms: {} }))
+
+		const response = await handler({ rawPath: '/download/darwin-arm64' })
+
+		expect(response).toEqual({ statusCode: 500, body: 'Internal error' })
+		expect(captureExceptionMock).toHaveBeenCalledOnce()
 	})
 })
