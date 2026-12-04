@@ -3,6 +3,7 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { CodingAgent } from '@humanlayer/schemas/coding-agent'
 import type { SlashCommand as SharedSlashCommand } from '@humanlayer/ui/components/rich-text-editor'
+import { getHumanLayerCliPackageName } from '@humanlayer/ui/lib/humanlayer-cli'
 import { and, eq, useLiveQuery } from '@tanstack/react-db'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useLocation, useParams, useSearch } from '@tanstack/react-router'
@@ -27,7 +28,7 @@ import { useRiptideApi } from '@/orpc/client'
 import { projectsV2ListQuery } from '@/queries/projects-v2'
 
 /** What starts a daemon in the foreground on a host; the offline and no-hosts states offer it. */
-export const DAEMON_START_COMMAND = 'npx @humanlayer/cli daemon launch'
+export const DAEMON_START_COMMAND = `npx ${getHumanLayerCliPackageName()} daemon launch`
 
 export type TaskRow = {
 	task: Task

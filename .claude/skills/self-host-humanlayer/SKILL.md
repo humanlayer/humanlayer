@@ -94,7 +94,7 @@ The workflows are verbatim copies from a repo that differs from yours:
   - `admin-dashboard-api`, `bastion` and `production-debugging-access` (private, not included).
   - `docs` (prod) and the `beta` jobs in `main.yml`.
   - `deploy-live-pulumi`, `publish-linear-cli` and `publish-rpi-cli` in `main.yml`, whose workflows aren't included.
-- **Publishing targets.** The desktop release publishes to the `humanlayer/homebrew-humanlayer` tap, and the CLI publishes to npm as `@humanlayer/cli`. Point these at your own tap and npm scope, or remove them.
+- **Publishing targets.** The desktop release publishes to the `humanlayer/homebrew-humanlayer` tap, and the CLI publishes to npm as `@humanlayer/cli`. Point these at your own tap and npm scope, or remove them. For the CLI's package name settings, see `references/build-config.md`.
 
 ### 7. Turn billing off (or set up Stripe)
 

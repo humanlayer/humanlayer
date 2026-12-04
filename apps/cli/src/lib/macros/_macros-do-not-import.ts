@@ -16,6 +16,14 @@ function env(key: string): string | undefined {
 	return process.env[key]
 }
 
+/**
+ * The npm package this CLI is published as. Self-hosted deployments that publish their own build
+ * under another scope set HUMANLAYER_CLI_PACKAGE_NAME so self-update installs that package.
+ */
+export function CliPackageNameMacro(): string {
+	return env('HUMANLAYER_CLI_PACKAGE_NAME') || '@humanlayer/cli'
+}
+
 export function BuildVersionMacro(): string {
 	// Use fileURLToPath(import.meta.url) rather than Bun's `import.meta.dir` so this resolves under
 	// both the Bun macro build and the Node runtime vitest uses (where `import.meta.dir` is undefined).

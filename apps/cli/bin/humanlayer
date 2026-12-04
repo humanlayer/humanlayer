@@ -6,23 +6,21 @@ import { spawn } from "child_process";
 
 const require = createRequire(import.meta.url);
 
-const PLATFORMS = {
-  "darwin-arm64": "@humanlayer/cli-darwin-arm64",
-  "darwin-x64": "@humanlayer/cli-darwin-x64",
-  "linux-arm64": "@humanlayer/cli-linux-arm64",
-  "linux-x64": "@humanlayer/cli-linux-x64",
-  "win32-x64": "@humanlayer/cli-win32-x64",
-};
+// Platform binaries are published as "<this package>-<platform>", so a build published under
+// another name (a self-hosted scope) finds its own binaries without editing this file.
+const { name: packageName } = require("../package.json");
+const PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"];
 
 const key = `${platform()}-${arch()}`;
-const pkg = PLATFORMS[key];
 
-if (!pkg) {
+if (!PLATFORMS.includes(key)) {
   console.error(
-    `Unsupported platform: ${key}\nSupported: ${Object.keys(PLATFORMS).join(", ")}`
+    `Unsupported platform: ${key}\nSupported: ${PLATFORMS.join(", ")}`
   );
   process.exit(1);
 }
+
+const pkg = `${packageName}-${key}`;
 
 const ext = platform() === "win32" ? ".exe" : "";
 let binPath;
@@ -32,7 +30,7 @@ try {
   console.error(
     `Could not find binary package ${pkg}.\n` +
     `This usually means npm did not install the platform-specific package.\n` +
-    `Try: npm install @humanlayer/cli --force`
+    `Try: npm install ${packageName} --force`
   );
   process.exit(1);
 }

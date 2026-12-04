@@ -5,6 +5,7 @@ import {
 	BetaSyncOriginMacro,
 	BetaWorkosClientIdMacro,
 	BuildVersionMacro,
+	CliPackageNameMacro,
 	DevApiOriginMacro,
 	DevAppOriginMacro,
 	DevCloudOriginMacro,
@@ -19,6 +20,9 @@ import {
 } from './_macros-do-not-import' with { type: 'macro' }
 
 export const BUILD_VERSION = BuildVersionMacro()
+
+/** npm package name this build is published as (`@humanlayer/cli` unless HUMANLAYER_CLI_PACKAGE_NAME was set). */
+export const CLI_PACKAGE_NAME = CliPackageNameMacro()
 
 export interface EnvironmentConfig {
 	workosClientId: string

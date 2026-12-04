@@ -1,3 +1,5 @@
+import { CLI_PACKAGE_NAME } from '../lib/macros'
+
 export type DaemonCredentialSource = 'stored-session' | 'explicit-token' | 'launch-token'
 
 export interface SelfUpdateCapability {
@@ -16,12 +18,13 @@ export interface SelfUpdateCapabilityInput {
 	disabled: boolean
 }
 
-const NPM_INSTALL_PATH_MARKER = 'node_modules/@humanlayer/cli-'
+// The platform binaries ship as `<package>-<platform>`, e.g. `@humanlayer/cli-linux-x64`.
+const NPM_INSTALL_PATH_MARKER = `node_modules/${CLI_PACKAGE_NAME}-`
 
 export const SHIM_RESTART_EXIT_CODE_ENV = 'HUMANLAYER_SHIM_RESTART_EXIT_CODE'
 const SUPERVISOR_RESTART_EXIT_CODE = '75'
 
-export const CLI_PACKAGE_SPECIFIER = '@humanlayer/cli'
+export const CLI_PACKAGE_SPECIFIER = CLI_PACKAGE_NAME
 
 export const DISABLE_SELF_UPDATE_ENV = 'HUMANLAYER_DISABLE_SELF_UPDATE'
 
