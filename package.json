@@ -218,8 +218,8 @@
     "@tiptap/react": "3.22.5",
     "@tiptap/starter-kit": "3.22.5",
     "@tiptap/suggestion": "3.22.5",
-    "prosemirror-model": "1.25.4",
-    "prosemirror-view": "1.41.3",
+    "prosemirror-model": "1.25.11",
+    "prosemirror-view": "1.42.3",
     "fast-xml-parser": ">=5.3.5",
     "protobufjs": ">=7.5.5"
 	}
