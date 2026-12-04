@@ -116,7 +116,7 @@
     "posthog-js": "1.260.2",
     "prosemirror-model": "1.25.11",
     "prosemirror-state": "1.4.4",
-    "prosemirror-view": "1.42.2",
+    "prosemirror-view": "1.42.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.68.0",
