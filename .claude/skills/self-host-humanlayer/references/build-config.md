@@ -21,7 +21,7 @@ The Pulumi programs (`references/deploy/riptide-ui/pulumi.ts`, `references/deplo
 | `VITE_PUBLIC_BLOCK_NEW_ORG_CREATION` | `true` for beta only | Empty, unless you want to block sign-ups |
 | `VITE_PUBLIC_BUILD_TYPE` | `dev` / `prod` | Your channel |
 | `VITE_PUBLIC_BUILD_VERSION`, `VITE_PUBLIC_DAEMON_VERSION` | Derived in the workflow | Leave as the workflow derives them |
-| `VITE_PUBLIC_DEEP_LINK_SCHEME` | `riptide-dev` / `humanlayer` | Your own scheme, so you don't clash with HumanLayer's installed app. Match `riptide-ui:deepLinkScheme`. |
+| `VITE_PUBLIC_DEEP_LINK_SCHEME` | `riptide-dev` / `humanlayer` | Your own scheme, so you don't clash with HumanLayer's installed app. Match `riptide-ui:deepLinkScheme` and the scheme your `tauri.<channel>.conf.json` registers. When unset, each `apps/riptide-ui` `build:*` script falls back to its channel's default (`RIPTIDE_DEFAULT_DEEP_LINK_SCHEME`, e.g. `riptide` for `build:prod`). |
 | `VITE_PUBLIC_SENTRY_DSN`, `VITE_PUBLIC_SENTRY_ENVIRONMENT` | `PLACEHOLDER_SENTRY_DSN_PLACEHOLDER` | Your Sentry DSN, or leave empty |
 | `VITE_PUBLIC_POSTHOG_KEY`, `VITE_PUBLIC_POSTHOG_HOST` | `PLACEHOLDER_{DEV,PROD}_POSTHOG_KEY_PLACEHOLDER`, `https://us.i.posthog.com` | Your PostHog project, or leave empty |
 
