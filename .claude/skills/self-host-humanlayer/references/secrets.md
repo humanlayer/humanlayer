@@ -83,8 +83,8 @@ All optional. Leave them out to skip Slack and GuardDuty.
 | `riptide-api:exaApiKey` | yes | Exa web search API key. |
 | `riptide-api:context7ApiKey` | yes | Context7 API key, for library documentation lookup. |
 | `riptide-api:githubAppId`, `riptide-api:githubAppClientId`, `riptide-api:githubAppSlug` | no | Your GitHub App's ID, client ID and URL slug. |
-| `riptide-api:githubAppPrivateKey` | yes | The GitHub App's private key (PEM). |
-| `riptide-api:githubAppWebhookSecret` | yes | The GitHub App's webhook secret. Webhook URL: `https://riptide-api.<suffix>/webhooks/github`. Callback URL: `https://riptide-api.<suffix>/integrations/github/callback`. |
+| `riptide-api:githubAppPrivateKey` | yes | The GitHub App's private key, as PKCS#8 PEM (`BEGIN PRIVATE KEY`). GitHub hands out PKCS#1 (`BEGIN RSA PRIVATE KEY`), and the API crashes on start with `GitHubPrivateKeyImportError` if given that. Convert it with `openssl pkcs8 -topk8 -nocrypt -in <downloaded>.pem`. |
+| `riptide-api:githubAppWebhookSecret` | yes | The GitHub App's webhook secret. Webhook URL: `https://riptide-api.<suffix>/webhooks/github`. Set `https://riptide-api.<suffix>/integrations/github/callback` as the app's **Setup URL** (under "Post installation") and check **Redirect on update**. It's an install callback that reads `installation_id`, not a user-authorization callback, so setting it only as the "Callback URL" leaves the org unconnected after an install. |
 | `riptide-api:slackAppId`, `riptide-api:slackClientId` | no | Slack app ID and OAuth client ID. |
 | `riptide-api:slackClientSecret`, `riptide-api:slackSigningSecret` | yes | Slack OAuth client secret and request signing secret. Redirect URL: `https://riptide-api.<suffix>/integrations/slack/callback`. Interactivity URL: `https://riptide-api.<suffix>/webhooks/slack/interactions`. |
 | `riptide-api:linearClientId` | no | Linear OAuth app client ID. |
@@ -108,7 +108,25 @@ The program requires every key above (`config.require` / `requireSecret`). If yo
 | `riptide-electric-proxy:sentryDsn` | no | Sentry DSN for the proxy. |
 | `riptide-electric-proxy:sentryAuthToken` | yes | Sentry auth token. |
 
-In WorkOS, add `https://app.<suffix>/auth/callback` as a redirect URI.
+In WorkOS (Redirects), add the redirect URIs the apps send:
+
+- `https://app.<suffix>`. The web app uses its bare origin, with no path. Make it the default redirect URI too, or accepting an invitation ends on a WorkOS "configure your app's sign-in callback" page.
+- `https://cloud.<suffix>/auth/callback`
+- `<deepLinkScheme>://oauth/callback` for the desktop app (see `riptide-ui:deepLinkScheme` below)
+
+Sign-out redirects: `https://app.<suffix>` and `https://cloud.<suffix>`. The CLI signs in with a device code and needs no redirect URI. Set the Initiate login URI to `https://app.<suffix>`.
+
+Allowed origins (CORS): `https://app.<suffix>`, `https://cloud.<suffix>` and `tauri://localhost`. The apps exchange the sign-in code with WorkOS from the page itself, and the desktop app's page origin is `tauri://localhost`. Without that origin, WorkOS sends no `access-control-allow-origin` header, the webview drops the response, and the desktop app stays on "Opening browser for sign in" after a successful browser sign-in.
+
+The access token needs a custom `internal_org_id` claim, or the app loops on "Organization required" after you pick an org. The API and the sync proxy read the org from that claim (`apps/riptide-api/src/auth/jwt-validator.ts`). Set the WorkOS JWT template (Authentication → Features → JWT template) to:
+
+```
+{
+  "internal_org_id": {{organization.metadata.internal_org_id}}
+}
+```
+
+Only orgs created in the app get `internal_org_id` metadata. An org made in the WorkOS dashboard has none and can't be used.
 
 ## riptide-ui and riptide-cloud
 
