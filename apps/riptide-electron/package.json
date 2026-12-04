@@ -42,7 +42,7 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
-    "electron": "43.0.0",
+    "electron": "43.8.1",
     "electron-builder": "26.15.3",
     "tsup": "8.5.1",
     "typescript": "catalog:",
