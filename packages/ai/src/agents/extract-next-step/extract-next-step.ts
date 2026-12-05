@@ -85,6 +85,21 @@ function normalizeSkillType(value: string | undefined): SkillType {
 	return VALID_SKILL_TYPES.includes(normalized as SkillType) ? (normalized as SkillType) : 'other'
 }
 
+function normalizeSuggestedDirectory(value: string | undefined): string | undefined {
+	if (!value) return undefined
+	const trimmed = value.trim()
+	if (!trimmed || trimmed.length > 256 || /[\r\n]/.test(trimmed)) {
+		return undefined
+	}
+	if (/^(none|null|n\/a|undefined|default)$/i.test(trimmed)) {
+		return undefined
+	}
+	if (/[!?;:]/.test(trimmed) || /\.\s/.test(trimmed) || (trimmed.split(/\s+/).length > 2 && !trimmed.startsWith('/') && !trimmed.startsWith('~'))) {
+		return undefined
+	}
+	return trimmed
+}
+
 export async function extractNextStep(
 	messageContent: string,
 	{ model = resolveModel('haiku') }: { model?: LanguageModelV3 } = {},
