@@ -129,7 +129,7 @@ export async function extractNextStep(
 					nextStepSummary: result.nextStepSummary ?? '',
 					nextStepType: normalizeSkillType(result.nextStepType),
 					taskReference: result.taskReference ?? '',
-					suggestedDirectory: result.suggestedDirectory,
+					suggestedDirectory: normalizeSuggestedDirectory(result.suggestedDirectory),
 				}
 			: {
 					type: 'no_next_step',
