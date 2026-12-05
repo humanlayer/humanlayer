@@ -190,7 +190,7 @@ describe('createModelRegistry with a host catalog', () => {
 
 	test('capabilities come from the probe for a host model', () => {
 		const sol = hostModels.capabilitiesOf({ agent: 'codelayer', provider: 'codex', model: 'gpt-6-sol' })
-		expect(sol.effort).toEqual({ supported: true, levels: ['low', 'medium', 'ultra'] })
+		expect(sol.effort).toEqual({ supported: true, levels: ['low', 'medium'] })
 		expect(sol.defaultEffort).toBe('medium')
 		expect(sol.fastMode).toEqual({ supported: true })
 		expect(sol.autoMode).toEqual({ supported: false, defaultsToAuto: false })

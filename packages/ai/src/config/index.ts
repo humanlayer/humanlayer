@@ -324,24 +324,17 @@ export function getEffortCapability(
 	catalogEntry?: HostModelCatalogEntry | null,
 ): EffortCapability {
 	if (!model) return { supported: false }
-	if (catalogEntry) {
-		// The Codex catalog also lists max and ultra for GPT-6.2; the pinned adapter sends only low through xhigh.
-		const levels =
-			catalogEntry.provider === 'codex' && (model === 'gpt-6.2-sol' || model === 'gpt-6.2-astra')
-				? CODEX_ALL.filter((level) => catalogEntry.effortLevels.includes(level))
-				: (catalogEntry.effortLevels as EffortLevel[])
-		return levels.length > 0 ? { supported: true, levels } : { supported: false }
+	let levels = catalogEntry?.effortLevels as EffortLevel[] | undefined
+	if (provider === 'codex' && (agent === 'codelayer' || agent === 'fold')) {
+		const bundled =
+			agent === 'fold'
+				? codexReasoningLevels(model, FoldCodexReasoningModel, FOLD_CODEX_REASONING_LEVELS_BY_MODEL)
+				: codexReasoningLevels(model, CodexReasoningModel, CODEX_REASONING_LEVELS_BY_MODEL)
+		if (bundled) levels = levels?.filter((level) => bundled.includes(level)) ?? bundled
 	}
+	if (levels) return levels.length > 0 ? { supported: true, levels } : { supported: false }
 	if (agent === 'claude') {
 		const levels = claudeEffortLevels(normalizeClaudeModel(model))
-		return levels ? { supported: true, levels } : { supported: false }
-	}
-	if (agent === 'codelayer' && provider === 'codex') {
-		const levels = codexReasoningLevels(model, CodexReasoningModel, CODEX_REASONING_LEVELS_BY_MODEL)
-		return levels ? { supported: true, levels } : { supported: false }
-	}
-	if (agent === 'fold' && provider === 'codex') {
-		const levels = codexReasoningLevels(model, FoldCodexReasoningModel, FOLD_CODEX_REASONING_LEVELS_BY_MODEL)
 		return levels ? { supported: true, levels } : { supported: false }
 	}
 	if (agent === 'fold' && provider === 'xai') {
