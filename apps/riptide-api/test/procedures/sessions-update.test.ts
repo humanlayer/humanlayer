@@ -235,6 +235,22 @@ describe('api/sessions/update - permissions_mode auto-approve behavior', async (
 			},
 		)
 
+		test.each([
+			['codelayer', 'gpt-6.2-sol'],
+			['codelayer', 'gpt-6.2-astra'],
+			['fold', 'gpt-6.2-sol'],
+			['fold', 'gpt-6.2-astra'],
+		] as const)('saves %s model %s with high effort', async (codingAgent, model) => {
+			const sessionId = await seedDraftSession()
+			await call(
+				updateSessionApiProcedure,
+				{ sessionId, codingAgent, provider: 'codex', model, effort: 'high' },
+				{ context: makeContext() },
+			)
+			const [updated] = await db.select().from(sessions).where(eq(sessions.id, sessionId))
+			expect(updated).toMatchObject({ model, effort: 'high' })
+		})
+
 		test('accepts CodeLayer Codex GPT-6.1 Sol effort updates and rejects Fast Mode', async () => {
 			const sessionId = await seedDraftSession()
 
