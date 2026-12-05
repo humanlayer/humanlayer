@@ -1598,6 +1598,7 @@
 		overflow-wrap: anywhere;
 	}
 	.prose p,
+	.prose .para,
 	.prose ul,
 	.prose ol,
 	.prose pre,
@@ -3694,7 +3695,7 @@
 		background: var(--del-bg);
 	}
 	/* A mermaid block, drawn. Wide diagrams scroll sideways rather than shrink past reading. */
-	/* A file from the task's directory, shown in place from a ```task-artifact block. */
+	/* A file shown in place, from a ```task-artifact block or a markdown image. */
 	.embed {
 		margin: 12px 0;
 		border: 1px solid var(--line);
