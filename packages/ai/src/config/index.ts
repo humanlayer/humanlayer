@@ -108,7 +108,10 @@ const CODEX_ALL: CodexReasoningLevel[] = ['low', 'medium', 'high', 'xhigh']
 // GPT-5.6 also advertises ultra, but that mode assumes Codex CLI spawn-agent tools we do not expose.
 const CODEX_WITH_MAX: CodexReasoningLevel[] = [...CODEX_ALL, 'max']
 
+const GPT_62_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra'] as const
+
 const CODEX_REASONING_MODELS = [
+	...GPT_62_MODELS,
 	'gpt-6.1-sol',
 	'gpt-6-astra',
 	'gpt-6-sol',
@@ -125,6 +128,8 @@ type CodexReasoningModel = typeof CodexReasoningModel.Type
 
 /** Reasoning levels available per Codex model id. Models absent from this map don't support reasoning selection. */
 export const CODEX_REASONING_LEVELS_BY_MODEL: Record<CodexReasoningModel, CodexReasoningLevel[]> = {
+	'gpt-6.2-sol': CODEX_ALL,
+	'gpt-6.2-astra': CODEX_ALL,
 	'gpt-6.1-sol': CODEX_WITH_MAX,
 	'gpt-6-astra': CODEX_WITH_MAX,
 	'gpt-6-sol': CODEX_WITH_MAX,
@@ -144,6 +149,7 @@ export const CODEX_REASONING_LEVELS_BY_MODEL: Record<CodexReasoningModel, CodexR
  * Codex models exposed by Riptide rather than claiming that CodeLayer and Fold share one policy.
  */
 const FOLD_CODEX_REASONING_MODELS = [
+	...GPT_62_MODELS,
 	'gpt-6.1-sol',
 	'gpt-6-astra',
 	'gpt-6-sol',
@@ -159,6 +165,8 @@ const FoldCodexReasoningModel = Schema.Literals(FOLD_CODEX_REASONING_MODELS)
 type FoldCodexReasoningModel = typeof FoldCodexReasoningModel.Type
 
 export const FOLD_CODEX_REASONING_LEVELS_BY_MODEL: Record<FoldCodexReasoningModel, CodexReasoningLevel[]> = {
+	'gpt-6.2-sol': CODEX_ALL,
+	'gpt-6.2-astra': CODEX_ALL,
 	'gpt-6.1-sol': CODEX_WITH_MAX,
 	'gpt-6-astra': CODEX_WITH_MAX,
 	'gpt-6-sol': CODEX_WITH_MAX,
@@ -205,7 +213,7 @@ export const FAST_MODE_ELIGIBLE_CODEX_MODELS: ReadonlySet<string> = new Set([
 ])
 
 /** Codex models whose Fast Mode we withhold even when the Codex backend offers a priority tier. */
-const FAST_MODE_WITHHELD_CODEX_MODELS: ReadonlySet<string> = new Set(['gpt-6.1-sol'])
+const FAST_MODE_WITHHELD_CODEX_MODELS: ReadonlySet<string> = new Set([...GPT_62_MODELS, 'gpt-6.1-sol'])
 
 /** Effort level used for Claude sessions when none is explicitly selected. */
 export const DEFAULT_CLAUDE_EFFORT: ClaudeEffortLevel = 'high'
@@ -317,7 +325,11 @@ export function getEffortCapability(
 ): EffortCapability {
 	if (!model) return { supported: false }
 	if (catalogEntry) {
-		const levels = catalogEntry.effortLevels as EffortLevel[]
+		// The Codex catalog also lists max and ultra for GPT-6.2; the pinned adapter sends only low through xhigh.
+		const levels =
+			catalogEntry.provider === 'codex' && GPT_62_MODELS.some((id) => id === model)
+				? CODEX_ALL.filter((level) => catalogEntry.effortLevels.includes(level))
+				: (catalogEntry.effortLevels as EffortLevel[])
 		return levels.length > 0 ? { supported: true, levels } : { supported: false }
 	}
 	if (agent === 'claude') {

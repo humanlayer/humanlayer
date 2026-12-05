@@ -58,6 +58,8 @@ export const MODEL_OPTIONS = [
 	// Copilot models - xAI
 	{ value: 'grok-code-fast-1' as const, label: 'Grok Code Fast', provider: 'copilot' as ProviderOption },
 	// Codex models
+	{ value: 'gpt-6.2-sol' as const, label: 'GPT-6.2 Sol', provider: 'codex' as ProviderOption },
+	{ value: 'gpt-6.2-astra' as const, label: 'GPT-6.2 Astra', provider: 'codex' as ProviderOption },
 	{ value: 'gpt-6.1-sol' as const, label: 'GPT-6.1 Sol', provider: 'codex' as ProviderOption },
 	{ value: 'gpt-6-astra' as const, label: 'GPT-6 Astra', provider: 'codex' as ProviderOption },
 	{ value: 'gpt-6-sol' as const, label: 'GPT-6 Sol', provider: 'codex' as ProviderOption },
