@@ -313,6 +313,19 @@ export function getDefaultEffort(
 /** Whether a model supports effort selection and, if so, the levels available. */
 export type EffortCapability = { supported: false } | { supported: true; levels: EffortLevel[] }
 
+function codexEffortCapability(
+	bundled: CodexReasoningLevel[] | undefined,
+	entry?: HostModelCatalogEntry | null,
+): EffortCapability {
+	if (!entry) {
+		return bundled ? { supported: true, levels: bundled } : { supported: false }
+	}
+
+	const offered = entry.effortLevels as CodexReasoningLevel[]
+	const levels = bundled ? offered.filter((level) => bundled.includes(level)) : offered
+	return levels.length > 0 ? { supported: true, levels } : { supported: false }
+}
+
 /**
  * Resolves the effort/reasoning capability for the given agent/provider/model,
  * including the list of supported levels when applicable.
@@ -324,15 +337,18 @@ export function getEffortCapability(
 	catalogEntry?: HostModelCatalogEntry | null,
 ): EffortCapability {
 	if (!model) return { supported: false }
-	let levels = catalogEntry?.effortLevels as EffortLevel[] | undefined
-	if (provider === 'codex' && (agent === 'codelayer' || agent === 'fold')) {
-		const bundled =
-			agent === 'fold'
-				? codexReasoningLevels(model, FoldCodexReasoningModel, FOLD_CODEX_REASONING_LEVELS_BY_MODEL)
-				: codexReasoningLevels(model, CodexReasoningModel, CODEX_REASONING_LEVELS_BY_MODEL)
-		if (bundled) levels = levels?.filter((level) => bundled.includes(level)) ?? bundled
+	if (agent === 'codelayer' && provider === 'codex') {
+		const bundled = codexReasoningLevels(model, CodexReasoningModel, CODEX_REASONING_LEVELS_BY_MODEL)
+		return codexEffortCapability(bundled, catalogEntry)
 	}
-	if (levels) return levels.length > 0 ? { supported: true, levels } : { supported: false }
+	if (agent === 'fold' && provider === 'codex') {
+		const bundled = codexReasoningLevels(model, FoldCodexReasoningModel, FOLD_CODEX_REASONING_LEVELS_BY_MODEL)
+		return codexEffortCapability(bundled, catalogEntry)
+	}
+	if (catalogEntry) {
+		const levels = catalogEntry.effortLevels as EffortLevel[]
+		return levels.length > 0 ? { supported: true, levels } : { supported: false }
+	}
 	if (agent === 'claude') {
 		const levels = claudeEffortLevels(normalizeClaudeModel(model))
 		return levels ? { supported: true, levels } : { supported: false }
