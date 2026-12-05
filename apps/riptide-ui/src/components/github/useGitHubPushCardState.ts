@@ -1,9 +1,10 @@
 import type { GitHubPushCardState } from '@humanlayer/ui/components/conversation-stream'
-import { useQuery } from '@tanstack/react-query'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Stream } from 'effect'
 
+import { apiQueryStream } from '@/app/query'
 import { useGitHubPushCardStore } from '@/hooks/stores/githubPushCardStore'
-import { useGitHubStatus } from '@/hooks/useGitHubStatus'
-import { useRiptideApi } from '@/orpc/client'
+import { gitHubStatusStream } from '@/hooks/useGitHubStatus'
 
 export interface GitHubPushCardInput {
 	sessionId: string
@@ -11,35 +12,36 @@ export interface GitHubPushCardInput {
 	toolCallId: string
 }
 
-/**
- * What the card under a push says, or null when it says nothing: before the server lists the
- * session's branches, when the checkout is not on any of them, when the connect ask was waved
- * away, after the pull request card has had its one showing, and while a connected
- * branch has no pull request yet (the diff's own bar covers that).
- */
-export function useGitHubPushCardState({ sessionId, toolCallId }: GitHubPushCardInput): GitHubPushCardState | null {
-	const { queryClient } = useRiptideApi()
-	const github = useGitHubStatus()
-	const dismissed = useGitHubPushCardStore((state) => state.dismissed[sessionId] === true)
-	const noticeOver = useGitHubPushCardStore(
-		(state) => state.taken[toolCallId] === true || state.seen[toolCallId] === true,
-	)
-	const listBranches = queryClient.integrations.github.pullRequests.listPullRequestBranches.queryOptions({
-		input: { sessionId },
-		context: { silent: true },
-	})
-	const { data } = useQuery({
-		...listBranches,
-		enabled: github !== null,
+type GitHubStatus = Stream.Success<ReturnType<typeof gitHubStatusStream>>
+
+const branchesStream = (sessionId: string, enabled: boolean) =>
+	apiQueryStream(({ queryClient }) => ({
+		...queryClient.integrations.github.pullRequests.listPullRequestBranches.queryOptions({
+			input: { sessionId },
+			context: { silent: true },
+		}),
+		enabled,
 		retry: false,
 		staleTime: 30_000,
 		refetchOnWindowFocus: true,
-	})
-	const branch = data?.branches.find((candidate) => candidate.isCurrent)
-	if (!branch || github === null) return null
+	}))
+
+const stateOf = (
+	github: GitHubStatus,
+	dismissed: boolean,
+	noticeOver: boolean,
+	branch:
+		| { branch: string; repoFullName: string; pullRequest?: { number: number; isDraft: boolean } | null }
+		| undefined,
+): GitHubPushCardState | null => {
+	if (!branch || github === null) {
+		return null
+	}
 	if (github.status === 'not_connected') {
 		// The ask goes to whoever can act on it; a member gets the GitHub tab's explanation instead.
-		if (dismissed || !github.isAdmin) return null
+		if (dismissed || !github.isAdmin) {
+			return null
+		}
 		return { kind: 'not_connected', branch: branch.branch, repoFullName: branch.repoFullName }
 	}
 	if (github.status === 'connected' && branch.pullRequest && !noticeOver) {
@@ -52,4 +54,39 @@ export function useGitHubPushCardState({ sessionId, toolCallId }: GitHubPushCard
 		}
 	}
 	return null
+}
+
+// `useGitHubPushCardState({ sessionId, toolCallId })` as a Stream of the card's state, null when it says nothing
+// (schema: `opaque<GitHubPushCardState | null>()`). Key the Subscription on both ids:
+//   Subscription.make('push-card', [sessionId, toolCallId], ([sessionId, toolCallId]) =>
+//     gitHubPushCardStateStream({ sessionId, toolCallId }).pipe(Stream.map(ChangedPushCard)))
+export const gitHubPushCardStateStream = ({
+	sessionId,
+	toolCallId,
+}: GitHubPushCardInput): Stream.Stream<GitHubPushCardState | null> => {
+	const github = gitHubStatusStream()
+	const branches = github.pipe(
+		Stream.map((status) => status !== null),
+		Stream.changes,
+		Stream.switchMap((enabled) => branchesStream(sessionId, enabled)),
+	)
+	return Stream.zipLatestAll(
+		github,
+		zustandStream(useGitHubPushCardStore, (state) => state.dismissed[sessionId] === true),
+		zustandStream(
+			useGitHubPushCardStore,
+			(state) => state.taken[toolCallId] === true || state.seen[toolCallId] === true,
+		),
+		branches,
+	).pipe(
+		Stream.map(([status, dismissed, noticeOver, query]) =>
+			stateOf(
+				status,
+				dismissed,
+				noticeOver,
+				query.data?.branches.find((candidate) => candidate.isCurrent),
+			),
+		),
+		Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+	)
 }

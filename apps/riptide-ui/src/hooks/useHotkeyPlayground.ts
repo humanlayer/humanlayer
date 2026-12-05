@@ -1,77 +1,55 @@
-import {
-	initialPlaygroundState,
-	type PlaygroundState,
-	playgroundActionForKeyEvent,
-	playgroundConsumesEscape,
-	playgroundReducer,
-} from '@humanlayer/ui/components/hotkey-playground'
-import { useCallback, useLayoutEffect, useReducer, useRef } from 'react'
+import { playgroundActionForKeyEvent, type PlaygroundAction } from '@humanlayer/ui/components/hotkey-playground'
+import { Effect, Queue, Stream } from 'effect'
 
+import { appHotkeyStream } from '@/app/hotkeys'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { useAppHotkeys } from '@/hooks/hotkeys/useAppHotkeys'
-import { useMountEffect } from '@/hooks/useMountEffect'
 
 const PLAYGROUND_KEYS = 'j,k,h,l,s,r,enter,down,up,left,right,shift+h,shift+l,shift+s,shift+left,shift+right'
 
-/**
- * Drives the Hotkeys Guide playground. Movement keys register under the
- * HOTKEY_HELP scope, which the guide's HotkeyScopeBoundary activates with
- * rootScopeDisabled — so they're inert while the guide is closed and exclusive
- * while it's open; nothing reaches the app's own j/k/h/l handlers.
- *
- * Escape is special. Radix's DismissableLayer listens for Escape on `document`
- * in the capture phase and closes the dialog unless `event.defaultPrevented`.
- * Rather than rely on Radix invoking our `onEscapeKeyDown` (a prop-forwarding +
- * timing dependency that proved flaky at tutorial step 4), we intercept Escape
- * ourselves with a capture-phase listener on `window`. `window` is an ancestor
- * of `document`, so our listener fires first. We only swallow Escape while the
- * fake session input is focused (`playgroundConsumesEscape`) — there we
- * `stopImmediatePropagation()` so Radix's handler never runs and the keypress
- * just blurs the input. Everywhere else we do nothing and let Escape fall
- * through to close the guide as usual.
- */
-export function useHotkeyPlayground({ open = false, enabled = true }: { open?: boolean; enabled?: boolean } = {}): {
-	state: PlaygroundState
-	reset: () => void
-} {
-	const [state, dispatch] = useReducer(playgroundReducer, initialPlaygroundState)
-	const latestRef = useRef({ open, enabled, state })
-
-	useLayoutEffect(() => {
-		latestRef.current = { open, enabled, state }
-	}, [open, enabled, state])
-
-	useAppHotkeys(
-		PLAYGROUND_KEYS,
-		(event) => {
-			const action = playgroundActionForKeyEvent(event)
-			if (!action) return
-			event.preventDefault()
-			dispatch(action)
-		},
-		{ scopes: [HOTKEY_SCOPES.HOTKEY_HELP], enableOnFormTags: false, enabled },
+// `useHotkeyPlayground({ open, enabled })` as two Streams of `PlaygroundAction`, reduced in `update` with
+// `playgroundReducer` (the hook's `useReducer`). The Model holds `opaque<PlaygroundState>()` starting at
+// `initialPlaygroundState`; `reset` is the `{ type: 'reset' }` action.
+//
+// Movement keys, under the HOTKEY_HELP scope. Declare only while the hook was `enabled`:
+//   enabled && Subscription.make('hotkey-playground-keys', playgroundKeyStream().pipe(Stream.map(Dispatched)))
+export const playgroundKeyStream = (): Stream.Stream<PlaygroundAction> =>
+	appHotkeyStream(PLAYGROUND_KEYS, {
+		scopes: [HOTKEY_SCOPES.HOTKEY_HELP],
+		enableOnFormTags: false,
+		preventDefault: (event) => playgroundActionForKeyEvent(event) !== null,
+	}).pipe(
+		Stream.flatMap((press) => {
+			const action = playgroundActionForKeyEvent({
+				key: press.key,
+				shiftKey: press.shift,
+				metaKey: press.meta,
+				ctrlKey: press.ctrl,
+				altKey: press.alt,
+			})
+			return action === null ? Stream.empty : Stream.make(action)
+		}),
 	)
 
-	useMountEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape') return
-			const { open: latestOpen, enabled: latestEnabled, state: latestState } = latestRef.current
-			if (!latestOpen || !latestEnabled) return
-			// Only the fake input traps Escape; otherwise let it close the guide.
-			if (!playgroundConsumesEscape(latestState)) return
-			// Beat Radix's document-level capture handler entirely.
-			event.preventDefault()
-			event.stopImmediatePropagation()
-			dispatch({ type: 'escape' })
-		}
-
-		window.addEventListener('keydown', onKeyDown, { capture: true })
-		return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
-	})
-
-	const reset = useCallback(() => {
-		dispatch({ type: 'reset' })
-	}, [])
-
-	return { state, reset }
-}
+// Escape, intercepted on `window` in the capture phase so the dialog's own handler never sees it. The hook read the
+// latest `open`, `enabled` and state from a ref; declare this Subscription only while
+// `open && enabled && playgroundConsumesEscape(state)`, so every Escape it sees is one the playground swallows:
+//   open && enabled && playgroundConsumesEscape(model.state) &&
+//     Subscription.make('hotkey-playground-escape', playgroundEscapeStream().pipe(Stream.map(Dispatched)))
+export const playgroundEscapeStream = (): Stream.Stream<PlaygroundAction> =>
+	Stream.callback<PlaygroundAction>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const onKeyDown = (event: KeyboardEvent) => {
+					if (event.key !== 'Escape') {
+						return
+					}
+					event.preventDefault()
+					event.stopImmediatePropagation()
+					Queue.offerUnsafe(queue, { type: 'escape' })
+				}
+				window.addEventListener('keydown', onKeyDown, { capture: true })
+				return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
+			}),
+			(stop) => Effect.sync(stop),
+		),
+	)

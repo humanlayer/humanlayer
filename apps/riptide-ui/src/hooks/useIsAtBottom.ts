@@ -1,39 +1,32 @@
-import { type MutableRefObject, useRef } from 'react'
+import { Mount } from '@effect/ui'
+import { Effect, Queue, Schema, Stream } from 'effect'
 
-import { useMountEffect } from '@/hooks/useMountEffect'
+// `useIsAtBottom(parentRef, threshold)` as a Stream of whether `el` is within `threshold` pixels of its bottom, on every
+// scroll and resize. The hook's ref started at `true`: start the Model field there. Unlike the ref, a change is a
+// message, so a view can read it; it re-renders only when the value flips.
+export const isAtBottomStream = (el: HTMLElement, threshold = 60): Stream.Stream<boolean> =>
+	Stream.callback<boolean>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const update = () => {
+					Queue.offerUnsafe(queue, el.scrollHeight - el.scrollTop - el.clientHeight < threshold)
+				}
+				const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+				resizeObserver?.observe(el)
+				el.addEventListener('scroll', update, { passive: true })
+				return () => {
+					resizeObserver?.disconnect()
+					el.removeEventListener('scroll', update)
+				}
+			}),
+			(stop) => Effect.sync(stop),
+		),
+	).pipe(Stream.changes)
 
-/**
- * Tracks whether the user is within `threshold` pixels of the bottom of a scrollable container.
- *
- * Returns a MutableRefObject so consumers can read the latest value without forcing re-renders;
- * the value is updated on every scroll event via a passive listener.
- *
- * Used to gate sticky-bottom (follow-tail) auto-scroll: when the user is at the bottom and a new
- * event arrives, the viewport is pinned to the tail; when scrolled up, new events do not pull
- * the viewport.
- */
-export function useIsAtBottom(
-	parentRef: MutableRefObject<HTMLElement | null>,
-	threshold = 60,
-): { isAtBottomRef: MutableRefObject<boolean> } {
-	const isAtBottomRef = useRef(true)
-
-	useMountEffect(() => {
-		const el = parentRef.current
-		if (!el) return
-
-		const update = () => {
-			isAtBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
-		}
-
-		const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-		resizeObserver?.observe(el)
-		el.addEventListener('scroll', update, { passive: true })
-		return () => {
-			resizeObserver?.disconnect()
-			el.removeEventListener('scroll', update)
-		}
-	})
-
-	return { isAtBottomRef }
-}
+// The same on the scroll container itself, as the hook was mounted on it. The threshold is read when the mount starts.
+//   h.div.onMount(TrackIsAtBottom({ threshold: 60 }).pipe(Mount.map((isAtBottom) => Message.ChangedAtBottom({ isAtBottom }))))
+export const TrackIsAtBottom = Mount.makeStream(
+	'app/TrackIsAtBottom',
+	{ args: { threshold: Schema.Number } },
+	(el: HTMLElement, { threshold }) => isAtBottomStream(el, threshold),
+)

@@ -1,8 +1,10 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
+import { Effect, Stream } from 'effect'
 
+import { navigate, routerStateStream } from '@/app/router'
 import { toMs } from '@/minimalist/lib/format'
-import type { PanelTab } from '@/minimalist/lib/thread-panel'
+
+import type { PanelTab } from './thread-panel'
 
 export type TaskNavigationSearch = {
 	session?: string
@@ -49,23 +51,43 @@ export function chooseTaskSession(sessions: readonly Session[], explicit?: strin
 	)
 }
 
-/** All task destinations share URL state, so copied links and browser history reproduce the layout. */
-export function useTaskNavigation(taskId: string | null, sessionId?: string) {
-	const navigate = useNavigate()
-	const search = useSearch({ strict: false }) as TaskNavigationSearch
-	const relink = useLocation({ select: (location) => (location.state as { relink?: number }).relink })
-	const go = (next: TaskNavigationSearch) => {
-		if (taskId) void navigate({ to: '/tasks/$taskId', params: { taskId }, search: next })
+// `useTaskNavigation(...).search` as a Stream: the location's search, as the router parsed it.
+export const taskNavigationSearchStream = (): Stream.Stream<TaskNavigationSearch> =>
+	// SAFETY: the router parses search params into an object, as the hook assumed.
+	routerStateStream((state) => state.location.search as TaskNavigationSearch)
+
+// `useTaskNavigation(...).relink` as a Stream.
+export const taskRelinkStream = (): Stream.Stream<number | undefined> =>
+	routerStateStream((state) => (state.location.state as { relink?: number }).relink)
+
+const go = (taskId: string | null, next: TaskNavigationSearch): Effect.Effect<void> =>
+	taskId ? navigate({ to: '/tasks/$taskId', params: { taskId }, search: next }) : Effect.void
+
+// `open(tab, file)`, for a Command body. `search` is the latest `taskNavigationSearchStream()` value.
+export const openTaskTab = (input: {
+	taskId: string | null
+	sessionId?: string
+	search: TaskNavigationSearch
+	tab: PanelTab
+	file?: string
+}): Effect.Effect<void> => {
+	const { taskId, sessionId, search, tab, file } = input
+	if (tab === 'pr') {
+		return go(taskId, { ...search, session: sessionId, pr: true })
 	}
-	return {
-		search,
-		relink,
-		open: (tab: PanelTab, file?: string) => {
-			if (tab === 'pr') go({ ...search, session: sessionId, pr: true })
-			else if (tab === 'review') go({ session: sessionId, view: 'changes', diffFileId: file })
-			else go({ session: sessionId, artifactId: tab.slice('artifact:'.length) })
-		},
-		closePr: () => go({ ...search, session: sessionId, pr: undefined }),
-		selectSession: (id: string) => go({ session: id }),
+	if (tab === 'review') {
+		return go(taskId, { session: sessionId, view: 'changes', diffFileId: file })
 	}
+	return go(taskId, { session: sessionId, artifactId: tab.slice('artifact:'.length) })
 }
+
+// `closePr()`, for a Command body.
+export const closeTaskPr = (input: {
+	taskId: string | null
+	sessionId?: string
+	search: TaskNavigationSearch
+}): Effect.Effect<void> => go(input.taskId, { ...input.search, session: input.sessionId, pr: undefined })
+
+// `selectSession(id)`, for a Command body.
+export const selectTaskSession = (taskId: string | null, sessionId: string): Effect.Effect<void> =>
+	go(taskId, { session: sessionId })

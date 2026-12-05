@@ -1,8 +1,9 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { ArtifactDeliveryCapability } from '@humanlayer/ui/artifact-viewer-v2'
-import { eq, useLiveQuery } from '@tanstack/react-db'
+import { eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
 /**
  * Whether a session's agent takes a message now, takes it queued, or takes none at all. The one
@@ -31,22 +32,25 @@ export function getSessionDeliveryCapability(
 	return { kind: 'copy' }
 }
 
-export function useSessionRow(sessionId: string | undefined): Session | null {
-	const { sessionsCollection } = useSync()
-	const sessionQuery = useLiveQuery(
-		(q) =>
-			sessionId
-				? q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId))
-				: undefined,
-		[sessionsCollection, sessionId],
+// `useSessionRow(sessionId)` as a Stream of the session row, null while it has not synced or there is no id (schema: `opaque<Session | null>()`).
+//   Subscription.make('session-row', [sessionId ?? null], ([sessionId]) =>
+//     sessionRowStream(sessionId ?? undefined).pipe(Stream.map(ChangedSessionRow)))
+export const sessionRowStream = (sessionId: string | undefined): Stream.Stream<Session | null> =>
+	syncLiveQueryStream((q, { sessionsCollection }) =>
+		sessionId
+			? q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId))
+			: undefined,
+	).pipe(
+		// SAFETY: the sessions collection holds session rows.
+		Stream.map((read) => (read.data?.[0] as Session | undefined) ?? null),
 	)
-	return (sessionQuery.data?.[0] as Session | undefined) ?? null
-}
 
-export function useSessionDeliveryCapability({
-	sessionId,
-}: {
-	sessionId: string | undefined
-}): ArtifactDeliveryCapability {
-	return getSessionDeliveryCapability(useSessionRow(sessionId))
-}
+export const sameCapability = (left: ArtifactDeliveryCapability, right: ArtifactDeliveryCapability): boolean =>
+	left.kind === right.kind && (left.kind === 'copy' || (right.kind !== 'copy' && left.sessionId === right.sessionId))
+
+// `useSessionDeliveryCapability({ sessionId })` as a Stream of the capability (schema: `opaque<ArtifactDeliveryCapability>()`).
+// `getSessionDeliveryCapability` is the pure reading of a row, above.
+export const sessionDeliveryCapabilityStream = (
+	sessionId: string | undefined,
+): Stream.Stream<ArtifactDeliveryCapability> =>
+	sessionRowStream(sessionId).pipe(Stream.map(getSessionDeliveryCapability), Stream.changesWith(sameCapability))

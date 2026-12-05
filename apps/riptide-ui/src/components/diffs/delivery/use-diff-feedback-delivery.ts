@@ -1,4 +1,3 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
 import type {
 	ArtifactDeliveryCapability,
 	ArtifactDeliveryMode,
@@ -6,218 +5,255 @@ import type {
 } from '@humanlayer/ui/artifact-viewer-v2'
 import { exportDiffComments } from '@humanlayer/ui/lib/diff-review/export-diff-comments'
 import type { ProjectedDiffThread } from '@humanlayer/ui/lib/diff-review/project-diff-comments'
-import { useNavigate } from '@tanstack/react-router'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { Effect, Stream } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
-import { useArtifactDeliveryCapability } from '@/components/comment-delivery/useArtifactDeliveryCapability'
-import { useDeliveryPreference } from '@/components/comment-delivery/useDeliveryPreference'
-import {
-	createSessionEditorDeliveryPort,
-	type SessionEditorDeliveryPort,
-} from '@/components/diffs/delivery/session-editor-delivery-port'
-import { useSyncInternal } from '@/components/providers/SyncProvider'
+import { SyncInternalBridge } from '@/app/bridge-keys'
+import { type HotkeyPress, hotkeyStream } from '@/app/hotkeys'
+import { readApi } from '@/app/query'
+import { navigate } from '@/app/router'
+import { getArtifactDeliveryCapability } from '@/components/comment-delivery/useArtifactDeliveryCapability'
+import { sessionRowStream } from '@/components/comment-delivery/useSessionDeliveryCapability'
+import { createSessionEditorDeliveryPort } from '@/components/diffs/delivery/session-editor-delivery-port'
 import type { HotkeyScope } from '@/hooks/hotkeys/scopes'
-import { useRiptideApi } from '@/orpc/client'
 
 import { executeDiffFeedbackDelivery } from './executeDiffFeedbackDelivery'
 import { exportDiffFeedback } from './export-diff-feedback'
+
+// `useDiffFeedbackDelivery({ taskId, threads, target, hotkeyScopes })` as plain state transitions, Streams and Effects.
+// The hook's `useState`s and `pendingRef` are one value in the consumer's Model (`DiffFeedbackDeliveryProgress`):
+//   mode:       `deliveryModeStream()` and `setDeliveryMode(mode)` from `useDeliveryPreference`.
+//   capability: `diffFeedbackDeliveryCapabilityStream({ taskId, target })` (schema: `opaque<ArtifactDeliveryCapability>()`).
+//   openThreads: `openDiffThreadsOf(threads)`, in `view` and in `update`.
+//   deliverAll / copyAll / deliverThread: `const next = beginDiffFeedbackDelivery(progress)`: null when one is pending
+//       (do nothing), else put it in the Model and run `deliverDiffFeedback({ ... })`; put `settleDiffFeedbackDelivery(outcome)`
+//       in the Model when it answers. `deliverAll` and `copyAll` pass every open thread, `deliverThread` the one whose
+//       `root.id` is the id (and does nothing when there is none). `copyAll` passes the mode from the Model and `forceCopy`.
+//   resolveSentComments: when `progress.recoveryRootIds` is not null and nothing is pending, set
+//       `beginDiffCommentResolution(progress)` and run `resolveSentDiffComments({ taskId, rootCommentIds })`.
+//   Alt+C:      declare `diffFeedbackHotkeyStream(hotkeyScopes)` only while there are open threads; on a press do nothing
+//       when pending, else deliver every open thread in the Model's mode.
+// Every Effect never fails and ends with an outcome. A throw while exporting or sending settles as a failure, so `pending`
+// can't stay set.
 
 export type DiffFeedbackDeliveryTarget =
 	| { readonly kind: 'session'; readonly sessionId: string }
 	| { readonly kind: 'task' }
 
-export interface DiffFeedbackDeliveryModel {
+export interface DiffFeedbackDeliveryProgress {
+	readonly pending: boolean
+	readonly error: string | null
+	readonly recoveryRootIds: readonly string[] | null
+}
+
+export const idleDiffFeedbackDelivery: DiffFeedbackDeliveryProgress = {
+	pending: false,
+	error: null,
+	recoveryRootIds: null,
+}
+
+export interface DiffFeedbackDeliveryOutcome {
+	readonly result: ArtifactDeliveryResult
+	readonly error: string | null
+	readonly recoveryRootIds: readonly string[] | null
+}
+
+// A delivery or a copy starts from a clean slate; null while another operation is pending.
+export const beginDiffFeedbackDelivery = (
+	progress: DiffFeedbackDeliveryProgress,
+): DiffFeedbackDeliveryProgress | null =>
+	progress.pending ? null : { pending: true, error: null, recoveryRootIds: null }
+
+// `resolveSentComments` keeps the error and the ids until the batch answers; null when there is nothing to resolve or
+// something pending.
+export const beginDiffCommentResolution = (
+	progress: DiffFeedbackDeliveryProgress,
+): DiffFeedbackDeliveryProgress | null =>
+	progress.recoveryRootIds === null || progress.pending ? null : { ...progress, pending: true }
+
+export const settleDiffFeedbackDelivery = (outcome: DiffFeedbackDeliveryOutcome): DiffFeedbackDeliveryProgress => ({
+	pending: false,
+	error: outcome.error,
+	recoveryRootIds: outcome.recoveryRootIds,
+})
+
+export const openDiffThreadsOf = (threads: readonly ProjectedDiffThread[]): ProjectedDiffThread[] =>
+	threads.filter((thread) => !thread.root.is_deleted && !thread.root.is_resolved)
+
+// The hook's value, without its setters and callbacks: `resolveSentComments` was a function only while `hasRecovery`.
+export interface DiffFeedbackDeliveryView {
 	readonly capability: ArtifactDeliveryCapability
 	readonly mode: ArtifactDeliveryMode
 	readonly count: number
 	readonly pending: boolean
 	readonly error: string | null
-	readonly setMode: (mode: ArtifactDeliveryMode) => void
-	readonly deliverAll: (mode: ArtifactDeliveryMode) => void
-	readonly copyAll: () => void
-	readonly deliverThread: (rootCommentId: string, mode: ArtifactDeliveryMode) => void
-	readonly resolveSentComments: (() => void) | null
+	readonly hasRecovery: boolean
 }
 
-export function useDiffFeedbackDelivery({
-	taskId,
-	threads,
-	target,
-	hotkeyScopes,
-}: {
-	taskId: string
-	threads: readonly ProjectedDiffThread[]
-	target: DiffFeedbackDeliveryTarget
-	hotkeyScopes: readonly HotkeyScope[]
-}): DiffFeedbackDeliveryModel {
-	const { client } = useRiptideApi()
-	const { confirmTx } = useSyncInternal()
-	const navigate = useNavigate()
-	const [mode, setMode] = useDeliveryPreference()
-	const sessionId = target.kind === 'session' ? target.sessionId : undefined
-	const sessionCapability = useArtifactDeliveryCapability({ sessionId, taskId })
-	const capability: ArtifactDeliveryCapability =
-		target.kind === 'task' ? { kind: 'send', sessionId: 'task-diff-draft' } : sessionCapability
-	const editorPort = useMemo<SessionEditorDeliveryPort | null>(
-		() => (sessionId ? createSessionEditorDeliveryPort(sessionId) : null),
-		[sessionId],
-	)
-	const [pending, setPending] = useState(false)
-	const [error, setError] = useState<string | null>(null)
-	const [recoveryRootIds, setRecoveryRootIds] = useState<readonly string[] | null>(null)
-	const pendingRef = useRef(false)
-	const openThreads = threads.filter((thread) => !thread.root.is_deleted && !thread.root.is_resolved)
+export const diffFeedbackDeliveryViewOf = (input: {
+	readonly capability: ArtifactDeliveryCapability
+	readonly mode: ArtifactDeliveryMode
+	readonly openThreads: readonly ProjectedDiffThread[]
+	readonly progress: DiffFeedbackDeliveryProgress
+}): DiffFeedbackDeliveryView => ({
+	capability: input.capability,
+	mode: input.mode,
+	count: input.openThreads.length,
+	pending: input.progress.pending,
+	error: input.progress.error,
+	hasRecovery: input.progress.recoveryRootIds !== null,
+})
 
-	const resolveBatch = useCallback(
-		async (rootCommentIds: readonly string[]) => {
-			const response = await client.diffComments.resolveBatch({ taskId, rootCommentIds: [...rootCommentIds] })
-			await confirmTx.diffComments(response.transactionId)
-		},
-		[client.diffComments, confirmTx.diffComments, taskId],
-	)
+export const TASK_DIFF_CAPABILITY: ArtifactDeliveryCapability = { kind: 'send', sessionId: 'task-diff-draft' }
 
-	const execute = useCallback(
-		async (
-			selectedThreads: readonly ProjectedDiffThread[],
-			selectedMode: ArtifactDeliveryMode,
-			forceCopy = false,
-		): Promise<ArtifactDeliveryResult> => {
-			if (pendingRef.current) return { kind: 'failed', message: 'A delivery operation is already pending.' }
-			pendingRef.current = true
-			setPending(true)
-			setError(null)
-			setRecoveryRootIds(null)
-			try {
-				const comments = exportDiffComments(selectedThreads)
-				if (comments.rootCommentIds.length === 0) {
-					setError('There is no open diff feedback to deliver.')
-					return { kind: 'failed', message: 'There is no open diff feedback to deliver.' }
-				}
+const sameCapability = (left: ArtifactDeliveryCapability, right: ArtifactDeliveryCapability): boolean =>
+	JSON.stringify(left) === JSON.stringify(right)
 
-				if (target.kind === 'task') {
-					await navigate({
-						to: '/sessions/draft',
-						search: {
-							taskId,
-							slashCommand: '/rpi:iterate-implementation',
-							prompt: comments.xml,
-							diffCommentDeliveryMode: selectedMode,
-							diffCommentRootIds: [...comments.rootCommentIds],
-						},
-					})
-					return { kind: 'delivered' }
-				}
-
-				const capture = editorPort?.capture() ?? { id: uuidv7(), text: '' }
-				const feedback = exportDiffFeedback(capture.text, comments)
-				if (forceCopy || capability.kind === 'copy') {
-					try {
-						await navigator.clipboard.writeText(feedback.text)
-						return { kind: 'copied' }
-					} catch {
-						setError('Diff feedback could not be copied.')
-						return { kind: 'failed', message: 'Diff feedback could not be copied.' }
-					}
-				}
-
-				const result = await executeDiffFeedbackDelivery({
-					intent: capability.kind === 'queue' ? 'queue' : 'send',
-					mode: selectedMode,
-					feedback,
-					editorCapture: capture,
-					dispatch: (intent, text) =>
-						client.sessions.v2.continue({
-							sessionId: target.sessionId,
-							messageId: uuidv7(),
-							eventId: uuidv7(),
-							text,
-							intent,
-						}),
-					confirm: async (acceptance) => {
-						if (acceptance.kind === 'queued') await confirmTx.queuedMessages(acceptance.transactionId)
-						else await confirmTx.sessions(acceptance.transactionId)
-					},
-					clearEditorIfUnchanged: (captureId) => editorPort?.clearIfUnchanged(captureId),
-					resolveBatch,
-				})
-				if (result.kind === 'failed') setError(result.message)
-				if (result.kind === 'delivered-resolution-failed') {
-					setRecoveryRootIds(result.rootCommentIds)
-					setError('Sent, but diff comments could not be resolved.')
-				}
-				return result
-			} finally {
-				pendingRef.current = false
-				setPending(false)
-			}
-		},
-		[
-			capability.kind,
-			client.sessions.v2,
-			confirmTx.queuedMessages,
-			confirmTx.sessions,
-			editorPort,
-			navigate,
-			resolveBatch,
-			target,
-			taskId,
-		],
-	)
-
-	const deliverAll = useCallback(
-		(selectedMode: ArtifactDeliveryMode) => {
-			void execute(openThreads, selectedMode)
-		},
-		[execute, openThreads],
-	)
-	const copyAll = useCallback(() => {
-		void execute(openThreads, mode, true)
-	}, [execute, mode, openThreads])
-	const deliverThread = useCallback(
-		(rootCommentId: string, selectedMode: ArtifactDeliveryMode) => {
-			const thread = openThreads.find((candidate) => candidate.root.id === rootCommentId)
-			if (thread) void execute([thread], selectedMode)
-		},
-		[execute, openThreads],
-	)
-	const resolveSentComments = useCallback(() => {
-		const ids = recoveryRootIds
-		if (!ids || pendingRef.current) return
-		pendingRef.current = true
-		setPending(true)
-		void resolveBatch(ids)
-			.then(() => {
-				setRecoveryRootIds(null)
-				setError(null)
-			})
-			.catch(() => setError('Sent, but diff comments could not be resolved.'))
-			.finally(() => {
-				pendingRef.current = false
-				setPending(false)
-			})
-	}, [recoveryRootIds, resolveBatch])
-
-	useHotkeys(
-		'alt+c',
-		(event) => {
-			event.preventDefault()
-			if (!pendingRef.current && openThreads.length > 0) deliverAll(mode)
-		},
-		{ scopes: [...hotkeyScopes], enabled: openThreads.length > 0 },
-		[deliverAll, mode, openThreads.length],
-	)
-
-	return {
-		capability,
-		mode,
-		count: openThreads.length,
-		pending,
-		error,
-		setMode,
-		deliverAll,
-		copyAll,
-		deliverThread,
-		resolveSentComments: recoveryRootIds ? resolveSentComments : null,
+// A task page drafts a new session, so it always sends; a session page reads the session's row.
+export const diffFeedbackDeliveryCapabilityStream = (input: {
+	readonly taskId: string
+	readonly target: DiffFeedbackDeliveryTarget
+}): Stream.Stream<ArtifactDeliveryCapability> => {
+	const { taskId, target } = input
+	if (target.kind === 'task') {
+		return Stream.make(TASK_DIFF_CAPABILITY)
 	}
+	return sessionRowStream(target.sessionId).pipe(
+		Stream.map((session) => getArtifactDeliveryCapability(session, taskId)),
+		Stream.changesWith(sameCapability),
+	)
+}
+
+// `useHotkeys('alt+c', ...)`: the press prevents the browser's default, as the hook's callback did.
+export const diffFeedbackHotkeyStream = (hotkeyScopes: readonly HotkeyScope[]): Stream.Stream<HotkeyPress> =>
+	hotkeyStream('alt+c', { scopes: [...hotkeyScopes], preventDefault: true })
+
+const NO_OPEN_FEEDBACK = 'There is no open diff feedback to deliver.'
+const COULD_NOT_COPY = 'Diff feedback could not be copied.'
+const COULD_NOT_DELIVER = 'Feedback could not be delivered.'
+const COULD_NOT_RESOLVE = 'Sent, but diff comments could not be resolved.'
+
+const failedOutcome = (message: string): DiffFeedbackDeliveryOutcome => ({
+	result: { kind: 'failed', message },
+	error: message,
+	recoveryRootIds: null,
+})
+
+const syncInternalOrThrow = () => {
+	const internal = readBridge(SyncInternalBridge)
+	if (internal === null) {
+		throw new Error('Sync is not ready')
+	}
+	return internal
+}
+
+// The batch resolver: resolve on the server, then wait for the sync layer to confirm it.
+const resolveBatchPromise = async (taskId: string, rootCommentIds: readonly string[]): Promise<void> => {
+	const response = await readApi().client.diffComments.resolveBatch({ taskId, rootCommentIds: [...rootCommentIds] })
+	await syncInternalOrThrow().confirmTx.diffComments(response.transactionId)
+}
+
+// `resolveSentComments()`, once `beginDiffCommentResolution` allowed it.
+export const resolveSentDiffComments = (input: {
+	readonly taskId: string
+	readonly rootCommentIds: readonly string[]
+}): Effect.Effect<DiffFeedbackDeliveryOutcome> => {
+	const { taskId, rootCommentIds } = input
+	const failed: DiffFeedbackDeliveryOutcome = {
+		result: { kind: 'delivered-resolution-failed', rootCommentIds },
+		error: COULD_NOT_RESOLVE,
+		recoveryRootIds: rootCommentIds,
+	}
+	return Effect.tryPromise(() => resolveBatchPromise(taskId, rootCommentIds)).pipe(
+		Effect.as<DiffFeedbackDeliveryOutcome>({
+			result: { kind: 'delivered-and-resolved' },
+			error: null,
+			recoveryRootIds: null,
+		}),
+		Effect.catch(() => Effect.succeed(failed)),
+		Effect.catchDefect(() => Effect.succeed(failed)),
+	)
+}
+
+// The hook's `execute`: `threads` are the threads to deliver (every open one, or the one asked for). On a task page
+// the feedback goes to a new draft session; on a session page it is copied (`forceCopy`, or a copy-only capability) or sent.
+export const deliverDiffFeedback = (input: {
+	readonly taskId: string
+	readonly target: DiffFeedbackDeliveryTarget
+	readonly capability: ArtifactDeliveryCapability
+	readonly threads: readonly ProjectedDiffThread[]
+	readonly mode: ArtifactDeliveryMode
+	readonly forceCopy: boolean
+}): Effect.Effect<DiffFeedbackDeliveryOutcome> => {
+	const { taskId, target, capability, threads, mode, forceCopy } = input
+	return Effect.gen(function* () {
+		const comments = yield* Effect.sync(() => exportDiffComments(threads))
+		if (comments.rootCommentIds.length === 0) {
+			return failedOutcome(NO_OPEN_FEEDBACK)
+		}
+
+		if (target.kind === 'task') {
+			yield* navigate({
+				to: '/sessions/draft',
+				search: {
+					taskId,
+					slashCommand: '/rpi:iterate-implementation',
+					prompt: comments.xml,
+					diffCommentDeliveryMode: mode,
+					diffCommentRootIds: [...comments.rootCommentIds],
+				},
+			})
+			return { result: { kind: 'delivered' }, error: null, recoveryRootIds: null } as const
+		}
+
+		// One port per delivery: its captures only live from `capture()` to `clearIfUnchanged`, and only one delivery runs at a time.
+		const editorPort = createSessionEditorDeliveryPort(target.sessionId)
+		const capture = editorPort.capture()
+		const feedback = exportDiffFeedback(capture.text, comments)
+		if (forceCopy || capability.kind === 'copy') {
+			return yield* Effect.tryPromise(() => navigator.clipboard.writeText(feedback.text)).pipe(
+				Effect.as<DiffFeedbackDeliveryOutcome>({
+					result: { kind: 'copied' },
+					error: null,
+					recoveryRootIds: null,
+				}),
+				Effect.catch(() => Effect.succeed(failedOutcome(COULD_NOT_COPY))),
+			)
+		}
+
+		const result = yield* Effect.promise(() =>
+			executeDiffFeedbackDelivery({
+				intent: capability.kind === 'queue' ? 'queue' : 'send',
+				mode,
+				feedback,
+				editorCapture: capture,
+				dispatch: (intent, text) =>
+					readApi().client.sessions.v2.continue({
+						sessionId: target.sessionId,
+						messageId: uuidv7(),
+						eventId: uuidv7(),
+						text,
+						intent,
+					}),
+				confirm: async (acceptance) => {
+					const { confirmTx } = syncInternalOrThrow()
+					if (acceptance.kind === 'queued') {
+						await confirmTx.queuedMessages(acceptance.transactionId)
+					} else {
+						await confirmTx.sessions(acceptance.transactionId)
+					}
+				},
+				clearEditorIfUnchanged: (captureId) => editorPort.clearIfUnchanged(captureId),
+				resolveBatch: (rootCommentIds) => resolveBatchPromise(taskId, rootCommentIds),
+			}),
+		)
+		if (result.kind === 'failed') {
+			return { result, error: result.message, recoveryRootIds: null }
+		}
+		if (result.kind === 'delivered-resolution-failed') {
+			return { result, error: COULD_NOT_RESOLVE, recoveryRootIds: result.rootCommentIds }
+		}
+		return { result, error: null, recoveryRootIds: null }
+	}).pipe(Effect.catchDefect(() => Effect.succeed(failedOutcome(COULD_NOT_DELIVER))))
 }

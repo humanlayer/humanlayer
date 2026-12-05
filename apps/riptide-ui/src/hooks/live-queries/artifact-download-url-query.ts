@@ -1,6 +1,6 @@
-import type { useRiptideApi } from '@/orpc/client'
+import type { RiptideApiQueryClient } from '@/orpc/client'
 
-type QueryClient = ReturnType<typeof useRiptideApi>['queryClient']
+type QueryClient = RiptideApiQueryClient
 
 export function artifactDownloadUrlQueryOptions(
 	api: QueryClient,

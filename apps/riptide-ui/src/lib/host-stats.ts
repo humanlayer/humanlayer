@@ -1,6 +1,7 @@
 import type { HostMachine, HostProcessGroup, HostStats } from '@humanlayer/db/tables/online-hosts'
 import { useQuery } from '@tanstack/react-query'
 import { formatDistanceStrict } from 'date-fns'
+import { Clock, Stream } from 'effect'
 
 export type PressureLevel = 'ok' | 'warn' | 'crit'
 
@@ -10,7 +11,7 @@ const STATS_FRESH_FOR_MS = 60_000
 const DISK_LOW_FREE_BYTES = 20 * BYTES_PER_GB
 const DISK_CRITICAL_FREE_BYTES = 5 * BYTES_PER_GB
 const HISTORY_LIMIT = 20
-const CLOCK_TICK_MS = 15_000
+export const CLOCK_TICK_MS = 15_000
 const HOST_STATS_CLOCK_QUERY_KEY = ['host-stats-clock'] as const
 
 const gigabytes = new Intl.NumberFormat(undefined, {
@@ -227,3 +228,8 @@ export function historySpanMs(samples: readonly HostStatsSample[]): number {
 	if (!first || !last) return 0
 	return last.capturedAt - first.capturedAt
 }
+
+// `useHostStatsClock` as a Stream for a Subscription: the time now, then again every heartbeat interval, so a sample that stops arriving turns stale on screen.
+// Use `Subscription.make('host-stats-clock', hostStatsClockStream().pipe(Stream.map(toMessage)))`.
+export const hostStatsClockStream = (): Stream.Stream<number> =>
+	Stream.tick(CLOCK_TICK_MS).pipe(Stream.mapEffect(() => Clock.currentTimeMillis))

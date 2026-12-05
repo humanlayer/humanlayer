@@ -1,5 +1,5 @@
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactsMetadataCollection } from '@/collections/electric/artifacts-metadata'
 import type { QueryArtifactsMetadataCollection } from '@/collections/query/artifacts-metadata'

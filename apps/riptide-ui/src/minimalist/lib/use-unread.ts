@@ -1,35 +1,41 @@
-import { useNavigate } from '@tanstack/react-router'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Stream } from 'effect'
+import { toast } from 'sonner'
 
+import { navigate } from '@/app/router'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
-import { useOpenTaskId } from '@/minimalist/lib/data'
-import { useUi } from '@/minimalist/lib/ui-state'
 
-type Sessions = readonly { id: string }[]
-
-/** Whether any of the task's sessions has a turn you haven't read. */
-export function useTaskUnread(sessions: Sessions): boolean {
-	return useUnreadStore((state) => sessions.some((session) => state.unreadSessionIds.has(session.id)))
+// `useTaskUnread(sessions)` as a Stream: whether any of the task's sessions has a turn you haven't read. Key the
+// Subscription on the ids as one string, `sessions.map((session) => session.id).join(',')`:
+//   Subscription.make('unread', [idsKey], ([idsKey]) => taskUnreadStream(idsKey).pipe(Stream.map((unread) => ChangedUnread({ unread }))))
+export const taskUnreadStream = (sessionIdsKey: string): Stream.Stream<boolean> => {
+	const ids = sessionIdsKey === '' ? [] : sessionIdsKey.split(',')
+	return zustandStream(useUnreadStore, (state) => ids.some((id) => state.unreadSessionIds.has(id)))
 }
 
-/**
- * Mark a task read or unread, for the sidebar menu, the palette and ⇧⌘U. Marking the open task
- * unread steps back to the home screen, the way mail clients do, since reading it clears the dot.
- */
-export function useUnreadActions() {
-	const navigate = useNavigate()
-	const { showToast } = useUi()
-	const openTaskId = useOpenTaskId()
-	return {
-		markUnread: async (taskId: string, latestSessionId: string) => {
-			const mark = () => useUnreadStore.getState().markUnread(latestSessionId)
-			if (taskId !== openTaskId) return mark()
-			// Leave first: the open thread clears the dot the moment it appears.
-			await navigate({ to: '/', search: {} })
-			mark()
-			showToast('Marked as unread')
-		},
-		markRead: (sessions: Sessions) => {
-			for (const session of sessions) useUnreadStore.getState().markRead(session.id)
-		},
+// `useUnreadActions().markUnread(taskId, latestSessionId)` for a Command body. `openTaskId` is `useOpenTaskId()` (read it
+// with `openTaskRouteStream`/`openTaskIdFromRoute` in `./data`). Marking the open task unread steps back to the home
+// screen first, since the open thread clears the dot the moment it appears. The toast goes through Sonner, which
+// `SonnerToastBridge` forwards to the minimalist toast.
+export const markTaskUnreadEffect = (
+	taskId: string,
+	latestSessionId: string,
+	openTaskId: string | undefined,
+): Effect.Effect<void> => {
+	const mark = Effect.sync(() => useUnreadStore.getState().markUnread(latestSessionId))
+	if (taskId !== openTaskId) {
+		return mark
 	}
+	return navigate({ to: '/', search: {} }).pipe(
+		Effect.andThen(mark),
+		Effect.andThen(Effect.sync(() => void toast('Marked as unread'))),
+	)
 }
+
+// `useUnreadActions().markRead(sessions)` for a Command body.
+export const markSessionsReadEffect = (sessionIds: readonly string[]): Effect.Effect<void> =>
+	Effect.sync(() => {
+		for (const id of sessionIds) {
+			useUnreadStore.getState().markRead(id)
+		}
+	})

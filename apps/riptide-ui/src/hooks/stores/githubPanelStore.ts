@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
-import { create } from 'zustand'
+import { heldStream, zustandStream } from '@humanlayer/ui/runtime/store'
+import { Stream } from 'effect'
+import { createStore } from 'zustand/vanilla'
 
 /** `warning`: a push happened and GitHub is not connected; `accent`: the push's pull request exists. */
 export type GitHubPanelAttention = 'warning' | 'accent'
@@ -15,7 +16,7 @@ interface GitHubPanelState {
 	clearAttention: (scopeKey: string) => void
 }
 
-export const useGitHubPanelStore = create<GitHubPanelState>((set) => ({
+export const useGitHubPanelStore = createStore<GitHubPanelState>()((set) => ({
 	sections: {},
 	attention: {},
 	report: (key, failingCheckCount) =>
@@ -59,38 +60,40 @@ export const countGitHubPanelFailingChecks = (sections: Record<string, number>, 
 	return failingCheckCount
 }
 
-export function useGitHubPanelFailingChecks(scopeKey: string): number {
-	return useGitHubPanelStore((state) => countGitHubPanelFailingChecks(state.sections, scopeKey))
-}
+// `useGitHubPanelFailingChecks(scopeKey)`: the failing-check count under a panel scope. Pipe into a Subscription keyed on `scopeKey`.
+export const gitHubPanelFailingChecksStream = (scopeKey: string): Stream.Stream<number> =>
+	zustandStream(useGitHubPanelStore, (state) => countGitHubPanelFailingChecks(state.sections, scopeKey))
 
-export function useGitHubPanelAttention(scopeKey: string): GitHubPanelAttention | null {
-	return useGitHubPanelStore((state) => state.attention[scopeKey] ?? null)
-}
+// `useGitHubPanelAttention(scopeKey)`.
+export const gitHubPanelAttentionStream = (scopeKey: string): Stream.Stream<GitHubPanelAttention | null> =>
+	zustandStream(useGitHubPanelStore, (state) => state.attention[scopeKey] ?? null)
 
-export interface GitHubPanelSectionReport {
-	readonly available: boolean
-	readonly failingCheckCount: number
-}
+// `useReportGitHubPanelSection(key, { available, failingCheckCount })`: declare this Subscription (keyed on all three arguments) while the section renders; it forgets the section when it stops.
+export const reportGitHubPanelSectionStream = (
+	key: string,
+	available: boolean,
+	failingCheckCount: number,
+): Stream.Stream<never> =>
+	heldStream({
+		hold: () => {
+			const store = useGitHubPanelStore.getState()
+			if (available) {
+				store.report(key, failingCheckCount)
+			} else {
+				store.forget(key)
+			}
+			return () => useGitHubPanelStore.getState().forget(key)
+		},
+	})
 
-export function useReportGitHubPanelSection(key: string, report: GitHubPanelSectionReport): void {
-	const { available, failingCheckCount } = report
-	useEffect(() => {
-		const store = useGitHubPanelStore.getState()
-		if (available) store.report(key, failingCheckCount)
-		else store.forget(key)
-		return () => useGitHubPanelStore.getState().forget(key)
-	}, [key, available, failingCheckCount])
-}
-
-/**
- * The push card's dot on the tab. A card that renders nothing reports null, which withdraws the
- * dot; a tab the reader opens clears it from the sidebar side, and this does not put it back
- * until the attention itself changes.
- */
-export function useReportGitHubPanelAttention(scopeKey: string, attention: GitHubPanelAttention | null): void {
-	useEffect(() => {
-		if (attention === null) return
-		useGitHubPanelStore.getState().setAttention(scopeKey, attention)
-		return () => useGitHubPanelStore.getState().clearAttention(scopeKey)
-	}, [scopeKey, attention])
-}
+// `useReportGitHubPanelAttention(scopeKey, attention)`: declare only while `attention` is not null, keyed on both arguments.
+export const reportGitHubPanelAttentionStream = (
+	scopeKey: string,
+	attention: GitHubPanelAttention,
+): Stream.Stream<never> =>
+	heldStream({
+		hold: () => {
+			useGitHubPanelStore.getState().setAttention(scopeKey, attention)
+			return () => useGitHubPanelStore.getState().clearAttention(scopeKey)
+		},
+	})

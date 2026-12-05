@@ -1,108 +1,116 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { and, eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
+import { SyncInternalBridge } from '@/app/bridge-keys'
+import { syncLiveQueryStream } from '@/app/live-query'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { useOrgMembers } from '@/hooks/useOrgMembers'
-import { useSessionEvents } from '@/hooks/useSessionEvents'
-import { useSessionPermissions } from '@/hooks/useSessionPermissions'
-import { useTaskPermissions } from '@/hooks/useTaskPermissions'
+import type { OrgMember } from '@/hooks/useOrgMembers'
+import { sessionEvents } from '@/hooks/useSessionEvents'
+import { sessionPermissionsOf } from '@/hooks/useSessionPermissions'
+import type { TaskPermissions } from '@/hooks/useTaskPermissions'
 
-/**
- * Data layer for the session detail page: live queries for the session row,
- * its events and approvals, the derived conversation state from
- * useSessionEvents, and the current user's permissions on the session.
- */
-export function useSessionDetailData(sessionId: string, userId: string | undefined) {
-	const {
-		eventsCollection,
-		sessionsCollection,
-		approvalsCollection,
-		queuedMessagesCollection,
-		taskOrganizationAclsCollection,
-		taskUserAclsCollection,
-	} = useSync()
-	const { syncAuthReady } = useSyncInternal()
-	const { membersMap } = useOrgMembers()
+// `useSessionDetailData(sessionId, userId)` as five Streams and one pure function. The owner's Model holds each read
+// (`opaque<LiveQueryRead<...>>()`, initial `noLiveQueryRead()`), `syncAuthReady: boolean` (initially `false`),
+// `multiplayerPromptingEnabled: boolean`, `org: opaque<OrgMembersState>()` (`orgMembersStream`, `@/hooks/useOrgMembers`),
+// `taskPermissions: opaque<TaskPermissions>()` (`taskPermissionsStream`, `@/hooks/useTaskPermissions`) and `now`
+// (`multiplayerPromptingNowStream`, `@/hooks/useMultiplayerPromptingNow`, started from `Date.now()` in `init`).
+//   Subscription.make('session', [sessionId], ([sessionId]) => sessionDetailSessionStream(sessionId).pipe(Stream.map(ChangedSession)))
+//   Subscription.make('events', [sessionId], ...sessionDetailEventsStream(sessionId)...)
+//   Subscription.make('approvals', [sessionId], ...sessionDetailApprovalsStream(sessionId)...)
+//   Subscription.make('queuedMessages', [sessionId], ...sessionDetailQueuedMessagesStream(sessionId)...)
+//   Subscription.make('syncAuthReady', syncAuthReadyStream().pipe(Stream.map(ChangedSyncAuthReady)))
+//   Subscription.make('multiplayerPromptingEnabled', multiplayerPromptingEnabledStream().pipe(...))
+// The task permissions Subscription is keyed on `taskForPermissionCheckOf(session)`'s `id` and `resource_owner_user_id`
+// (null while there is no task); the clock one on the session's `multiplayer_prompting_expires_at` string. In `view`:
+//   sessionDetailDataOf({ sessionRead, eventsRead, approvalsRead, queuedMessagesRead, syncAuthReady, ... })
 
-	// Query session data for working_directory, title, status
-	const {
-		data: sessionData,
-		isReady: isSessionQueryReady,
-		isLoading: isSessionLoading,
-	} = useLiveQuery(
-		(q) => q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId)),
-		[sessionsCollection, sessionId],
-	)
-	const session = sessionData?.[0]
-	// Electric marks a shape ready on any error, the missing access token included, so a
-	// collection that never authenticated reports ready with zero rows. Callers use this
-	// flag to decide "the session does not exist", so hold it until sync can authenticate.
-	const isSessionReady = isSessionQueryReady && syncAuthReady
-
-	// Compute task-level edit access for session permission check
-	const taskForPermissionCheck = useMemo(
-		() =>
-			session?.task_id
-				? { id: session.task_id, resource_owner_user_id: session.resource_owner_user_id }
-				: undefined,
-		[session?.task_id, session?.resource_owner_user_id],
-	)
-	const { canCreateSession: hasTaskEditPermission, effectivePermission } = useTaskPermissions(
-		taskForPermissionCheck,
-		userId,
-		taskOrganizationAclsCollection,
-		taskUserAclsCollection,
+export const sessionDetailSessionStream = (sessionId: string) =>
+	syncLiveQueryStream((q, { sessionsCollection }) =>
+		q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId)),
 	)
 
-	// Permission checks for shared sessions
-	const multiplayerPromptingEnabled = useSettingsStore((state) => state.orgSettings.multiplayerPromptingEnabled)
-	const { accessLevel, canManageSession, canSendPrompt, canResolveApproval } = useSessionPermissions(
+// Only the indexable eq(session_id) predicate lives in the query: a not() conjunct defeats index optimization in tanstack-db.
+export const sessionDetailEventsStream = (sessionId: string) =>
+	syncLiveQueryStream((q, { eventsCollection }) =>
+		q.from({ events: eventsCollection }).where(({ events }) => eq(events.session_id, sessionId)),
+	)
+
+export const sessionDetailApprovalsStream = (sessionId: string) =>
+	syncLiveQueryStream((q, { approvalsCollection }) =>
+		q.from({ approvals: approvalsCollection }).where(({ approvals }) => eq(approvals.session_id, sessionId)),
+	)
+
+export const sessionDetailQueuedMessagesStream = (sessionId: string) =>
+	syncLiveQueryStream((q, { queuedMessagesCollection }) =>
+		q
+			.from({ queuedMessages: queuedMessagesCollection })
+			.where(({ queuedMessages }) =>
+				and(eq(queuedMessages.session_id, sessionId), eq(queuedMessages.status, 'pending')),
+			),
+	)
+
+// `useSyncInternal().syncAuthReady`; false while there is no sync context.
+export const syncAuthReadyStream = (): Stream.Stream<boolean> =>
+	bridgeStream(SyncInternalBridge).pipe(
+		Stream.map((internal) => internal?.syncAuthReady ?? false),
+		Stream.changes,
+	)
+
+export const multiplayerPromptingEnabledStream = (): Stream.Stream<boolean> =>
+	zustandStream(useSettingsStore, (state) => state.orgSettings.multiplayerPromptingEnabled)
+
+type SessionRead = Stream.Success<ReturnType<typeof sessionDetailSessionStream>>
+type EventsRead = Stream.Success<ReturnType<typeof sessionDetailEventsStream>>
+type ApprovalsRead = Stream.Success<ReturnType<typeof sessionDetailApprovalsStream>>
+type QueuedMessagesRead = Stream.Success<ReturnType<typeof sessionDetailQueuedMessagesStream>>
+
+export type SessionDetailSessionRow = NonNullable<SessionRead['data']>[number]
+
+// The task the permission check reads: key the task-permissions Subscription on its `id` and `resource_owner_user_id`.
+export const taskForPermissionCheckOf = (session: SessionDetailSessionRow | undefined) =>
+	session?.task_id ? { id: session.task_id, resource_owner_user_id: session.resource_owner_user_id } : undefined
+
+export interface SessionDetailDataInput {
+	readonly sessionRead: SessionRead
+	readonly eventsRead: EventsRead
+	readonly approvalsRead: ApprovalsRead
+	readonly queuedMessagesRead: QueuedMessagesRead
+	readonly syncAuthReady: boolean
+	readonly multiplayerPromptingEnabled: boolean
+	readonly membersMap: Map<string, OrgMember>
+	readonly taskPermissions: TaskPermissions
+	readonly userId: string | undefined
+	readonly nowMillis: number
+}
+
+// The hook's return value, computed from what the Model holds.
+export const sessionDetailDataOf = (input: SessionDetailDataInput) => {
+	const session = input.sessionRead.data?.[0]
+	// Electric marks a shape ready on any error, the missing access token included, so a collection that never
+	// authenticated reports ready with zero rows. Hold the flag until sync can authenticate.
+	const isSessionReady = input.sessionRead.isReady && input.syncAuthReady
+	const { accessLevel, canManageSession, canSendPrompt, canResolveApproval } = sessionPermissionsOf(
 		session,
-		userId,
-		effectivePermission,
-		multiplayerPromptingEnabled,
+		input.userId,
+		input.taskPermissions.effectivePermission,
+		input.multiplayerPromptingEnabled,
+		input.nowMillis,
 	)
-
-	// Query events for this session (no JOIN — approvals loaded independently).
-	// Only the indexable eq(session_id) predicate lives in the query: a not() conjunct
-	// defeats index optimization in tanstack-db, forcing a full-collection re-filter on
-	// every sync commit batch. System events are filtered in useSessionEvents instead.
-	const eventsQuery = useLiveQuery(
-		(q) => q.from({ events: eventsCollection }).where(({ events }) => eq(events.session_id, sessionId)),
-		[eventsCollection, sessionId],
-	)
-
-	// Query approvals by session_id — always available, doesn't depend on session loading
-	const approvalsQuery = useLiveQuery(
-		(q) => q.from({ approvals: approvalsCollection }).where(({ approvals }) => eq(approvals.session_id, sessionId)),
-		[approvalsCollection, sessionId],
-	)
-	const queuedMessagesQuery = useLiveQuery(
-		(q) =>
-			q
-				.from({ queuedMessages: queuedMessagesCollection })
-				.where(({ queuedMessages }) =>
-					and(eq(queuedMessages.session_id, sessionId), eq(queuedMessages.status, 'pending')),
-				),
-		[queuedMessagesCollection, sessionId],
-	)
-
-	// Transform raw DB events/approvals → ConversationEvent[] and compute all derived state
-	const conversation = useSessionEvents({
-		eventsQueryData: eventsQuery.data,
-		approvalsQueryData: approvalsQuery.data,
-		queuedMessageUserIds: (queuedMessagesQuery.data ?? []).map((message) => message.user_id),
-		membersMap,
+	const conversation = sessionEvents({
+		eventsQueryData: input.eventsRead.data,
+		approvalsQueryData: input.approvalsRead.data,
+		queuedMessageUserIds: (input.queuedMessagesRead.data ?? []).map((message) => message.user_id),
+		membersMap: input.membersMap,
 	})
-
 	return {
 		session,
 		isSessionReady,
-		isSessionLoading,
-		approvals: approvalsQuery.data,
-		approvalsReady: approvalsQuery.isReady,
-		hasTaskEditPermission,
+		isSessionLoading: input.sessionRead.isLoading,
+		approvals: input.approvalsRead.data,
+		approvalsReady: input.approvalsRead.isReady,
+		hasTaskEditPermission: input.taskPermissions.canCreateSession,
 		accessLevel,
 		canManageSession,
 		canSendPrompt,
@@ -111,5 +119,5 @@ export function useSessionDetailData(sessionId: string, userId: string | undefin
 	}
 }
 
-export type SessionDetailSession = NonNullable<ReturnType<typeof useSessionDetailData>['session']>
-export type SessionConversation = ReturnType<typeof useSessionDetailData>['conversation']
+export type SessionDetailSession = NonNullable<ReturnType<typeof sessionDetailDataOf>['session']>
+export type SessionConversation = ReturnType<typeof sessionDetailDataOf>['conversation']

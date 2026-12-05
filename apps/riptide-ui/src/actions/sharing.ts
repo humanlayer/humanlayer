@@ -1,5 +1,5 @@
 import type { ArtifactPublicPermission } from '@humanlayer/db/artifact-public-permission'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactsMetadataCollection } from '@/collections/electric/artifacts-metadata'
 import type { TaskOrganizationAclsCollection } from '@/collections/electric/task-organization-acls'

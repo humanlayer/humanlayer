@@ -1,5 +1,3 @@
-import { ThemeProvider } from '@humanlayer/ui/components/theme-provider'
-import { TooltipProvider } from '@humanlayer/ui/components/tooltip'
 import type { Preview } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -106,30 +104,26 @@ const preview: Preview = {
 			const isLayoutPadded = context.parameters?.layout === 'padded'
 
 			return (
-				<ThemeProvider key={theme} defaultTheme={theme} storageKey={`storybook-theme-${theme}`}>
-					<RouterContextProvider router={storybookRouter}>
-						<QueryClientProvider client={storybookQueryClient}>
-							<AuthKitProvider
-								clientId={import.meta.env.VITE_PUBLIC_WORKOS_CLIENT_ID ?? 'storybook-client-id'}
-								devMode={true}
+				<RouterContextProvider router={storybookRouter}>
+					<QueryClientProvider client={storybookQueryClient}>
+						<AuthKitProvider
+							clientId={import.meta.env.VITE_PUBLIC_WORKOS_CLIENT_ID ?? 'storybook-client-id'}
+							devMode={true}
+						>
+							<div
+								className={`bg-background text-foreground font-mono ${
+									isLayoutCentered
+										? 'flex items-center justify-center p-8'
+										: isLayoutPadded
+											? 'p-8'
+											: 'min-h-screen'
+								}`}
 							>
-								<TooltipProvider>
-									<div
-										className={`bg-background text-foreground font-mono ${
-											isLayoutCentered
-												? 'flex items-center justify-center p-8'
-												: isLayoutPadded
-													? 'p-8'
-													: 'min-h-screen'
-										}`}
-									>
-										<Story />
-									</div>
-								</TooltipProvider>
-							</AuthKitProvider>
-						</QueryClientProvider>
-					</RouterContextProvider>
-				</ThemeProvider>
+								<Story />
+							</div>
+						</AuthKitProvider>
+					</QueryClientProvider>
+				</RouterContextProvider>
 			)
 		},
 	],

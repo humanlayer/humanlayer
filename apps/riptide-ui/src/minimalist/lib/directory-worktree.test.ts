@@ -1,7 +1,6 @@
-import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { directoryWorktree, useEditInPlace } from '@/minimalist/lib/directory-worktree'
+import { directoryWorktree, readInPlaceDirectories, setEditInPlace } from '@/minimalist/lib/directory-worktree'
 import { resolveWorkspaceReadState } from '@/modules/launcher-v3/launcher-v3-workspace'
 
 const repository = {
@@ -84,16 +83,15 @@ describe('directoryWorktree', () => {
 	})
 })
 
-describe('useEditInPlace', () => {
-	it('remembers the in-place choice for each directory', () => {
-		const app = renderHook(() => useEditInPlace('/code/app'))
-		const other = renderHook(() => useEditInPlace('/code/other'))
-		expect(app.result.current[0]).toBe(false)
-		act(() => app.result.current[1](true))
-		expect(app.result.current[0]).toBe(true)
-		expect(other.result.current[0]).toBe(false)
-		expect(renderHook(() => useEditInPlace('/code/app')).result.current[0]).toBe(true)
-		act(() => app.result.current[1](false))
-		expect(app.result.current[0]).toBe(false)
+describe('the in-place choice', () => {
+	const inPlace = (directory: string) => readInPlaceDirectories().includes(directory)
+
+	it('remembers the choice for each directory', () => {
+		expect(inPlace('/code/app')).toBe(false)
+		setEditInPlace('/code/app', true)
+		expect(inPlace('/code/app')).toBe(true)
+		expect(inPlace('/code/other')).toBe(false)
+		setEditInPlace('/code/app', false)
+		expect(inPlace('/code/app')).toBe(false)
 	})
 })

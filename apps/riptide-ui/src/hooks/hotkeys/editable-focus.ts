@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import type { Stream } from 'effect'
 
 const EDITABLE_SELECTOR =
 	'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"]'
@@ -21,7 +22,7 @@ export function editableHasDomFocus(doc: Document = document): boolean {
 	return isEditableElement(deepestActiveElement(doc))
 }
 
-function subscribeToEditableFocus(onStoreChange: () => void): () => void {
+export function subscribeToEditableFocus(onStoreChange: () => void): () => void {
 	document.addEventListener('focusin', onStoreChange, true)
 	document.addEventListener('focusout', onStoreChange, true)
 	return () => {
@@ -30,6 +31,7 @@ function subscribeToEditableFocus(onStoreChange: () => void): () => void {
 	}
 }
 
-export function useEditableFocus(): boolean {
-	return useSyncExternalStore(subscribeToEditableFocus, editableHasDomFocus, () => false)
-}
+// `useEditableFocus()` as a Stream of whether an editable element holds DOM focus. Keep it in the Model from a Subscription:
+//   Subscription.make('editable-focus', editableFocusStream().pipe(Stream.map(ChangedEditableFocus)))
+export const editableFocusStream = (): Stream.Stream<boolean> =>
+	storeStream({ subscribe: subscribeToEditableFocus, read: () => editableHasDomFocus() })

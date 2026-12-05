@@ -1,10 +1,11 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useDebounce } from '@uidotdev/usehooks'
+import { keepPreviousData } from '@tanstack/query-core'
+import { Effect, Stream } from 'effect'
 
-import { useIsColocated } from '@/hooks/use-colocated'
-import { fuzzySearchFiles } from '@/integrations/desktop/filesystem'
+import { queryStream } from '@/app/query'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import { isColocatedHost, localHostIdStream } from '@/hooks/use-colocated'
+import { type FileMatch, fuzzySearchFiles } from '@/integrations/desktop/filesystem'
 import { artifactName, isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
-import { useTaskArtifacts } from '@/minimalist/lib/data'
 
 /** Where `@` looks: the task's documents, and the working directory when this machine runs the host. */
 export type MentionScope = { taskId: string | null; hostId: string | null; directory: string | null }
@@ -27,21 +28,10 @@ export function insertMention(
 	return { value: `${value.slice(0, at.start)}${text} ${rest.replace(/^ /, '')}`, caret: at.start + text.length + 1 }
 }
 
-const MAX = 10
+export const MAX = 10
 
-/** What `@query` offers: matching task documents first, then files. Empty while no mention is being typed. */
-export function useMentions(query: string | null, scope: MentionScope | undefined): Mention[] {
-	const artifacts = useTaskArtifacts(scope?.taskId ?? null)
-	const { isColocated } = useIsColocated(scope?.hostId)
-	const debounced = useDebounce(query ?? '', 120)
-	const directory = scope?.directory ?? null
-	const files = useQuery({
-		queryKey: ['minimalist-mentions', directory, debounced],
-		queryFn: () => fuzzySearchFiles(debounced, directory ? [directory] : [], MAX),
-		enabled: query !== null && isColocated && directory !== null && debounced.length > 0,
-		placeholderData: keepPreviousData,
-	})
-	if (query === null) return []
+/** The task documents and file matches `@query` offers: matching documents first, then files. */
+export function mentionsOf(query: string, artifacts: readonly TaskArtifact[], found: readonly FileMatch[]): Mention[] {
 	const needle = query.toLowerCase()
 	const docs: Mention[] = artifacts
 		.filter((artifact) => artifact.task_slug && !isPromptArtifact(artifact) && !isAttachment(artifact))
@@ -54,12 +44,53 @@ export function useMentions(query: string | null, scope: MentionScope | undefine
 			insert: `@.humanlayer/tasks/${artifact.task_slug}/${artifact.file_name}`,
 			kind: 'doc',
 		}))
-	const found: Mention[] = (query ? (files.data ?? []) : []).map((match) => ({
+	const files: Mention[] = (query ? found : []).map((match) => ({
 		key: match.path,
 		label: match.display_path.slice(match.display_path.lastIndexOf('/') + 1) || match.display_path,
 		detail: match.display_path,
 		insert: `@${match.path}`,
 		kind: match.is_directory ? 'dir' : 'file',
 	}))
-	return [...docs, ...found].slice(0, MAX)
+	return [...docs, ...files].slice(0, MAX)
 }
+
+// `useMentions(query, scope)` as pieces. `mentionAt` and `insertMention` are plain functions above. The Model
+// holds `query` (the `@word` at the caret, or null), `debounced` (initially `query ?? ''`), `files` (initially `[]`) and
+// the task's artifacts, and wires three Subscriptions:
+//   Subscription.make('mention-query', [query ?? ''], ([query]) =>
+//     debouncedMentionQueryStream(query).pipe(Stream.map((debounced) => ChangedDebouncedMentionQuery({ debounced }))))
+//   Subscription.make('mention-files', [scope?.hostId ?? null, scope?.directory ?? null, debounced, query !== null],
+//     ([hostId, directory, debounced, active]) =>
+//       mentionFilesStream(hostId, directory, debounced, active).pipe(Stream.map((files) => ChangedMentionFiles({ files }))))
+//   Subscription.make('mention-docs', [scope?.taskId ?? null], ([taskId]) =>
+//     artifactsOfTaskStream(taskId).pipe(Stream.map((artifacts) => ChangedMentionDocs({ artifacts }))))   (`./data`)
+// The list is `query === null ? [] : mentionsOf(query, artifacts, files)` (`mentionsOf` is above).
+
+const DEBOUNCE = '120 millis'
+
+// `useDebounce(query, 120)`: the Subscription restarts on every key press, which cancels the wait, so only a query
+// that stood still for 120 ms arrives. The Model starts with the query it mounted with, as the hook did.
+export const debouncedMentionQueryStream = (query: string): Stream.Stream<string> =>
+	Stream.fromEffect(Effect.sleep(DEBOUNCE).pipe(Effect.as(query)))
+
+// The file matches for the debounced query: a fuzzy search of the working directory, only while a mention is being
+// typed, this machine runs the host, and there is a directory and a query. While nothing is searched, or a new search
+// is out, nothing is emitted, so the Model keeps the last matches (`keepPreviousData`).
+export const mentionFilesStream = (
+	hostId: string | null,
+	directory: string | null,
+	debounced: string,
+	active: boolean,
+): Stream.Stream<readonly FileMatch[]> =>
+	localHostIdStream().pipe(
+		Stream.switchMap((localHostId) =>
+			queryStream({
+				queryKey: ['minimalist-mentions', directory, debounced],
+				queryFn: () => fuzzySearchFiles(debounced, directory ? [directory] : [], MAX),
+				enabled: active && isColocatedHost(localHostId, hostId) && directory !== null && debounced.length > 0,
+				placeholderData: keepPreviousData,
+			}),
+		),
+		Stream.filter((result) => result.data !== undefined),
+		Stream.map((result) => result.data ?? []),
+	)

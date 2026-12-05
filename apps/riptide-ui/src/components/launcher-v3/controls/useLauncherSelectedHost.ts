@@ -1,42 +1,57 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
-import { useAuth } from '@workos-inc/authkit-react'
-import type { Control } from 'react-hook-form'
-import { useWatch } from 'react-hook-form'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { and, eq } from '@tanstack/db'
+import type { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
-import { useLocalDaemonLaunchStore } from '@/hooks/stores/localDaemonLaunchStore'
-import { useLocalHostId } from '@/hooks/use-colocated'
-import { useHostAliases } from '@/hooks/use-host-aliases'
+import { syncLiveQueryStream } from '@/app/live-query'
+import { type LocalDaemonLaunchPhase, useLocalDaemonLaunchStore } from '@/hooks/stores/localDaemonLaunchStore'
 import { deriveHostState, type HostLaunchTarget } from '@/lib/host-state'
-import { useHostStatsClock } from '@/lib/host-stats'
-import type { LauncherV3FormValues } from '@/modules/launcher-v3/launcher-v3-form'
 
-export function useLauncherSelectedHost(control: Control<LauncherV3FormValues>): HostLaunchTarget | null {
-	const hostId = useWatch({ control, name: 'hostId' })
-	const { user } = useAuth()
-	const { onlineHostsCollection } = useSync()
-	const hostQuery = useLiveQuery(
-		(q) => {
-			if (!user?.id || !hostId) return undefined
-			return q
-				.from({ hosts: onlineHostsCollection })
-				.where(({ hosts }) => and(eq(hosts.user_id, user.id), eq(hosts.host_id, hostId)))
-				.select(({ hosts }) => ({
-					host_name: hosts.host_name,
-					status: hosts.status,
-					last_seen: hosts.last_seen,
-					update_state: hosts.update_state,
-				}))
-		},
-		[onlineHostsCollection, user?.id, hostId],
-	)
-	const { data: aliases } = useHostAliases()
-	const localHostId = useLocalHostId()
-	const localPhase = useLocalDaemonLaunchStore((state) => state.phase)
-	const nowMs = useHostStatsClock()
+// `useLauncherSelectedHost(control)` as a Stream, an Effect-free function and one store read. The component that used
+// the hook keeps these in its Model (`hostId` is the form's `hostId`, `userId` is `useAuth().user?.id`):
+//
+//   hostRead     `launcherSelectedHostStream(userId, hostId)`, keyed on both (`[userId, hostId]`)
+//   aliases      `hostAliasesStream()` (`use-host-aliases.ts`)
+//   localHostId  `localHostIdStream()` (`use-colocated.ts`)
+//   localPhase   `localDaemonLaunchPhaseStream()`
+//   nowMs        `hostStatsClockStream()` (`lib/host-stats.ts`)
+//
+// then calls `resolveLauncherSelectedHost` in `view` or `update`.
+export const launcherSelectedHostStream = (userId: string | null, hostId: string | null) =>
+	syncLiveQueryStream((q, sync) => {
+		if (!userId || !hostId) {
+			return undefined
+		}
+		return q
+			.from({ hosts: sync.onlineHostsCollection })
+			.where(({ hosts }) => and(eq(hosts.user_id, userId), eq(hosts.host_id, hostId)))
+			.select(({ hosts }) => ({
+				host_name: hosts.host_name,
+				status: hosts.status,
+				last_seen: hosts.last_seen,
+				update_state: hosts.update_state,
+			}))
+	})
 
-	if (!hostId || !hostQuery.isReady) return null
-	const row = hostQuery.data?.[0] ?? null
+export type LauncherSelectedHostRead = Stream.Success<ReturnType<typeof launcherSelectedHostStream>>
+
+// `useLocalDaemonLaunchStore((state) => state.phase)`.
+export const localDaemonLaunchPhaseStream = (): Stream.Stream<LocalDaemonLaunchPhase> =>
+	zustandStream(useLocalDaemonLaunchStore, (state) => state.phase)
+
+// What the hook returned, from what it read: null while there is no host or its row has not loaded.
+export const resolveLauncherSelectedHost = (input: {
+	readonly hostId: string | null
+	readonly hostRead: LauncherSelectedHostRead
+	readonly aliases: ReadonlyArray<{ readonly hostId: string; readonly displayName: string }> | undefined
+	readonly localHostId: string | null
+	readonly localPhase: LocalDaemonLaunchPhase
+	readonly nowMs: number
+}): HostLaunchTarget | null => {
+	const { hostId, hostRead, aliases, localHostId, localPhase, nowMs } = input
+	if (!hostId || !hostRead.isReady) {
+		return null
+	}
+	const row = hostRead.data?.[0] ?? null
 	const isLocal = hostId === localHostId
 	return {
 		state: deriveHostState({ host: row, isLocal, localPhase, nowMs }),

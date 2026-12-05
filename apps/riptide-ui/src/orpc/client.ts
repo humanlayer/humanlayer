@@ -1,21 +1,36 @@
+import { Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { RiptideApiContract } from '@humanlayer/riptide-api-contract/contract-router'
-import { ORPCError, createORPCClient } from '@orpc/client'
+import { announceBridge, bridgeStream, readBridge, stageBridge } from '@humanlayer/ui/runtime/bridge'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
+import { createORPCClient, ORPCError } from '@orpc/client'
 import type { ContractRouterClient } from '@orpc/contract'
 import type { JsonifiedClient } from '@orpc/openapi-client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 import * as Sentry from '@sentry/react'
-import { useLocation, useNavigate } from '@tanstack/react-router'
-import { useAuth } from '@workos-inc/authkit-react'
-import { useMemo } from 'react'
+import type { useAuth } from '@workos-inc/authkit-react'
+import { Schema, Stream } from 'effect'
 import { toast } from 'sonner'
 
+import { ApiBridge, AuthBridge } from '@/app/bridge-keys'
+import { pathnameStream, readRouter } from '@/app/router'
 import { showBillingRequiredToast } from '@/lib/billing-required-toast'
 import { logger } from '@/lib/logger'
 import type { NavigateFn } from '@/lib/settings-navigation'
 
 /** Type alias for the Riptide API client */
 export type RiptideApiClient = JsonifiedClient<ContractRouterClient<typeof RiptideApiContract>>
+
+/** The TanStack Query wrapped client: `queryClient.sessions.update.queryOptions()` */
+export type RiptideApiQueryClient = ReturnType<typeof createTanstackQueryUtils<RiptideApiClient>>
+
+/** What the API provider publishes: the raw client, the query-wrapped client and who they are signed in as. */
+export type RiptideApi = {
+	client: RiptideApiClient
+	queryClient: RiptideApiQueryClient
+	authScope: { userId: string | null; organizationId: string | null }
+}
 
 /**
  * Default API origin for local development
@@ -138,53 +153,97 @@ export function createRiptideApiErrorInterceptor(
 	}
 }
 
-/**
- * Hook that creates oRPC clients for the Riptide API.
- *
- * Returns:
- * - `client` - Raw oRPC client for direct API calls: `client.sessions.update(input)`
- * - `queryClient` - TanStack Query wrapped client for hooks: `queryClient.sessions.update.queryOptions()`
- *
- * IMPORTANT! This hook MUST be used under the `<AuthProvider>` since it uses useAuth
- *
- * @example
- * ```tsx
- * const { client, queryClient } = useRiptideApi()
- *
- * // Direct API call (for optimistic actions)
- * await client.sessions.update({ sessionId, title })
- *
- * // TanStack Query hook
- * const { data } = useQuery(queryClient.auth.user.organizations.list.queryOptions({}))
- * ```
- */
-export function useRiptideApi() {
-	const { getAccessToken, user, organizationId, roles } = useAuth()
-	const navigate = useNavigate()
-	const pathname = useLocation({ select: (loc) => loc.pathname })
-	const isOnOrgPages = pathname.includes('auth/organizations')
+type Auth = ReturnType<typeof useAuth>
+type Api = ReturnType<typeof buildApi>
 
-	const { client, queryClient } = useMemo(() => {
-		const link = new OpenAPILink(RiptideApiContract, {
-			url: `${riptideApiOrigin}/rpc/api/v1`,
-			headers: async () => {
-				if (!user) return {}
-				const accessToken = await getAccessToken()
-				return accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
-			},
-			interceptors: [createRiptideApiErrorInterceptor({ navigate, isOnOrgPages, roles })],
-		})
+const isOnOrgPagesOf = (pathname: string) => pathname.includes('auth/organizations')
 
-		// Raw client for direct API calls
-		const client: JsonifiedClient<ContractRouterClient<typeof RiptideApiContract>> = createORPCClient(link)
+// What `useRiptideApi()` built inside its `useMemo`, for one auth value and one org-pages flag.
+const buildApi = (auth: Auth, isOnOrgPages: boolean) => {
+	const { getAccessToken, user, organizationId, roles } = auth
+	const navigate: Parameters<typeof createRiptideApiErrorInterceptor>[0]['navigate'] = (options) =>
+		readRouter().navigate(options)
+	const link = new OpenAPILink(RiptideApiContract, {
+		url: `${riptideApiOrigin}/rpc/api/v1`,
+		headers: async () => {
+			if (!user) {
+				return {}
+			}
+			const accessToken = await getAccessToken()
+			return accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+		},
+		interceptors: [createRiptideApiErrorInterceptor({ navigate, isOnOrgPages, roles })],
+	})
 
-		// TanStack Query wrapped client for hooks
-		const queryClient = createTanstackQueryUtils(client)
+	// Raw client for direct API calls
+	const client: JsonifiedClient<ContractRouterClient<typeof RiptideApiContract>> = createORPCClient(link)
 
-		return { client, queryClient }
-	}, [getAccessToken, user, user?.id, organizationId, isOnOrgPages, roles])
+	// TanStack Query wrapped client for hooks
+	const queryClient = createTanstackQueryUtils(client)
 
 	const authScope = { userId: user?.id ?? null, organizationId: organizationId ?? null }
-
 	return { client, queryClient, authScope }
 }
+
+// `useMemo`'s dependencies of `useRiptideApi`: the client is rebuilt when one of them changes.
+const apiInputsChanged = (previous: ApiInputs, next: ApiInputs) =>
+	previous.auth.getAccessToken !== next.auth.getAccessToken ||
+	previous.auth.user !== next.auth.user ||
+	previous.auth.user?.id !== next.auth.user?.id ||
+	previous.auth.organizationId !== next.auth.organizationId ||
+	previous.isOnOrgPages !== next.isOnOrgPages ||
+	previous.auth.roles !== next.auth.roles
+
+interface ApiInputs {
+	readonly auth: Auth
+	readonly isOnOrgPages: boolean
+}
+
+const publishApi = (api: Api) => {
+	stageBridge(ApiBridge, api)
+	announceBridge()
+}
+
+const ApiProviderMessage = UiSchema.TaggedEnum({
+	ChangedApiInputs: { auth: opaque<Auth>(), isOnOrgPages: Schema.Boolean },
+})
+
+/**
+ * `useRiptideApi()` as a provider: it rebuilds the oRPC client when auth or the org-pages flag changes and publishes it
+ * into `ApiBridge` (`apiQueryStream`, `readApi` and the ports read it there). It sits where the hook's first consumer
+ * (`AuthEnforcer`) sat, under the auth provider. Draw it as `ApiProvider(h, { props: {}, slots: { children } })`.
+ */
+export const ApiProvider = Html.component({
+	name: 'ApiProvider',
+	props: Schema.Struct({}),
+	model: Schema.Struct({ auth: opaque<Auth>(), isOnOrgPages: Schema.Boolean }),
+	message: ApiProviderMessage,
+	slots: ['children'],
+	restore: false,
+}).make({
+	init: ($) => {
+		const auth = readBridge(AuthBridge)
+		const isOnOrgPages = isOnOrgPagesOf(readRouter().state.location.pathname)
+		publishApi(buildApi(auth, isOnOrgPages))
+		return $.set({ auth, isOnOrgPages })
+	},
+	update: {
+		ChangedApiInputs: ($, { auth, isOnOrgPages }) => {
+			if (!apiInputsChanged($.model, { auth, isOnOrgPages })) {
+				return $.model
+			}
+			publishApi(buildApi(auth, isOnOrgPages))
+			return $.evolve({ auth, isOnOrgPages })
+		},
+	},
+	subscriptions: () => [
+		Subscription.make(
+			'api-inputs',
+			Stream.zipLatest(
+				bridgeStream(AuthBridge),
+				pathnameStream().pipe(Stream.map(isOnOrgPagesOf), Stream.changes),
+			).pipe(Stream.map(([auth, isOnOrgPages]) => ApiProviderMessage.ChangedApiInputs({ auth, isOnOrgPages }))),
+		),
+	],
+	view: (h) => h.slots.children,
+})

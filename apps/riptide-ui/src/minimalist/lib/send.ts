@@ -3,13 +3,12 @@ import {
 	getContextWindowUsagePercentage,
 	resolveEffectiveContextWindow,
 } from '@humanlayer/schemas/effect/model-context'
+import { Effect } from 'effect'
+import { toast } from 'sonner'
 import { uuidv7 } from 'uuidv7'
 
-import { useSession } from '@/minimalist/lib/data'
-import { isBusy } from '@/minimalist/lib/status'
-import { useUi } from '@/minimalist/lib/ui-state'
-import { useAction } from '@/minimalist/lib/use-action'
-import { type RiptideApiClient, useRiptideApi } from '@/orpc/client'
+import { readApi } from '@/app/query'
+import type { RiptideApiClient } from '@/orpc/client'
 
 export type SendIntent = 'send' | 'queue' | 'interrupt_and_send'
 
@@ -23,36 +22,6 @@ export async function sendToSession(api: RiptideApiClient, sessionId: string, te
 		intent,
 	})
 	if (result.kind === 'rejected') throw new Error(result.reason)
-}
-
-/**
- * Buttons that ask the agent to do something (commit, open a PR, send comments). A busy session
- * queues the message so it never interrupts work, and the toast says which happened. `ask`
- * resolves to whether the message went out; a failure has already shown its own toast.
- */
-export function useAskAgent(sessionId: string | null) {
-	const { client: api } = useRiptideApi()
-	const { showToast } = useUi()
-	const action = useAction()
-	const session = useSession(sessionId)
-	const running = session ? isBusy(session.status) : false
-
-	const ask = async (text: string, toast: { sent: string; queued: string; failed?: string }) => {
-		const sent = await action.run(async () => {
-			if (!sessionId) throw new Error('No session to send to')
-			await sendToSession(api, sessionId, text, running ? 'queue' : 'send')
-		}, toast.failed ?? 'Could not send that to the agent. Try again.')
-		if (sent) showToast(running ? toast.queued : toast.sent)
-		return sent
-	}
-	const compact = () =>
-		ask('/compact', {
-			sent: 'Compacting the session',
-			queued: 'Compact queued. It runs when the agent finishes.',
-			failed: 'Could not compact the session. Try again when the agent finishes.',
-		})
-
-	return { ask, compact, running, pending: action.pending }
 }
 
 export type ContextUsage = { percent: number; tokens: number; limit: number }
@@ -85,3 +54,33 @@ export function askToast(request: string) {
 		queued: `${request} queued. It sends when the agent finishes.`,
 	}
 }
+
+// `useAskAgent(sessionId).ask(text, toasts)` for a Command body: posts `text` to the session as if the user typed it
+// (a busy session queues it, so `running` says which toast applies), says what happened in a toast, and resolves to
+// whether the message went out. The toasts go through Sonner, which `SonnerToastBridge` forwards to the minimalist
+// toast, so they outlive the component that asked. `running` is `isBusy(session.status)` when the Command was issued.
+export const askAgentEffect = (input: {
+	readonly sessionId: string | null
+	readonly text: string
+	readonly running: boolean
+	readonly toast: { readonly sent: string; readonly queued: string; readonly failed?: string | undefined }
+}): Effect.Effect<boolean> =>
+	Effect.tryPromise(async () => {
+		if (!input.sessionId) {
+			throw new Error('No session to send to')
+		}
+		await sendToSession(readApi().client, input.sessionId, input.text, input.running ? 'queue' : 'send')
+	}).pipe(
+		Effect.matchEffect({
+			onSuccess: () =>
+				Effect.sync(() => {
+					toast(input.running ? input.toast.queued : input.toast.sent)
+					return true
+				}),
+			onFailure: () =>
+				Effect.sync(() => {
+					toast(input.toast.failed ?? 'Could not send that to the agent. Try again.')
+					return false
+				}),
+		}),
+	)

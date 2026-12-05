@@ -6,11 +6,11 @@ import {
 	type CreateV2CommentInput,
 	type CreateV2ReplyInput,
 } from '@humanlayer/ui/artifact-viewer-v2'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ApiClient } from '@/api/client'
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
-import type { ConfirmTxFn } from '@/providers/SyncProvider'
+import type { ConfirmTxFn } from '@/providers/SyncProvider.shared'
 
 /**
  * V2 create params: the extended `comments.create` contract plus the ACL

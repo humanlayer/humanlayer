@@ -5,7 +5,6 @@ import {
 	type TaskDiffFileVersionRowType,
 } from '@humanlayer/streams/diff'
 import type { DiffReviewComparison } from '@humanlayer/ui/lib/diff-review/build-code-view-items'
-import { useMemo } from 'react'
 
 import type { DiffComparison, TaskDiffReviewMark } from '@/hooks/stores/taskDiffReviewMarksStore'
 
@@ -110,17 +109,6 @@ export function getTaskDiffComparisons(
 	return { comparisons, omittedFileIds }
 }
 
-export function useTaskDiffComparisons(
-	files: readonly ComparisonFile[],
-	{ baselines, versions }: Pick<TaskDiffVersionsResult, 'baselines' | 'versions'>,
-	{ comparison, reviewed, unmarked }: TaskDiffComparisonSelection,
-): TaskDiffComparisons {
-	return useMemo(
-		() => getTaskDiffComparisons(files, { baselines, versions }, { comparison, reviewed, unmarked }),
-		[files, baselines, versions, comparison, reviewed, unmarked],
-	)
-}
-
 /**
  * Version IDs named by review marks that the ready stream does not hold, e.g. after the stream
  * was rebuilt. Git can restore task start and current bodies, not the ones in between.
@@ -174,3 +162,12 @@ export function getTaskDiffAnchorComparison(
 	if (!baseline || baseline.omittedReason) return undefined
 	return { fileId: `anchor:${version.id}`, oldFile: baselineContents(baseline), newFile }
 }
+
+// `useTaskDiffComparisons(files, versions, selection)` as the pure function the hook memoised. Call it in `view` or
+// `update`. The other plain functions (`getMissingReviewVersionIds`, `withOmittedReasons`,
+// `getTaskDiffAnchorComparison`) are exported above.
+export const taskDiffComparisons = (
+	files: Parameters<typeof getTaskDiffComparisons>[0],
+	{ baselines, versions }: Pick<TaskDiffVersionsResult, 'baselines' | 'versions'>,
+	{ comparison, reviewed, unmarked }: TaskDiffComparisonSelection,
+): TaskDiffComparisons => getTaskDiffComparisons(files, { baselines, versions }, { comparison, reviewed, unmarked })

@@ -1,24 +1,22 @@
-import * as React from "react"
+import { Stream } from 'effect'
 
-const MOBILE_BREAKPOINT = 768
+import { storeStream } from '../runtime/store'
 
-export function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState<boolean | undefined>(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth < MOBILE_BREAKPOINT
-    }
-    return undefined
+export const MOBILE_BREAKPOINT = 768
+
+const readIsMobile = () => window.innerWidth < MOBILE_BREAKPOINT
+
+// `useIsMobile` as a Stream: the width check now, then after each change of the breakpoint's media query.
+// Declare it in a Subscription: `Subscription.make('isMobile', isMobileStream().pipe(Stream.map(toMessage)))`.
+export const isMobileStream = (): Stream.Stream<boolean> =>
+  storeStream({
+    subscribe: (changed) => {
+      const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
+      mql.addEventListener('change', changed)
+      return () => mql.removeEventListener('change', changed)
+    },
+    read: readIsMobile,
   })
 
-  React.useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
-    const onChange = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    }
-    mql.addEventListener("change", onChange)
-    setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
-
-  return !!isMobile
-}
+// The first value, for `init`: React's lazy initial state, `false` where there is no window.
+export const readIsMobileNow = (): boolean => typeof window !== 'undefined' && readIsMobile()

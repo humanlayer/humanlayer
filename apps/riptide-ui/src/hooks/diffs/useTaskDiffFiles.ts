@@ -1,18 +1,29 @@
 import type { WorkspaceState } from '@humanlayer/schemas/effect/workspace'
 import { parseTaskDiffFileRow, type TaskDiffFileRowType } from '@humanlayer/streams/diff'
+import type { DiffFileSort } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle'
 import { taskDiffDisplayPath } from '@humanlayer/ui/lib/diff-review/task-diff-display-path'
-import { useLiveQuery } from '@tanstack/react-db'
-import { useMemo } from 'react'
 
-import { useTaskDiffDatabases } from '@/components/diffs/task-diff-context'
+import { liveQueryStream } from '@/app/live-query'
+import type { TaskDiffFilesStreamDB } from '@/collections/stream/task-diffs'
+import type { TaskDiffDatabaseStatus } from '@/components/diffs/task-diff-context'
 import { orderTaskDiffFiles } from '@/hooks/diffs/sort-task-diff-files'
-import { useTaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore'
 
-export { orderTaskDiffFiles, rankTaskDiffFilesByRecency } from '@/hooks/diffs/sort-task-diff-files'
-
-export type TaskDiffFilesStatus = 'loading' | 'ready' | 'unavailable'
+// `useTaskDiffFiles(taskId, organizationId, workspaceId, workspaceState)` as a stream of the stream rows plus pure functions.
+// The plain functions (`uniqueTaskDiffFiles`, `isTaskDiffEligible`, `getTaskDiffEligibilityStatus`) are defined below;
+// `orderTaskDiffFiles` lives in `sort-task-diff-files`.
+//   Model:  `read: opaque<LiveQueryRead<...>>()`, initial `noLiveQueryRead()`; `fileSort` and `fileOrderIds` from
+//           `taskDiffVisibilityStream(store, (s) => s.fileSort)` / `(s) => s.fileOrderIds`.
+//   Subscription, keyed on whether the files database is open (the hook's `filesStatus === 'ready'`), and rebuilt when the database changes:
+//     Subscription.make('task-diff-files', [taskId], () =>
+//       taskDiffFileRowsStream(resource.filesStatus === 'ready' ? resource.databases.files : null).pipe(Stream.map(...)))
+//   Result: `taskDiffFilesResult({ resource fields, read.data, fileSort, fileOrderIds })` in `view` or `update`.
+//   `resource` is `h.reads.taskDiff` (`TaskDiffProvider`), which is what `useTaskDiffDatabases()` returned.
+export const taskDiffFileRowsStream = (database: TaskDiffFilesStreamDB | null) =>
+	liveQueryStream((q) => (database ? q.from({ files: database.collections.files }) : undefined))
 
 const EMPTY_ROWS: TaskDiffFileRowType[] = []
+
+export type TaskDiffFilesStatus = 'loading' | 'ready' | 'unavailable'
 
 /** Project stream rows into the one-file-per-visible-path identity used by the review UI. */
 export function uniqueTaskDiffFiles(rows: readonly TaskDiffFileRowType[]): TaskDiffFileRowType[] {
@@ -61,45 +72,48 @@ export function getTaskDiffEligibilityStatus({
 	return 'ready'
 }
 
-/** Reads the task's lightweight file metadata stream when the local workspace is eligible. */
-export function useTaskDiffFiles(
-	taskId: string | null | undefined,
-	organizationId: string | null | undefined,
-	workspaceId: string | null,
-	workspaceState: WorkspaceState | null,
-): TaskDiffFilesResult {
-	const eligibilityStatus = getTaskDiffEligibilityStatus({ taskId, workspaceId, workspaceState })
-	const { databases, filesStatus, filesError } = useTaskDiffDatabases()
-	const fileSort = useTaskDiffVisibilityStore((state) => state.fileSort)
-	const fileOrderIds = useTaskDiffVisibilityStore((state) => state.fileOrderIds)
-	const filesDatabase = filesStatus === 'ready' ? databases.files : null
-	const { data: streamRows } = useLiveQuery(
-		(q) => (filesDatabase ? q.from({ files: filesDatabase.collections.files }) : undefined),
-		[filesDatabase],
-	)
-	// Guarded inside the memo, not before it: `parseTaskDiffFileRow` throws on a row the
-	// schema no longer matches, and the states below render no files at all. Decoding them
-	// anyway would take the whole diff surface down instead of showing its placeholder.
-	const ready = eligibilityStatus === 'ready' && Boolean(organizationId) && filesStatus === 'ready'
-	const rows = useMemo(
-		() =>
-			ready
-				? orderTaskDiffFiles(
-						uniqueTaskDiffFiles((streamRows ?? []).map((row) => parseTaskDiffFileRow(row))),
-						fileSort,
-						fileOrderIds,
-					)
-				: EMPTY_ROWS,
-		[fileOrderIds, fileSort, ready, streamRows],
-	)
-	if (eligibilityStatus !== 'ready') return { rows: EMPTY_ROWS, status: eligibilityStatus, error: null }
-	if (!organizationId) return { rows: EMPTY_ROWS, status: 'loading', error: null }
-	if (filesStatus === 'unavailable') return { rows: EMPTY_ROWS, status: 'unavailable', error: filesError }
-	if (filesStatus !== 'ready') return { rows: EMPTY_ROWS, status: 'loading', error: null }
-	return { rows, status: 'ready', error: null }
+export interface TaskDiffFilesInput {
+	readonly taskId: string | null | undefined
+	readonly organizationId: string | null | undefined
+	readonly workspaceId: string | null
+	readonly workspaceState: WorkspaceState | null
+	readonly filesStatus: TaskDiffDatabaseStatus
+	readonly filesError: Error | null
+	/** `read.data` of the files live query. */
+	readonly streamRows: readonly Parameters<typeof parseTaskDiffFileRow>[0][] | undefined
+	readonly fileSort: DiffFileSort
+	readonly fileOrderIds: readonly string[]
 }
 
-export function useCurrentTaskDiffFiles(): TaskDiffFilesResult {
-	const { taskId, organizationId, workspaceId, workspaceState } = useTaskDiffDatabases()
-	return useTaskDiffFiles(taskId, organizationId, workspaceId, workspaceState)
+export const taskDiffFilesResult = ({
+	taskId,
+	organizationId,
+	workspaceId,
+	workspaceState,
+	filesStatus,
+	filesError,
+	streamRows,
+	fileSort,
+	fileOrderIds,
+}: TaskDiffFilesInput): TaskDiffFilesResult => {
+	const eligibilityStatus = getTaskDiffEligibilityStatus({ taskId, workspaceId, workspaceState })
+	if (eligibilityStatus !== 'ready') {
+		return { rows: EMPTY_ROWS, status: eligibilityStatus, error: null }
+	}
+	if (!organizationId) {
+		return { rows: EMPTY_ROWS, status: 'loading', error: null }
+	}
+	if (filesStatus === 'unavailable') {
+		return { rows: EMPTY_ROWS, status: 'unavailable', error: filesError }
+	}
+	if (filesStatus !== 'ready') {
+		return { rows: EMPTY_ROWS, status: 'loading', error: null }
+	}
+	// Decoded only here, past every placeholder state: `parseTaskDiffFileRow` throws on a row the schema no longer matches.
+	const rows = orderTaskDiffFiles(
+		uniqueTaskDiffFiles((streamRows ?? []).map((row) => parseTaskDiffFileRow(row))),
+		fileSort,
+		fileOrderIds,
+	)
+	return { rows, status: 'ready', error: null }
 }

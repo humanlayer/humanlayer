@@ -1,41 +1,36 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
+import { Subscription } from '@effect/ui'
+import { Stream } from 'effect'
 
+import { hotkeyStream } from '@/app/hotkeys'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
 
-export function useProjectCreateHotkeys({
-	enabled,
-	onBack,
-	onSubmit,
-}: {
-	enabled: boolean
-	onBack: () => void
-	onSubmit: () => void
-}) {
-	useHotkeys(
-		'Escape',
-		onBack,
-		{
-			scopes: [HOTKEY_SCOPES.PROJECT_CREATE_PAGE],
-			enabled,
-			enableOnFormTags: false,
-			enableOnContentEditable: false,
-			preventDefault: true,
-		},
-		[onBack],
-	)
-	useHotkeys(
-		'mod+enter',
-		(event) => {
-			event.preventDefault()
-			event.stopPropagation()
-			onSubmit()
-		},
-		{
-			scopes: [HOTKEY_SCOPES.PROJECT_CREATE_PAGE],
-			enabled,
-			enableOnFormTags: true,
-			enableOnContentEditable: true,
-		},
-		[onSubmit],
-	)
-}
+// `useProjectCreateHotkeys` as the Subscriptions a component lists: `subscriptions: ($) => [...projectCreateHotkeys({ enabled, onBack, onSubmit })]`.
+// `onBack` and `onSubmit` are the messages the two keys report.
+export const projectCreateHotkeys = <Msg>(input: {
+	readonly enabled: boolean
+	readonly onBack: Msg
+	readonly onSubmit: Msg
+}) =>
+	input.enabled
+		? [
+				Subscription.make(
+					'project-create-hotkey-escape',
+					hotkeyStream('Escape', {
+						scopes: [HOTKEY_SCOPES.PROJECT_CREATE_PAGE],
+						enableOnFormTags: false,
+						enableOnContentEditable: false,
+						preventDefault: true,
+					}).pipe(Stream.map(() => input.onBack)),
+				),
+				Subscription.make(
+					'project-create-hotkey-submit',
+					hotkeyStream('mod+enter', {
+						scopes: [HOTKEY_SCOPES.PROJECT_CREATE_PAGE],
+						enableOnFormTags: true,
+						enableOnContentEditable: true,
+						preventDefault: true,
+						stopPropagation: true,
+					}).pipe(Stream.map(() => input.onSubmit)),
+				),
+			]
+		: []

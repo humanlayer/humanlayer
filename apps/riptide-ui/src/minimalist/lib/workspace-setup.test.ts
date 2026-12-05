@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readSetup, type WorkspaceStatus } from '@/minimalist/lib/workspace-setup'
+import { failedSetupsKey, readSetup, type WorkspaceStatus, workspaceSetupOf } from '@/minimalist/lib/workspace-setup'
 
 const status = (...repositories: Array<{ status: string; error?: object }>) =>
 	({
@@ -30,4 +30,21 @@ describe('readSetup', () => {
 		expect(failed.failed?.status.status).toBe('refreshing_source')
 		expect(failed.settled).toBe(true)
 	})
+})
+
+it('reads a status that could not be read as unknown, and a pending fetch as checking', () => {
+	expect(workspaceSetupOf({ data: undefined, isError: true, isFetching: false })).toMatchObject({
+		unknown: true,
+		checking: false,
+		settled: false,
+	})
+	expect(workspaceSetupOf({ data: undefined, isError: false, isFetching: true })).toMatchObject({
+		unknown: false,
+		checking: true,
+	})
+})
+
+it('keys the failed-setup query by its task ids', () => {
+	expect(failedSetupsKey(['a', 'b'])).toBe('a,b')
+	expect(failedSetupsKey([])).toBe('')
 })

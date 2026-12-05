@@ -1,6 +1,7 @@
-import { eq, useLiveQuery } from '@tanstack/react-db'
+import { eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 import { daemonSupports } from '@/lib/daemon-version'
 
 export interface SessionHostRepositoryReporting {
@@ -11,42 +12,47 @@ export interface SessionHostRepositoryReporting {
 
 const UNKNOWN: SessionHostRepositoryReporting = { state: 'unknown', hostName: null }
 
-/**
- * Whether the daemon running a session can report the repositories it works in. A daemon built
- * before the repository observer reads as `cannot_report`, so the pull request panel can say why it
- * has nothing rather than showing an empty branch list. A daemon whose support is unknown gets the
- * benefit of the doubt.
- */
-export function useSessionHostRepositoryReporting(sessionId: string | null): SessionHostRepositoryReporting {
-	const { sessionsCollection, onlineHostsCollection } = useSync()
-	const { data: sessions } = useLiveQuery(
-		(q) =>
-			sessionId
-				? q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId))
-				: undefined,
-		[sessionsCollection, sessionId],
-	)
-	const hostId = sessions?.[0]?.host_id ?? null
-	const { data: hosts } = useLiveQuery(
-		(q) =>
-			hostId
-				? q
-						.from({ hosts: onlineHostsCollection })
-						.where(({ hosts }) => eq(hosts.host_id, hostId))
-						.select(({ hosts }) => ({
-							host_name: hosts.host_name,
-							daemon_version: hosts.daemon_version,
-							distribution: hosts.distribution,
-							capabilities: hosts.capabilities,
-						}))
-				: undefined,
-		[onlineHostsCollection, hostId],
-	)
+const sameReporting = (left: SessionHostRepositoryReporting, right: SessionHostRepositoryReporting): boolean =>
+	left.state === right.state && left.hostName === right.hostName
 
-	const host = hosts?.[0]
-	if (!host) return UNKNOWN
-	return {
-		state: daemonSupports(host, 'reportsRepositories') === 'unsupported' ? 'cannot_report' : 'reports',
-		hostName: host.host_name ?? null,
-	}
-}
+// `useSessionHostRepositoryReporting(sessionId)` as a Stream of its value (schema: `opaque<SessionHostRepositoryReporting>()`,
+// initial `{ state: 'unknown', hostName: null }`). Key the Subscription on the id:
+//   Subscription.make('host-reporting', [sessionId], ([sessionId]) =>
+//     sessionHostRepositoryReportingStream(sessionId).pipe(Stream.map(ChangedHostReporting)))
+export const sessionHostRepositoryReportingStream = (
+	sessionId: string | null,
+): Stream.Stream<SessionHostRepositoryReporting> =>
+	syncLiveQueryStream((q, { sessionsCollection }) =>
+		sessionId
+			? q.from({ sessions: sessionsCollection }).where(({ sessions }) => eq(sessions.id, sessionId))
+			: undefined,
+	).pipe(
+		Stream.map((read) => read.data?.[0]?.host_id ?? null),
+		Stream.changes,
+		Stream.switchMap((hostId) =>
+			syncLiveQueryStream((q, { onlineHostsCollection }) =>
+				hostId
+					? q
+							.from({ hosts: onlineHostsCollection })
+							.where(({ hosts }) => eq(hosts.host_id, hostId))
+							.select(({ hosts }) => ({
+								host_name: hosts.host_name,
+								daemon_version: hosts.daemon_version,
+								distribution: hosts.distribution,
+								capabilities: hosts.capabilities,
+							}))
+					: undefined,
+			),
+		),
+		Stream.map((read): SessionHostRepositoryReporting => {
+			const host = read.data?.[0]
+			if (!host) {
+				return UNKNOWN
+			}
+			return {
+				state: daemonSupports(host, 'reportsRepositories') === 'unsupported' ? 'cannot_report' : 'reports',
+				hostName: host.host_name ?? null,
+			}
+		}),
+		Stream.changesWith(sameReporting),
+	)

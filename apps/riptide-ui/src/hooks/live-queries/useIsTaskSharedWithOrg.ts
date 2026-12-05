@@ -1,15 +1,12 @@
-import { eq, useLiveQuery } from '@tanstack/react-db'
+import { eq } from '@tanstack/db'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
-/** Whether the task has an org-level ACL row (shared with the whole organization). */
-export function useIsTaskSharedWithOrg(taskId: string): boolean {
-	const { taskOrganizationAclsCollection } = useSync()
-
-	const { data } = useLiveQuery(
-		(q) => q.from({ acls: taskOrganizationAclsCollection }).where(({ acls }) => eq(acls.task_id, taskId)),
-		[taskOrganizationAclsCollection, taskId],
+// `useIsTaskSharedWithOrg(taskId)` as a live-query Stream (Model field: `opaque<LiveQueryRead<...>>()`, initial
+// `noLiveQueryRead()`); the hook's result is `(read.data?.length ?? 0) > 0`:
+//   Subscription.make('taskOrgAcls', [taskId], ([taskId]) =>
+//     isTaskSharedWithOrgStream(taskId).pipe(Stream.map((read) => Message.ChangedAcls({ read }))))
+export const isTaskSharedWithOrgStream = (taskId: string) =>
+	syncLiveQueryStream((q, { taskOrganizationAclsCollection }) =>
+		q.from({ acls: taskOrganizationAclsCollection }).where(({ acls }) => eq(acls.task_id, taskId)),
 	)
-
-	return (data?.length ?? 0) > 0
-}

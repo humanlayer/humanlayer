@@ -1,20 +1,36 @@
-import { useAuth } from '@workos-inc/authkit-react'
-import { useMemo } from 'react'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Stream } from 'effect'
 
-import { useActiveSessions } from '@/hooks/live-queries/useActiveSessions'
+import { AuthBridge } from '@/app/bridge-keys'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 
-/** Task ids that contain at least one unread owned session (for the unread bullet in task tables). */
-export function useUnreadTaskIds(): Set<string> {
-	const { user } = useAuth()
-	const activeSessions = useActiveSessions(user?.id)
-	const unreadSessionIds = useUnreadStore((s) => s.unreadSessionIds)
+import { activeSessionsStream } from './useActiveSessions'
 
-	return useMemo(() => {
-		const ids = new Set<string>()
-		for (const s of activeSessions) {
-			if (s.task_id && unreadSessionIds.has(s.id)) ids.add(s.task_id)
-		}
-		return ids
-	}, [activeSessions, unreadSessionIds])
+/** The unread owned sessions' task ids. */
+export function deriveUnreadTaskIds(
+	activeSessions: ReadonlyArray<{ id: string; task_id?: string | null }>,
+	unreadSessionIds: ReadonlySet<string>,
+): Set<string> {
+	const ids = new Set<string>()
+	for (const s of activeSessions) {
+		if (s.task_id && unreadSessionIds.has(s.id)) ids.add(s.task_id)
+	}
+	return ids
 }
+
+// `useUnreadTaskIds()` as a Stream of its value: the task ids with at least one unread owned session. The Model field holds
+// `opaque<Set<string>>()` (initial `new Set()`):
+//   Subscription.make('unread-task-ids', unreadTaskIdsStream().pipe(Stream.map((taskIds) => Message.ChangedUnreadTaskIds({ taskIds }))))
+export const unreadTaskIdsStream = (): Stream.Stream<Set<string>> =>
+	bridgeStream(AuthBridge).pipe(
+		Stream.map((auth) => auth.user?.id ?? null),
+		Stream.changes,
+		Stream.switchMap((userId) =>
+			Stream.zipLatest(
+				activeSessionsStream(userId),
+				zustandStream(useUnreadStore, (state) => state.unreadSessionIds),
+			),
+		),
+		Stream.map(([activeSessions, unreadSessionIds]) => deriveUnreadTaskIds(activeSessions, unreadSessionIds)),
+	)

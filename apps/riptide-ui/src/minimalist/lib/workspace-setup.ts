@@ -1,29 +1,15 @@
 import type { RiptideApiOutputs } from '@humanlayer/riptide-api-contract/contract-router'
-import { queryOptions, useQueries, useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { bridgeStream, readBridge } from '@humanlayer/ui/runtime/bridge'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import { QueriesObserver, type QueryObserverResult } from '@tanstack/query-core'
+import { Effect, Stream } from 'effect'
 
 import { createWorkspaceSetupActions } from '@/actions/workspace-setup'
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
-import { useRiptideApi } from '@/orpc/client'
+import { ApiBridge, SyncBridge, SyncInternalBridge } from '@/app/bridge-keys'
+import { apiQueryStream, readApi, readQueryClient } from '@/app/query'
 
 export type WorkspaceStatus = RiptideApiOutputs['projectWorkspaces']['getStatus']
 export type SetupRepository = WorkspaceStatus['materializations'][number]['repositories'][number]
-
-/** Task setup mutations clear errors optimistically and wait for the synced transaction, as in the main UI. */
-export function useTaskSetupActions() {
-	const { taskWorkspaceSetupForHostCollection } = useSync()
-	const { confirmTx } = useSyncInternal()
-	const { client } = useRiptideApi()
-	return useMemo(
-		() =>
-			createWorkspaceSetupActions(
-				taskWorkspaceSetupForHostCollection,
-				client.workspaceSetup,
-				confirmTx.workspaceSetup,
-			),
-		[taskWorkspaceSetupForHostCollection, client.workspaceSetup, confirmTx.workspaceSetup],
-	)
-}
 
 /**
  * The first repository whose setup failed, the first still being set up, and
@@ -40,41 +26,92 @@ export function readSetup(status: WorkspaceStatus | undefined): {
 	return { failed, working, settled: repositories.length > 0 && (Boolean(failed) || !working) }
 }
 
-/** Polls while the host works, and stops once setup settles or the task turns out to have no workspace. */
-function useSetupOptions() {
-	const { queryClient: orpc } = useRiptideApi()
-	return (taskId: string) =>
-		queryOptions({
-			...orpc.projectWorkspaces.getStatus.queryOptions({ input: { taskId }, context: { silent: true } }),
-			retry: false,
-			refetchInterval: (query) => (query.state.error || readSetup(query.state.data).settled ? false : 1_000),
-		})
-}
+type Api = ReturnType<typeof readApi>
 
-/**
- * A project task's workspace setup, for the card that stands in for the first turn.
- * `unknown` means the status couldn't be read, so polling stopped; `check` reads it again.
- */
-export function useWorkspaceSetup(taskId: string) {
-	const options = useSetupOptions()(taskId)
-	const { data, isError, isFetching, refetch } = useQuery(options)
-	return {
-		...readSetup(data),
-		unknown: isError && !data,
-		checking: isFetching,
-		check: () => void refetch(),
-		queryKey: options.queryKey,
+// `useTaskSetupActions()`: the task setup mutations, which clear errors optimistically and wait for the synced
+// transaction. Read them inside a Command body: `taskSetupActions().retry({ rowId, taskId, ... })`.
+export const taskSetupActions = () => {
+	const sync = readBridge(SyncBridge)
+	const syncInternal = readBridge(SyncInternalBridge)
+	if (sync === null || syncInternal === null) {
+		throw new Error('useSync must be used within a SyncProvider')
 	}
+	return createWorkspaceSetupActions(
+		sync.taskWorkspaceSetupForHostCollection,
+		readApi().client.workspaceSetup,
+		syncInternal.confirmTx.workspaceSetup,
+	)
 }
 
-/**
- * Which of these tasks' workspaces failed to set up. Their sessions still read
- * "waiting for workspace", but nothing will happen until someone retries.
- */
-export function useFailedSetups(taskIds: readonly string[]): ReadonlySet<string> {
-	const options = useSetupOptions()
-	const results = useQueries({ queries: taskIds.map((taskId) => options(taskId)) })
-	// A string key keeps the set stable between polls, so the task tree only recomputes when it changes.
-	const key = taskIds.filter((_, index) => readSetup(results[index]?.data).failed).join(',')
-	return useMemo(() => new Set(key ? key.split(',') : []), [key])
-}
+// The hook's `useSetupOptions`: polls while the host works, and stops once setup settles or the task turns out to have no
+// workspace.
+const setupOptions = (api: Api, taskId: string) => ({
+	...api.queryClient.projectWorkspaces.getStatus.queryOptions({ input: { taskId }, context: { silent: true } }),
+	retry: false as const,
+	refetchInterval: (query: { state: { error: unknown; data: WorkspaceStatus | undefined } }) =>
+		query.state.error || readSetup(query.state.data).settled ? (false as const) : 1_000,
+})
+
+export type WorkspaceSetupResult = QueryObserverResult<WorkspaceStatus>
+
+// `useWorkspaceSetup(taskId)`'s query as a Stream of its result (schema: `opaque<WorkspaceSetupResult>()`). Key the
+// Subscription on `taskId`:
+//   Subscription.make('workspace-setup', [taskId], ([taskId]) =>
+//     workspaceSetupStream(taskId).pipe(Stream.map((result) => Message.ChangedSetup({ result }))))
+// The Model starts from a result with no data (`status: 'pending'`), then `workspaceSetupOf(result)` is the hook's value.
+export const workspaceSetupStream = (taskId: string): Stream.Stream<WorkspaceSetupResult> =>
+	apiQueryStream((api) => setupOptions(api, taskId))
+
+// The hook's result besides `check` and `queryKey`. `unknown` means the status couldn't be read, so polling stopped.
+export const workspaceSetupOf = (result: Pick<WorkspaceSetupResult, 'data' | 'isError' | 'isFetching'>) => ({
+	...readSetup(result.data),
+	unknown: result.isError && !result.data,
+	checking: result.isFetching,
+})
+
+// The hook's `check()`: reads the status again. A Command body.
+export const checkWorkspaceSetup = (taskId: string) =>
+	Effect.suspend(() => {
+		const { queryKey } = readApi().queryClient.projectWorkspaces.getStatus.queryOptions({
+			input: { taskId },
+			context: { silent: true },
+		})
+		return Effect.promise(() => readQueryClient().refetchQueries({ queryKey, exact: true }))
+	}).pipe(Effect.asVoid)
+
+// The hook's `queryKey`, for a consumer that invalidates or clears the status.
+export const workspaceSetupQueryKey = (taskId: string) =>
+	readApi().queryClient.projectWorkspaces.getStatus.queryOptions({ input: { taskId }, context: { silent: true } })
+		.queryKey
+
+// `useFailedSetups(taskIds)`: the tasks whose workspaces failed to set up, as a Stream of sets. Key the Subscription on
+// `failedSetupsKey(taskIds)`; the set changes identity only when the failed tasks do, so the task tree only recomputes then.
+//   Subscription.make('failed-setups', [failedSetupsKey(taskIds)], ([key]) =>
+//     failedSetupsStream(key).pipe(Stream.map((failed) => Message.ChangedFailedSetups({ failed }))))
+// The Model starts at an empty set.
+export const failedSetupsKey = (taskIds: readonly string[]): string => taskIds.join(',')
+
+export const failedSetupsStream = (taskIdsKey: string): Stream.Stream<ReadonlySet<string>> =>
+	bridgeStream(ApiBridge).pipe(
+		Stream.switchMap((api) =>
+			Stream.suspend(() => {
+				const taskIds = taskIdsKey === '' ? [] : taskIdsKey.split(',')
+				const observer = new QueriesObserver(
+					readQueryClient(),
+					taskIds.map((taskId) => setupOptions(api, taskId)),
+				)
+				return storeStream({
+					subscribe: (changed) => observer.subscribe(() => changed()),
+					// SAFETY: each observer was built from `getStatus.queryOptions`, so its data is `WorkspaceStatus`.
+					read: () => observer.getCurrentResult() as ReadonlyArray<WorkspaceSetupResult>,
+				}).pipe(
+					// A string key keeps the set stable between polls.
+					Stream.map((results) =>
+						taskIds.filter((_, index) => readSetup(results[index]?.data).failed).join(','),
+					),
+					Stream.changes,
+					Stream.map((key) => new Set(key ? key.split(',') : [])),
+				)
+			}),
+		),
+	)

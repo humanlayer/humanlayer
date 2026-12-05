@@ -1,33 +1,40 @@
-import { eq, useLiveQuery } from '@tanstack/react-db'
-import { useParams } from '@tanstack/react-router'
+import { eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
+import { pathParamStream } from '@/app/router'
 
-/**
- * Gets the task_id from the current route's artifact.
- * Only works on /artifacts/:artifactId routes.
- */
-export function useArtifactRouteTaskId() {
-	const params = useParams({ strict: false })
-	const artifactId = 'artifactId' in params ? (params.artifactId as string) : undefined
-
-	const { artifactsMetadataCollection } = useSync()
-
-	const { data: artifactData, isLoading } = useLiveQuery(
-		(q) =>
-			artifactId
-				? q
-						.from({ artifacts: artifactsMetadataCollection })
-						.where(({ artifacts }) => eq(artifacts.id, artifactId))
-						.select(({ artifacts }) => ({
-							task_id: artifacts.task_id,
-						}))
-				: undefined,
-		[artifactsMetadataCollection, artifactId],
-	)
-
-	return {
-		taskId: artifactData?.[0]?.task_id ?? undefined,
-		isLoading: isLoading && !!artifactId,
-	}
+export interface ArtifactRouteTaskId {
+	readonly taskId: string | undefined
+	readonly isLoading: boolean
 }
+
+// What the hook returns before the first read arrives.
+export const noArtifactRouteTaskId: ArtifactRouteTaskId = { taskId: undefined, isLoading: false }
+
+// `useArtifactRouteTaskId()` as a Stream of its value (Model field: `opaque<ArtifactRouteTaskId>()`, initial `noArtifactRouteTaskId`):
+//   Subscription.make('artifactRouteTaskId', artifactRouteTaskIdStream().pipe(Stream.map(toMessage)))
+// Gets the task_id from the current route's artifact. Only works on /artifacts/:artifactId routes.
+export const artifactRouteTaskIdStream = (): Stream.Stream<ArtifactRouteTaskId> =>
+	pathParamStream('artifactId').pipe(
+		Stream.switchMap((artifactId) =>
+			syncLiveQueryStream((q, { artifactsMetadataCollection }) =>
+				artifactId
+					? q
+							.from({ artifacts: artifactsMetadataCollection })
+							.where(({ artifacts }) => eq(artifacts.id, artifactId))
+							.select(({ artifacts }) => ({
+								task_id: artifacts.task_id,
+							}))
+					: undefined,
+			).pipe(
+				Stream.map(
+					(read): ArtifactRouteTaskId => ({
+						taskId: read.data?.[0]?.task_id ?? undefined,
+						isLoading: read.isLoading && !!artifactId,
+					}),
+				),
+			),
+		),
+		Stream.changesWith((left, right) => left.taskId === right.taskId && left.isLoading === right.isLoading),
+	)

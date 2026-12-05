@@ -1,25 +1,15 @@
 import type { Task } from '@humanlayer/db/tables/tasks'
-import { useMemo } from 'react'
 
 import { getVisibleAutoAdvanceToggles } from '@/lib/workflow-auto-advance'
 import { getWorkflowPhases } from '@/lib/workflow-phases'
 
-/**
- * Workflow phases, visible auto-advance toggles, and the plan auto-advance
- * labels, all derived from the task's workflow type and worktree timing.
- */
-export function useTaskWorkflowInfo(task: Pick<Task, 'workflow_type' | 'worktree_timing'> | undefined) {
+// `useTaskWorkflowInfo`: derive in `view` or `update` from the task's two fields; there is nothing to memoise.
+export const taskWorkflowInfo = (task: Pick<Task, 'workflow_type' | 'worktree_timing'> | undefined) => {
 	const workflowType = task?.workflow_type ?? null
 	const worktreeTiming = task?.worktree_timing ?? null
 
-	const workflowPhases = useMemo(
-		() => getWorkflowPhases(workflowType, worktreeTiming),
-		[workflowType, worktreeTiming],
-	)
-	const visibleAutoAdvanceToggles = useMemo(
-		() => getVisibleAutoAdvanceToggles(workflowType, worktreeTiming),
-		[workflowType, worktreeTiming],
-	)
+	const workflowPhases = getWorkflowPhases(workflowType, worktreeTiming)
+	const visibleAutoAdvanceToggles = getVisibleAutoAdvanceToggles(workflowType, worktreeTiming)
 
 	const skipsDeferredWorktree = worktreeTiming === 'now' || worktreeTiming === 'never'
 	// The persisted setting is still named plan-to-worktree, but the UI presents

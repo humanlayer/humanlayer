@@ -1,7 +1,11 @@
 import type { TaskCursor, TokenUseMeasure } from '@humanlayer/riptide-api-contract/api/metrics/tokenUseByTask'
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
+import { bridgeStream } from '@humanlayer/ui/runtime/bridge'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import { InfiniteQueryObserver, keepPreviousData } from '@tanstack/query-core'
+import { Stream } from 'effect'
 
-import { useRiptideApi } from '@/api/client'
+import { ApiBridge } from '@/app/bridge-keys'
+import { readQueryClient } from '@/app/query'
 
 import type { MetricsRange } from './range'
 
@@ -13,53 +17,47 @@ type TokenUseInput = MetricsRange & {
 	cursor?: TaskCursor
 }
 
-/**
- * The ranked task list behind the card's Tasks lens, paged as the reader
- * scrolls.
- *
- * `measure` and `search` are part of the KEY, not client-side transforms:
- *
- * - the top tasks by tokens and by cost are different populations (agents bill
- *   at very different rates per token), so each measure ranks the whole range
- *   for itself;
- * - filtering the loaded pages would search the rows that happen to be in
- *   memory rather than the range, so a matching task on an unfetched page
- *   would be reported as absent.
- *
- * Changing either therefore starts a fresh list from page one, which is also
- * what a reader expects: re-sorting or re-filtering scrolls back to the top.
- */
-export function useTokenUseByTask(range: MetricsRange, measure: TokenUseMeasure, search: string, enabled = true) {
-	const { queryClient } = useRiptideApi()
+const tokenUseInput = (
+	range: MetricsRange,
+	measure: TokenUseMeasure,
+	trimmed: string,
+	cursor: TaskCursor | undefined,
+) => {
+	const input: TokenUseInput = { ...range, timezoneOffset: new Date().getTimezoneOffset(), measure }
+	if (trimmed) {
+		input.search = trimmed
+	}
+	if (cursor) {
+		input.cursor = cursor
+	}
+	return input
+}
 
-	const timezoneOffset = new Date().getTimezoneOffset()
-	// Normalised into the key so " fold" and "fold" are one query, and so an
-	// empty box is the same key as no box at all.
+// `useTokenUseByTask(range, measure, search, enabled)` as a Stream of the infinite query result (Model field `opaque<InfiniteQueryObserverResult<InfiniteData<Page>>>()`; call `result.fetchNextPage()` inside a Command). The ranked task list paged as the reader scrolls. `measure` and `search` are part of the key, so changing either starts a fresh list; the previous pages stay on screen meanwhile so the filter input does not unmount mid-word.
+//   Subscription.make('name', [...primitive keys], () => tokenUseByTaskStream(range, measure, search, enabled).pipe(Stream.map(toMessage)))
+export const tokenUseByTaskStream = (range: MetricsRange, measure: TokenUseMeasure, search: string, enabled = true) => {
+	// Normalised into the key so " fold" and "fold" are one query, and an empty box is the same key as no box.
 	const trimmed = search.trim()
-
-	return useInfiniteQuery(
-		queryClient.metrics.tokenUseByTask.infiniteOptions({
-			input: (cursor: TaskCursor | undefined) => {
-				const input: TokenUseInput = { ...range, timezoneOffset, measure }
-				if (trimmed) input.search = trimmed
-				if (cursor) input.cursor = cursor
-				return input
-			},
-			initialPageParam: undefined as TaskCursor | undefined,
-			// The server returns null once a page comes back short, so the scroll
-			// always terminates — the client never has to guess at the end.
-			getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-			// Every keystroke in the filter is a new key. Without this the query
-			// goes back to pending, the card shell swaps the list for its loading
-			// state, and the filter input — which lives inside that list —
-			// UNMOUNTS mid-word: focus is lost and every character after the first
-			// is typed into nothing. Keeping the previous page on screen while the
-			// next one loads keeps the input mounted, and removes a skeleton flash
-			// on every letter as a side effect.
-			placeholderData: keepPreviousData,
-			// The card mounts both lenses' hooks but shows one; the hidden lens
-			// must not query for a result nothing renders.
-			enabled,
-		}),
+	return bridgeStream(ApiBridge).pipe(
+		Stream.switchMap((api) =>
+			Stream.suspend(() => {
+				const observer = new InfiniteQueryObserver(
+					readQueryClient(),
+					api.queryClient.metrics.tokenUseByTask.infiniteOptions({
+						input: (cursor: TaskCursor | undefined) => tokenUseInput(range, measure, trimmed, cursor),
+						initialPageParam: undefined as TaskCursor | undefined,
+						// The server returns null once a page comes back short, so the scroll always terminates.
+						getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+						placeholderData: keepPreviousData,
+						// The hidden lens must not query for a result nothing renders.
+						enabled,
+					}),
+				)
+				return storeStream({
+					subscribe: (changed) => observer.subscribe(() => changed()),
+					read: () => observer.getCurrentResult(),
+				})
+			}),
+		),
 	)
 }

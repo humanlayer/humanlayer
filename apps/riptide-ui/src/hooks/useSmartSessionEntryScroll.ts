@@ -1,98 +1,80 @@
-import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
-import { useEffect, useRef } from 'react'
+import { Effect, Queue, Stream } from 'effect'
 
-import { selectSmartEntryTarget } from './selectSmartEntryTarget'
+import type { SmartEntryTarget } from './selectSmartEntryTarget'
 import { useExpansionStore } from './stores/expansionStore'
 
-export interface UseSmartSessionEntryScrollOptions {
-	sessionId: string
-	hasEvents: boolean
-	isSessionReady: boolean
-	isSessionLoading: boolean
-	approvalsReady: boolean
-	oldestPendingApprovalEventId: string | null
-	events: ConversationEvent[]
-	scrollToPendingApprovalEvent: (eventId: string) => void
-	jumpToBottom: () => void
+// `useSmartSessionEntryScroll` as three pieces for the owner of the session view.
+//
+// 1. Model: `SmartEntryState`, started with `initSmartEntry(sessionId)`. In `update`, run `armSmartEntry(state, sessionId)`
+//    whenever the session id may have changed: it re-arms the one-shot guard on a new session, as the hook did.
+// 2. Subscription, declared only while `smartEntryReady(state, gate)` holds (the hook's early returns). Key it on the
+//    gate's primitives plus a number that changes with `events` (their count or a version): the hook's effect restarted
+//    its frames on every dependency change.
+//      Subscription.make('smartEntry', [sessionId, oldestPendingApprovalEventId, eventsVersion], () =>
+//        smartEntryFrameStream.pipe(Stream.map(() => Message.ReachedSmartEntryFrame())))
+// 3. On that message: `state = firedSmartEntry(state)`, `target = selectSmartEntryTarget(oldestId, events)` (imported from
+//    ./selectSmartEntryTarget), and run `runSmartEntryTarget(target, { scrollToPendingApprovalEvent, jumpToBottom })`
+//    as a Command. It is not tied to the Subscription: the hook's last frame was not cancelled once it had fired.
+export interface SmartEntryState {
+	readonly sessionId: string
+	readonly scrolled: boolean
 }
 
-/**
- * One-shot session-entry scroll. Fires exactly once per `sessionId` when the
- * gate is first satisfied, and re-arms whenever `sessionId` changes so that
- * in-app navigation between two /sessions/$sessionId URLs (sidebar task tree,
- * session-table rows, mod+shift+enter sibling hotkey) lands the
- * user at the smart-entry target on every arrival, not just the first mount.
- *
- * Scrolls to and keyboard-focuses the oldest pending approval (expanding its
- * parent sub-agent group first if nested); falls back to jumpToBottom() when
- * there are no pending approvals.
- *
- * The ref guard prevents re-firing when jumpToBottom's identity changes on each
- * new event (its rootEvents dep) — that decision belongs to useAutoScrollOnNewEvents.
- */
-export function useSmartSessionEntryScroll(opts: UseSmartSessionEntryScrollOptions): void {
-	const {
-		sessionId,
-		hasEvents,
-		isSessionReady,
-		isSessionLoading,
-		approvalsReady,
-		oldestPendingApprovalEventId,
-		events,
-		scrollToPendingApprovalEvent,
-		jumpToBottom,
-	} = opts
+export interface SmartEntryGate {
+	readonly hasEvents: boolean
+	readonly isSessionReady: boolean
+	readonly isSessionLoading: boolean
+	readonly approvalsReady: boolean
+}
 
-	const hasScrolledOnEntryRef = useRef(false)
-	const entryScrollScheduledRef = useRef(false)
-	const prevSessionIdRef = useRef(sessionId)
+export const initSmartEntry = (sessionId: string): SmartEntryState => ({ sessionId, scrolled: false })
 
-	useEffect(() => {
-		// Re-arm the one-shot guard whenever the user navigates from one session
-		// to another inside the same long-lived DesktopSessionDetailPage instance.
-		// Pattern mirrors useAutoScrollOnNewEvents: read previous → write current → compare → act.
-		if (prevSessionIdRef.current !== sessionId) {
-			prevSessionIdRef.current = sessionId
-			hasScrolledOnEntryRef.current = false
-			entryScrollScheduledRef.current = false
-		}
-		if (hasScrolledOnEntryRef.current || entryScrollScheduledRef.current) return
-		if (!(hasEvents && isSessionReady && !isSessionLoading && approvalsReady)) return
-		const target = selectSmartEntryTarget(oldestPendingApprovalEventId, events)
-		entryScrollScheduledRef.current = true
-		// Paint the selected session before the virtualizer performs entry scrolling.
-		let secondFrame = 0
-		const firstFrame = requestAnimationFrame(() => {
-			secondFrame = requestAnimationFrame(() => {
-				entryScrollScheduledRef.current = false
-				if (hasScrolledOnEntryRef.current) return
-				hasScrolledOnEntryRef.current = true
-				if (target.kind === 'pending-approval') {
-					if (target.parentToolUseId !== undefined) {
-						useExpansionStore.getState().expand(target.parentToolUseId)
-						requestAnimationFrame(() => scrollToPendingApprovalEvent(target.eventId))
-					} else {
-						scrollToPendingApprovalEvent(target.eventId)
-					}
-				} else {
-					jumpToBottom()
-				}
+export const armSmartEntry = (state: SmartEntryState, sessionId: string): SmartEntryState =>
+	state.sessionId === sessionId ? state : initSmartEntry(sessionId)
+
+export const smartEntryReady = (state: SmartEntryState, gate: SmartEntryGate): boolean =>
+	!state.scrolled && gate.hasEvents && gate.isSessionReady && !gate.isSessionLoading && gate.approvalsReady
+
+export const firedSmartEntry = (state: SmartEntryState): SmartEntryState => ({ ...state, scrolled: true })
+
+// Two frames, so the selected session paints before the virtualizer performs entry scrolling. Emits once.
+export const smartEntryFrameStream: Stream.Stream<void> = Stream.callback<void>((queue) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			let secondFrame = 0
+			const firstFrame = requestAnimationFrame(() => {
+				secondFrame = requestAnimationFrame(() => {
+					Queue.offerUnsafe(queue, undefined)
+				})
 			})
-		})
-		return () => {
-			cancelAnimationFrame(firstFrame)
-			cancelAnimationFrame(secondFrame)
-			entryScrollScheduledRef.current = false
+			return () => {
+				cancelAnimationFrame(firstFrame)
+				cancelAnimationFrame(secondFrame)
+			}
+		}),
+		(cancel) => Effect.sync(cancel),
+	),
+)
+
+const nextFrame = Effect.callback<void>((resume) => {
+	const frame = requestAnimationFrame(() => resume(Effect.void))
+	return Effect.sync(() => cancelAnimationFrame(frame))
+})
+
+// The frame callback's body: expand the parent sub-agent group first when the approval is nested, then scroll.
+export const runSmartEntryTarget = (
+	target: SmartEntryTarget,
+	actions: { scrollToPendingApprovalEvent: (eventId: string) => void; jumpToBottom: () => void },
+): Effect.Effect<void> => {
+	if (target.kind === 'pending-approval') {
+		const { eventId, parentToolUseId } = target
+		if (parentToolUseId !== undefined) {
+			return Effect.sync(() => useExpansionStore.getState().expand(parentToolUseId)).pipe(
+				Effect.andThen(nextFrame),
+				Effect.andThen(Effect.sync(() => actions.scrollToPendingApprovalEvent(eventId))),
+			)
 		}
-	}, [
-		sessionId,
-		hasEvents,
-		isSessionReady,
-		isSessionLoading,
-		approvalsReady,
-		oldestPendingApprovalEventId,
-		events,
-		scrollToPendingApprovalEvent,
-		jumpToBottom,
-	])
+		return Effect.sync(() => actions.scrollToPendingApprovalEvent(eventId))
+	}
+	return Effect.sync(() => actions.jumpToBottom())
 }

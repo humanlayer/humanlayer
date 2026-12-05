@@ -1,6 +1,6 @@
-import type { Keys } from '@humanlayer/react-hotkeys-hook'
-
 import { type FocusHotkeyDebugEvent, useFocusStore } from '@/hooks/stores/focusStore'
+
+import type { Keys } from './platform-hotkeys'
 
 export type HotkeyDebugOutcome = 'fired' | 'rejected'
 

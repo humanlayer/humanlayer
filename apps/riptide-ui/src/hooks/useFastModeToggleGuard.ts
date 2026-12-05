@@ -1,41 +1,28 @@
-import { useCallback, useState } from 'react'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Stream } from 'effect'
 
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
-/**
- * Gates the first "enable Fast Mode" click behind a warning modal. Once the
- * user confirms, future enables fire `commit` directly. Disabling (next=false)
- * is never gated.
- */
-export function useFastModeToggleGuard(commit: (next: boolean) => void) {
-	const acknowledged = useSettingsStore((s) => s.fastModeWarningAcknowledged)
-	const acknowledge = useSettingsStore((s) => s.acknowledgeFastModeWarning)
-	const [pendingEnable, setPendingEnable] = useState(false)
+// `useFastModeToggleGuard(commit)` as a stream, a decision and a Command. `pendingEnable` is the owner's Model field
+// (`false` in `init`); `setPendingEnable` is a message that sets it.
+//
+// Keep `acknowledged` in the Model from the Subscription:
+//   Subscription.make('fast-mode-guard', fastModeWarningAcknowledgedStream().pipe(Stream.map(Changed)))
+// On a toggle, `decideFastModeToggle(model.acknowledged, next)`: `'warn'` sets `pendingEnable` to true, `'commit'`
+// runs the owner's commit. On confirm, set `pendingEnable` to false and run `confirmFastModeToggle(dontAskAgain, commit)`.
+export const fastModeWarningAcknowledgedStream = (): Stream.Stream<boolean> =>
+	zustandStream(useSettingsStore, (state) => state.fastModeWarningAcknowledged)
 
-	const onToggle = useCallback(
-		(next: boolean) => {
-			if (next && !acknowledged) {
-				setPendingEnable(true)
-				return
-			}
-			commit(next)
-		},
-		[acknowledged, commit],
-	)
+export type FastModeToggleDecision = 'commit' | 'warn'
 
-	const confirm = useCallback(
-		(dontAskAgain = true) => {
-			if (dontAskAgain) acknowledge()
-			commit(true)
-			setPendingEnable(false)
-		},
-		[acknowledge, commit],
-	)
+// Only the first enable is gated; disabling never is.
+export const decideFastModeToggle = (acknowledged: boolean, next: boolean): FastModeToggleDecision =>
+	next && !acknowledged ? 'warn' : 'commit'
 
-	return {
-		onToggle,
-		pendingEnable,
-		setPendingEnable,
-		confirm,
-	}
-}
+// The hook's `confirm`: remember the choice, then enable. `commit` is the owner's commit Effect called with `true`.
+export const confirmFastModeToggle = (dontAskAgain: boolean, commit: Effect.Effect<void>): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (dontAskAgain) {
+			useSettingsStore.getState().acknowledgeFastModeWarning()
+		}
+	}).pipe(Effect.andThen(commit))

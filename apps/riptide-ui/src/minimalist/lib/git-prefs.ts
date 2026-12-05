@@ -1,5 +1,6 @@
 import type { MergeMethod } from '@humanlayer/riptide-api-contract/api/integrations/github/pull-requests/list-branches'
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import type { Stream } from 'effect'
 
 /** Settings → Git. Stored on this device; each value shapes a prompt or a button, never git itself. */
 export type GitPrefs = {
@@ -52,7 +53,7 @@ export function setGitPrefs(patch: Partial<GitPrefs>) {
 	for (const listener of listeners) listener()
 }
 
-function subscribe(listener: () => void) {
+export function subscribe(listener: () => void) {
 	listeners.add(listener)
 	const onStorage = (event: StorageEvent) => {
 		if (event.key === KEY) listener()
@@ -64,13 +65,14 @@ function subscribe(listener: () => void) {
 	}
 }
 
-export function useGitPrefs(): GitPrefs {
-	return useSyncExternalStore(subscribe, readGitPrefs, () => DEFAULTS)
-}
-
 /** `feature/` + `fix-login-a1b2` → `feature/fix-login-a1b2`. Spaces and stray slashes are cleaned up. */
 export function branchName(prefix: string, slug: string): string {
 	const clean = prefix.trim().replace(/\s+/g, '-').replace(/^\/+/, '')
 	if (!clean) return slug
 	return clean.endsWith('/') || clean.endsWith('-') ? `${clean}${slug}` : `${clean}/${slug}`
 }
+
+// `useGitPrefs()` as a Stream: the prefs now, then after each `setGitPrefs` or change from another tab.
+// Write with `setGitPrefs(patch)` above inside a Command's `Effect.sync`.
+//   Subscription.make('git-prefs', gitPrefsStream().pipe(Stream.map(ChangedGitPrefs)))
+export const gitPrefsStream = (): Stream.Stream<GitPrefs> => storeStream({ subscribe, read: readGitPrefs })

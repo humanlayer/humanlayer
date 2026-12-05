@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { Effect, Stream } from 'effect'
 
+import { apiQueryStream, readApi, readQueryClient } from '@/app/query'
 import type { CheckGroups } from '@/components/github/check-groups'
-import { useRiptideApi } from '@/orpc/client'
+import type { RiptideApiQueryClient } from '@/orpc/client'
 
-type RiptideQueryClient = ReturnType<typeof useRiptideApi>['queryClient']
+type RiptideQueryClient = RiptideApiQueryClient
 
 /** The task's branches and their PRs. The panel and the PR inbox share one cache entry per task. */
 export function pullRequestBranchesQuery(orpc: RiptideQueryClient, taskId: string) {
@@ -15,23 +16,6 @@ export function pullRequestBranchesQuery(orpc: RiptideQueryClient, taskId: strin
 		retry: false,
 		staleTime: 30_000,
 	}
-}
-
-/**
- * The branch the task's PR lives on: the current branch with a PR first, then any branch with one.
- * `failed` means GitHub couldn't be asked, which is not the same as no PR; `retry` asks again.
- */
-export function useTaskPullRequest(taskId: string) {
-	const { queryClient } = useRiptideApi()
-	const { data, isLoading, isError, isFetching, refetch } = useQuery({
-		...pullRequestBranchesQuery(queryClient, taskId),
-		refetchOnWindowFocus: true,
-	})
-	const branches = (data?.branches ?? []).filter((branch) => branch.installed)
-	const withPr = branches.filter((branch) => branch.pullRequest)
-	const branch =
-		withPr.find((entry) => entry.isCurrent) ?? withPr[0] ?? branches.find((entry) => entry.isCurrent) ?? null
-	return { branch, isLoading, failed: isError && !data, retrying: isFetching, retry: () => void refetch() }
 }
 
 export type PullRequestBadge = { label: string; tone: 'add' | 'del' | 'muted' }
@@ -54,3 +38,37 @@ export function pullRequestBadge(
 	if (checks.passed.length > 0) return { label: 'Checks pass', tone: 'add' }
 	return { label: 'Open', tone: 'muted' }
 }
+
+// `useTaskPullRequest(taskId)` as a Stream of the same `{ branch, isLoading, failed, retrying }` (no `retry`: run
+// `retryTaskPullRequest(taskId)` in a Command). `pullRequestBadge` and `pullRequestBranchesQuery` are above.
+// Declare it keyed on the id, and give the Model field `opaque<TaskPullRequest>()`:
+//   Subscription.make('task-pull-request', [taskId], (id) => taskPullRequestStream(id).pipe(Stream.map(ChangedPullRequest)))
+export const taskPullRequestStream = (taskId: string) =>
+	apiQueryStream((api) => ({
+		...pullRequestBranchesQuery(api.queryClient, taskId),
+		refetchOnWindowFocus: true,
+	})).pipe(
+		Stream.map(({ data, isLoading, isError, isFetching }) => {
+			const branches = (data?.branches ?? []).filter((branch) => branch.installed)
+			const withPr = branches.filter((branch) => branch.pullRequest)
+			const branch =
+				withPr.find((entry) => entry.isCurrent) ??
+				withPr[0] ??
+				branches.find((entry) => entry.isCurrent) ??
+				null
+			return { branch, isLoading, failed: isError && !data, retrying: isFetching }
+		}),
+	)
+
+export type TaskPullRequest = Stream.Success<ReturnType<typeof taskPullRequestStream>>
+
+// `retry` of the hook: ask GitHub again.
+export const retryTaskPullRequest = (taskId: string): Effect.Effect<void> =>
+	Effect.suspend(() =>
+		Effect.promise(() =>
+			readQueryClient().refetchQueries({
+				queryKey: pullRequestBranchesQuery(readApi().queryClient, taskId).queryKey,
+				exact: true,
+			}),
+		),
+	).pipe(Effect.asVoid)

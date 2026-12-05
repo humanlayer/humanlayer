@@ -1,70 +1,54 @@
-import { act, renderHook } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { useDraftField } from './use-draft-field'
+import { Effect, Stream } from 'effect'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
-describe('useDraftField', () => {
-	beforeEach(() => {
-		window.sessionStorage.clear()
-	})
+import { clearDraftField, draftFieldStream, writeDraftField } from './use-draft-field'
 
-	afterEach(() => {
-		vi.restoreAllMocks()
-		window.sessionStorage.clear()
-	})
+// Waits for the stream to have seen `count` values: CI runners can be slow to subscribe, so a fixed tick is not enough.
+const until = async (check: () => boolean) => {
+  for (let tries = 0; tries < 500 && !check(); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
 
-	test('reads the saved draft at mount', () => {
-		window.sessionStorage.setItem('draft:key', JSON.stringify('hello'))
-		const { result } = renderHook(() => useDraftField('draft:key'))
-		expect(result.current.value).toBe('hello')
-	})
+describe('draftFieldStream', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
 
-	test('value is empty when no draft is stored', () => {
-		const { result } = renderHook(() => useDraftField('draft:key'))
-		expect(result.current.value).toBe('')
-	})
+  afterEach(() => {
+    window.sessionStorage.clear()
+  })
 
-	test('does not seed an empty placeholder key on mount', () => {
-		renderHook(() => useDraftField('draft:key'))
-		expect(window.sessionStorage.getItem('draft:key')).toBeNull()
-	})
+  test('reads the saved draft first, then follows writes and clears', async () => {
+    window.sessionStorage.setItem('draft:key', JSON.stringify('hello'))
+    const seen: Array<string> = []
+    const done = Effect.runPromise(
+      draftFieldStream('draft:key').pipe(
+        Stream.take(4),
+        Stream.runForEach((value) => Effect.sync(() => seen.push(value))),
+      ),
+    )
+    // The stream keeps only the latest value of a burst, so each write waits for the previous value to arrive.
+    await until(() => seen.length === 1)
+    writeDraftField('draft:key', 'typed text')
+    await until(() => seen.length === 2)
+    writeDraftField('draft:key', '   ')
+    await until(() => seen.length === 3)
+    writeDraftField('draft:key', 'again')
+    await done
+    expect(seen).toEqual(['hello', 'typed text', '', 'again'])
+  })
 
-	test('setValue writes through to sessionStorage and updates value reactively', () => {
-		const { result } = renderHook(() => useDraftField('draft:key'))
-		act(() => result.current.setValue('typed text'))
-		expect(window.sessionStorage.getItem('draft:key')).toBe(JSON.stringify('typed text'))
-		expect(result.current.value).toBe('typed text')
-	})
+  test('is empty with no draft and does not seed a key', async () => {
+    const seen = Effect.runPromise(draftFieldStream('draft:key').pipe(Stream.take(1), Stream.runCollect))
+    expect(await seen).toEqual([''])
+    expect(window.sessionStorage.getItem('draft:key')).toBeNull()
+  })
 
-	test("setValue('') removes the key", () => {
-		window.sessionStorage.setItem('draft:key', JSON.stringify('existing'))
-		const { result } = renderHook(() => useDraftField('draft:key'))
-		act(() => result.current.setValue(''))
-		expect(window.sessionStorage.getItem('draft:key')).toBeNull()
-		expect(result.current.value).toBe('')
-	})
-
-	test('setValue with whitespace-only value removes the key', () => {
-		window.sessionStorage.setItem('draft:key', JSON.stringify('existing'))
-		const { result } = renderHook(() => useDraftField('draft:key'))
-		act(() => result.current.setValue('   \n  '))
-		expect(window.sessionStorage.getItem('draft:key')).toBeNull()
-	})
-
-	test('clear removes the key', () => {
-		window.sessionStorage.setItem('draft:key', JSON.stringify('existing'))
-		const { result } = renderHook(() => useDraftField('draft:key'))
-		act(() => result.current.clear())
-		expect(window.sessionStorage.getItem('draft:key')).toBeNull()
-	})
-
-	test('tracks the value of the current key when the key changes', () => {
-		window.sessionStorage.setItem('draft:a', JSON.stringify('value a'))
-		window.sessionStorage.setItem('draft:b', JSON.stringify('value b'))
-		const { result, rerender } = renderHook(({ key }) => useDraftField(key), {
-			initialProps: { key: 'draft:a' },
-		})
-		expect(result.current.value).toBe('value a')
-		rerender({ key: 'draft:b' })
-		expect(result.current.value).toBe('value b')
-	})
+  test('writes JSON under the key and clear removes it', () => {
+    writeDraftField('draft:key', 'typed text')
+    expect(window.sessionStorage.getItem('draft:key')).toBe(JSON.stringify('typed text'))
+    clearDraftField('draft:key')
+    expect(window.sessionStorage.getItem('draft:key')).toBeNull()
+  })
 })

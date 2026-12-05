@@ -1,17 +1,20 @@
+import { Command, Component } from '@effect/ui'
 import type { WorkspaceSpec } from '@humanlayer/schemas/effect/workspace'
-import { useQuery } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Schema, Stream } from 'effect'
 
-import { useIsColocated } from '@/hooks/use-colocated'
+import { queryStream } from '@/app/query'
+import { isColocatedHost, localHostIdStream } from '@/hooks/use-colocated'
 import { readWorkspaceConfig } from '@/integrations/desktop/workspace-config'
 import { isDesktop } from '@/lib/utils'
 import { WORKSPACE_CONFIG_DEFAULTS } from '@/lib/workspace-config'
-import { branchName, useGitPrefs } from '@/minimalist/lib/git-prefs'
 import {
 	type LauncherWorkspaceReadState,
 	projectWorkspaceLaunch,
 	resolveWorkspaceReadState,
 } from '@/modules/launcher-v3/launcher-v3-workspace'
+
+import { branchName, gitPrefsStream } from './git-prefs'
 
 /** The worktrees a directory task starts in, and the directory its first session opens. */
 export type DirectoryWorkspace = { workspaceSpec: WorkspaceSpec; defaultWorkingDirectory: string }
@@ -30,40 +33,20 @@ export type DirectoryWorktree =
 	  }
 	| { kind: 'unavailable'; reason: string | null }
 
-type Snapshot = { readState: LauncherWorkspaceReadState; isInsideGitRepository: boolean | undefined }
+export type Snapshot = { readState: LauncherWorkspaceReadState; isInsideGitRepository: boolean | undefined }
 
-/**
- * Reads the directory's workspace configuration from the desktop app. Only a colocated host
- * shares this machine's filesystem, so any other host edits the directory in place. Null while
- * the configuration loads.
- */
-export function useDirectoryWorktree(directory: string | null, hostId: string | null): DirectoryWorktree | null {
-	const { isColocated } = useIsColocated(hostId ?? undefined)
-	const { branchPrefix } = useGitPrefs()
-	const enabled = Boolean(directory) && isColocated && isDesktop()
-	const query = useQuery({
-		queryKey: ['minimalist-directory-worktree', directory],
-		queryFn: async (): Promise<Snapshot> => {
-			const path = directory ?? ''
-			const [repo, local] = await Promise.all([
-				readWorkspaceConfig(path, 'repo'),
-				readWorkspaceConfig(path, 'local'),
-			])
-			return {
-				readState: resolveWorkspaceReadState({
-					directory: path,
-					repoContent: repo.content,
-					localContent: local.content,
-					selectedRepository: repo.selectedRepository,
-				}),
-				isInsideGitRepository: repo.isInsideGitRepository,
-			}
-		},
-		enabled,
-	})
-	if (!enabled || !directory) return { kind: 'unavailable', reason: null }
-	if (!query.data) return query.isError ? { kind: 'unavailable', reason: null } : null
-	return directoryWorktree(directory, query.data, branchPrefix)
+/** The directory's workspace configuration as the desktop app reads it; the query function of the directory worktree stream. */
+export async function readDirectorySnapshot(path: string): Promise<Snapshot> {
+	const [repo, local] = await Promise.all([readWorkspaceConfig(path, 'repo'), readWorkspaceConfig(path, 'local')])
+	return {
+		readState: resolveWorkspaceReadState({
+			directory: path,
+			repoContent: repo.content,
+			localContent: local.content,
+			selectedRepository: repo.selectedRepository,
+		}),
+		isInsideGitRepository: repo.isInsideGitRepository,
+	}
 }
 
 /**
@@ -119,7 +102,7 @@ const IN_PLACE_KEY = 'hl-min-in-place-directories'
 const inPlaceListeners = new Set<() => void>()
 let inPlaceCache: { raw: string | null; directories: readonly string[] } = { raw: null, directories: [] }
 
-function readInPlaceDirectories(): readonly string[] {
+export function readInPlaceDirectories(): readonly string[] {
 	let raw: string | null = null
 	try {
 		raw = localStorage.getItem(IN_PLACE_KEY)
@@ -138,7 +121,7 @@ function readInPlaceDirectories(): readonly string[] {
 	return directories
 }
 
-function subscribeInPlace(listener: () => void) {
+export function subscribeInPlace(listener: () => void) {
 	inPlaceListeners.add(listener)
 	const onStorage = (event: StorageEvent) => {
 		if (event.key === IN_PLACE_KEY) listener()
@@ -150,29 +133,77 @@ function subscribeInPlace(listener: () => void) {
 	}
 }
 
-/**
- * Whether you chose to edit this directory in place rather than in worktrees. The choice is kept
- * per directory on this device, so a checkout you always edit directly stays that way.
- */
-export function useEditInPlace(directory: string | null): [boolean, (inPlace: boolean) => void] {
-	const directories = useSyncExternalStore(subscribeInPlace, readInPlaceDirectories, () => [])
-	const inPlace = directory !== null && directories.includes(directory)
-	const setInPlace = (next: boolean) => {
-		if (directory === null) return
-		const rest = readInPlaceDirectories().filter((entry) => entry !== directory)
-		const updated = next ? [directory, ...rest].slice(0, 100) : rest
-		const raw = JSON.stringify(updated)
-		inPlaceCache = { raw, directories: updated }
-		try {
-			localStorage.setItem(IN_PLACE_KEY, raw)
-		} catch {
-			// Storage is blocked; the choice lasts until reload.
-		}
-		for (const listener of inPlaceListeners) listener()
+/** Chooses, for one directory, whether to edit it in place; every reader of `editInPlaceStream` follows. */
+export function setEditInPlace(directory: string, next: boolean) {
+	const rest = readInPlaceDirectories().filter((entry) => entry !== directory)
+	const updated = next ? [directory, ...rest].slice(0, 100) : rest
+	const raw = JSON.stringify(updated)
+	inPlaceCache = { raw, directories: updated }
+	try {
+		localStorage.setItem(IN_PLACE_KEY, raw)
+	} catch {
+		// Storage is blocked; the choice lasts until reload.
 	}
-	return [inPlace, setInPlace]
+	for (const listener of inPlaceListeners) listener()
 }
 
 function sentence(text: string): string {
 	return /[.?]$/.test(text) ? text : `${text}.`
 }
+
+// `useDirectoryWorktree(directory, hostId)` as a Stream: `null` while the configuration loads (the Model field starts
+// there, `opaque<DirectoryWorktree | null>()`), then what the directory offers. It follows the local host id, the
+// Settings → Git branch prefix and the query, and restarts when `directory` or `hostId` change: key the Subscription
+// on both (primitives).
+//   Subscription.make('directory-worktree', [directory, hostId], (directory, hostId) =>
+//     directoryWorktreeStream(directory, hostId).pipe(Stream.map((worktree) => ChangedDirectoryWorktree({ worktree }))))
+export const directoryWorktreeStream = (
+	directory: string | null,
+	hostId: string | null,
+): Stream.Stream<DirectoryWorktree | null> =>
+	Stream.zipLatestAll(
+		localHostIdStream(),
+		gitPrefsStream().pipe(
+			Stream.map((prefs) => prefs.branchPrefix),
+			Stream.changes,
+		),
+	).pipe(
+		Stream.switchMap(([localHostId, branchPrefix]) => {
+			const enabled = Boolean(directory) && isColocatedHost(localHostId, hostId) && isDesktop()
+			return queryStream({
+				queryKey: ['minimalist-directory-worktree', directory],
+				queryFn: () => readDirectorySnapshot(directory ?? ''),
+				enabled,
+			}).pipe(
+				Stream.map((query): DirectoryWorktree | null => {
+					if (!enabled || !directory) {
+						return { kind: 'unavailable', reason: null }
+					}
+					if (!query.data) {
+						return query.isError ? { kind: 'unavailable', reason: null } : null
+					}
+					return directoryWorktree(directory, query.data, branchPrefix)
+				}),
+			)
+		}),
+	)
+
+// `useEditInPlace(directory)`'s value as a Stream: whether you chose to edit this directory in place, now and after
+// each change on this device or in another tab.
+//   Subscription.make('edit-in-place', [directory], (directory) => editInPlaceStream(directory).pipe(Stream.map(ChangedInPlace)))
+export const editInPlaceStream = (directory: string | null): Stream.Stream<boolean> =>
+	storeStream({ subscribe: subscribeInPlace, read: readInPlaceDirectories }).pipe(
+		Stream.map((directories) => directory !== null && directories.includes(directory)),
+		Stream.changes,
+	)
+
+// `useEditInPlace(directory)`'s setter. Run it from `update`: `$.run(SetEditInPlace.make({ directory, inPlace: true }))`.
+export const SetEditInPlace = Command.make(
+	'app/minimalist/SetEditInPlace',
+	{ args: { directory: Schema.String, inPlace: Schema.Boolean } },
+	({ directory, inPlace }) =>
+		Effect.sync(() => {
+			setEditInPlace(directory, inPlace)
+			return Component.noop
+		}),
+)

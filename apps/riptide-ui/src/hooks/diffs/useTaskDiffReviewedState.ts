@@ -1,4 +1,5 @@
-import { useCallback, useMemo } from 'react'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Stream } from 'effect'
 
 import {
 	type DiffComparison,
@@ -9,9 +10,6 @@ import {
 	taskDiffFileKey,
 	useTaskDiffReviewMarksStore,
 } from '@/hooks/stores/taskDiffReviewMarksStore'
-
-const EMPTY_ENTRIES: Record<string, TaskDiffReviewMark> = {}
-const EMPTY_COLLAPSED_ENTRIES: Record<string, TaskDiffCollapsedMark> = {}
 
 /** A current file row, enough to find its review marks. */
 export interface TaskDiffReviewedFile {
@@ -42,80 +40,128 @@ export interface TaskDiffReviewedState {
 	}
 }
 
-function toMarkFile(file: TaskDiffReviewedFile): TaskDiffReviewMarkFile {
-	return { fileKey: taskDiffFileKey(file), versionId: file.versionId }
-}
+// `useTaskDiffReviewedState(taskId, files)` as streams of the store's slices and Command bodies for its actions. The
+// store is the hook's own (`useTaskDiffReviewMarksStore`), so there is one copy of the marks.
+//   Subscription.make('task-diff-entries', [taskId], ([taskId]) =>
+//     taskDiffReviewedEntriesStream(taskId).pipe(Stream.map((entries) => Message.ChangedEntries({ entries }))))
+// The slices are held by reference, so the Model fields are `opaque<Record<string, TaskDiffReviewMark>>()` and so on.
+const EMPTY_ENTRIES: Record<string, TaskDiffReviewMark> = {}
+const EMPTY_COLLAPSED_ENTRIES: Record<string, TaskDiffCollapsedMark> = {}
 
-export function useTaskDiffReviewedState(
+const toMarkFile = (file: TaskDiffReviewedFile): TaskDiffReviewMarkFile => ({
+	fileKey: taskDiffFileKey(file),
+	versionId: file.versionId,
+})
+
+export const taskDiffReviewedEntriesStream = (
+	taskId: string | null,
+): Stream.Stream<Record<string, TaskDiffReviewMark>> =>
+	zustandStream(useTaskDiffReviewMarksStore, (state) =>
+		taskId ? (state.reviewedByTask[taskId] ?? EMPTY_ENTRIES) : EMPTY_ENTRIES,
+	)
+
+export const taskDiffUnmarkedEntriesStream = (
+	taskId: string | null,
+): Stream.Stream<Record<string, TaskDiffReviewMark>> =>
+	zustandStream(useTaskDiffReviewMarksStore, (state) =>
+		taskId ? (state.unmarkedByTask[taskId] ?? EMPTY_ENTRIES) : EMPTY_ENTRIES,
+	)
+
+export const taskDiffCollapsedEntriesStream = (
+	taskId: string | null,
+): Stream.Stream<Record<string, TaskDiffCollapsedMark>> =>
+	zustandStream(useTaskDiffReviewMarksStore, (state) =>
+		taskId ? (state.collapsedByTask[taskId] ?? EMPTY_COLLAPSED_ENTRIES) : EMPTY_COLLAPSED_ENTRIES,
+	)
+
+export const taskDiffComparisonStream = (taskId: string | null): Stream.Stream<DiffComparison> =>
+	zustandStream(useTaskDiffReviewMarksStore, (state) => getTaskDiffComparison(state, taskId))
+
+export const setTaskDiffComparison = (taskId: string | null, comparison: DiffComparison): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (taskId) {
+			useTaskDiffReviewMarksStore.getState().setComparison(taskId, comparison)
+		}
+	})
+
+export const setTaskDiffReviewed = (
+	taskId: string | null,
+	file: TaskDiffReviewedFile,
+	reviewed: boolean,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (!taskId) {
+			return
+		}
+		const store = useTaskDiffReviewMarksStore.getState()
+		if (reviewed) {
+			store.markReviewed(taskId, [toMarkFile(file)])
+		} else {
+			store.markUnreviewed(taskId, [toMarkFile(file)])
+		}
+	})
+
+export const setTaskDiffCollapsed = (
+	taskId: string | null,
+	file: TaskDiffReviewedFile,
+	collapsed: boolean,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (taskId) {
+			useTaskDiffReviewMarksStore.getState().setCollapsed(taskId, [toMarkFile(file)], collapsed)
+		}
+	})
+
+export const markAllTaskDiffReviewed = (
 	taskId: string | null,
 	files: readonly TaskDiffReviewedFile[],
-): TaskDiffReviewedState {
-	const entries =
-		useTaskDiffReviewMarksStore((state) => (taskId ? state.reviewedByTask[taskId] : undefined)) ?? EMPTY_ENTRIES
-	const unmarkedEntries =
-		useTaskDiffReviewMarksStore((state) => (taskId ? state.unmarkedByTask[taskId] : undefined)) ?? EMPTY_ENTRIES
-	const collapsedEntries =
-		useTaskDiffReviewMarksStore((state) => (taskId ? state.collapsedByTask[taskId] : undefined)) ??
-		EMPTY_COLLAPSED_ENTRIES
-	const comparison = useTaskDiffReviewMarksStore((state) => getTaskDiffComparison(state, taskId))
-	const storeSetComparison = useTaskDiffReviewMarksStore((state) => state.setComparison)
-	const markReviewed = useTaskDiffReviewMarksStore((state) => state.markReviewed)
-	const markUnreviewed = useTaskDiffReviewMarksStore((state) => state.markUnreviewed)
-	const storeSetCollapsed = useTaskDiffReviewMarksStore((state) => state.setCollapsed)
-	const storeResetReview = useTaskDiffReviewMarksStore((state) => state.resetReview)
-
-	const setComparison = useCallback(
-		(next: DiffComparison) => {
-			if (taskId) storeSetComparison(taskId, next)
-		},
-		[storeSetComparison, taskId],
-	)
-	const setReviewed = useCallback(
-		(file: TaskDiffReviewedFile, reviewed: boolean) => {
-			if (!taskId) return
-			if (reviewed) markReviewed(taskId, [toMarkFile(file)])
-			else markUnreviewed(taskId, [toMarkFile(file)])
-		},
-		[markReviewed, markUnreviewed, taskId],
-	)
-	const setCollapsed = useCallback(
-		(file: TaskDiffReviewedFile, collapsed: boolean) => {
-			if (taskId) storeSetCollapsed(taskId, [toMarkFile(file)], collapsed)
-		},
-		[storeSetCollapsed, taskId],
-	)
-	const reviewActions = useMemo(() => {
-		const markFiles = () => files.map(toMarkFile)
-		return {
-			markAllReviewed: () => {
-				if (taskId) markReviewed(taskId, markFiles())
-			},
-			markAllUnreviewed: () => {
-				if (taskId) markUnreviewed(taskId, markFiles())
-			},
-			collapseAll: () => {
-				if (taskId) storeSetCollapsed(taskId, markFiles(), true)
-			},
-			expandAll: () => {
-				if (taskId) storeSetCollapsed(taskId, markFiles(), false)
-			},
-			resetReview: () => {
-				if (!taskId) return
-				storeResetReview(taskId)
-				// Expand every current file, generated ones included, so all of them read as needing review.
-				storeSetCollapsed(taskId, markFiles(), false)
-			},
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (taskId) {
+			useTaskDiffReviewMarksStore.getState().markReviewed(taskId, files.map(toMarkFile))
 		}
-	}, [files, markReviewed, markUnreviewed, storeResetReview, storeSetCollapsed, taskId])
+	})
 
-	return {
-		entries,
-		unmarkedEntries,
-		collapsedEntries,
-		comparison,
-		setComparison,
-		setReviewed,
-		setCollapsed,
-		reviewActions,
-	}
-}
+export const markAllTaskDiffUnreviewed = (
+	taskId: string | null,
+	files: readonly TaskDiffReviewedFile[],
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (taskId) {
+			useTaskDiffReviewMarksStore.getState().markUnreviewed(taskId, files.map(toMarkFile))
+		}
+	})
+
+export const collapseAllTaskDiffFiles = (
+	taskId: string | null,
+	files: readonly TaskDiffReviewedFile[],
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (taskId) {
+			useTaskDiffReviewMarksStore.getState().setCollapsed(taskId, files.map(toMarkFile), true)
+		}
+	})
+
+export const expandAllTaskDiffFiles = (
+	taskId: string | null,
+	files: readonly TaskDiffReviewedFile[],
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (taskId) {
+			useTaskDiffReviewMarksStore.getState().setCollapsed(taskId, files.map(toMarkFile), false)
+		}
+	})
+
+// Forgets every review mark and expands every current file, generated ones included; keeps the comparison mode.
+export const resetTaskDiffReview = (
+	taskId: string | null,
+	files: readonly TaskDiffReviewedFile[],
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (!taskId) {
+			return
+		}
+		const store = useTaskDiffReviewMarksStore.getState()
+		store.resetReview(taskId)
+		store.setCollapsed(taskId, files.map(toMarkFile), false)
+	})

@@ -10,7 +10,7 @@ export { EventIcon, type EventIconProps, type IconSize } from './event-icon'
 export { StatusBadge, type StatusBadgeProps } from './status-badge'
 
 // DiffViewer
-export { DiffViewer, type DiffViewerProps } from './diff-viewer'
+export { DiffViewer } from './diff-viewer'
 
 // Tool Content Components
 export * from './tool-content'
@@ -22,10 +22,10 @@ export * from './message-content'
 export { ApprovalWrapper, type ApprovalWrapperProps } from './approval-wrapper'
 
 // Task Preview
-export { AgentPreview, type AgentPreviewProps } from './agent-preview'
+export { AgentPreview, type AgentPreviewInput } from './agent-preview'
 
 // ConversationEventRow
-export { ConversationEventRow, type ConversationEventRowProps } from './conversation-event-row'
+export { ConversationEventRow, ConversationEventRowProps } from './conversation-event-row'
 
 // ContextCompactionRow
 export { ContextCompactionRow, type ContextCompactionRowProps } from './context-compaction-row'
@@ -38,16 +38,16 @@ export {
 } from './utils/context-compaction'
 
 // AgentGroupEventRow
-export { AgentGroupEventRow, type AgentGroupEventRowProps, type AgentEventGroup } from './agent-group-event-row'
+export { AgentGroupEventRow, AgentGroupEventRowProps } from './agent-group-event-row'
 
 // ConversationStream
-export { ConversationStream, type ConversationStreamProps } from './conversation-stream'
+export { ConversationStream, ConversationStreamProps } from './conversation-stream'
 
 // ToolResultModal
-export { ToolResultModal, type ToolResultModalProps } from './tool-result-modal'
+export { ToolResultModal, type ToolResultModalInput } from './tool-result-modal'
 
 // GitHubPushCard
-export { GitHubPushCard, type GitHubPushCardProps, type GitHubPushCardState } from './github-push-card'
+export { GitHubPushCard, type GitHubPushCardState } from './github-push-card'
 
-// Mock Data
-export * from './mock-data'
+// Tool results lookup
+export { createToolResultsByKey } from './tool-results-by-key'

@@ -1,18 +1,24 @@
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { TaskAutoAdvanceFlags } from '@humanlayer/schemas/effect/taskconfiguration'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { Data, Effect, Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
-import { useBrowserAuth } from '@/hooks/use-browser-auth'
-import { useTaskPermissions } from '@/hooks/useTaskPermissions'
-import { useTaskSettings } from '@/hooks/useTaskSettings'
-import { useTask } from '@/minimalist/lib/data'
-import { useUi } from '@/minimalist/lib/ui-state'
+import { SyncBridge } from '@/app/bridge-keys'
+import { readApi } from '@/app/query'
+import { signedInTaskPermissionsStream } from '@/hooks/useTaskPermissions'
+import {
+	type TaskUserSettingsRow,
+	taskSettingsActionsOf,
+	taskSettingsOf,
+	taskUserSettingsStream,
+} from '@/hooks/useTaskSettings'
 import { projectTaskAutoAdvanceFlags } from '@/modules/launcher-v3/launcher-v3-workflow'
-import { useRiptideApi } from '@/orpc/client'
+
+import { taskRowStream } from './data'
 
 type Flag = keyof TaskAutoAdvanceFlags
 
-const HAND_OFFS: Record<Flag, (prd: boolean) => string> = {
+export const HAND_OFFS: Record<Flag, (prd: boolean) => string> = {
 	autoAdvanceQuestionsToResearch: () => 'questions → research',
 	autoAdvanceResearchToDesign: (prd) => (prd ? 'research → PRD' : 'research → design'),
 	autoAdvancePlanToWorktree: () => 'plan → worktree',
@@ -32,45 +38,88 @@ export function autoAdvanceFlags(task: Pick<Task, 'workflow_type' | 'worktree_ti
 	return (Object.keys(flags) as Flag[]).filter((flag) => flags[flag])
 }
 
-/**
- * One switch for auto-advance: on when every hand-off in the task's workflow is on, and turning
- * it on or off sets all of them. Hand-offs outside the workflow are left alone.
- */
-export function useTaskAutoAdvance(taskId: string | null | undefined) {
-	const { task } = useTask(taskId)
-	const { user } = useBrowserAuth()
-	const { client: api } = useRiptideApi()
-	const { showToast } = useUi()
-	const { tasksCollection, taskUserSettingsCollection, taskOrganizationAclsCollection, taskUserAclsCollection } =
-		useSync()
-	const { canEditTask } = useTaskPermissions(
-		task ?? undefined,
-		user?.id,
-		taskOrganizationAclsCollection,
-		taskUserAclsCollection,
+// `useTaskAutoAdvance(taskId)`: what the hook read, as one value a Model holds (schema: `opaque<AutoAdvanceRead>()`,
+// starting at `noAutoAdvanceRead`). `autoAdvanceOf(read)` is the hook's `{ available, on }`, and `toggleAutoAdvance(read)` its
+// `toggle`, for a Command body. Key the Subscription on `[taskId ?? null]`:
+//   Subscription.make('auto-advance', [taskId], ([taskId]) =>
+//     taskAutoAdvanceStream(taskId).pipe(Stream.map((read) => Message.ChangedAutoAdvance({ read }))))
+export interface AutoAdvanceRead {
+	readonly task: Task | null
+	readonly userId: string | undefined
+	readonly userSettings: TaskUserSettingsRow | undefined
+	readonly canEditTask: boolean
+}
+
+export const noAutoAdvanceRead: AutoAdvanceRead = {
+	task: null,
+	userId: undefined,
+	userSettings: undefined,
+	canEditTask: false,
+}
+
+export const taskAutoAdvanceStream = (taskId: string | null | undefined): Stream.Stream<AutoAdvanceRead> =>
+	taskRowStream(taskId).pipe(
+		Stream.map((read) => read.data?.[0] ?? null),
+		Stream.changesWith((left, right) => Object.is(left, right)),
+		Stream.switchMap((task) =>
+			signedInTaskPermissionsStream(task ?? undefined).pipe(
+				Stream.switchMap(({ userId, permissions }) =>
+					taskUserSettingsStream(task?.id, userId).pipe(
+						Stream.map(
+							(settings): AutoAdvanceRead => ({
+								task,
+								userId,
+								userSettings: settings.data?.[0],
+								canEditTask: permissions.canEditTask,
+							}),
+						),
+					),
+				),
+			),
+		),
 	)
-	const { settings, updateAutoAdvance } = useTaskSettings({
-		task: task ?? undefined,
-		userId: user?.id,
-		tasksCollection,
-		taskUserSettingsCollection,
-		api,
-	})
+
+export const autoAdvanceOf = (read: AutoAdvanceRead) => {
+	const { task, userId, userSettings, canEditTask } = read
 	const flags = task ? autoAdvanceFlags(task) : []
-	const on = flags.length > 0 && flags.every((flag) => settings[flag])
-	const prd = task?.workflow_type === 'prd_tdd'
+	const { settings } = taskSettingsOf(task ?? undefined, userId, userSettings)
 	return {
 		available: Boolean(task) && flags.length > 0 && canEditTask,
-		on,
-		handOffs: flags.map((flag) => HAND_OFFS[flag](prd)),
-		toggle: () => {
-			if (!task || flags.length === 0) return
-			const next = !on
-			const transaction = updateAutoAdvance({
-				taskId: task.id,
-				...Object.fromEntries(flags.map((flag) => [flag, next])),
-			})
-			transaction.isPersisted.promise.catch(() => showToast('Could not change auto-advance. Try again.'))
-		},
+		on: flags.length > 0 && flags.every((flag) => settings[flag]),
 	}
 }
+
+// The hook's `toggle`: sets every hand-off of the task's workflow to the opposite of `on`, optimistically. It resolves when
+// the change is saved and fails when it is not.
+// What the save rejected with.
+export class AutoAdvanceError extends Data.TaggedError('AutoAdvanceError')<{ readonly cause: unknown }> {}
+
+export const toggleAutoAdvance = (read: AutoAdvanceRead): Effect.Effect<void, AutoAdvanceError> =>
+	Effect.suspend(() => {
+		const { task, userId, userSettings } = read
+		const flags = task ? autoAdvanceFlags(task) : []
+		if (!task || flags.length === 0) {
+			return Effect.void
+		}
+		const sync = readBridge(SyncBridge)
+		if (sync === null) {
+			return Effect.die(new Error('useSync must be used within a SyncProvider'))
+		}
+		const next = !autoAdvanceOf(read).on
+		const { updateAutoAdvance } = taskSettingsActionsOf({
+			task,
+			userId,
+			userSettings,
+			taskUserSettingsCollection: sync.taskUserSettingsCollection,
+			tasksCollection: sync.tasksCollection,
+			api: { tasks: readApi().client.tasks },
+		})
+		const transaction = updateAutoAdvance({
+			taskId: task.id,
+			...Object.fromEntries(flags.map((flag) => [flag, next])),
+		})
+		return Effect.tryPromise({
+			try: () => transaction.isPersisted.promise,
+			catch: (cause) => new AutoAdvanceError({ cause }),
+		})
+	})

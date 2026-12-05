@@ -1,13 +1,6 @@
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { ResolvedTaskWorkflowType } from '@humanlayer/schemas/effect/taskconfiguration'
 
-import { useBrowserAuth } from '@/hooks/use-browser-auth'
-import { useTaskAutoAdvance } from '@/minimalist/lib/auto-advance'
-import { useTask } from '@/minimalist/lib/data'
-import { useUi } from '@/minimalist/lib/ui-state'
-import { projectTaskAutoAdvanceFlags } from '@/modules/launcher-v3/launcher-v3-workflow'
-import { useRiptideApi } from '@/orpc/client'
-
 type WorkflowOption = { value: ResolvedTaskWorkflowType; label: string; description: string }
 
 /** The workflows a task can switch to. Oneshot is only listed for tasks that already use it. */
@@ -35,41 +28,4 @@ export function workflowOptions(current: ResolvedTaskWorkflowType): readonly Wor
 export function workflowOption(type: Task['workflow_type']): WorkflowOption {
 	const resolved = resolvedWorkflowType(type)
 	return workflowOptions(resolved).find((option) => option.value === resolved) ?? ONESHOT
-}
-
-/**
- * The task's workflow, and a way for its owner to change it. A change keeps auto-advance as it
- * was: on stays on for the new workflow's hand-offs, off stays off.
- */
-export function useTaskWorkflow(taskId: string) {
-	const { task } = useTask(taskId)
-	const { user } = useBrowserAuth()
-	const { client: api } = useRiptideApi()
-	const { showToast } = useUi()
-	const autoAdvance = useTaskAutoAdvance(taskId)
-	const current = resolvedWorkflowType(task?.workflow_type ?? 'freeform')
-	return {
-		current,
-		canChange: Boolean(task && user?.id && task.resource_owner_user_id === user.id),
-		change: async (workflowType: ResolvedTaskWorkflowType) => {
-			if (!task || workflowType === current) return
-			const flags = projectTaskAutoAdvanceFlags(
-				{ workflowType, autoAdvance: autoAdvance.on },
-				task.worktree_timing,
-			)
-			try {
-				await api.tasks.update({
-					taskId: task.id,
-					workflowType,
-					autoAdvanceQuestionsToResearch: flags.autoAdvanceQuestionsToResearch,
-					autoAdvanceResearchToDesign: flags.autoAdvanceResearchToDesign,
-					autoAdvancePlanToWorktree: flags.autoAdvancePlanToWorktree,
-					autoAdvanceWorktreeToImplementation: flags.autoAdvanceWorktreeToImplementation,
-					autoAdvanceImplementationToPr: flags.autoAdvanceImplementationToPr,
-				})
-			} catch {
-				showToast('Could not change the workflow. The task keeps its current one. Try again.')
-			}
-		},
-	}
 }

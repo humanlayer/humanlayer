@@ -1,10 +1,16 @@
 import { formatAllThreadsForLlm, RESOLVED_COMMENTS_NOTE } from '@humanlayer/ui/lib/comment-utils'
-import { useCallback, useMemo } from 'react'
+import { Effect } from 'effect'
 
-import { useSessionInputStore } from '@/hooks/stores/sessionInputStore'
-import { useCommentActions } from '@/hooks/useCommentActions'
-import { useOrgMembers } from '@/hooks/useOrgMembers'
-import { useSelectedArtifactComments } from '@/hooks/useSelectedArtifactComments'
+import { useSessionInputStore } from './stores/sessionInputStore'
+import { resolveAllComments as resolveAllCommentsForArtifact } from './useCommentActions'
+import type { OrgMember } from './useOrgMembers'
+import type { SelectedArtifactCommentsResult } from './useSelectedArtifactComments'
+
+// `useSelectedArtifactCommentActions()` as pure functions and Command bodies. The owner's Model holds what the hook
+// read: `selectedArtifactComments(...)` (`./useSelectedArtifactComments`, run in `view` over the three
+// Subscriptions that file documents) and `orgMembersStream()` (`./useOrgMembers`, `opaque<OrgMembersState>()`).
+// `selectedArtifactCommentActions(input)` is the hook's return value; `sendAll`, `sendAllAndResolve` and
+// `resolveAllSelectedComments` are the three functions that act, as Commands.
 
 export interface SelectedArtifactCommentActionsResult {
 	artifactFilename: string | null
@@ -12,81 +18,82 @@ export interface SelectedArtifactCommentActionsResult {
 	canSendAll: boolean
 	/** Number of unresolved comment threads */
 	unresolvedCount: number
-	/** Get formatted comments text (without resolved note) */
-	getFormattedComments: () => string | null
-	/** Get formatted comments text with resolved note */
-	getFormattedCommentsWithResolvedNote: () => string | null
-	/** Resolve all comments for the selected artifact */
-	resolveAllComments: () => void
-	/** Append formatted comments to editor (for command palette) */
-	sendAll: () => void
-	/** Append formatted comments to editor and resolve (for command palette) */
-	sendAllAndResolve: () => void
 }
 
-/**
- * Autonomous bulk actions for the artifact selected in artifactViewerStore.
- * Thread/new-comment mutation surfaces use useCommentActions instead.
- */
-export function useSelectedArtifactCommentActions(): SelectedArtifactCommentActionsResult {
-	const { unresolvedThreads, artifactFilename, artifactId } = useSelectedArtifactComments()
-	const appendToEditor = useSessionInputStore((s) => s.appendToEditor)
-	const { membersMap } = useOrgMembers()
-	const { resolveAllComments: resolveAllCommentsForArtifact } = useCommentActions()
+export interface SelectedArtifactCommentActionsInput {
+	readonly comments: SelectedArtifactCommentsResult
+	readonly membersMap: ReadonlyMap<string, OrgMember>
+}
 
-	// Build user lookup map for comment formatting
-	const userLookup = useMemo(() => {
-		const map = new Map<string, { displayName?: string }>()
-		for (const [id, member] of membersMap) {
-			map.set(id, {
-				displayName: [member.firstName, member.lastName].filter(Boolean).join(' ') || member.email,
-			})
-		}
-		return map
-	}, [membersMap])
-
-	const getFormattedComments = useCallback(() => {
-		if (unresolvedThreads.length === 0) return null
-		return formatAllThreadsForLlm({
-			threads: unresolvedThreads,
-			artifactFilename: artifactFilename ?? undefined,
-			userLookup,
+const userLookupOf = (membersMap: ReadonlyMap<string, OrgMember>) => {
+	const map = new Map<string, { displayName?: string }>()
+	for (const [id, member] of membersMap) {
+		map.set(id, {
+			displayName: [member.firstName, member.lastName].filter(Boolean).join(' ') || member.email,
 		})
-	}, [unresolvedThreads, artifactFilename, userLookup])
-
-	const getFormattedCommentsWithResolvedNote = useCallback(() => {
-		const formatted = getFormattedComments()
-		if (!formatted) return null
-		return formatted.replace('</comments>', `\n\n${RESOLVED_COMMENTS_NOTE}\n</comments>`)
-	}, [getFormattedComments])
-
-	const resolveAllComments = useCallback(() => {
-		if (!artifactId || unresolvedThreads.length === 0) return
-		resolveAllCommentsForArtifact(artifactId)
-	}, [artifactId, unresolvedThreads.length, resolveAllCommentsForArtifact])
-
-	// Legacy functions that append to editor (for command palette)
-	const sendAll = useCallback(() => {
-		const formatted = getFormattedComments()
-		if (!formatted || !appendToEditor) return
-		appendToEditor(formatted)
-	}, [getFormattedComments, appendToEditor])
-
-	const sendAllAndResolve = useCallback(() => {
-		const formatted = getFormattedCommentsWithResolvedNote()
-		if (!formatted || !appendToEditor) return
-		appendToEditor(formatted)
-		resolveAllComments()
-	}, [getFormattedCommentsWithResolvedNote, appendToEditor, resolveAllComments])
-
-	return {
-		artifactFilename,
-		canSendAll: unresolvedThreads.length > 0,
-		unresolvedCount: unresolvedThreads.length,
-		getFormattedComments,
-		getFormattedCommentsWithResolvedNote,
-		resolveAllComments,
-		sendAll,
-		sendAllAndResolve,
 	}
+	return map
 }
+
+// The hook's `getFormattedComments`.
+export const getFormattedComments = (input: SelectedArtifactCommentActionsInput): string | null => {
+	const { unresolvedThreads, artifactFilename } = input.comments
+	if (unresolvedThreads.length === 0) {
+		return null
+	}
+	return formatAllThreadsForLlm({
+		threads: unresolvedThreads,
+		artifactFilename: artifactFilename ?? undefined,
+		userLookup: userLookupOf(input.membersMap),
+	})
+}
+
+// The hook's `getFormattedCommentsWithResolvedNote`.
+export const getFormattedCommentsWithResolvedNote = (input: SelectedArtifactCommentActionsInput): string | null => {
+	const formatted = getFormattedComments(input)
+	if (!formatted) {
+		return null
+	}
+	return formatted.replace('</comments>', `\n\n${RESOLVED_COMMENTS_NOTE}\n</comments>`)
+}
+
+// The hook's return value, without the functions that act.
+export const selectedArtifactCommentActions = (
+	input: SelectedArtifactCommentActionsInput,
+): SelectedArtifactCommentActionsResult => ({
+	artifactFilename: input.comments.artifactFilename,
+	canSendAll: input.comments.unresolvedThreads.length > 0,
+	unresolvedCount: input.comments.unresolvedThreads.length,
+})
+
+// The hook's `resolveAllComments`.
+export const resolveAllSelectedComments = (input: SelectedArtifactCommentActionsInput): Effect.Effect<void> => {
+	const { artifactId, unresolvedThreads } = input.comments
+	if (!artifactId || unresolvedThreads.length === 0) {
+		return Effect.void
+	}
+	return resolveAllCommentsForArtifact(artifactId)
+}
+
+// The hook's `sendAll`: appends to the session editor, when one registered its handler.
+export const sendAll = (input: SelectedArtifactCommentActionsInput): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const formatted = getFormattedComments(input)
+		const appendToEditor = useSessionInputStore.getState().appendToEditor
+		if (!formatted || !appendToEditor) {
+			return
+		}
+		appendToEditor(formatted)
+	})
+
+// The hook's `sendAllAndResolve`.
+export const sendAllAndResolve = (input: SelectedArtifactCommentActionsInput): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const formatted = getFormattedCommentsWithResolvedNote(input)
+		const appendToEditor = useSessionInputStore.getState().appendToEditor
+		if (!formatted || !appendToEditor) {
+			return Effect.void
+		}
+		appendToEditor(formatted)
+		return resolveAllSelectedComments(input)
+	})

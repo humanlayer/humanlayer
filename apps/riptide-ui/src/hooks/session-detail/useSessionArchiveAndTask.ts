@@ -1,45 +1,35 @@
-import { useNavigate } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { Effect } from 'effect'
 
+import { navigate } from '@/app/router'
 import { useTerminalStore } from '@/hooks/stores/terminalStore'
-import type { useSessionActions } from '@/hooks/useSessionActions'
+import type { sessionActions } from '@/hooks/useSessionActions'
 import { cleanupPtyForSession } from '@/integrations/desktop/pty'
-import { showUndoToast } from '@/utils/undoToast'
+import { showUndoToast } from '@/utils/undoToast.react'
 
 import type { SessionDetailSession } from './useSessionDetailData'
 
-/**
- * Session lifecycle state shared with the page hotkeys: archive/unarchive
- * (with undo toast and terminal cleanup) and the open state of the task
- * assignment dialog (Shift+T).
- */
-export function useSessionArchiveAndTask({
-	session,
-	sessionActions,
-}: {
-	session: SessionDetailSession | undefined
-	sessionActions: ReturnType<typeof useSessionActions>
-}) {
-	const navigate = useNavigate()
-
-	const [isTaskAssignmentOpen, setIsTaskAssignmentOpen] = useState(false)
-
-	// Archive handler with undo toast
-	const handleToggleArchive = useCallback(() => {
-		if (!session) return
+// `useSessionArchiveAndTask(...)` as one Command body. `isTaskAssignmentOpen` was a `useState`: keep it in the Model
+// (initially `false`) and flip it with a message. `handleToggleArchive` is `toggleSessionArchiveEffect`: run it from the
+// message the archive control and the page hotkey send.
+export const toggleSessionArchiveEffect = (input: {
+	readonly session: SessionDetailSession | undefined
+	readonly archiveSession: ReturnType<typeof sessionActions>['archiveSession']
+}): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const { session, archiveSession } = input
+		if (!session) {
+			return Effect.void
+		}
 		const isCurrentlyArchived = session.archived ?? false
 		const newArchivedState = !isCurrentlyArchived
 		const sessionTitle = session.title || session.summary || 'Untitled Session'
 
-		sessionActions.archiveSession({ sessionId: session.id, archived: newArchivedState })
+		archiveSession({ sessionId: session.id, archived: newArchivedState })
 
-		// Clear terminal state on archive — skip for task-bound sessions,
-		// the task owns the terminal and it should survive session archival
-		if (newArchivedState) {
-			if (!session.task_id) {
-				cleanupPtyForSession(session.id)
-				useTerminalStore.getState().clearTerminalState(session.id)
-			}
+		// Clear terminal state on archive; skip for task-bound sessions, the task owns the terminal and it should survive session archival
+		if (newArchivedState && !session.task_id) {
+			cleanupPtyForSession(session.id)
+			useTerminalStore.getState().clearTerminalState(session.id)
 		}
 
 		showUndoToast({
@@ -48,18 +38,14 @@ export function useSessionArchiveAndTask({
 			title: newArchivedState ? 'Session Archived' : 'Session Un-archived',
 			description: sessionTitle,
 			onUndo: () => {
-				sessionActions.archiveSession({ sessionId: session.id, archived: !newArchivedState })
+				archiveSession({ sessionId: session.id, archived: !newArchivedState })
 			},
 		})
 
-		if (newArchivedState) {
-			if (session.task_id) {
-				navigate({ to: '/tasks/$taskId', params: { taskId: session.task_id } })
-			} else {
-				navigate({ to: '/sessions', search: { tab: 'sessions' } })
-			}
+		if (!newArchivedState) {
+			return Effect.void
 		}
-	}, [session, sessionActions, navigate])
-
-	return { isTaskAssignmentOpen, setIsTaskAssignmentOpen, handleToggleArchive }
-}
+		return session.task_id
+			? navigate({ to: '/tasks/$taskId', params: { taskId: session.task_id } })
+			: navigate({ to: '/sessions', search: { tab: 'sessions' } })
+	})

@@ -1,21 +1,22 @@
-import { eq, useLiveQuery } from '@tanstack/react-db'
+import { eq, type InitialQueryBuilder } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
+import type { SyncContextValue } from '@/components/providers/SyncProvider'
 
-/** Ticket id/url of a task, for ticket badges. Returns undefined when there is no task or no ticket. */
-export function useTaskTicket(taskId: string | null | undefined) {
-	const { tasksCollection } = useSync()
+export const taskTicketQuery = (
+	q: InitialQueryBuilder,
+	{ tasksCollection }: SyncContextValue,
+	taskId: string | null | undefined,
+) =>
+	taskId
+		? q
+				.from({ tasks: tasksCollection })
+				.where(({ tasks }) => eq(tasks.id, taskId))
+				.select(({ tasks }) => ({ ticket_id: tasks.ticket_id, ticket_url: tasks.ticket_url }))
+		: undefined
 
-	const { data } = useLiveQuery(
-		(q) =>
-			taskId
-				? q
-						.from({ tasks: tasksCollection })
-						.where(({ tasks }) => eq(tasks.id, taskId))
-						.select(({ tasks }) => ({ ticket_id: tasks.ticket_id, ticket_url: tasks.ticket_url }))
-				: undefined,
-		[tasksCollection, taskId],
-	)
-
-	return data?.[0]
-}
+// `useTaskTicket(taskId)` as a Stream of its value (undefined without a task or ticket). Key the Subscription on taskId:
+//   Subscription.make('taskTicket', [taskId], ([taskId]) => taskTicketStream(taskId).pipe(Stream.map(toMessage)))
+export const taskTicketStream = (taskId: string | null | undefined) =>
+	syncLiveQueryStream((q, sync) => taskTicketQuery(q, sync, taskId)).pipe(Stream.map((read) => read.data?.[0]))

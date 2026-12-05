@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import type { Stream } from 'effect'
 
 /** A host whose last heartbeat is older than this is stale; the daemon beats every 15 s. */
 export const STALE_AFTER_MS = 30_000
@@ -48,7 +49,7 @@ function onVisibilityChange() {
 	else lastCheck = Date.now()
 }
 
-function subscribe(listener: () => void) {
+export function subscribe(listener: () => void) {
 	listeners.add(listener)
 	if (listeners.size === 1) {
 		lastCheck = Date.now()
@@ -64,12 +65,8 @@ function subscribe(listener: () => void) {
 	}
 }
 
-/**
- * The time for host status: ticks every 15 s so a host that stops beating turns stale on screen,
- * and notes when the window comes back from sleep or from hiding.
- */
-export function useHostClock(): HostClock {
-	return useSyncExternalStore(subscribe, () => clock)
+export function readHostClock(): HostClock {
+	return clock
 }
 
 /**
@@ -90,3 +87,9 @@ export function resetHostClockForTests() {
 	clock = { now: Date.now(), pausedAt: 0, resumedAt: 0 }
 	lastCheck = 0
 }
+
+// `useHostClock()` as a Stream: the clock now, then each 15 s tick and each return from sleep or from hiding.
+// The timer and the visibility listener run for as long as any subscriber is declared. Rate a host with
+// `hostLiveness(status, lastSeen, clock)` above.
+//   Subscription.make('host-clock', hostClockStream().pipe(Stream.map(ChangedClock)))
+export const hostClockStream = (): Stream.Stream<HostClock> => storeStream({ subscribe, read: readHostClock })

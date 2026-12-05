@@ -1,29 +1,27 @@
+import { Effect } from 'effect'
 import { toast } from 'sonner'
 
+import { readApi } from '@/app/query'
 import { openExternal } from '@/lib/url-opener'
 import { isTauri } from '@/lib/utils'
-import { useRiptideApi } from '@/orpc/client'
 
 export type ConnectableIntegration = 'linear' | 'jira' | 'github'
 
 export type ConnectIntegrationOutcome = 'already-connected' | 'started' | 'failed'
 
-const INTEGRATION_NAMES: Record<ConnectableIntegration, string> = {
+export const INTEGRATION_NAMES: Record<ConnectableIntegration, string> = {
 	linear: 'Linear',
 	jira: 'Jira',
 	github: 'GitHub',
 }
 
-/**
- * Start the OAuth/install flow for a ticket integration from any launch
- * surface. Linear and Jira first re-check the server settings so a stale
- * local store does not restart OAuth for an already connected provider.
- */
-export function useConnectIntegrationAction() {
-	const { client } = useRiptideApi()
-
-	return async (provider: ConnectableIntegration): Promise<ConnectIntegrationOutcome> => {
-		try {
+// `useConnectIntegrationAction()`'s returned function, for a Command body: starts the OAuth/install flow for a ticket
+// integration. Linear and Jira first re-check the server settings so a stale local store does not restart OAuth for an
+// already connected provider. It never fails: a failure toasts and answers `'failed'`.
+export const connectIntegration = (provider: ConnectableIntegration): Effect.Effect<ConnectIntegrationOutcome> =>
+	Effect.suspend(() => {
+		const { client } = readApi()
+		return Effect.tryPromise(async (): Promise<ConnectIntegrationOutcome> => {
 			if (provider === 'linear' || provider === 'jira') {
 				const latest = await client.auth.user.settings.get({}, { context: { silent: true } })
 				const needsReauth =
@@ -39,9 +37,14 @@ export function useConnectIntegrationAction() {
 						: await client.integrations.github.createInstallUrl({})
 			await openExternal(url)
 			return 'started'
-		} catch {
-			toast.error(`Unable to start the ${INTEGRATION_NAMES[provider]} connection. Open settings to try again.`)
-			return 'failed'
-		}
-	}
-}
+		}).pipe(
+			Effect.catch(() =>
+				Effect.sync((): ConnectIntegrationOutcome => {
+					toast.error(
+						`Unable to start the ${INTEGRATION_NAMES[provider]} connection. Open settings to try again.`,
+					)
+					return 'failed'
+				}),
+			),
+		)
+	})

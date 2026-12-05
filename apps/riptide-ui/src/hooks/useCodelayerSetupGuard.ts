@@ -1,37 +1,45 @@
-import { useCallback } from 'react'
+import { Effect, Stream } from 'effect'
 
-import { type AgentType, useSettingsStore } from '@/hooks/stores/settingsStore'
-import { useCodingAgentSetupGuard } from '@/hooks/use-coding-agent-setup-guard'
-import { useCodingAgentSetupHost } from '@/hooks/use-coding-agent-setup-host'
-import { useEffectiveHost } from '@/hooks/use-effective-host'
 import { getCodelayerProviderForLaunch } from '@/lib/auto-advance'
+import type { CodingAgentSetupHost } from '@/lib/coding-agent-setup'
 
-/**
- * Compatibility adapter for the mobile V2 agent picker. New launchers should use
- * `useCodingAgentSetupGuard` directly with their selected agent, provider, and host.
- */
-export function useCodelayerSetupGuard(commit: (agent: AgentType) => void) {
-	const defaultProvider = useSettingsStore((state) => state.defaultCodelayerProvider)
-	const useFoldCodingAgent = useSettingsStore((state) => state.useFoldCodingAgent)
-	const { hostId } = useEffectiveHost()
-	const setupHost = useCodingAgentSetupHost(hostId)
-	const { guardSetup } = useCodingAgentSetupGuard()
+import { type AgentType, useSettingsStore } from './stores/settingsStore'
+import { guardCodingAgentSetup } from './use-coding-agent-setup-guard'
+import { codingAgentSetupHostStream } from './use-coding-agent-setup-host'
+import { effectiveHostStream } from './use-effective-host'
 
-	const onAgentChange = useCallback(
-		(next: AgentType) => {
-			if (next !== 'codelayer' && next !== 'fold') {
-				commit(next)
-				return
-			}
-			guardSetup({
-				agent: next,
-				provider: getCodelayerProviderForLaunch(defaultProvider, useFoldCodingAgent),
-				host: setupHost,
-				onContinue: () => commit(next),
-			})
-		},
-		[commit, defaultProvider, guardSetup, setupHost, useFoldCodingAgent],
+// `useCodelayerSetupGuard(commit)` as a Stream and a Command body. Keep the stream's value in the Model
+// (`opaque<CodingAgentSetupHost | null>()`, initially null):
+//   Subscription.make('codelayer-setup-host', codelayerSetupHostStream().pipe(Stream.map(ChangedSetupHost)))
+// and run `onCodelayerAgentChange({ next, setupHost, commit })` when the picker changes. The default provider and the
+// fold setting are read when it runs, which is what the hook's callback saw after its last render.
+
+// `useCodingAgentSetupHost(useEffectiveHost().hostId)`.
+export const codelayerSetupHostStream = (): Stream.Stream<CodingAgentSetupHost | null> =>
+	effectiveHostStream().pipe(
+		Stream.map(({ hostId }) => hostId),
+		Stream.changes,
+		Stream.switchMap((hostId) => codingAgentSetupHostStream(hostId)),
 	)
 
-	return { onAgentChange }
+// The hook's `onAgentChange`. `commit` runs at once for other agents and when no setup is needed; otherwise the setup
+// dialog calls it later.
+export const onCodelayerAgentChange = (input: {
+	readonly next: AgentType
+	readonly setupHost: CodingAgentSetupHost | null
+	readonly commit: (agent: AgentType) => void
+}): Effect.Effect<void> => {
+	const { next, setupHost, commit } = input
+	if (next !== 'codelayer' && next !== 'fold') {
+		return Effect.sync(() => commit(next))
+	}
+	return Effect.suspend(() => {
+		const { defaultCodelayerProvider, useFoldCodingAgent } = useSettingsStore.getState()
+		return guardCodingAgentSetup({
+			agent: next,
+			provider: getCodelayerProviderForLaunch(defaultCodelayerProvider, useFoldCodingAgent),
+			host: setupHost,
+			onContinue: () => commit(next),
+		})
+	})
 }

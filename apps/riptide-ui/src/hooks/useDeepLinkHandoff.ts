@@ -1,39 +1,44 @@
-import { useNavigate } from '@tanstack/react-router'
-import { useAuth } from '@workos-inc/authkit-react'
-import { useEffect, useRef } from 'react'
+import { Effect } from 'effect'
 import { toast } from 'sonner'
 
+import { navigate } from '@/app/router'
 import { isTauri } from '@/lib/utils'
 
-/**
- * Browser-to-native handoff: rebuilds the current route as a custom-scheme URL so
- * the native app opens the same page. The route's raw query string is forwarded
- * opaquely — the hook never parses
- * individual params, so `artifactId` / `comment` / `fullscreen` and future fields
- * all survive the hop. The native deep-link handler passes the intent params to
- * router navigation and consumes the browser-only `deep` flag.
- */
-export function useDeepLinkHandoff(path: string, deep: boolean | undefined): void {
-	const navigate = useNavigate()
-	const { user } = useAuth()
-	const attemptedTargetRef = useRef<string | null>(null)
-	const rawSearch = window.location.search
+// `useDeepLinkHandoff` as a decision and a Command. Keep the last attempted target in the Model (the hook's
+// `attemptedTargetRef`, initially null). When `deep`, `path` or the user's id changes, ask `planDeepLinkHandoff`; when
+// it returns a target, store it as the attempted one and run `openInNativeApp(target)`.
+//   userId: `readBridge(AuthBridge).user?.id` (or `bridgeStream(AuthBridge)` in a Subscription)
+//   rawSearch: `window.location.search`, read when the inputs are read, as the hook read it on render
+export const planDeepLinkHandoff = (input: {
+	path: string
+	deep: boolean | undefined
+	rawSearch: string
+	userId: string | null | undefined
+	attemptedTarget: string | null
+}): string | null => {
+	if (!input.deep) {
+		return null
+	}
+	if (isTauri()) {
+		return null
+	}
+	if (!input.userId) {
+		return null
+	}
+	const target = `${input.path}${input.rawSearch}`
+	return input.attemptedTarget === target ? null : target
+}
 
-	useEffect(() => {
-		if (!deep) return
-		if (isTauri()) return
-		if (!user?.id) return
-		const target = `${path}${rawSearch}`
-		if (attemptedTargetRef.current === target) return
-
-		attemptedTargetRef.current = target
+// The effect's body once a target is planned: toast, hand the route to the custom scheme, and drop `deep` from the URL.
+export const openInNativeApp = (target: string): Effect.Effect<void> =>
+	Effect.suspend(() => {
 		const scheme = import.meta.env.VITE_PUBLIC_DEEP_LINK_SCHEME || 'riptide'
 		toast.info('Opening in native app...', { duration: 3000 })
 		window.location.href = `${scheme}://${target}`
 
-		navigate({
+		return navigate({
+			// SAFETY: the route's search type is not known here, as with the hook's `useNavigate()` without a route.
 			search: ((prev: Record<string, unknown>) => ({ ...prev, deep: undefined })) as never,
 			replace: true,
 		})
-	}, [deep, path, rawSearch, navigate, user?.id])
-}
+	})

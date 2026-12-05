@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { uuidv7 } from 'uuidv7'
 
 import type { LauncherV3DraftPersistence, LauncherV3LaunchIdentity } from '@/modules/launcher-v3/launcher-v3-drafts'
@@ -134,25 +133,23 @@ export interface LauncherV3DraftController {
 	persistence: LauncherV3DraftPersistence
 }
 
-export function useLauncherV3DraftController({
+// The hook was `useState(() => controller)`: build the controller once, in a component's `init`, and keep it in the Model with `opaque<LauncherV3DraftController>()`.
+export const createLauncherV3DraftController = ({
 	initialDraftId,
 	initialUploadBound = false,
 	persistence,
 }: {
-	initialDraftId?: string
-	initialUploadBound?: boolean
+	initialDraftId?: string | undefined
+	initialUploadBound?: boolean | undefined
 	persistence: LauncherV3DraftPersistence
-}): LauncherV3DraftController {
-	const [controller] = useState<LauncherV3DraftController>(() => ({
-		lifecycle: createLauncherV3DraftLifecycle({
-			initialId: initialDraftId,
-			initialUploadBound,
-			initialLaunchIdentity: initialDraftId
-				? (persistence.readLaunchIdentity(initialDraftId) ?? undefined)
-				: undefined,
-			persistence,
-		}),
+}): LauncherV3DraftController => ({
+	lifecycle: createLauncherV3DraftLifecycle({
+		initialId: initialDraftId,
+		initialUploadBound,
+		initialLaunchIdentity: initialDraftId
+			? (persistence.readLaunchIdentity(initialDraftId) ?? undefined)
+			: undefined,
 		persistence,
-	}))
-	return controller
-}
+	}),
+	persistence,
+})

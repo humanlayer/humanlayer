@@ -1,8 +1,7 @@
 import { getMemberDisplayName, getMemberInitials } from '@humanlayer/ui/administration/member'
-import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { Stream } from 'effect'
 
-import { useRiptideApi } from '@/api/client'
+import { apiQueryStream } from '@/app/query'
 
 export interface OrgMember {
 	id: string
@@ -23,7 +22,7 @@ export interface ResolvedMember extends OrgMember {
 	avatarUrl?: string
 }
 
-function resolveMember(member: OrgMember): ResolvedMember {
+export function resolveMember(member: OrgMember): ResolvedMember {
 	return {
 		...member,
 		displayName: getMemberDisplayName(member, member.email),
@@ -32,50 +31,43 @@ function resolveMember(member: OrgMember): ResolvedMember {
 	}
 }
 
-export function useOrgMembers() {
-	const { queryClient } = useRiptideApi()
+// `useOrgMembers()` as a Stream of its value; the Model field holds `opaque<OrgMembersState>()`.
+//   Subscription.make('org-members', orgMembersStream().pipe(Stream.map(ChangedOrgMembers)))
+// `memberFor(state, id)` replaces the hook's `memberFor(id)`.
+export interface OrgMembersState {
+	readonly membersMap: Map<string, OrgMember>
+	readonly members: ResolvedMember[]
+	// `userId → { displayName, avatarUrl }`, in the shape the artifact comment controller and comment threads consume.
+	readonly identityMap: Map<string, { displayName?: string; avatarUrl?: string }>
+	readonly isLoading: boolean
+}
 
-	const { data, isLoading } = useQuery(
+export const orgMembersStream = (): Stream.Stream<OrgMembersState> =>
+	apiQueryStream(({ queryClient }) =>
 		queryClient.organization.members.list.queryOptions({
 			input: {},
 			staleTime: 300_000, // 5 min
 			refetchInterval: 300_000, // 5 min
 		}),
-	)
-
-	const membersMap = useMemo(() => {
-		const map = new Map<string, OrgMember>()
-		if (data?.members) {
-			for (const member of data.members) {
-				map.set(member.id, member)
+	).pipe(
+		Stream.map((query) => {
+			const membersMap = new Map<string, OrgMember>()
+			if (query.data?.members) {
+				for (const member of query.data.members) {
+					membersMap.set(member.id, member)
+				}
 			}
-		}
-		return map
-	}, [data])
-
-	const members = useMemo<ResolvedMember[]>(() => Array.from(membersMap.values(), resolveMember), [membersMap])
-
-	/**
-	 * `userId → { displayName, avatarUrl }` lookup, in the shape the artifact
-	 * comment controller and comment-thread components consume. Built once here
-	 * so viewers don't each re-adapt {@link members} into the same map.
-	 */
-	const identityMap = useMemo(() => {
-		const map = new Map<string, { displayName?: string; avatarUrl?: string }>()
-		for (const member of members) {
-			map.set(member.id, { displayName: member.displayName, avatarUrl: member.avatarUrl })
-		}
-		return map
-	}, [members])
-
-	/** Resolve a WorkOS user id (`user_…`) to display fields, or `undefined` if unknown. */
-	const memberFor = useCallback(
-		(id: string): ResolvedMember | undefined => {
-			const member = membersMap.get(id)
-			return member ? resolveMember(member) : undefined
-		},
-		[membersMap],
+			const members = Array.from(membersMap.values(), resolveMember)
+			const identityMap = new Map<string, { displayName?: string; avatarUrl?: string }>()
+			for (const member of members) {
+				identityMap.set(member.id, { displayName: member.displayName, avatarUrl: member.avatarUrl })
+			}
+			return { membersMap, members, identityMap, isLoading: query.isLoading }
+		}),
 	)
 
-	return { membersMap, members, memberFor, identityMap, isLoading }
+// Resolve a WorkOS user id (`user_…`) to display fields, or `undefined` if unknown.
+export const memberFor = (state: Pick<OrgMembersState, 'membersMap'>, id: string): ResolvedMember | undefined => {
+	const member = state.membersMap.get(id)
+	return member ? resolveMember(member) : undefined
 }

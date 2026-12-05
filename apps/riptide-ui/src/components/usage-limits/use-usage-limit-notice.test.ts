@@ -1,10 +1,11 @@
 import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
-import { act, renderHook } from '@testing-library/react'
+import { Effect, Stream } from 'effect'
 import { beforeEach, describe, expect, test } from 'vitest'
 
 import { USAGE_LIMIT_NOTICE_DISMISSED_KEY } from '@/lib/preferences'
 
-import { useUsageLimitNotice } from './use-usage-limit-notice'
+import type { DismissedUsageWindows } from './use-usage-limit-notice'
+import { dismissedUsageWindowsStream, dismissUsageLimitNotice, usageLimitNoticeView } from './use-usage-limit-notice'
 
 const HOUR = 3_600_000
 
@@ -21,55 +22,79 @@ const fiveHourAt = (usedPercent: number, resetsAt: number): ClaudeUsageLimits =>
 	},
 })
 
-function renderNotice(hostUsageLimits: ClaudeUsageLimits | null, isParked = false) {
-	return renderHook(() =>
-		useUsageLimitNotice({ hostUsageLimits, model: null, resolvedModel: null, isParked, suppressed: false }),
+const stored = (): Promise<DismissedUsageWindows> =>
+	Effect.runPromise(dismissedUsageWindowsStream().pipe(Stream.take(1), Stream.runCollect)).then(
+		([first]) => first ?? {},
 	)
+
+const view = (hostUsageLimits: ClaudeUsageLimits | null, dismissed: DismissedUsageWindows, isParked = false) =>
+	usageLimitNoticeView({ hostUsageLimits, model: null, resolvedModel: null, isParked, suppressed: false, dismissed })
+
+const dismiss = (shown: ReturnType<typeof view>) => {
+	if (shown.windowKey !== null) {
+		dismissUsageLimitNotice({ windowKey: shown.windowKey, resetsAt: shown.resetsAt, now: Date.now() })
+	}
 }
 
-describe('useUsageLimitNotice', () => {
+describe('usageLimitNoticeView', () => {
 	beforeEach(() => {
 		localStorage.removeItem(USAGE_LIMIT_NOTICE_DISMISSED_KEY)
 	})
 
-	test('a dismissal in one session hides the notice in every other session', () => {
+	test('a dismissal hides the notice for every reader of the store', async () => {
 		const limits = fiveHourAt(90, Date.now() + HOUR)
-		const first = renderNotice(limits)
-		const second = renderNotice(limits)
-		expect(first.result.current.show).toBe(true)
-		expect(second.result.current.show).toBe(true)
+		expect(view(limits, await stored()).show).toBe(true)
 
-		act(() => first.result.current.onDismiss())
+		dismiss(view(limits, await stored()))
 
-		expect(first.result.current.show).toBe(false)
-		expect(second.result.current.show).toBe(false)
-		expect(renderNotice(limits).result.current.show).toBe(false)
+		expect(view(limits, await stored()).show).toBe(false)
 	})
 
-	test('a later reset brings the notice back', () => {
+	test('a later reset brings the notice back', async () => {
 		const resetsAt = Date.now() + HOUR
-		const notice = renderNotice(fiveHourAt(90, resetsAt))
-		act(() => notice.result.current.onDismiss())
+		dismiss(view(fiveHourAt(90, resetsAt), await stored()))
 
-		expect(renderNotice(fiveHourAt(95, resetsAt)).result.current.show).toBe(false)
-		expect(renderNotice(fiveHourAt(90, resetsAt + 5 * HOUR)).result.current.show).toBe(true)
+		expect(view(fiveHourAt(95, resetsAt), await stored()).show).toBe(false)
+		expect(view(fiveHourAt(90, resetsAt + 5 * HOUR), await stored()).show).toBe(true)
 	})
 
-	test('shows a parked session whose limit already reset until it is dismissed', () => {
+	test('shows a parked session whose limit already reset until it is dismissed', async () => {
 		const limits = fiveHourAt(100, Date.now() - HOUR)
-		const parked = renderNotice(limits, true)
-		expect(parked.result.current.show).toBe(true)
+		expect(view(limits, await stored(), true).show).toBe(true)
 
-		act(() => parked.result.current.onDismiss())
+		dismiss(view(limits, await stored(), true))
 
-		expect(renderNotice(limits, true).result.current.show).toBe(false)
+		expect(view(limits, await stored(), true).show).toBe(false)
 	})
 
-	test('survives a reload', () => {
-		const notice = renderNotice(fiveHourAt(90, Date.now() + HOUR))
-		act(() => notice.result.current.onDismiss())
+	test('survives a reload and is shared with the React hook', async () => {
+		dismiss(view(fiveHourAt(90, Date.now() + HOUR), await stored()))
 
 		const persisted = JSON.parse(localStorage.getItem(USAGE_LIMIT_NOTICE_DISMISSED_KEY) ?? '{}')
 		expect(Object.keys(persisted)).toEqual([expect.stringMatching(/^five_hour:\d+$/)])
+	})
+
+	test('shows nothing while suppressed or when no window is constrained', () => {
+		const limits = fiveHourAt(90, Date.now() + HOUR)
+		expect(
+			usageLimitNoticeView({
+				hostUsageLimits: limits,
+				model: null,
+				resolvedModel: null,
+				isParked: false,
+				suppressed: true,
+				dismissed: {},
+			}).show,
+		).toBe(false)
+		expect(view(fiveHourAt(10, Date.now() + HOUR), {}).show).toBe(false)
+		expect(view(null, {}).windowKey).toBeNull()
+	})
+
+	test('the stream sees a write made by another tab', async () => {
+		const seen = Effect.runPromise(dismissedUsageWindowsStream().pipe(Stream.take(2), Stream.runCollect))
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		localStorage.setItem(USAGE_LIMIT_NOTICE_DISMISSED_KEY, JSON.stringify({ 'five_hour:1': 1 }))
+		window.dispatchEvent(new StorageEvent('storage', { key: USAGE_LIMIT_NOTICE_DISMISSED_KEY }))
+		expect(await seen).toEqual([{}, { 'five_hour:1': 1 }])
 	})
 })

@@ -1,0 +1,145 @@
+diff --git a/dist/Positioning.js b/dist/Positioning.js
+index f512866b76e063cce51e8d73c0ca4fc859f71f6f..901b97cdc770faa4b503a779a45d3a6edbf1f53d 100644
+--- a/dist/Positioning.js
++++ b/dist/Positioning.js
+@@ -1248,7 +1248,8 @@ export const trackPosition = (node, args, changes) => Stream.callback(queue => {
+     const bridge = current.offsetAsPadding ? Math.max(0, current.options.sideOffset) : 0;
+     const dpr = view.devicePixelRatio || 1;
+     const snap = (start, length) => (Math.round((start + length) * dpr) - Math.round(start * dpr)) / dpr;
+-    const next = new Map([["left", placed.x - (side === "right" ? bridge : 0) + "px"], ["top", placed.y - (side === "bottom" ? bridge : 0) + "px"], ["--anchor-width", snap(anchorRect.x, anchorRect.width) + "px"], ["--anchor-height", snap(anchorRect.y, anchorRect.height) + "px"], ["--available-width", placed.availableWidth + "px"], ["--available-height", placed.availableHeight + "px"], ["--transform-origin", placed.transformOrigin]]);
++    const pixel = value => Math.round(value * dpr) / dpr;
++    const next = new Map([["left", pixel(placed.x - (side === "right" ? bridge : 0)) + "px"], ["top", pixel(placed.y - (side === "bottom" ? bridge : 0)) + "px"], ["--anchor-width", snap(anchorRect.x, anchorRect.width) + "px"], ["--anchor-height", snap(anchorRect.y, anchorRect.height) + "px"], ["--available-width", placed.availableWidth + "px"], ["--available-height", placed.availableHeight + "px"], ["--transform-origin", placed.transformOrigin]]);
+     if (bridge > 0) next.set("padding-" + opposite[side], bridge + "px");
+     if (placed.arrow?.x != null) next.set(arrowX, placed.arrow.x + "px");
+     if (placed.arrow?.y != null) next.set(arrowY, placed.arrow.y + "px");
+diff --git a/dist/Tooltip.d.ts b/dist/Tooltip.d.ts
+index 0b20e1b248e42076469d4eb503ce4dc5fbda5845..83903a111860da7f215cbd5616b4baa3e0cfdfcc 100644
+--- a/dist/Tooltip.d.ts
++++ b/dist/Tooltip.d.ts
+@@ -126,6 +126,7 @@ export declare const TooltipProps: Schema.Struct<{
+     readonly disabled: Schema.optional<Schema.Boolean>;
+     readonly delay: Schema.optional<Schema.Number>;
+     readonly closeDelay: Schema.optional<Schema.Number>;
++    readonly focusHoldsOpen: Schema.optional<Schema.Boolean>;
+     readonly closeOnClick: Schema.optional<Schema.Boolean>;
+     readonly disableHoverablePopup: Schema.optional<Schema.Boolean>;
+     readonly describesTrigger: Schema.optional<Schema.Boolean>;
+@@ -321,6 +322,7 @@ export declare const Tooltip: Component.Headless<{
+     readonly disabled?: boolean | undefined;
+     readonly delay?: number | undefined;
+     readonly closeDelay?: number | undefined;
++    readonly focusHoldsOpen?: boolean | undefined;
+     readonly closeOnClick?: boolean | undefined;
+     readonly disableHoverablePopup?: boolean | undefined;
+     readonly describesTrigger?: boolean | undefined;
+diff --git a/dist/Tooltip.js b/dist/Tooltip.js
+index b6bde6bb83a40f56e8adf84a5de00f64bf11f572..d3d188d350b2c6f52935988608c9f737b8943936 100644
+--- a/dist/Tooltip.js
++++ b/dist/Tooltip.js
+@@ -256,6 +256,7 @@ export const TooltipProps = /*#__PURE__*/Schema.Struct({
+   disabled: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   delay: /*#__PURE__*/Schema.optional(Schema.Number),
+   closeDelay: /*#__PURE__*/Schema.optional(Schema.Number),
++  focusHoldsOpen: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   closeOnClick: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   disableHoverablePopup: /*#__PURE__*/Schema.optional(Schema.Boolean),
+   describesTrigger: /*#__PURE__*/Schema.optional(Schema.Boolean),
+@@ -396,7 +397,7 @@ const left = ($, released) => {
+   if (!shownBy($.props)) {
+     return next.run(Command.interrupt(WaitBeforeOpening));
+   }
+-  if ($.model.focused) return next;
++  if ($.model.focused && $.props.focusHoldsOpen !== false) return next;
+   return next.run(WaitBeforeClosing.make({
+     delay: $.props.closeDelay ?? 0
+   }));
+@@ -698,7 +699,7 @@ export const Tooltip = /*#__PURE__*/Html.component({
+     CompletedWaitBeforeOpening: $ => $.props.disabled !== true && !$.props.open && $.model.onTrigger ? $.evolve({
+       instant: null
+     }).emit(requestedOpen) : $.model,
+-    CompletedWaitBeforeClosing: $ => shownBy($.props) && !hoveredBy($.model, $.props) && !$.model.focused ? $.evolve({
++    CompletedWaitBeforeClosing: $ => shownBy($.props) && !hoveredBy($.model, $.props) && !($.model.focused && $.props.focusHoldsOpen !== false) ? $.evolve({
+       instant: null
+     }).emit(requestedClose) : $.model,
+     // The shown tooltips of the group changed. Its turn follows whether it
+@@ -760,15 +761,17 @@ export const Tooltip = /*#__PURE__*/Html.component({
+     // Closed while another tooltip of the group shows: this one was replaced.
+     const instantBy = !shown && group?.open === true ? "delay" : model.instant;
+     const instant = builder => placed(builder).attr("data-instant", instantBy ?? undefined);
+-    const trigger = p.part(["button", "a"], b => b.attrs({
++    // Without closeOnClick the trigger takes no click handler, so a click reaches the trigger's own handler or an ancestor's.
++    const clickTrigger = el => p.props.closeOnClick === false ? el : el.on("click", TooltipMessage.ClickedTrigger());
++    const trigger = p.part(["button", "a"], b => clickTrigger(b.attrs({
+       "data-popup-open": flag(shown),
+       "data-trigger-disabled": flag(p.props.disabled),
+       "aria-describedby": popupId ?? undefined
+-    }).on("mouseenter", TooltipMessage.EnteredTrigger()).on("mouseleave", TooltipMessage.LeftTrigger()).on("mousedown", TooltipMessage.PressedTrigger()).on("click", TooltipMessage.ClickedTrigger()).on("focus", ({
++    }).on("mouseenter", TooltipMessage.EnteredTrigger()).on("mouseleave", TooltipMessage.LeftTrigger()).on("mousedown", TooltipMessage.PressedTrigger()).on("focus", ({
+       focusVisible
+     }) => TooltipMessage.FocusedTrigger({
+       visible: focusVisible
+-    })).on("blur", TooltipMessage.BlurredTrigger()).attr("data-tooltip-trigger", triggerId));
++    })).on("blur", TooltipMessage.BlurredTrigger()).attr("data-tooltip-trigger", triggerId)));
+     const style = Positioning.positionerStyle(tracked.positionMethod) + (p.props.disableHoverablePopup === true ? ";pointer-events:none" : "");
+     const positioner = p.part("div", b => {
+       const decorated = placed(b).attrs({
+diff --git a/src/Tooltip.ts b/src/Tooltip.ts
+index 253fd8f11a5ad89a891735dcbded921ad072a98d..c1679c3415a7e7524c50d1c9dd6d8c16c90e20d1 100644
+--- a/src/Tooltip.ts
++++ b/src/Tooltip.ts
+@@ -283,6 +283,8 @@ export const TooltipProps = Schema.Struct({
+   disabled: Schema.optional(Schema.Boolean),
+   delay: Schema.optional(Schema.Number),
+   closeDelay: Schema.optional(Schema.Number),
++  // `false`: the pointer leaving closes the tooltip even while keyboard focus is on the trigger (Radix's behaviour).
++  focusHoldsOpen: Schema.optional(Schema.Boolean),
+   closeOnClick: Schema.optional(Schema.Boolean),
+   disableHoverablePopup: Schema.optional(Schema.Boolean),
+   describesTrigger: Schema.optional(Schema.Boolean),
+@@ -509,7 +511,7 @@ const left = (
+   if (!shownBy($.props)) {
+     return next.run(Command.interrupt(WaitBeforeOpening))
+   }
+-  if ($.model.focused) return next
++  if ($.model.focused && $.props.focusHoldsOpen !== false) return next
+   return next.run(
+     WaitBeforeClosing.make({ delay: $.props.closeDelay ?? 0 })
+   )
+@@ -811,7 +813,7 @@ export const Tooltip = Html.component({
+         ? $.evolve({ instant: null }).emit(requestedOpen)
+         : $.model,
+     CompletedWaitBeforeClosing: ($) =>
+-      shownBy($.props) && !hoveredBy($.model, $.props) && !$.model.focused
++      shownBy($.props) && !hoveredBy($.model, $.props) && !($.model.focused && $.props.focusHoldsOpen !== false)
+         ? $.evolve({ instant: null }).emit(requestedClose)
+         : $.model,
+     // The shown tooltips of the group changed. Its turn follows whether it
+@@ -867,10 +869,14 @@ export const Tooltip = Html.component({
+     const instantBy = !shown && group?.open === true ? "delay" : model.instant
+     const instant = <B extends Attributed<B>>(builder: B): B =>
+       placed(builder).attr("data-instant", instantBy ?? undefined)
++    // Without closeOnClick the trigger takes no click handler, so a click
++    // reaches the trigger's own handler or an ancestor's.
++    const clickTrigger = <B extends { readonly on: (...args: never) => B }>(el: B): B =>
++      p.props.closeOnClick === false ? el : (el.on as (name: "click", message: unknown) => B)("click", TooltipMessage.ClickedTrigger())
+     const trigger = p.part(
+       ["button", "a"],
+       (b) =>
+-        b.attrs({
++        clickTrigger(b.attrs({
+           "data-popup-open": flag(shown),
+           "data-trigger-disabled": flag(p.props.disabled),
+           "aria-describedby": popupId ?? undefined
+@@ -878,11 +884,10 @@ export const Tooltip = Html.component({
+           .on("mouseenter", TooltipMessage.EnteredTrigger())
+           .on("mouseleave", TooltipMessage.LeftTrigger())
+           .on("mousedown", TooltipMessage.PressedTrigger())
+-          .on("click", TooltipMessage.ClickedTrigger())
+           .on("focus", ({ focusVisible }: Html.FocusPayload) =>
+             TooltipMessage.FocusedTrigger({ visible: focusVisible }))
+           .on("blur", TooltipMessage.BlurredTrigger())
+-          .attr("data-tooltip-trigger", triggerId)
++          .attr("data-tooltip-trigger", triggerId))
+     )
+     const style = Positioning.positionerStyle(tracked.positionMethod) +
+       (p.props.disableHoverablePopup === true ? ";pointer-events:none" : "")

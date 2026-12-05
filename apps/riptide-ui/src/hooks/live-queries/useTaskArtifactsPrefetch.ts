@@ -1,22 +1,20 @@
-import { eq, useLiveQuery } from '@tanstack/react-db'
+import { eq, type InitialQueryBuilder } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
+import type { SyncContextValue } from '@/components/providers/SyncProvider'
 
-/**
- * Prefetches full artifact content (including body) for a task into TanStack DB's local store.
- * This ensures that when the user clicks an artifact to view it, the content is already
- * available locally and renders instantly instead of waiting for an Electric sync round-trip.
- *
- * Non-blocking — callers don't depend on this data for rendering.
- */
-export function useTaskArtifactsPrefetch(taskId: string | null | undefined) {
-	const { artifactsCollection } = useSync()
+export const taskArtifactsPrefetchQuery = (
+	q: InitialQueryBuilder,
+	{ artifactsCollection }: SyncContextValue,
+	taskId: string | null | undefined,
+) =>
+	taskId
+		? q.from({ artifacts: artifactsCollection }).where(({ artifacts }) => eq(artifacts.task_id, taskId))
+		: undefined
 
-	useLiveQuery(
-		(q) =>
-			taskId
-				? q.from({ artifacts: artifactsCollection }).where(({ artifacts }) => eq(artifacts.task_id, taskId))
-				: undefined,
-		[artifactsCollection, taskId],
-	)
-}
+// `useTaskArtifactsPrefetch(taskId)`: keeps the full-content query subscribed while the Subscription is declared and
+// emits nothing. Key the Subscription on taskId:
+//   Subscription.make('artifactsPrefetch', [taskId], ([taskId]) => taskArtifactsPrefetchStream(taskId))
+export const taskArtifactsPrefetchStream = (taskId: string | null | undefined): Stream.Stream<never> =>
+	syncLiveQueryStream((q, sync) => taskArtifactsPrefetchQuery(q, sync, taskId)).pipe(Stream.drain)

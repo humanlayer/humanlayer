@@ -1,31 +1,35 @@
-import { useCallback, useMemo } from 'react'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Stream } from 'effect'
 
 import { useBypassNudgeStore } from '@/hooks/stores/bypassNudgeStore'
 
-const NUDGE_THRESHOLD = 5
+export const NUDGE_THRESHOLD = 5
 
-export function usePermissionNudge({
-	sessionId,
-	approvals,
-	silenced,
-	permissionsMode,
-}: {
-	sessionId: string
-	approvals: Array<{ status: string }> | undefined
-	silenced: boolean
-	permissionsMode: string
-}): { nudgeOpen: boolean; dismissNudge: () => void } {
-	const dismissedForSession = useBypassNudgeStore((s) => s.isNudgeDismissedForSession(sessionId))
-	const dismissNudgeForSession = useBypassNudgeStore((s) => s.dismissNudgeForSession)
+// `usePermissionNudge(...)`, which read the dismissed set of the bypass-nudge store, as a Stream of whether this
+// session's nudge was dismissed, and a pure `nudgeOpen` over that and the other inputs.
+//   Subscription.make('nudge-dismissed', [sessionId], ([id]) => nudgeDismissedStream(id).pipe(Stream.map(toMessage)))
+export const nudgeDismissedStream = (sessionId: string): Stream.Stream<boolean> =>
+	zustandStream(useBypassNudgeStore, (state) => state.isNudgeDismissedForSession(sessionId))
 
-	const approvedCount = useMemo(() => approvals?.filter((a) => a.status === 'approved').length ?? 0, [approvals])
+export const readNudgeDismissed = (sessionId: string): boolean =>
+	useBypassNudgeStore.getState().isNudgeDismissedForSession(sessionId)
 
-	const nudgeOpen =
-		!silenced && !dismissedForSession && permissionsMode === 'default' && approvedCount >= NUDGE_THRESHOLD
+export const approvedCount = (approvals: ReadonlyArray<{ readonly status: string }> | undefined): number =>
+	approvals?.filter((approval) => approval.status === 'approved').length ?? 0
 
-	const dismissNudge = useCallback(() => {
-		dismissNudgeForSession(sessionId)
-	}, [dismissNudgeForSession, sessionId])
+export const nudgeOpen = (input: {
+	readonly approvals: ReadonlyArray<{ readonly status: string }> | undefined
+	readonly silenced: boolean
+	readonly permissionsMode: string
+	readonly dismissed: boolean
+}): boolean =>
+	!input.silenced &&
+	!input.dismissed &&
+	input.permissionsMode === 'default' &&
+	approvedCount(input.approvals) >= NUDGE_THRESHOLD
 
-	return { nudgeOpen, dismissNudge }
-}
+// `dismissNudge`, for a Command body.
+export const dismissNudge = (sessionId: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		useBypassNudgeStore.getState().dismissNudgeForSession(sessionId)
+	})

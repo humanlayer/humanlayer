@@ -1,7 +1,8 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
-import type { DependencyList } from 'react'
+import type { Stream } from 'effect'
 
-function isFormField(element: Element | null): boolean {
+import { hotkeyStream, type HotkeyPress } from '@/app/hotkeys'
+
+export function isFormField(element: Element | null): boolean {
 	return (
 		element instanceof HTMLInputElement ||
 		element instanceof HTMLTextAreaElement ||
@@ -9,28 +10,15 @@ function isFormField(element: Element | null): boolean {
 	)
 }
 
-/**
- * Submits from non-editor form fields when plain Enter is configured. Rich-text
- * editors keep their own Enter handling so suggestion menus retain priority.
- */
-export function useFormFieldSubmitHotkey(
-	onSubmit: () => void,
-	{ enabled, scope }: { enabled: boolean; scope: string },
-	dependencies: DependencyList = [],
-): void {
-	useHotkeys(
-		'enter',
-		(event) => {
-			if (!isFormField(document.activeElement)) return
-			event.preventDefault()
-			onSubmit()
-		},
-		{
-			enabled,
-			enableOnFormTags: true,
-			enableOnContentEditable: false,
-			scopes: [scope],
-		},
-		dependencies,
-	)
-}
+// `useFormFieldSubmitHotkey(onSubmit, { enabled, scope })` as a Stream: a press for plain Enter inside a non-editor
+// form field (the event is prevented only then). Declare the Subscription only while the hook was `enabled`, keyed on the scope:
+//   enabled && Subscription.make('form-field-submit', [scope], ([scope]) =>
+//     formFieldSubmitHotkeyStream(scope).pipe(Stream.map(() => RequestedSubmit())))
+export const formFieldSubmitHotkeyStream = (scope: string): Stream.Stream<HotkeyPress> =>
+	hotkeyStream('enter', {
+		scopes: [scope],
+		enableOnFormTags: true,
+		enableOnContentEditable: false,
+		ignoreEventWhen: () => !isFormField(document.activeElement),
+		preventDefault: true,
+	})

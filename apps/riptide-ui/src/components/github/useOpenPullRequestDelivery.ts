@@ -1,72 +1,75 @@
+import type { ArtifactDeliveryCapability } from '@humanlayer/ui/artifact-viewer-v2'
 import { formatOpenPullRequestPrompt } from '@humanlayer/ui/lib/github/open-pull-request-prompt'
-import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { Effect } from 'effect'
 
-import { useSessionDelivery } from '@/components/comment-delivery/useSessionDelivery'
-import { useSessionDeliveryCapability } from '@/components/comment-delivery/useSessionDeliveryCapability'
+import {
+	confirmSessionDelivery,
+	copySessionDelivery,
+	dispatchSessionDelivery,
+} from '@/components/comment-delivery/useSessionDelivery'
 
-export type OpenPullRequestDeliveryKind = 'send' | 'queue' | 'copy'
-
-export interface OpenPullRequestDelivery {
-	/** `copy` when no agent can take the prompt: a task page, or a session in no state to read it. */
-	readonly kind: OpenPullRequestDeliveryKind
-	readonly pending: boolean
-	/** Holds the receipt until a pull request appears on the branch and the control stops rendering. */
-	readonly sent: boolean
-	readonly error: string | null
-	readonly open: (instructions: string | null) => void
-}
-
-const MESSAGES = {
+export const MESSAGES = {
 	sent: 'The agent has been asked to open a draft pull request.',
 	queued: 'Agent is currently working. The request to open a draft pull request has been queued.',
 	copied: 'Prompt copied. Paste it into a session to open the pull request.',
 } as const
 
-const COPIED = 'copied' as const
+// `useOpenPullRequestDelivery(sessionId)` as a progress value and one Effect for a Command body.
+//   kind:    `sessionDeliveryCapabilityStream(sessionId ?? undefined)` from `useSessionDeliveryCapability` gives the
+//            capability; the hook's `kind` is `capability.kind`.
+//   open:    `const next = beginOpenPullRequestDelivery(progress)`: null when one is pending (do nothing), else put it in
+//            the Model and run `openPullRequest({ capability, instructions })`, whose result is the settled progress.
+// The progress is the mutation's state: `sent` holds the receipt until the control stops rendering.
 
-/**
- * The "Open a draft PR" behind a branch with none: the same delivery the failing-check sends use,
- * asking for a pull request instead of a fix. Unlike those it keeps a capability without a
- * session, because copying the prompt is the honest answer on a task page rather than no control.
- */
-export function useOpenPullRequestDelivery(sessionId: string | null): OpenPullRequestDelivery {
-	const capability = useSessionDeliveryCapability({ sessionId: sessionId ?? undefined })
-	const session = useSessionDelivery(capability, MESSAGES)
+export interface OpenPullRequestDeliveryProgress {
+	readonly pending: boolean
+	/** Holds the receipt until a pull request appears on the branch and the control stops rendering. */
+	readonly sent: boolean
+	readonly error: string | null
+}
 
-	const delivery = useMutation({
-		mutationFn: async (instructions: string | null) => {
-			const text = formatOpenPullRequestPrompt(instructions)
-			if (capability.kind === 'copy') {
-				if (!(await session.copy(text))) throw new Error('Prompt could not be copied.')
-				return COPIED
-			}
-			const acceptance = await session.dispatch(text)
-			if (acceptance.kind === 'rejected') throw new Error(`Delivery rejected: ${acceptance.reason}`)
-			return acceptance
-		},
-		onSuccess: (accepted) => {
-			if (accepted === COPIED) return
-			// Past acceptance the agent has the prompt, so a sync confirmation that fails afterwards
-			// must not contradict the toast that already reported it.
-			void session.confirm(accepted).catch(() => undefined)
-		},
-	})
+export const idleOpenPullRequestDelivery: OpenPullRequestDeliveryProgress = {
+	pending: false,
+	sent: false,
+	error: null,
+}
 
-	const { isPending, mutate } = delivery
-	const open = useCallback(
-		(instructions: string | null) => {
-			if (isPending) return
-			mutate(instructions)
-		},
-		[isPending, mutate],
-	)
+export const beginOpenPullRequestDelivery = (
+	progress: OpenPullRequestDeliveryProgress,
+): OpenPullRequestDeliveryProgress | null => (progress.pending ? null : { pending: true, sent: false, error: null })
 
-	return {
-		kind: capability.kind,
-		pending: isPending,
-		sent: delivery.isSuccess && delivery.data !== COPIED,
-		error: delivery.error?.message ?? null,
-		open,
+const settled = (sent: boolean, error: string | null): OpenPullRequestDeliveryProgress => ({
+	pending: false,
+	sent,
+	error,
+})
+
+// What the rejection said, as the mutation's `error.message` did.
+const messageOf = (cause: unknown): string | null => (cause instanceof Error ? cause.message : null)
+
+// The mutation function. Past acceptance the agent has the prompt, so a sync confirmation that fails afterwards
+// must not contradict the toast that already reported it: it runs on its own and its failure is dropped.
+export const openPullRequest = (input: {
+	readonly capability: ArtifactDeliveryCapability
+	readonly instructions: string | null
+}): Effect.Effect<OpenPullRequestDeliveryProgress> => {
+	const { capability, instructions } = input
+	const text = formatOpenPullRequestPrompt(instructions)
+	if (capability.kind === 'copy') {
+		return copySessionDelivery(text, MESSAGES).pipe(
+			Effect.map((copied) => (copied ? settled(false, null) : settled(false, 'Prompt could not be copied.'))),
+		)
 	}
+	return dispatchSessionDelivery(capability, text).pipe(
+		Effect.flatMap((acceptance) => {
+			if (acceptance.kind === 'rejected') {
+				return Effect.succeed(settled(false, `Delivery rejected: ${acceptance.reason}`))
+			}
+			return Effect.forkDetach(confirmSessionDelivery(acceptance, MESSAGES).pipe(Effect.ignore)).pipe(
+				Effect.as(settled(true, null)),
+			)
+		}),
+		Effect.catch((error) => Effect.succeed(settled(false, messageOf(error.cause)))),
+		Effect.catchDefect((defect) => Effect.succeed(settled(false, messageOf(defect)))),
+	)
 }

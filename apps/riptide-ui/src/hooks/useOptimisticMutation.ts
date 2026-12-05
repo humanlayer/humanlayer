@@ -1,16 +1,20 @@
 import type { Transaction } from '@tanstack/react-db'
-import { type UseMutationOptions, useMutation } from '@tanstack/react-query'
+import { Effect } from 'effect'
 
-export function useOptimisticMutation<TAction extends (...args: never[]) => Transaction>(
-	optimisticAction: TAction,
-	options?: Omit<UseMutationOptions<Transaction, unknown, Parameters<TAction>[0]>, 'mutationFn'>,
-) {
-	return useMutation({
-		mutationFn: async (vars: Parameters<TAction>[0]) => {
-			const tx = optimisticAction(vars)
+// `useOptimisticMutation(action).mutateAsync(vars)` as an Effect for a Command body: the optimistic action runs
+// at once and the Effect finishes with its transaction once the transaction is persisted (it fails with the
+// persistence error). The hook's `onSuccess` / `onError` / `onSettled` options become the Command's own handling
+// of the result: map both channels with `Effect.match`.
+export const optimisticMutation = <TVariables, TError = Error>(
+	optimisticAction: (variables: TVariables) => Transaction,
+	variables: TVariables,
+): Effect.Effect<Transaction, TError> =>
+	Effect.tryPromise({
+		try: async () => {
+			const tx = optimisticAction(variables)
 			await tx.isPersisted.promise
 			return tx
 		},
-		...options,
+		// SAFETY: the transaction's persistence promise rejects with the caller's TError.
+		catch: (error) => error as TError,
 	})
-}

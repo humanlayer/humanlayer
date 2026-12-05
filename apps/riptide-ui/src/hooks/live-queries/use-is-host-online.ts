@@ -1,6 +1,7 @@
-import { and, eq, useLiveQuery } from '@tanstack/react-db'
+import { and, eq } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
 interface HostRegistrationIdentity {
 	hostId: string
@@ -8,37 +9,40 @@ interface HostRegistrationIdentity {
 	userId: string
 }
 
-export function useIsHostOnline(identity: HostRegistrationIdentity | undefined | null) {
-	const { onlineHostsCollection } = useSync()
+export interface HostOnline {
+	isOnline: boolean
+	isLoading: boolean
+}
+
+// `useIsHostOnline(identity)` as a Stream of its result. Key the Subscription on the primitives:
+//   Subscription.make('isHostOnline', [hostId, organizationId, userId], ([hostId, organizationId, userId]) =>
+//     isHostOnlineStream({ hostId, organizationId, userId }).pipe(Stream.map(toMessage)))
+export const isHostOnlineStream = (
+	identity: HostRegistrationIdentity | undefined | null,
+): Stream.Stream<HostOnline> => {
 	const hostId = identity?.hostId
 	const organizationId = identity?.organizationId
 	const userId = identity?.userId
 
-	const result = useLiveQuery(
-		(q) => {
-			if (!hostId || !organizationId || !userId) return undefined
-			return q
-				.from({ hosts: onlineHostsCollection })
-				.select(({ hosts }) => ({
-					status: hosts.status,
-				}))
-				.where(({ hosts }) =>
-					and(
-						eq(hosts.host_id, hostId),
-						eq(hosts.organization_id, organizationId),
-						eq(hosts.user_id, userId),
-					),
-				)
-		},
-		[onlineHostsCollection, hostId, organizationId, userId],
+	return syncLiveQueryStream((q, { onlineHostsCollection }) => {
+		if (!hostId || !organizationId || !userId) {
+			return undefined
+		}
+		return q
+			.from({ hosts: onlineHostsCollection })
+			.select(({ hosts }) => ({
+				status: hosts.status,
+			}))
+			.where(({ hosts }) =>
+				and(eq(hosts.host_id, hostId), eq(hosts.organization_id, organizationId), eq(hosts.user_id, userId)),
+			)
+	}).pipe(
+		Stream.map((result): HostOnline => {
+			if (!hostId || !organizationId || !userId) {
+				return { isOnline: true, isLoading: false }
+			}
+			return { isOnline: result.data?.[0]?.status === 'online', isLoading: !result.isReady }
+		}),
+		Stream.changesWith((left, right) => left.isOnline === right.isOnline && left.isLoading === right.isLoading),
 	)
-
-	if (!hostId || !organizationId || !userId) {
-		return { isOnline: true, isLoading: false }
-	}
-
-	const isLoading = !result.isReady
-	const isOnline = result.data?.[0]?.status === 'online'
-
-	return { isOnline, isLoading }
 }

@@ -1,5 +1,3 @@
-import type { KeyboardEvent } from 'react'
-
 const NEXT = new Map([
 	['ArrowRight', 1],
 	['ArrowDown', 1],
@@ -12,7 +10,7 @@ const NEXT = new Map([
  * move to the neighbor and select it, wrapping at the ends. Only the selected item sits in
  * the tab order (`tabIndex={selected ? 0 : -1}`), so Tab leaves the row in one press.
  */
-export function selectWithArrows(event: KeyboardEvent<HTMLElement>) {
+export function selectWithArrows(event: KeyboardEvent & { currentTarget: HTMLElement }) {
 	const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]')]
 	const at = items.findIndex((item) => item === document.activeElement)
 	if (at === -1 || items.length < 2) return

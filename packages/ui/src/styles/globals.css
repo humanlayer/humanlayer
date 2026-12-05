@@ -718,6 +718,34 @@
 		font-family: "IBM Plex Mono", "Consolas", "Monaco", "Courier New", monospace;
 	}
 
+	/* Popups of the @effect/ui ports are drawn in place, in the top layer, not in a body portal as Radix
+	   drew them. This puts back what they would inherit as a child of <body>. Keep it in step with body. */
+	.ui-portal {
+		color: var(--color-foreground);
+		font-family: "IBM Plex Mono", "Consolas", "Monaco", "Courier New", monospace;
+		font-size: 1rem;
+		font-style: normal;
+		font-weight: 400;
+		font-variant: normal;
+		font-stretch: normal;
+		line-height: 1.5;
+		letter-spacing: normal;
+		word-spacing: normal;
+		text-align: start;
+		text-indent: 0;
+		text-shadow: none;
+		text-transform: none;
+		text-wrap: wrap;
+		white-space: normal;
+		word-break: normal;
+		overflow-wrap: normal;
+		cursor: auto;
+		pointer-events: auto;
+		user-select: auto;
+		visibility: visible;
+		list-style: disc outside none;
+	}
+
 	/* Default ShadCN chart colors for all themes */
 	:root {
 		--chart-1: var(--terminal-color-1); /* red */
@@ -1455,4 +1483,95 @@
    tooltip's content is pointer-events-none, let its wrapper pass through too. */
 [data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"].pointer-events-none) {
 	pointer-events: none;
+}
+
+/* A tooltip of the @effect/ui ports is drawn inside its trigger, where Radix portalled it to <body>, so the
+   trigger's descendant rules (a Button's hover:[&_kbd]:text-accent, [&_svg]:pointer-events-none,
+   [&_svg:not([class*='size-'])]:size-4, [&_svg]:shrink-0) reach kbd and svg elements in the tooltip. They are
+   utilities, so unlayered rules win over them; these put back what those two kinds of element were in a
+   portalled tooltip: a kbd with the colour of its own class or else the tooltip's, an svg with lucide's
+   24px (or its own h-/w- class), pointer events and the default flex shrink. */
+[data-slot="tooltip-content"] kbd:not([class*="text-muted-foreground"], [class*="text-foreground"], [class*="text-primary-foreground"]) {
+	color: inherit;
+}
+
+[data-slot="tooltip-content"] kbd[class~="text-muted-foreground"] {
+	color: var(--color-muted-foreground);
+}
+
+[data-slot="tooltip-content"] kbd[class~="text-foreground"] {
+	color: var(--color-foreground);
+}
+
+[data-slot="tooltip-content"] kbd[class~="text-primary-foreground"] {
+	color: var(--color-primary-foreground);
+}
+
+[data-slot="tooltip-content"] svg:not([class*="pointer-events-"]) {
+	pointer-events: auto;
+}
+
+[data-slot="tooltip-content"] svg:not([class*="shrink"]) {
+	flex-shrink: 1;
+}
+
+[data-slot="tooltip-content"] svg:where(:not([class*="size-"], [class*=" h-"], [class*=" w-"])) {
+	width: 24px;
+	height: 24px;
+}
+
+[data-slot="tooltip-content"] svg[class~="h-2"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 2);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-2"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 2);
+}
+
+[data-slot="tooltip-content"] svg[class~="h-2.5"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 2.5);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-2.5"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 2.5);
+}
+
+[data-slot="tooltip-content"] svg[class~="h-3"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 3);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-3"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 3);
+}
+
+[data-slot="tooltip-content"] svg[class~="h-3.5"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 3.5);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-3.5"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 3.5);
+}
+
+[data-slot="tooltip-content"] svg[class~="h-4"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 4);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-4"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 4);
+}
+
+[data-slot="tooltip-content"] svg[class~="h-5"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 5);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-5"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 5);
+}
+
+[data-slot="tooltip-content"] svg[class~="h-6"]:not([class*="size-"]) {
+	height: calc(var(--spacing) * 6);
+}
+
+[data-slot="tooltip-content"] svg[class~="w-6"]:not([class*="size-"]) {
+	width: calc(var(--spacing) * 6);
 }

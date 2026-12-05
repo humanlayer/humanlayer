@@ -1,10 +1,19 @@
-import type { NotificationRowProps } from '@humanlayer/ui/components/notifications/NotificationRow'
+import type { NotificationRowKind } from '@humanlayer/ui/components/notifications/NotificationRow'
 import { formatRelativeTime } from '@humanlayer/ui/lib/comment-utils'
 
 import type { OrgMember } from '@/hooks/useOrgMembers'
 import type { NotificationActor, NotificationKind, NotificationRow } from '@/lib/notifications/notification-row'
 
-export type NotificationRowView = Omit<NotificationRowProps, 'id' | 'focused' | 'onSelect' | 'onHover'>
+export type NotificationRowView = {
+	kind: NotificationRowKind
+	actorName: string | null
+	actorAvatarUrl: string | null
+	action: string
+	subject: string
+	taskName: string | null
+	detail: string | null
+	age: string
+}
 
 const AGENT_ACTIONS: Partial<Record<NotificationKind, string>> = {
 	approval: 'Needs approval',

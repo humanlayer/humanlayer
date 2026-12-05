@@ -1,8 +1,10 @@
-import { useNavigate } from '@tanstack/react-router'
+import { bridgeStream, readBridge } from '@humanlayer/ui/runtime/bridge'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, Stream } from 'effect'
 
+import { AuthBridge } from '@/app/bridge-keys'
+import { navigate } from '@/app/router'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
-import { useBrowserAuth } from '@/hooks/use-browser-auth'
-import { useMountEffect } from '@/hooks/useMountEffect'
 import { buildConfig } from '@/lib/config'
 
 /**
@@ -89,7 +91,7 @@ export function shouldSuppressSettingsSectionTitle(section: string | undefined):
  * admin opting into the local preview toggle.
  */
 export interface SettingsVisibilityContext {
-	/** WorkOS roles for the current user (from `useBrowserAuth().roles`). */
+	/** WorkOS roles for the current user (from the auth bridge's `roles`). */
 	roles: string[] | null | undefined
 	/** Local admin-only billing preview toggle (`settingsStore.billingPreviewEnabled`). */
 	billingPreviewEnabled: boolean
@@ -124,17 +126,6 @@ export function isSettingsSectionVisible(section: SettingsSection, context: Sett
 	}
 }
 
-/**
- * Reads the live visibility context from auth + the settings store. Use inside
- * components/routes to evaluate `isSettingsSectionVisible` reactively.
- */
-export function useSettingsVisibilityContext(): SettingsVisibilityContext {
-	const { roles } = useBrowserAuth()
-	const billingPreviewEnabled = useSettingsStore((s) => s.billingPreviewEnabled)
-	const projectsV2Enabled = useSettingsStore((s) => s.projectsV2Enabled)
-	return { roles, billingPreviewEnabled, projectsV2Enabled }
-}
-
 export interface SettingsSectionGroup {
 	/** Optional group header label; ungrouped (top) sections omit this. */
 	label?: string
@@ -156,29 +147,41 @@ export const SETTINGS_SECTION_GROUPS: SettingsSectionGroup[] = [
 	{ label: 'System', sections: ['daemons', 'sync', 'diagnostics', 'updates'] },
 ]
 
-/**
- * Redirect a gated section's route back to General when the section is not
- * visible for the current user/context.
- *
- * Used by the Billing and Agent route files so a cold-loaded deep link to a
- * gated-off section (e.g. `/settings/agent` with alternative agents disabled, or
- * `/settings/billing` when billing is hidden) lands on `/settings/general`. The
- * redirect uses the exact same visibility predicate the nav uses to hide the
- * item, so the route and nav can never disagree about what is reachable.
- */
-export function useRedirectIfSettingsSectionHidden(section: SettingsSection): void {
-	const navigate = useNavigate()
-	const context = useSettingsVisibilityContext()
-	const visible = isSettingsSectionVisible(section, context)
+const sameRoles = (left: SettingsVisibilityContext['roles'], right: SettingsVisibilityContext['roles']) =>
+	left === right || (!!left && !!right && left.length === right.length && left.every((role, i) => role === right[i]))
 
-	// Guarding a route is a mount-time concern: opening a hidden section (deep
-	// link or in-app navigation mounting this route component) bounces to General.
-	// useMountEffect keeps this out of a reactive useEffect per the no-useEffect
-	// rule — the nav already hides the item, so a live visibility flip doesn't need
-	// to redirect a section the user already has open.
-	useMountEffect(() => {
-		if (!visible) {
-			navigate({ to: SETTINGS_SECTION_PATHS[DEFAULT_SETTINGS_SECTION], replace: true })
-		}
-	})
+// `useSettingsVisibilityContext()` as a Stream: the roles and the two settings toggles, now and after each change.
+//   Subscription.make('visibility', settingsVisibilityStream().pipe(Stream.map(toMessage)))
+export const settingsVisibilityStream = (): Stream.Stream<SettingsVisibilityContext> =>
+	Stream.zipLatest(
+		bridgeStream(AuthBridge).pipe(
+			Stream.map(({ roles }) => roles),
+			Stream.changesWith(sameRoles),
+		),
+		Stream.zipLatest(
+			zustandStream(useSettingsStore, (state) => state.billingPreviewEnabled),
+			zustandStream(useSettingsStore, (state) => state.projectsV2Enabled),
+		),
+	).pipe(
+		Stream.map(([roles, [billingPreviewEnabled, projectsV2Enabled]]) => ({
+			roles,
+			billingPreviewEnabled,
+			projectsV2Enabled,
+		})),
+	)
+
+// `useSettingsVisibilityContext()` as it is when a Command body runs.
+export const readSettingsVisibilityContext = (): SettingsVisibilityContext => {
+	const { billingPreviewEnabled, projectsV2Enabled } = useSettingsStore.getState()
+	return { roles: readBridge(AuthBridge).roles, billingPreviewEnabled, projectsV2Enabled }
 }
+
+// `useRedirectIfSettingsSectionHidden(section)` for a Command body, run once when the route mounts: opening a hidden
+// section (deep link or in-app navigation) bounces to General. A live visibility flip does not redirect.
+//   Command.make('app/settings/RedirectIfHidden', { args: {} }, () => redirectIfSettingsSectionHidden('billing').pipe(Effect.as(Component.noop)))
+export const redirectIfSettingsSectionHidden = (section: SettingsSection): Effect.Effect<void> =>
+	Effect.suspend(() =>
+		isSettingsSectionVisible(section, readSettingsVisibilityContext())
+			? Effect.void
+			: navigate({ to: SETTINGS_SECTION_PATHS[DEFAULT_SETTINGS_SECTION], replace: true }),
+	)

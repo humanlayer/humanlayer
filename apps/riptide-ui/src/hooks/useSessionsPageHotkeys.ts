@@ -1,142 +1,67 @@
-import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
+import { Data, Stream } from 'effect'
 
+import { hotkeyStream } from '@/app/hotkeys'
 import type { SessionsTab } from '@/components/sessions-page/SessionsPage'
 
 import type { HotkeyScope } from './hotkeys/scopes'
 
-export interface UseSessionsPageHotkeysOptions {
-	scope: HotkeyScope
-	enabled?: boolean
-	isEditing?: boolean
-	isCommandPaletteOpen?: boolean
-	activeTab: SessionsTab
-	showContextShards?: boolean
+// What a sessions-page hotkey asked for: a tab to show, or a create request.
+export type SessionsPageHotkeyAction = Data.TaggedEnum<{
+	SelectTab: { readonly tab: SessionsTab }
+	CreateSession: {}
+	CreateTask: {}
+}>
 
-	// Tab callbacks
-	onTabChange: (tab: SessionsTab) => void
+export const SessionsPageHotkeyAction = Data.taggedEnum<SessionsPageHotkeyAction>()
 
-	// Create callbacks
-	onCreateSession: () => void
-	onCreateTask?: () => void
-}
+// The hook's `isHotkeysEnabled`: declare the Subscription only while this holds.
+export const sessionsPageHotkeysEnabled = (input: {
+	readonly enabled?: boolean
+	readonly isEditing?: boolean
+	readonly isCommandPaletteOpen?: boolean
+}): boolean => (input.enabled ?? true) && !(input.isEditing ?? false) && !(input.isCommandPaletteOpen ?? false)
 
-export function useSessionsPageHotkeys({
-	scope,
-	enabled = true,
-	isEditing = false,
-	isCommandPaletteOpen = false,
-	activeTab,
-	showContextShards = false,
-	onTabChange,
-	onCreateSession,
-	onCreateTask,
-}: UseSessionsPageHotkeysOptions) {
-	const isHotkeysEnabled = enabled && !isEditing && !isCommandPaletteOpen
+const tabsOf = (showContextShards: boolean): SessionsTab[] =>
+	showContextShards ? ['tasks', 'sessions', 'drafts', 'context-shards'] : ['tasks', 'sessions', 'drafts']
 
-	const tabs: SessionsTab[] = showContextShards
-		? ['tasks', 'sessions', 'drafts', 'context-shards']
-		: ['tasks', 'sessions', 'drafts']
+const selectTab = (tab: SessionsTab | undefined): Stream.Stream<SessionsPageHotkeyAction> =>
+	tab === undefined ? Stream.empty : Stream.make(SessionsPageHotkeyAction.SelectTab({ tab }))
 
-	// 1 - Switch to Tasks tab
-	useHotkeys(
-		'1',
-		() => onTabChange('tasks'),
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-		},
-		[onTabChange, isHotkeysEnabled],
-	)
-
-	// 2 - Switch to Sessions tab
-	useHotkeys(
-		'2',
-		() => onTabChange('sessions'),
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-		},
-		[onTabChange, isHotkeysEnabled],
-	)
-
-	// 3 - Switch to Drafts tab
-	useHotkeys(
-		'3',
-		() => onTabChange('drafts'),
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-		},
-		[onTabChange, isHotkeysEnabled],
-	)
-
-	// Tab - Cycle to next tab
-	useHotkeys(
-		'tab',
-		(e) => {
-			e.preventDefault()
-			const currentIndex = tabs.indexOf(activeTab)
-			const nextIndex = (currentIndex + 1) % tabs.length
-			const nextTab = tabs[nextIndex]
-			if (nextTab === undefined) return
-			onTabChange(nextTab)
-		},
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-		},
-		[activeTab, onTabChange, isHotkeysEnabled],
-	)
-
-	// Shift+Tab - Cycle to previous tab
-	useHotkeys(
-		'shift+tab',
-		(e) => {
-			e.preventDefault()
-			const currentIndex = tabs.indexOf(activeTab)
-			const prevIndex = (currentIndex - 1 + tabs.length) % tabs.length
-			const prevTab = tabs[prevIndex]
-			if (prevTab === undefined) return
-			onTabChange(prevTab)
-		},
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-		},
-		[activeTab, onTabChange, isHotkeysEnabled],
-	)
-
-	// c - Create new session
-	useHotkeys(
-		'c',
-		() => onCreateSession(),
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-			enableOnFormTags: false,
-		},
-		[onCreateSession, isHotkeysEnabled],
-	)
-
-	// t - Create new task
-	useHotkeys(
-		't',
-		(e) => {
-			e.stopPropagation()
-			onCreateTask?.()
-		},
-		{
-			scopes: [scope],
-			enabled: isHotkeysEnabled,
-			preventDefault: true,
-			enableOnFormTags: false,
-		},
-		[onCreateTask, isHotkeysEnabled],
+// `useSessionsPageHotkeys(...)` as one Stream: 1, 2, 3 pick a tab, Tab and Shift+Tab cycle through the tabs, c asks
+// for a session and t for a task (t also stops the key reaching other listeners, as the hook's callback did, even when
+// the caller has no task to create). Declare it only while `sessionsPageHotkeysEnabled(...)`, keyed on the primitives:
+//   Subscription.make('sessions-page-hotkeys', [scope, activeTab, showContextShards], ([scope, activeTab, shards]) =>
+//     sessionsPageHotkeyStream({ scope, activeTab, showContextShards: shards }).pipe(Stream.map(toMessage)))
+export const sessionsPageHotkeyStream = (input: {
+	readonly scope: HotkeyScope
+	readonly activeTab: SessionsTab
+	readonly showContextShards?: boolean
+}): Stream.Stream<SessionsPageHotkeyAction> => {
+	const { scope, activeTab } = input
+	const tabs = tabsOf(input.showContextShards ?? false)
+	const options = { scopes: [scope], preventDefault: true }
+	const formOptions = { ...options, enableOnFormTags: false }
+	const tabKey = (hotkey: string, tab: SessionsTab) =>
+		hotkeyStream(hotkey, options).pipe(Stream.flatMap(() => selectTab(tab)))
+	const cycle = (hotkey: string, step: number) =>
+		hotkeyStream(hotkey, options).pipe(
+			Stream.flatMap(() => {
+				const index = (tabs.indexOf(activeTab) + step + tabs.length) % tabs.length
+				return selectTab(tabs[index])
+			}),
+		)
+	return Stream.mergeAll(
+		[
+			tabKey('1', 'tasks'),
+			tabKey('2', 'sessions'),
+			tabKey('3', 'drafts'),
+			cycle('tab', 1),
+			cycle('shift+tab', -1),
+			hotkeyStream('c', formOptions).pipe(Stream.map(() => SessionsPageHotkeyAction.CreateSession())),
+			hotkeyStream('t', { ...formOptions, stopPropagation: true }).pipe(
+				Stream.map(() => SessionsPageHotkeyAction.CreateTask()),
+			),
+		],
+		{ concurrency: 'unbounded' },
 	)
 }

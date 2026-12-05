@@ -1,7 +1,7 @@
 import type { ProviderSignInProvider } from '@/components/provider-sign-in/ProviderSignInCard'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
-const IN_APP_SIGN_IN_FLAGS = {
+export const IN_APP_SIGN_IN_FLAGS = {
 	claude: 'claudeInAppSignInEnabled',
 	codex: 'codexInAppSignInEnabled',
 } as const satisfies Record<ProviderSignInProvider, 'claudeInAppSignInEnabled' | 'codexInAppSignInEnabled'>

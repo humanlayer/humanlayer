@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import type { Stream } from 'effect'
 
 import type { WorkflowSelectorPresentation } from '@/modules/launcher-v3/launcher-v3-workflow'
 
@@ -9,7 +10,7 @@ type WorkflowSelectorAssignment = {
 	presentation: WorkflowSelectorPresentation
 }
 
-let latestAssignment: WorkflowSelectorAssignment | undefined
+export let latestAssignment: WorkflowSelectorAssignment | undefined
 let subscribedUserId: string | undefined
 const listeners = new Set<() => void>()
 
@@ -24,7 +25,7 @@ function clearPresentation(userId: string): void {
 	for (const listener of listeners) listener()
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribe(listener: () => void): () => void {
 	listeners.add(listener)
 	return () => listeners.delete(listener)
 }
@@ -53,10 +54,14 @@ export function subscribeToWorkflowSelectorAssignment(
 	}
 }
 
-export function useWorkflowSelectorPresentation(userId: string | undefined): WorkflowSelectorPresentation | undefined {
-	const getSnapshot = () => {
-		const assignment = latestAssignment
-		return assignment && assignment.userId === userId ? assignment.presentation : undefined
-	}
-	return useSyncExternalStore(subscribe, getSnapshot, () => undefined)
-}
+// `useWorkflowSelectorPresentation(userId)`: pipe into a Subscription keyed on `userId` (null for no user).
+export const workflowSelectorPresentationStream = (
+	userId: string | null,
+): Stream.Stream<WorkflowSelectorPresentation | undefined> =>
+	storeStream({
+		subscribe,
+		read: () => {
+			const assignment = latestAssignment
+			return assignment && assignment.userId === userId ? assignment.presentation : undefined
+		},
+	})

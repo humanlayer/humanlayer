@@ -1,7 +1,7 @@
 import type { DiffFileSort } from '@humanlayer/ui/components/diff-review/diff-file-sort-toggle'
-import { useMemo } from 'react'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import { Effect, type Stream } from 'effect'
 
-import { useTaskDiffDatabases } from '@/components/diffs/task-diff-context'
 import { rankTaskDiffFilesByRecency } from '@/hooks/diffs/sort-task-diff-files'
 import {
 	type TaskDiffReviewMark,
@@ -9,12 +9,9 @@ import {
 	useTaskDiffReviewMarksStore,
 } from '@/hooks/stores/taskDiffReviewMarksStore'
 import { useTaskDiffReviewStore } from '@/hooks/stores/taskDiffReviewStore'
-import { useTaskDiffVisibilityStore, useTaskDiffVisibilityStoreApi } from '@/hooks/stores/taskDiffVisibilityStore'
-import { useMountEffect } from '@/hooks/useMountEffect'
+import type { TaskDiffVisibilityStore } from '@/hooks/stores/taskDiffVisibilityStore'
 
-import { useCurrentTaskDiffFiles } from './useTaskDiffFiles'
-
-const EMPTY_REVIEWED_ENTRIES: Record<string, TaskDiffReviewMark> = {}
+import type { TaskDiffFilesResult } from './useTaskDiffFiles'
 
 /**
  * IDs of files whose current version is the one last marked reviewed. Marks are keyed by
@@ -54,84 +51,139 @@ export function getTaskDiffSelectionFallback<T extends { id: string }>(
 	return nextFile?.id ?? previousFile?.id ?? null
 }
 
-export function useTaskDiffFileVisibility(requestedFileId: string | null = null) {
-	const { taskId } = useTaskDiffDatabases()
-	const files = useCurrentTaskDiffFiles()
-	const reviewedEntries = useTaskDiffReviewMarksStore((state) => state.reviewedByTask[taskId])
-	const selectedFileId = useTaskDiffReviewStore((state) => state.selectedFileByTask[taskId] ?? null)
-	const setSelectedFile = useTaskDiffReviewStore((state) => state.setSelectedFile)
-	const hideReviewed = useTaskDiffVisibilityStore((state) => state.hideReviewed)
-	const fileSort = useTaskDiffVisibilityStore((state) => state.fileSort)
-	const setStoredFileSort = useTaskDiffVisibilityStore((state) => state.setFileSort)
-	const setFileOrder = useTaskDiffVisibilityStore((state) => state.setFileOrder)
-	const visibilityStore = useTaskDiffVisibilityStoreApi()
-	const revealedFileId = useTaskDiffVisibilityStore((state) => state.revealedFileId)
-	const dismissedDeepLinkFileId = useTaskDiffVisibilityStore((state) => state.dismissedDeepLinkFileId)
-	const setStoredHideReviewed = useTaskDiffVisibilityStore((state) => state.setHideReviewed)
-	const setRevealedFile = useTaskDiffVisibilityStore((state) => state.revealFile)
-	const clearReveal = useTaskDiffVisibilityStore((state) => state.clearReveal)
-	const dismissDeepLink = useTaskDiffVisibilityStore((state) => state.dismissDeepLink)
-	const reviewedIds = useMemo(
-		() => getTaskDiffReviewedIds(files.rows, reviewedEntries ?? EMPTY_REVIEWED_ENTRIES),
-		[files.rows, reviewedEntries],
-	)
+// `useTaskDiffFileVisibility(requestedFileId)` as streams, one pure function and Effects. The pure helpers it used
+// (`getTaskDiffReviewedIds`, `getVisibleTaskDiffFiles`, `getTaskDiffSelectionFallback`) live here.
+//
+// The page reads `taskId` and the visibility store from the task diff provider (`h.reads.taskDiff`) and its own props, and keeps:
+//   files (`taskDiffFilesResult(...)`, see `useTaskDiffFiles`), `reviewedEntries` (`taskDiffReviewedEntriesStream(taskId)`),
+//   `selectedFileId` (`taskDiffSelectedFileStream(taskId)`), and from `taskDiffVisibilityStream(store, (s) => s.x)`:
+//   `hideReviewed`, `fileSort`, `revealedFileId`, `dismissedDeepLinkFileId`.
+// `taskDiffFileVisibility(...)` derives the hook's values from them in `view` or `update`. The actions are Command bodies:
+// `setTaskDiffFileSortEffect`, `setTaskDiffHideReviewedEffect`, `revealTaskDiffFileEffect`, `clearTaskDiffRevealEffect` and
+// `dismissTaskDiffDeepLinkEffect`. The hook's mount effect is `seedTaskDiffFileOrderEffect`: run it once, from the page's `init` Command.
+
+// `useTaskDiffReviewMarksStore((state) => state.reviewedByTask[taskId])`. Hold it as `opaque<Record<string, TaskDiffReviewMark> | undefined>()`.
+export const taskDiffReviewedEntriesStream = (
+	taskId: string,
+): Stream.Stream<Readonly<Record<string, TaskDiffReviewMark>> | undefined> =>
+	zustandStream(useTaskDiffReviewMarksStore, (state) => state.reviewedByTask[taskId])
+
+// `useTaskDiffReviewStore((state) => state.selectedFileByTask[taskId] ?? null)`.
+export const taskDiffSelectedFileStream = (taskId: string): Stream.Stream<string | null> =>
+	zustandStream(useTaskDiffReviewStore, (state) => state.selectedFileByTask[taskId] ?? null)
+
+export interface TaskDiffFileVisibilityInput {
+	readonly files: TaskDiffFilesResult
+	readonly reviewedEntries: Readonly<Record<string, TaskDiffReviewMark>> | undefined
+	readonly selectedFileId: string | null
+	readonly hideReviewed: boolean
+	readonly fileSort: DiffFileSort
+	readonly revealedFileId: string | null
+	readonly dismissedDeepLinkFileId: string | null
+	// The hook's argument (`null` when none).
+	readonly requestedFileId?: string | null | undefined
+}
+
+// The hook's returned values other than its actions.
+export const taskDiffFileVisibility = (input: TaskDiffFileVisibilityInput) => {
+	const { files, selectedFileId, hideReviewed, fileSort, revealedFileId, dismissedDeepLinkFileId } = input
+	const requestedFileId = input.requestedFileId ?? null
+	const reviewedIds = getTaskDiffReviewedIds(files.rows, input.reviewedEntries ?? {})
 	const activeRequestedFileId = requestedFileId === dismissedDeepLinkFileId ? null : requestedFileId
-	const visibleFiles = useMemo(
-		() => getVisibleTaskDiffFiles(files.rows, reviewedIds, hideReviewed, revealedFileId ?? activeRequestedFileId),
-		[activeRequestedFileId, files.rows, hideReviewed, revealedFileId, reviewedIds],
+	const visibleFiles = getVisibleTaskDiffFiles(
+		files.rows,
+		reviewedIds,
+		hideReviewed,
+		revealedFileId ?? activeRequestedFileId,
 	)
-	// Take the recency order once, when the review opens. Holding it still is the point:
-	// a file the agent writes to again keeps its place instead of jumping over whatever
-	// the reader is part way through. Files added since lead the list, and choosing the
-	// order again re-reads it.
-	useMountEffect(() => {
-		const { fileSort: currentSort, fileOrderIds, setFileOrder } = visibilityStore.getState()
-		if (currentSort !== 'recent' || fileOrderIds.length > 0) return
-		setFileOrder(rankTaskDiffFilesByRecency(files.rows).map((file) => file.id))
-	})
-
-	// Picking an order reads it from the files as they stand at that moment, and it then
-	// holds: this is the reader saying "show me the newest", not a request to be reshuffled
-	// on every capture that follows.
-	const setFileSort = (nextFileSort: DiffFileSort) => {
-		setStoredFileSort(nextFileSort)
-		if (nextFileSort === 'recent') {
-			setFileOrder(rankTaskDiffFilesByRecency(files.rows).map((file) => file.id))
-		}
-	}
-
-	const setHideReviewed = (nextHideReviewed: boolean) => {
-		setStoredHideReviewed(nextHideReviewed)
-		if (!nextHideReviewed || !selectedFileId || !reviewedIds.has(selectedFileId)) return
-		setSelectedFile(taskId, getTaskDiffSelectionFallback(files.rows, reviewedIds, selectedFileId))
-	}
-	const revealFile = (fileId: string) => {
-		setRevealedFile(fileId)
-		setSelectedFile(taskId, fileId)
-	}
-	const selectedVisibleFileId = activeRequestedFileId
-		? files.rows.some((file) => file.id === activeRequestedFileId)
+	let selectedVisibleFileId: string | null
+	if (activeRequestedFileId) {
+		selectedVisibleFileId = files.rows.some((file) => file.id === activeRequestedFileId)
 			? activeRequestedFileId
 			: null
-		: visibleFiles.some((file) => file.id === selectedFileId)
+	} else {
+		selectedVisibleFileId = visibleFiles.some((file) => file.id === selectedFileId)
 			? selectedFileId
 			: (visibleFiles[0]?.id ?? null)
-
+	}
 	return {
 		files,
 		visibleFiles,
 		reviewedIds,
 		selectedVisibleFileId,
 		hideReviewed,
-		setHideReviewed,
 		fileSort,
-		setFileSort,
-		// Mapped once here: a surface that derived it again could show the tree in one
-		// order while the diff stack walked another, which is the split this feature exists
-		// to avoid.
+		// Mapped once here: a surface that derived it again could show the tree in one order while the diff stack walked another.
 		treeOrder: fileSort === 'recent' ? ('given' as const) : ('path' as const),
-		revealFile,
-		clearReveal,
-		dismissDeepLink,
 	}
 }
+
+// Take the recency order once, when the review opens, so a file the agent writes to again keeps its place.
+export const seedTaskDiffFileOrderEffect = (
+	store: TaskDiffVisibilityStore,
+	files: TaskDiffFilesResult,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const { fileSort: currentSort, fileOrderIds, setFileOrder } = store.getState()
+		if (currentSort !== 'recent' || fileOrderIds.length > 0) {
+			return
+		}
+		setFileOrder(rankTaskDiffFilesByRecency(files.rows).map((file) => file.id))
+	})
+
+// `setFileSort`: choosing the recency order reads it from the files as they stand at that moment, and it then holds.
+export const setTaskDiffFileSortEffect = (input: {
+	readonly store: TaskDiffVisibilityStore
+	readonly files: TaskDiffFilesResult
+	readonly fileSort: DiffFileSort
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const { setFileSort, setFileOrder } = input.store.getState()
+		setFileSort(input.fileSort)
+		if (input.fileSort === 'recent') {
+			setFileOrder(rankTaskDiffFilesByRecency(input.files.rows).map((file) => file.id))
+		}
+	})
+
+// `setHideReviewed`: hiding reviewed files moves the selection off a reviewed file.
+export const setTaskDiffHideReviewedEffect = (input: {
+	readonly store: TaskDiffVisibilityStore
+	readonly taskId: string
+	readonly files: TaskDiffFilesResult
+	readonly reviewedIds: ReadonlySet<string>
+	readonly selectedFileId: string | null
+	readonly hideReviewed: boolean
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const { store, taskId, files, reviewedIds, selectedFileId, hideReviewed } = input
+		store.getState().setHideReviewed(hideReviewed)
+		if (!hideReviewed || !selectedFileId || !reviewedIds.has(selectedFileId)) {
+			return
+		}
+		useTaskDiffReviewStore
+			.getState()
+			.setSelectedFile(taskId, getTaskDiffSelectionFallback(files.rows, reviewedIds, selectedFileId))
+	})
+
+export const revealTaskDiffFileEffect = (input: {
+	readonly store: TaskDiffVisibilityStore
+	readonly taskId: string
+	readonly fileId: string
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		input.store.getState().revealFile(input.fileId)
+		useTaskDiffReviewStore.getState().setSelectedFile(input.taskId, input.fileId)
+	})
+
+export const clearTaskDiffRevealEffect = (store: TaskDiffVisibilityStore): Effect.Effect<void> =>
+	Effect.sync(() => {
+		store.getState().clearReveal()
+	})
+
+export const dismissTaskDiffDeepLinkEffect = (
+	store: TaskDiffVisibilityStore,
+	fileId: string | null,
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		store.getState().dismissDeepLink(fileId)
+	})

@@ -1,15 +1,15 @@
 import type { Editor } from '@tiptap/core'
-import type { RefObject } from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { Data, Effect } from 'effect'
 import { toast } from 'sonner'
 
-import { useTaskArtifacts } from '@/hooks/live-queries/useTaskArtifacts'
+import { readApi } from '@/app/query'
 import { getResponseEditorContentPort, insertIntoCurrentResponseEditor } from '@/hooks/use-response-editor-content-port'
+import { logger } from '@/lib/logger'
 import { createUniqueUploadFileNames } from '@/lib/unique-upload-file-names'
-import { useRiptideApi } from '@/orpc/client'
+import type { RiptideApiClient } from '@/orpc/client'
 
-const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
-const TEXT_EXTENSIONS = /\.(md|mdx|txt)$/i
+export const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
+export const TEXT_EXTENSIONS = /\.(md|mdx|txt)$/i
 
 async function computeSha256(file: File): Promise<string> {
 	const buffer = await file.arrayBuffer()
@@ -18,7 +18,7 @@ async function computeSha256(file: File): Promise<string> {
 	return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-interface UseFileUploadOptions {
+export interface UseFileUploadOptions {
 	taskId: string
 	taskSlug: string
 	/**
@@ -27,7 +27,7 @@ interface UseFileUploadOptions {
 	 * without a TipTap editor (e.g. the mobile composer, which uses a plain
 	 * textarea) can reuse the exact same upload path.
 	 */
-	editorRef?: RefObject<{ editor: Editor | null } | null>
+	editorRef?: { current: { editor: Editor | null } | null }
 	/**
 	 * Called after a successful upload with the file-mention id and the file.
 	 * Used by surfaces without a TipTap editor to track the attachment (e.g. the
@@ -70,137 +70,188 @@ export function insertCompletedAttachment(candidate: CompletedAttachment) {
 	return insertIntoCurrentResponseEditor(attachmentContent(candidate))
 }
 
-export function useFileUpload({ taskId, taskSlug, editorRef, onUploaded }: UseFileUploadOptions) {
-	const { client } = useRiptideApi()
-	const taskArtifacts = useTaskArtifacts(taskId)
-	const [pendingUploadCount, setPendingUploadCount] = useState(0)
-	const reservedFileNamesByTaskRef = useRef(new Map<string, Set<string>>())
+/** Sends one file to the task: text files through the postgres artifact pipeline, the rest to S3 and then a row. */
+export async function uploadFileToTask(client: RiptideApiClient, taskId: string, uploadedFile: File): Promise<void> {
+	if (TEXT_EXTENSIONS.test(uploadedFile.name)) {
+		// Route text files through the postgres artifact pipeline instead of S3
+		const text = await uploadedFile.text()
+		await client.uploads.upsertText({
+			taskId,
+			fileName: uploadedFile.name,
+			content: text,
+		})
+	} else {
+		const contentHash = await computeSha256(uploadedFile)
 
-	const uploadFile = useCallback(
-		async (file: File, fileName: string) => {
-			const editor = editorRef?.current?.editor ?? null
-			const insertIfCurrent = captureAttachmentInsertion(editorRef)
-			if (!taskId || !taskSlug) return
-			// Editor-based callers (desktop) must wait for the editor to be ready
-			// before we can insert the mention. Callers without an editorRef
-			// (mobile) skip this gate and rely on onUploaded instead.
-			if (editorRef && !editor) return
-			const uploadedFile =
-				fileName === file.name
-					? file
-					: new File([file], fileName, { type: file.type, lastModified: file.lastModified })
+		// Step 1: Get presigned URL (no DB write)
+		const { uploadUrl } = await client.uploads.getPresignedUrl({
+			taskId,
+			fileName: uploadedFile.name,
+			contentType: uploadedFile.type || 'application/octet-stream',
+		})
 
-			// Size validation
-			if (uploadedFile.size > MAX_UPLOAD_SIZE_BYTES) {
+		// Step 2: Upload directly to S3
+		const response = await fetch(uploadUrl, {
+			method: 'PUT',
+			body: uploadedFile,
+			headers: {
+				'Content-Type': uploadedFile.type || 'application/octet-stream',
+			},
+		})
+
+		if (!response.ok) {
+			throw new Error(`S3 upload failed: ${response.status} ${response.statusText}`)
+		}
+
+		// Step 3: Create artifact row (S3 object already exists)
+		await client.uploads.create({
+			taskId,
+			fileName: uploadedFile.name,
+			contentType: uploadedFile.type || 'application/octet-stream',
+			contentHash,
+			fileSizeBytes: uploadedFile.size,
+		})
+	}
+}
+
+// `useFileUpload({ taskId, taskSlug, editorRef, onUploaded })`, as pure planning plus one Command per file. The
+// Model holds what the hook's state and ref held:
+//   - the pending count: add one when `uploadDecision(...)` is `'upload'` for a file you start, take one away when
+//     its result is `Uploaded`, `AwaitingInsertion` or `Failed` (`isAtLeastOneArtifactUploading` is `count > 0`);
+//   - the reserved file names of the task (`reservedFileNames`, below), kept per task id.
+// The task's artifacts for planning are `taskArtifactsStream(taskId)` (from `./live-queries/useTaskArtifacts`).
+// `editorRef` is the hook's own ref object: carry it as `opaque<UseFileUploadOptions['editorRef']>()`.
+// `captureAttachmentInsertion` and `insertCompletedAttachment` are below.
+
+interface UploadTarget {
+	readonly taskId: string
+	readonly taskSlug: string
+	readonly editorRef?: UseFileUploadOptions['editorRef']
+	readonly file: File
+}
+
+export type UploadDecision = 'skipped' | 'too-large' | 'upload'
+
+// What `uploadFile` does before it touches the network. Editor-based callers wait for the editor to be ready.
+export const uploadDecision = ({ taskId, taskSlug, editorRef, file }: UploadTarget): UploadDecision => {
+	const editor = editorRef?.current?.editor ?? null
+	if (!taskId || !taskSlug) {
+		return 'skipped'
+	}
+	if (editorRef && !editor) {
+		return 'skipped'
+	}
+	return file.size > MAX_UPLOAD_SIZE_BYTES ? 'too-large' : 'upload'
+}
+
+export interface PlannedUpload {
+	readonly file: File
+	readonly fileName: string
+}
+
+// `uploadFiles(files)`: gives each file a name that is free among the task's artifacts and the names already
+// reserved, and reserves it. Run `uploadFile` for each `uploads` entry and keep `reservedFileNames` for the task.
+export const planFileUploads = (input: {
+	readonly files: ReadonlyArray<File>
+	readonly artifactFileNames: ReadonlyArray<string>
+	readonly reservedFileNames: ReadonlyArray<string>
+}): { readonly uploads: ReadonlyArray<PlannedUpload>; readonly reservedFileNames: ReadonlyArray<string> } => {
+	const reserved = new Set(input.reservedFileNames)
+	const uniqueFileNames = createUniqueUploadFileNames(
+		input.files.map((file) => file.name),
+		[...input.artifactFileNames, ...reserved],
+	)
+	const uploads: PlannedUpload[] = []
+	for (const [index, file] of input.files.entries()) {
+		const fileName = uniqueFileNames[index]
+		if (fileName === undefined) {
+			continue
+		}
+		reserved.add(fileName)
+		uploads.push({ file, fileName })
+	}
+	return { uploads, reservedFileNames: [...reserved] }
+}
+
+export type UploadOutcome = Data.TaggedEnum<{
+	Skipped: {}
+	TooLarge: {}
+	// Done: call `onUploaded` with these.
+	Uploaded: { readonly mentionId: string; readonly file: File }
+	// Uploaded, but no editor could take the mention: a toast offers to insert it.
+	AwaitingInsertion: {}
+	Failed: {}
+}>
+export const UploadOutcome = Data.taggedEnum<UploadOutcome>()
+
+class UploadStepFailed extends Data.TaggedError('UploadStepFailed')<{ readonly cause: unknown }> {}
+
+const offerAttachmentInsertion = (candidate: { mentionId: string; fileName: string }) => {
+	toast.success(`Uploaded ${candidate.fileName} — ready to insert`, {
+		duration: Infinity,
+		action: {
+			label: 'Insert attachment',
+			onClick: (event) => {
+				if (!insertCompletedAttachment(candidate)) {
+					event.preventDefault()
+					toast.error('Open an editable response before inserting this attachment')
+				}
+			},
+		},
+	})
+}
+
+// The hook's `uploadFile(file, fileName)`, for a Command body. It never fails: a failure is toasted and logged, and
+// comes back as `Failed`.
+export const uploadFile = (input: UploadTarget & { readonly fileName: string }): Effect.Effect<UploadOutcome> =>
+	Effect.suspend(() => {
+		const { taskId, taskSlug, editorRef, file, fileName } = input
+		const editor = editorRef?.current?.editor ?? null
+		const insertIfCurrent = captureAttachmentInsertion(editorRef)
+		const decision = uploadDecision(input)
+		if (decision === 'skipped') {
+			return Effect.succeed<UploadOutcome>(UploadOutcome.Skipped())
+		}
+		const uploadedFile =
+			fileName === file.name
+				? file
+				: new File([file], fileName, { type: file.type, lastModified: file.lastModified })
+		if (decision === 'too-large') {
+			return Effect.sync((): UploadOutcome => {
 				toast.error(
 					`File too large: ${(uploadedFile.size / 1024 / 1024).toFixed(1)} MB exceeds ${MAX_UPLOAD_SIZE_BYTES / 1024 / 1024} MB limit`,
 				)
-				return
-			}
-
-			setPendingUploadCount((c) => c + 1)
-
-			try {
-				if (TEXT_EXTENSIONS.test(uploadedFile.name)) {
-					// Route text files through the postgres artifact pipeline instead of S3
-					const text = await uploadedFile.text()
-					await client.uploads.upsertText({
-						taskId,
-						fileName: uploadedFile.name,
-						content: text,
-					})
-				} else {
-					const contentHash = await computeSha256(uploadedFile)
-
-					// Step 1: Get presigned URL (no DB write)
-					const { uploadUrl } = await client.uploads.getPresignedUrl({
-						taskId,
-						fileName: uploadedFile.name,
-						contentType: uploadedFile.type || 'application/octet-stream',
-					})
-
-					// Step 2: Upload directly to S3
-					const response = await fetch(uploadUrl, {
-						method: 'PUT',
-						body: uploadedFile,
-						headers: {
-							'Content-Type': uploadedFile.type || 'application/octet-stream',
-						},
-					})
-
-					if (!response.ok) {
-						throw new Error(`S3 upload failed: ${response.status} ${response.statusText}`)
-					}
-
-					// Step 3: Create artifact row (S3 object already exists)
-					await client.uploads.create({
-						taskId,
-						fileName: uploadedFile.name,
-						contentType: uploadedFile.type || 'application/octet-stream',
-						contentHash,
-						fileSizeBytes: uploadedFile.size,
-					})
-				}
-
-				const mentionId = `@.humanlayer/tasks/${taskSlug}/${uploadedFile.name}`
-
-				// Insert file-mention badge into editor (desktop composer)
-				if (editor) {
-					const candidate = { mentionId, fileName: uploadedFile.name }
-					const inserted = insertIfCurrent(candidate)
-					if (!inserted) {
-						toast.success(`Uploaded ${uploadedFile.name} — ready to insert`, {
-							duration: Infinity,
-							action: {
-								label: 'Insert attachment',
-								onClick: (event) => {
-									if (!insertCompletedAttachment(candidate)) {
-										event.preventDefault()
-										toast.error('Open an editable response before inserting this attachment')
-									}
-								},
-							},
-						})
-						return
-					}
-				}
-
-				// Notify editor-less callers (mobile composer) so they can track
-				// the attachment and append the mention id to the outgoing message.
-				onUploaded?.({ mentionId, file: uploadedFile })
-
-				toast.success(`Uploaded ${uploadedFile.name}`)
-			} catch (error) {
-				toast.error(`Failed to upload ${uploadedFile.name}`)
-				console.error('File upload error:', error)
-			} finally {
-				setPendingUploadCount((c) => c - 1)
-			}
-		},
-		[client, editorRef, taskId, taskSlug, onUploaded],
-	)
-
-	const uploadFiles = useCallback(
-		(files: File[]) => {
-			const reservedFileNames = reservedFileNamesByTaskRef.current.get(taskId) ?? new Set<string>()
-			reservedFileNamesByTaskRef.current.set(taskId, reservedFileNames)
-			const unavailableFileNames = [...taskArtifacts.map((artifact) => artifact.file_name), ...reservedFileNames]
-			const uniqueFileNames = createUniqueUploadFileNames(
-				files.map((file) => file.name),
-				unavailableFileNames,
-			)
-
-			for (const [index, file] of files.entries()) {
-				const fileName = uniqueFileNames[index]
-				if (fileName === undefined) continue
-				reservedFileNames.add(fileName)
-				void uploadFile(file, fileName)
-			}
-		},
-		[taskArtifacts, taskId, uploadFile],
-	)
-
-	const isAtLeastOneArtifactUploading = pendingUploadCount > 0
-
-	return { uploadFiles, pendingUploadCount, isAtLeastOneArtifactUploading }
-}
+				return UploadOutcome.TooLarge()
+			})
+		}
+		return Effect.tryPromise({
+			try: () => uploadFileToTask(readApi().client, taskId, uploadedFile),
+			catch: (cause) => new UploadStepFailed({ cause }),
+		}).pipe(
+			Effect.andThen(
+				Effect.try({
+					try: (): UploadOutcome => {
+						const mentionId = `@.humanlayer/tasks/${taskSlug}/${uploadedFile.name}`
+						// Insert file-mention badge into editor (desktop composer)
+						if (editor) {
+							const candidate = { mentionId, fileName: uploadedFile.name }
+							if (!insertIfCurrent(candidate)) {
+								offerAttachmentInsertion(candidate)
+								return UploadOutcome.AwaitingInsertion()
+							}
+						}
+						toast.success(`Uploaded ${uploadedFile.name}`)
+						return UploadOutcome.Uploaded({ mentionId, file: uploadedFile })
+					},
+					catch: (cause) => new UploadStepFailed({ cause }),
+				}),
+			),
+			Effect.catch((error) =>
+				Effect.sync((): UploadOutcome => {
+					toast.error(`Failed to upload ${uploadedFile.name}`)
+					logger.error('File upload error:', error.cause)
+					return UploadOutcome.Failed()
+				}),
+			),
+		)
+	})

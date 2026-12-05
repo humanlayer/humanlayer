@@ -1,6 +1,6 @@
 import { userAuthoredCommentColumns } from '@humanlayer/db/artifact-comment-author'
 import type { RiptideApiInputs } from '@humanlayer/riptide-api-contract/contract-router'
-import { createOptimisticAction } from '@tanstack/react-db'
+import { createOptimisticAction } from '@tanstack/db'
 
 import type { ArtifactCommentsCollection } from '@/collections/electric/artifact-comments'
 import type { QueryArtifactCommentsCollection } from '@/collections/query/artifact-comments'

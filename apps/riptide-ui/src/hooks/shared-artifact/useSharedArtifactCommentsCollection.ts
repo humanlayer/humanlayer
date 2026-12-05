@@ -1,23 +1,17 @@
 import { publicArtifactCommentSelectSchema } from '@humanlayer/db/tables/artifact-comments'
 import { DEFAULT_BACKOFF_OPTIONS } from '@humanlayer/sync'
+import { opaque } from '@humanlayer/ui/runtime/opaque'
 import * as Sentry from '@sentry/react'
-import { BasicIndex } from '@tanstack/db'
+import { BasicIndex, createCollection } from '@tanstack/db'
 import { electricCollectionOptions } from '@tanstack/electric-db-collection'
-import { createCollection } from '@tanstack/react-db'
 import * as Option from 'effect/Option'
 import * as Predicate from 'effect/Predicate'
 import * as Schema from 'effect/Schema'
-import { useRef, useState } from 'react'
 
 import { VITE_PUBLIC_SYNC_ORIGIN } from '@/collections/config'
-import { useMountEffect } from '@/hooks/useMountEffect'
 import { logger } from '@/lib/logger'
 
-const ElectricFetchError = Schema.Struct({
-	name: Schema.Literal('FetchError'),
-	status: Schema.Finite,
-	url: Schema.String,
-})
+import { ElectricFetchError } from './useSharedArtifactCollection'
 
 export function createSharedArtifactCommentsCollection(input: { artifactId: string; shareKey: string }) {
 	return createCollection(
@@ -48,17 +42,11 @@ export function createSharedArtifactCommentsCollection(input: { artifactId: stri
 	)
 }
 
-export function useSharedArtifactCommentsCollection(input: { artifactId: string; shareKey: string }) {
-	const [collection] = useState(() => createSharedArtifactCommentsCollection(input))
-	const mounted = useRef(false)
-	useMountEffect(() => {
-		mounted.current = true
-		return () => {
-			mounted.current = false
-			queueMicrotask(() => {
-				if (!mounted.current) void collection.cleanup()
-			})
-		}
-	})
-	return collection
-}
+export type SharedArtifactCommentsCollection = ReturnType<typeof createSharedArtifactCommentsCollection>
+
+// `useSharedArtifactCommentsCollection({ artifactId, shareKey })` for an owner component. The Model holds
+//   collection: SharedArtifactCommentsCollectionSchema, from `init: () => ({ collection: createSharedArtifactCommentsCollection({ artifactId, shareKey }) })`
+// and the owner keeps it alive for as long as it is shown with
+//   Subscription.make('shared-artifact-comments-collection', collectionLeaseStream(model.collection))
+// (`collectionLeaseStream` is in `useSharedArtifactCollection.ts`).
+export const SharedArtifactCommentsCollectionSchema = opaque<SharedArtifactCommentsCollection>()

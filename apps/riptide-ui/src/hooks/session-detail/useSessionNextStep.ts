@@ -1,237 +1,198 @@
 import type { NextStepSuggestion } from '@humanlayer/db/zodschemas/next-step'
 import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
 import { SKILL_ID_TO_SLASH_COMMAND } from '@humanlayer/ui/constants/rpi-skills'
-import { useNavigate } from '@tanstack/react-router'
-import type { Virtualizer } from '@tanstack/react-virtual'
-import { type MutableRefObject, useCallback, useMemo } from 'react'
+import { zustandStream } from '@humanlayer/ui/runtime/store'
+import type { Virtualizer } from '@tanstack/virtual-core'
+import { Effect, Stream } from 'effect'
 
+import { navigate } from '@/app/router'
 import type { VirtualStreamItem } from '@/components/conversation-stream/WiredConversationStream'
-import { useExistingSessionForNextStep } from '@/hooks/live-queries/useExistingSessionForNextStep'
 import { useDismissedNextStepStore } from '@/hooks/stores/dismissedNextStepStore'
 import { useFocusStore } from '@/hooks/stores/focusStore'
-import { useEventInViewport } from '@/hooks/useEventInViewport'
-import { useNextStepIndicatorVisible } from '@/hooks/useNextStepIndicatorVisible'
-import { useSmartSessionEntryScroll } from '@/hooks/useSmartSessionEntryScroll'
 
 import type { SessionDetailSession } from './useSessionDetailData'
 
 type DraftSearch = (typeof import('@/routes/_app/sessions/draft').Route)['types']['fullSearchSchema']
 
-/**
- * Next-step and pending-approval navigation for the session detail page:
- * scroll-to targets driven by the virtualizer, viewport tracking for the
- * floating indicators, the smart session-entry scroll, the "Proceed to Next
- * Step" handler, and sibling-session detection for auto-advanced phases.
- */
-export function useSessionNextStep({
-	sessionId,
-	session,
-	events,
-	hasEvents,
-	isSessionReady,
-	isSessionLoading,
-	approvalsReady,
-	nextStepEventIds,
-	pendingApprovalEventIds,
-	autoAdvanceConfig,
-	isAutoAdvanceEnabled,
-	virtualizerRef,
-	virtualItemsRef,
-	scrollContainerRef,
-	jumpToBottom,
-}: {
-	sessionId: string
-	session: SessionDetailSession | undefined
-	events: ConversationEvent[]
-	hasEvents: boolean
-	isSessionReady: boolean
-	isSessionLoading: boolean
-	approvalsReady: boolean
-	nextStepEventIds: string[]
-	pendingApprovalEventIds: string[]
-	autoAdvanceConfig: { targetLabel: string | null }
-	isAutoAdvanceEnabled: boolean
-	virtualizerRef: MutableRefObject<Virtualizer<HTMLDivElement, Element> | null>
-	virtualItemsRef: MutableRefObject<VirtualStreamItem[] | null>
-	scrollContainerRef: MutableRefObject<HTMLDivElement | null>
-	jumpToBottom: () => void
-}) {
-	const navigate = useNavigate()
+interface Ref<T> {
+	readonly current: T
+}
 
-	// Most recent next-step event ID (chronological order; last is most recent)
-	const lastNextStepEventId = nextStepEventIds[nextStepEventIds.length - 1] ?? null
+// `useSessionNextStep(...)` as pure steps for `view`, Streams for the Subscriptions and Command bodies. The owner
+// holds in its Model: `dismissedNextStepEventId: string | null`, `lastNextStepEventInViewport: boolean` and
+// `oldestPendingApprovalInViewport: boolean` (both initially `false`, as the hook's state was), `siblingRead`
+// (`opaque<LiveQueryRead<...>>()`, initial `noLiveQueryRead()`).
+//   Subscription.make('dismissedNextStep', [lastNextStepEventId], ([id]) =>
+//     dismissedNextStepEventIdStream(id).pipe(Stream.map(ChangedDismissed)))
+//   Subscription.make('lastNextStepInViewport', [lastNextStepEventId], ([id]) =>
+//     eventInViewportStream(virtualizerRef, scrollContainerRef, id).pipe(Stream.map(ChangedLastInViewport)))     // `@/hooks/useEventInViewport`
+//   Subscription.make('oldestApprovalInViewport', [oldestPendingApprovalEventId], ([id]) =>
+//     eventInViewportStream(virtualizerRef, scrollContainerRef, id).pipe(Stream.map(ChangedOldestInViewport)))
+//   Subscription.make('sibling', [taskId, targetLabel, cutoffMs, excludeSessionId], ...
+//     existingSessionForNextStepStream({ ... }).pipe(...))                                                       // `@/hooks/live-queries/useExistingSessionForNextStep`
+// The smart session entry scroll is `@/hooks/useSmartSessionEntryScroll` (`initSmartEntry`, `smartEntryReady`, ...);
+// give it `scrollToPendingApprovalEvent` below. Then: `siblingSessionId = siblingSessionIdOf(siblingRead.data, targetLabel)`,
+// `lastNextStepEventId = lastNextStepEventIdOf(nextStepEventIds)`, `oldestPendingApprovalEventId = oldestPendingApprovalEventIdOf(ids)`
+// and `nextStepVisible = nextStepVisibleOf(...)`.
 
-	// Reactive: is the most-recent next-step event currently dismissed?
-	// Used by <NextStepIndicator dismissedEventId={...} />.
-	const dismissedNextStepEventId = useDismissedNextStepStore((s) =>
-		lastNextStepEventId && s.dismissedEventIds.has(lastNextStepEventId) ? lastNextStepEventId : null,
+// Most recent next-step event ID (chronological order; last is most recent).
+export const lastNextStepEventIdOf = (nextStepEventIds: ReadonlyArray<string>): string | null =>
+	nextStepEventIds[nextStepEventIds.length - 1] ?? null
+
+// Oldest pending approval is the first chronologically (events are sorted asc by created_at).
+export const oldestPendingApprovalEventIdOf = (pendingApprovalEventIds: ReadonlyArray<string>): string | null =>
+	pendingApprovalEventIds[0] ?? null
+
+// Is the most-recent next-step event currently dismissed? Used by <NextStepIndicator dismissedEventId={...} />.
+export const dismissedNextStepEventIdStream = (lastNextStepEventId: string | null): Stream.Stream<string | null> =>
+	zustandStream(useDismissedNextStepStore, (state) =>
+		lastNextStepEventId && state.dismissedEventIds.has(lastNextStepEventId) ? lastNextStepEventId : null,
 	)
 
-	// Dismiss the floating indicator for the current latest next-step event
-	const dismissNextStep = useCallback(() => {
+// The suggestion payload from the most-recent next-step event (for the hotkey two-step machine).
+export const lastNextStepSuggestionOf = (
+	events: ReadonlyArray<ConversationEvent>,
+	lastNextStepEventId: string | null,
+): ConversationEvent['nextStepSuggestion'] | null => {
+	if (!lastNextStepEventId) {
+		return null
+	}
+	const event = events.find((e) => e.id === lastNextStepEventId)
+	return event?.nextStepSuggestion ?? null
+}
+
+// `dismissNextStep`: dismiss the floating indicator for the current latest next-step event.
+export const dismissNextStepEffect = (lastNextStepEventId: string | null): Effect.Effect<void> =>
+	Effect.sync(() => {
 		if (lastNextStepEventId) {
 			useDismissedNextStepStore.getState().dismiss(lastNextStepEventId)
 		}
-	}, [lastNextStepEventId])
-
-	// The suggestion payload from the most-recent next-step event (for the hotkey two-step machine)
-	const lastNextStepSuggestion = useMemo(() => {
-		if (!lastNextStepEventId) return null
-		const ev = events.find((e) => e.id === lastNextStepEventId)
-		return ev?.nextStepSuggestion ?? null
-	}, [events, lastNextStepEventId])
-
-	// Scroll to and focus the given next-step event using the virtualizer.
-	// Uses the triple-rAF settle pattern to handle dynamic row measurement.
-	const scrollToNextStepEvent = useCallback(
-		(eventId: string) => {
-			const v = virtualizerRef.current
-			const items = virtualItemsRef.current
-			if (!v || !items) return
-			const idx = items.findIndex((it) => (it.type === 'event' || it.type === 'root') && it.event.id === eventId)
-			if (idx < 0) return
-			v.scrollToIndex(idx, { align: 'end' })
-			useFocusStore.getState().setFocusedEventId(eventId, 'keyboard')
-			requestAnimationFrame(() => {
-				v.scrollToIndex(idx, { align: 'end' })
-				requestAnimationFrame(() => v.scrollToIndex(idx, { align: 'end' }))
-			})
-		},
-		[virtualizerRef, virtualItemsRef],
-	)
-
-	// Single source of truth: is the most-recent next-step event in the viewport?
-	// Shared by <NextStepIndicator> and useSessionHotkeys.
-	const lastNextStepEventInViewport = useEventInViewport(virtualizerRef, scrollContainerRef, lastNextStepEventId)
-
-	const handleScrollToNextStep = useCallback(() => {
-		if (!lastNextStepEventId) return
-		scrollToNextStepEvent(lastNextStepEventId)
-		useDismissedNextStepStore.getState().dismiss(lastNextStepEventId)
-	}, [lastNextStepEventId, scrollToNextStepEvent])
-
-	// Oldest pending approval is the first chronologically (events are sorted asc by created_at).
-	const oldestPendingApprovalEventId = pendingApprovalEventIds[0] ?? null
-
-	// Single source of truth: is the oldest pending approval in the viewport?
-	// Shared by <PendingApprovalIndicator> and useSessionHotkeys.
-	const oldestPendingApprovalInViewport = useEventInViewport(
-		virtualizerRef,
-		scrollContainerRef,
-		oldestPendingApprovalEventId,
-	)
-
-	// Scroll to and focus the given pending-approval event using the virtualizer.
-	// Same triple-rAF settle pattern as scrollToNextStepEvent.
-	const scrollToPendingApprovalEvent = useCallback(
-		(eventId: string) => {
-			const v = virtualizerRef.current
-			const items = virtualItemsRef.current
-			if (!v || !items) return
-			const idx = items.findIndex((it) => (it.type === 'event' || it.type === 'root') && it.event.id === eventId)
-			if (idx < 0) return
-			v.scrollToIndex(idx, { align: 'end' })
-			useFocusStore.getState().setFocusedEventId(eventId, 'keyboard')
-			requestAnimationFrame(() => {
-				v.scrollToIndex(idx, { align: 'end' })
-				requestAnimationFrame(() => v.scrollToIndex(idx, { align: 'end' }))
-			})
-		},
-		[virtualizerRef, virtualItemsRef],
-	)
-
-	// Smart session entry: one-shot pending-approval-first / bottom-fallback scroll.
-	// See .humanlayer/tasks/core-1119-smart-session-entry-check-for-permission-requests-first.
-	useSmartSessionEntryScroll({
-		sessionId,
-		hasEvents,
-		isSessionReady,
-		isSessionLoading,
-		approvalsReady,
-		oldestPendingApprovalEventId,
-		events,
-		scrollToPendingApprovalEvent,
-		jumpToBottom,
 	})
 
-	const handleScrollToPendingApproval = useCallback(() => {
-		if (!oldestPendingApprovalEventId) return
-		scrollToPendingApprovalEvent(oldestPendingApprovalEventId)
-	}, [oldestPendingApprovalEventId, scrollToPendingApprovalEvent])
+// `scrollToNextStepEvent` and `scrollToPendingApprovalEvent` (the hook's two bodies were the same): scroll to and focus
+// the event using the virtualizer. Uses the triple-rAF settle pattern to handle dynamic row measurement.
+export const scrollToEventEffect = (input: {
+	readonly eventId: string
+	readonly virtualizerRef: Ref<Virtualizer<HTMLDivElement, Element> | null>
+	readonly virtualItemsRef: Ref<VirtualStreamItem[] | null>
+}): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const { eventId } = input
+		const v = input.virtualizerRef.current
+		const items = input.virtualItemsRef.current
+		if (!v || !items) {
+			return
+		}
+		const idx = items.findIndex((it) => (it.type === 'event' || it.type === 'root') && it.event.id === eventId)
+		if (idx < 0) {
+			return
+		}
+		v.scrollToIndex(idx, { align: 'end' })
+		useFocusStore.getState().setFocusedEventId(eventId, 'keyboard')
+		requestAnimationFrame(() => {
+			v.scrollToIndex(idx, { align: 'end' })
+			requestAnimationFrame(() => v.scrollToIndex(idx, { align: 'end' }))
+		})
+	})
 
-	// Handler for row-level "Proceed to Next Step" button
-	const handleRowProceedToNextStep = useCallback(
-		(_eventId: string, suggestion: NextStepSuggestion) => {
-			if (suggestion.extraction.type !== 'next_step_found') return
+// `handleScrollToNextStep`.
+export const scrollToNextStepEffect = (input: {
+	readonly lastNextStepEventId: string | null
+	readonly virtualizerRef: Ref<Virtualizer<HTMLDivElement, Element> | null>
+	readonly virtualItemsRef: Ref<VirtualStreamItem[] | null>
+}): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const { lastNextStepEventId } = input
+		if (!lastNextStepEventId) {
+			return Effect.void
+		}
+		return scrollToEventEffect({ ...input, eventId: lastNextStepEventId }).pipe(
+			Effect.andThen(Effect.sync(() => useDismissedNextStepStore.getState().dismiss(lastNextStepEventId))),
+		)
+	})
 
-			const { nextStepType, suggestedDirectory } = suggestion.extraction
+// `handleScrollToPendingApproval`.
+export const scrollToPendingApprovalEffect = (input: {
+	readonly oldestPendingApprovalEventId: string | null
+	readonly virtualizerRef: Ref<Virtualizer<HTMLDivElement, Element> | null>
+	readonly virtualItemsRef: Ref<VirtualStreamItem[] | null>
+}): Effect.Effect<void> => {
+	const { oldestPendingApprovalEventId } = input
+	if (!oldestPendingApprovalEventId) {
+		return Effect.void
+	}
+	return scrollToEventEffect({ ...input, eventId: oldestPendingApprovalEventId })
+}
 
-			const slashCommand = SKILL_ID_TO_SLASH_COMMAND[nextStepType]
-			const workingDir = suggestedDirectory || session?.working_directory
-			const search: DraftSearch = { slashCommand, updateTaskDir: true }
-			if (session?.task_id) search.taskId = session.task_id
-			if (workingDir) search.workingDirectory = workingDir
-			if (session?.permissions_mode) search.permissionsMode = session.permissions_mode
+// `handleRowProceedToNextStep(_eventId, suggestion)`: a Command body.
+export const proceedToNextStepEffect = (input: {
+	readonly session: SessionDetailSession | undefined
+	readonly suggestion: NextStepSuggestion
+	readonly lastNextStepEventId: string | null
+}): Effect.Effect<void> =>
+	Effect.suspend(() => {
+		const { session, suggestion } = input
+		if (suggestion.extraction.type !== 'next_step_found') {
+			return Effect.void
+		}
 
-			dismissNextStep()
-			navigate({
-				to: '/sessions/draft',
-				search,
-			})
-		},
-		[session, navigate, dismissNextStep],
-	)
+		const { nextStepType, suggestedDirectory } = suggestion.extraction
 
-	// Check if a sibling session with the next-step target label already exists
-	// Only consider siblings created AFTER the current session to handle rewind/redo scenarios
-	const { siblingSessionId } = useExistingSessionForNextStep(
-		session?.task_id,
-		autoAdvanceConfig.targetLabel,
-		session?.created_at,
-		session?.id,
-	)
+		const slashCommand = SKILL_ID_TO_SLASH_COMMAND[nextStepType]
+		const workingDir = suggestedDirectory || session?.working_directory
+		const search: DraftSearch = { slashCommand, updateTaskDir: true }
+		if (session?.task_id) {
+			search.taskId = session.task_id
+		}
+		if (workingDir) {
+			search.workingDirectory = workingDir
+		}
+		if (session?.permissions_mode) {
+			search.permissionsMode = session.permissions_mode
+		}
 
-	// Navigate to existing sibling session instead of creating a draft
-	const handleNavigateToSibling = useCallback(() => {
-		if (!siblingSessionId) return
-		navigate({ to: '/sessions/$sessionId', params: { sessionId: siblingSessionId } })
-	}, [siblingSessionId, navigate])
+		return dismissNextStepEffect(input.lastNextStepEventId).pipe(
+			Effect.andThen(navigate({ to: '/sessions/draft', search })),
+		)
+	})
 
-	// Determine if session is running
+// `handleNavigateToSibling`: navigate to the existing sibling session instead of creating a draft.
+export const navigateToSiblingEffect = (siblingSessionId: string | null): Effect.Effect<void> =>
+	siblingSessionId ? navigate({ to: '/sessions/$sessionId', params: { sessionId: siblingSessionId } }) : Effect.void
+
+// Whether the floating NextStepIndicator is visible: `useNextStepIndicatorVisible`'s rule over the in-viewport flag
+// (`lastNextStepEventInViewport`), the dismissed id and whether the session is ready for input.
+const nextStepIndicatorVisibleOf = (input: {
+	readonly lastNextStepEventId: string | null
+	readonly dismissedNextStepEventId: string | null
+	readonly isReadyForInput: boolean
+	readonly inViewport: boolean
+}): boolean => {
+	const { lastNextStepEventId } = input
+	const isDismissed = !!lastNextStepEventId && input.dismissedNextStepEventId === lastNextStepEventId
+	return !!lastNextStepEventId && input.isReadyForInput && !isDismissed && !input.inViewport
+}
+
+// `nextStepVisible`: mirrors the indicator's render gate so paddingEnd only applies when the bar would render visibly.
+export const nextStepVisibleOf = (input: {
+	readonly session: SessionDetailSession | undefined
+	readonly lastNextStepEventId: string | null
+	readonly dismissedNextStepEventId: string | null
+	readonly lastNextStepEventInViewport: boolean
+	readonly isAutoAdvanceEnabled: boolean
+	readonly siblingSessionId: string | null
+}): boolean => {
+	const { session, isAutoAdvanceEnabled, siblingSessionId } = input
 	const isRunning = session?.status === 'running' || session?.status === 'launching'
-
-	// Derive whether the NextStepIndicator would be visible, so we can add
-	// bottom clearance to the conversation virtualizer (paddingEnd) and prevent
-	// the floating bar from covering the bottom-most message.
-	const { visible: nextStepIndicatorVisible } = useNextStepIndicatorVisible({
-		nextStepEventIds,
-		dismissedEventId: dismissedNextStepEventId,
+	const nextStepIndicatorVisible = nextStepIndicatorVisibleOf({
+		lastNextStepEventId: input.lastNextStepEventId,
+		dismissedNextStepEventId: input.dismissedNextStepEventId,
 		isReadyForInput: session?.status === 'ready_for_input',
-		virtualizerRef,
-		parentRef: scrollContainerRef,
+		inViewport: input.lastNextStepEventInViewport,
 	})
-
-	// Mirror the indicator's render gate so paddingEnd only applies when the
-	// bar would actually render visibly (same condition as the indicator JSX).
-	const nextStepVisible =
+	return (
 		nextStepIndicatorVisible &&
 		!isRunning &&
 		(!isAutoAdvanceEnabled || (isAutoAdvanceEnabled && !siblingSessionId && session?.status === 'ready_for_input'))
-
-	return {
-		lastNextStepEventId,
-		dismissedNextStepEventId,
-		lastNextStepSuggestion,
-		lastNextStepEventInViewport,
-		scrollToNextStepEvent,
-		handleScrollToNextStep,
-		oldestPendingApprovalEventId,
-		oldestPendingApprovalInViewport,
-		scrollToPendingApprovalEvent,
-		handleScrollToPendingApproval,
-		handleRowProceedToNextStep,
-		siblingSessionId,
-		handleNavigateToSibling,
-		nextStepVisible,
-	}
+	)
 }

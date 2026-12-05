@@ -1,44 +1,49 @@
+import { Clock, Effect, type Stream } from 'effect'
 import { toast } from 'sonner'
 
+import type { HorizontalTabNotificationDestination } from '@/components/horizontal-tabs/horizontalTabNotificationDestination'
 import { NOTIFICATION_ARRIVAL_TOAST_ID, useNotificationInboxStore } from '@/hooks/stores/notificationInboxStore'
-import { useNotificationRows } from '@/hooks/useNotificationRows'
-import { useOpenNotification } from '@/hooks/useOpenNotification'
+import { type NotificationRows, notificationRowsStream } from '@/hooks/useNotificationRows'
+import { openNotification } from '@/hooks/useOpenNotification'
 import type { NotificationRow } from '@/lib/notifications/notification-row'
-import { useOpenInTask } from '@/minimalist/lib/thread-panel'
-import { useUi } from '@/minimalist/lib/ui-state'
+import { openInTaskEffect } from '@/minimalist/lib/thread-panel'
 
-/** Shared inbox rules and destinations, with the minimalist sidebar's close-on-open behavior. */
-export function useMinimalistInbox() {
-	const inbox = useNotificationRows()
-	const openNotification = useOpenNotification()
-	const openInTask = useOpenInTask()
-	const { closeSidebarOnNarrow } = useUi()
-	return {
-		...inbox,
-		openNotification: (row: NotificationRow) => {
-			const destination = row.destination
-			if (destination.kind === 'artifact-comment' || destination.kind === 'diff-comment') {
-				// Match the shared inbox's seen/open rules, but replace the target rather than merge it.
-				const store = useNotificationInboxStore.getState()
-				const now = Date.now()
-				store.markOpened(row.key, now)
-				store.markSeen(row.key, now)
-				store.setOpen(false)
-				toast.dismiss(NOTIFICATION_ARRIVAL_TOAST_ID)
-				void openInTask(
-					destination.taskId,
-					destination.kind === 'artifact-comment'
-						? { artifactId: destination.artifactId, commentId: destination.commentId }
-						: { diffCommentId: destination.diffCommentId },
-				)
-			} else openNotification(row)
-			closeSidebarOnNarrow()
-		},
-		dismissNotification,
+// `useMinimalistInbox()` as its two parts, plus `dismissNotification`.
+//   rows and synced: `minimalistInboxStream()` is `useNotificationRows()`'s stream. The Model field holds
+//     `opaque<MinimalistInbox>()`:
+//       Subscription.make('inbox', minimalistInboxStream().pipe(Stream.map((inbox) => Message.ChangedInbox({ inbox }))))
+//   openNotification(row): `openMinimalistNotification(row)` in a Command body. The hook ended with
+//     `closeSidebarOnNarrow()`, which the consumer sends in the same `update` that runs the Command:
+//       $.send(UiProvider, UiStateMessage.RequestedSidebarCloseOnNarrow()).run(OpenNotification.make({ row }))
+export type MinimalistInbox = NotificationRows
+
+export const minimalistInboxStream = (): Stream.Stream<MinimalistInbox> => notificationRowsStream()
+
+// Comment destinations match the shared inbox's seen/open rules but replace the task panel's target rather than merge
+// it; every other destination is the shared inbox's `openNotification` (pass its `openDestination` as it does).
+export const openMinimalistNotification = (
+	row: NotificationRow,
+	openDestination?: (destination: HorizontalTabNotificationDestination) => Effect.Effect<void>,
+): Effect.Effect<void> => {
+	const destination = row.destination
+	if (destination.kind !== 'artifact-comment' && destination.kind !== 'diff-comment') {
+		return openNotification(row, openDestination)
 	}
+	return Effect.gen(function* () {
+		const store = useNotificationInboxStore.getState()
+		const now = yield* Clock.currentTimeMillis
+		store.markOpened(row.key, now)
+		store.markSeen(row.key, now)
+		store.setOpen(false)
+		toast.dismiss(NOTIFICATION_ARRIVAL_TOAST_ID)
+		yield* openInTaskEffect(
+			destination.taskId,
+			destination.kind === 'artifact-comment'
+				? { artifactId: destination.artifactId, commentId: destination.commentId }
+				: { diffCommentId: destination.diffCommentId },
+		)
+	})
 }
-
-export type MinimalistInbox = ReturnType<typeof useMinimalistInbox>
 
 /** Approvals stay until answered; other rows use the main inbox's persisted seen timestamp. */
 export function dismissNotification(row: NotificationRow): boolean {

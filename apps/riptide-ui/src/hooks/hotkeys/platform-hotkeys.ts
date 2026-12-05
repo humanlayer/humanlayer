@@ -1,4 +1,4 @@
-import type { Keys } from '@humanlayer/react-hotkeys-hook'
+export type Keys = string | readonly string[]
 
 export function isApplePlatform(platform = typeof navigator === 'undefined' ? '' : navigator.platform): boolean {
 	return /Mac|iPhone|iPad|iPod/i.test(platform)

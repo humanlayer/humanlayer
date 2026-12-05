@@ -1,64 +1,91 @@
-import type { ArtifactCommentProjectionRow, CommentProjectionIdentity } from '@humanlayer/ui/artifact-viewer-v2'
-import { eq, useLiveQuery } from '@tanstack/react-db'
-import { useQuery } from '@tanstack/react-query'
+import type {
+	ArtifactCommentPersistence,
+	ArtifactCommentProjectionRow,
+	CommentProjectionIdentity,
+} from '@humanlayer/ui/artifact-viewer-v2'
+import { eq } from '@tanstack/db'
+import { Effect, type Stream } from 'effect'
 
+import { liveQueryStream } from '@/app/live-query'
+import { apiQueryStream, readApi, readQueryClient } from '@/app/query'
 import type { ArtifactReview } from '@/components/artifact-viewer-v2/ArtifactViewerV2'
-import { useRiptideApi } from '@/orpc/client'
 
-import { useGuestArtifactIdentity } from './useGuestArtifactIdentity'
-import { usePublicArtifactCommentMutations } from './usePublicArtifactCommentMutations'
-import { useSharedArtifactCommentsCollection } from './useSharedArtifactCommentsCollection'
+import type { GuestArtifactIdentity } from './useGuestArtifactIdentity'
+import type { SharedArtifactCommentsCollection } from './useSharedArtifactCommentsCollection'
 
-/**
- * The share-link review: comments from the share-link collection, authors from
- * the public API, and guest writes with optimistic rows. Guests
- * reply and comment but do not resolve, delete or send feedback to the agent.
- */
-export function useShareLinkArtifactReview({ artifactId, shareKey }: { artifactId: string; shareKey: string }) {
-	const commentsCollection = useSharedArtifactCommentsCollection({ artifactId, shareKey })
-	const guestIdentity = useGuestArtifactIdentity(artifactId, shareKey)
-	const { queryClient: api } = useRiptideApi()
-	const commentsQuery = useLiveQuery(
-		(q) => q.from({ comments: commentsCollection }).where(({ comments }) => eq(comments.artifact_id, artifactId)),
-		[commentsCollection, artifactId],
+// `useShareLinkArtifactReview({ artifactId, shareKey })` for an owner component. Re-key the owner when `artifactId` or
+// `shareKey` change. The owner composes the hook's parts, each already ported:
+//   - the comments collection, guest identity and mutations: `useSharedArtifactCommentsCollection`,
+//     `useGuestArtifactIdentity` and `usePublicArtifactCommentMutations` (its `onConfirmed` is `refetchCommentAuthors(...)`);
+//   - the comment rows: `Subscription.make('share-link-comments', [artifactId], ([artifactId]) =>
+//       shareLinkCommentsStream(model.collection, artifactId).pipe(Stream.map(toMessage)))` (Model: `opaque<ShareLinkCommentsRead>()`);
+//   - the authors: `Subscription.make('share-link-authors', [artifactId, shareKey], ([artifactId, shareKey]) =>
+//       shareLinkAuthorsStream(artifactId, shareKey).pipe(Stream.map(toMessage)))` (Model: `opaque<QueryObserverResult<...>>()`, its `data` is `authorsData`);
+//   - `shareLinkReviewOf(...)` in `view`, which is the hook's `review`, and the identity dialog `{ open: dialogOpen,
+//     onSubmit: provideIdentity, onBack: cancelIdentity }` from the owner's own state and messages.
+
+export const shareLinkCommentsStream = (collection: SharedArtifactCommentsCollection, artifactId: string) =>
+	liveQueryStream((q) =>
+		q.from({ comments: collection }).where(({ comments }) => eq(comments.artifact_id, artifactId)),
 	)
-	const authorsQuery = useQuery({
-		...api.public.artifacts.commentAuthors.queryOptions({ input: { artifactId, shareKey } }),
+
+export type ShareLinkCommentsRead = Stream.Success<ReturnType<typeof shareLinkCommentsStream>>
+
+const commentAuthorsOptions = (
+	api: ReturnType<typeof readApi>,
+	input: { readonly artifactId: string; readonly shareKey: string },
+) => api.queryClient.public.artifacts.commentAuthors.queryOptions({ input })
+
+// The authors query, without retries, as the hook ran it. The stream emits the query's `data`.
+export const shareLinkAuthorsStream = (artifactId: string, shareKey: string) =>
+	apiQueryStream((api) => ({
+		...commentAuthorsOptions(api, { artifactId, shareKey }),
 		retry: false,
+	}))
+
+// The hook's `onConfirmed`: `authorsQuery.refetch()`. A Command body or a plain call from the mutations' `readOptions`.
+export const refetchCommentAuthors = (artifactId: string, shareKey: string): Promise<unknown> =>
+	readQueryClient().refetchQueries({
+		queryKey: commentAuthorsOptions(readApi(), { artifactId, shareKey }).queryKey,
+		exact: true,
 	})
-	const mutations = usePublicArtifactCommentMutations({
-		artifactId,
-		shareKey,
-		commentsCollection,
-		requireGuestIdentity: guestIdentity.requireIdentity,
-		rememberGuestIdentity: guestIdentity.rememberIdentity,
-		onConfirmed: () => authorsQuery.refetch(),
-	})
+
+export const refetchCommentAuthorsEffect = (artifactId: string, shareKey: string): Effect.Effect<void> =>
+	Effect.promise(() => refetchCommentAuthors(artifactId, shareKey))
+
+// The hook's `review`. `authorsData` is the authors query's `data`; `commentRows` is `read.data` of the comments stream;
+// `optimisticRows` and `persistence` come from the public comment mutations.
+export const shareLinkReviewOf = (input: {
+	readonly commentRows: unknown
+	readonly commentsReady: boolean
+	readonly authorsData: { readonly authors: readonly ShareLinkAuthor[] } | undefined
+	readonly optimisticRows: readonly ArtifactCommentProjectionRow[]
+	readonly persistence: ArtifactCommentPersistence
+	readonly identity: GuestArtifactIdentity | null
+}): ArtifactReview => {
 	const authors = new Map<string, CommentProjectionIdentity>(
-		(authorsQuery.data?.authors ?? []).map((author) => [
+		(input.authorsData?.authors ?? []).map((author) => [
 			author.userId,
 			{ displayName: author.displayName, avatarUrl: author.avatarUrl ?? undefined },
 		]),
 	)
-	const commentRows = (commentsQuery.data ?? []) as ArtifactCommentProjectionRow[]
-
-	const review: ArtifactReview = {
-		rows: [...commentRows, ...mutations.optimisticRows],
+	// SAFETY: the comments collection holds artifact comment projection rows.
+	const commentRows = (input.commentRows ?? []) as ArtifactCommentProjectionRow[]
+	return {
+		rows: [...commentRows, ...input.optimisticRows],
 		authors,
-		commentsReady: commentsQuery.isReady,
-		persistence: mutations.persistence,
+		commentsReady: input.commentsReady,
+		persistence: input.persistence,
 		// No task scope: the server derives it from the share link.
-		identity: { userId: guestIdentity.identity?.anonymousAuthorId },
-		currentUserDisplayName: guestIdentity.identity?.guestName,
+		identity: { userId: input.identity?.anonymousAuthorId },
+		currentUserDisplayName: input.identity?.guestName,
 		canModeratePublicComments: false,
 		delivery: null,
 	}
-	return {
-		review,
-		identityDialog: {
-			open: guestIdentity.dialogOpen,
-			onSubmit: guestIdentity.provideIdentity,
-			onBack: guestIdentity.cancelIdentity,
-		},
-	}
+}
+
+export interface ShareLinkAuthor {
+	readonly userId: string
+	readonly displayName: string
+	readonly avatarUrl?: string | null
 }

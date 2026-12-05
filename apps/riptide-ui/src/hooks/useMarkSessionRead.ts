@@ -1,15 +1,10 @@
-import { useEffect } from 'react'
+import { Effect } from 'effect'
 
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 
-/**
- * Clears the session from the unread store whenever the active sessionId
- * changes. The session detail route stays mounted across sidebar
- * navigation between sessions, so a mount-only effect would only clear
- * the first session visited.
- */
-export function useMarkSessionRead(sessionId: string) {
-	useEffect(() => {
+// `useMarkSessionRead(sessionId)` as a Command body: run it in `init` and again whenever the session id changes
+// (the route stays mounted across sidebar navigation, so key the re-run on the id, not on mount).
+export const markSessionRead = (sessionId: string): Effect.Effect<void> =>
+	Effect.sync(() => {
 		useUnreadStore.getState().markRead(sessionId)
-	}, [sessionId])
-}
+	})

@@ -1,9 +1,15 @@
 import type { FileMatch, FilesystemDirectory } from '@humanlayer/riptide-electron-rpc'
-import { Option, Schema } from 'effect'
-import { useCallback, useRef, useState } from 'react'
+import { Effect, Option, Schema } from 'effect'
 
 import * as electronFilesystem from '@/integrations/electron/filesystem'
 import * as tauriFilesystem from '@/integrations/tauri/filesystem'
+import {
+	type BrowseExpansion as BrowseExpansionType,
+	type DirectoryRead as DirectoryReadType,
+	BrowseExpansion,
+	DirectoryRead,
+	type FilesystemBrowserModel,
+} from '@/integrations/tauri/filesystem'
 import { logger } from '@/lib/logger'
 import { isElectron, isTauri } from '@/lib/utils'
 
@@ -160,46 +166,65 @@ export async function searchPathQuery(query: string, limit?: number): Promise<Fi
 	}
 }
 
-export function useFilesystemBrowser() {
-	const [directories, setDirectories] = useState<FilesystemDirectory[]>([])
-	const [isLoading, setIsLoading] = useState(false)
-	const [error, setError] = useState<string | null>(null)
-	const [basePath, setBasePath] = useState('')
-	const cacheRef = useRef(new Map<string, FilesystemDirectory[]>())
+export type { FileMatch, FilesystemDirectory } from '@humanlayer/riptide-electron-rpc'
 
-	const browse = useCallback(async (searchPath: string) => {
-		if (!isElectron() && !isTauri()) {
-			setDirectories([])
-			return
-		}
-		setIsLoading(true)
-		setError(null)
-		await (async () => {
-			const expandedPath = await expandTilde(searchPath)
-			const lastSlashIndex = expandedPath.lastIndexOf('/')
-			const currentBasePath = lastSlashIndex === -1 ? '' : expandedPath.substring(0, lastSlashIndex + 1)
-			setBasePath(currentBasePath)
-			const cached = cacheRef.current.get(currentBasePath)
-			if (cached) {
-				setDirectories(cached)
-				return
-			}
-			const pathToRead = currentBasePath || '/'
-			const entries = await (
-				isElectron()
-					? electronFilesystem.browseDirectories(pathToRead).then((results) => [...results])
-					: tauriFilesystem.browseDirectories(pathToRead)
-			).catch(() => null)
-			if (entries === null) {
-				setError('Could not read directory')
-				return
-			}
-			cacheRef.current.set(currentBasePath, entries)
-			setDirectories(entries)
-		})().finally(() => setIsLoading(false))
-	}, [])
+// `useFilesystemBrowser` of the desktop host (Electron or Tauri) as pieces a component embeds. The Model fields
+// (`filesystemBrowserFields`), `initialFilesystemBrowser` and the two result types are the Tauri module's, imported
+// from `@/integrations/tauri/filesystem`: the hook's state is the same. Drive it:
+//   RequestedBrowse  -> `startFilesystemBrowse(model)`; when it says `expand`, run a Command whose body is `expandBrowsePath(searchPath)`
+//   its result       -> `applyBrowseExpansion(model, expansion)`; when `read` is set, run a Command whose body is `readBrowseDirectories(read)`
+//   that result      -> `applyDirectoryRead(model, read)`
+// The exports above are plain functions.
 
-	return { directories, isLoading, error, basePath, browse }
+// No-op in web mode, as the hook was.
+export const startFilesystemBrowse = (
+	model: FilesystemBrowserModel,
+): { readonly model: FilesystemBrowserModel; readonly expand: boolean } =>
+	isElectron() || isTauri()
+		? { model: { ...model, isLoading: true, error: null }, expand: true }
+		: { model: { ...model, directories: [] }, expand: false }
+
+// Tilde expansion, then the base directory of the typed path.
+export const expandBrowsePath = (searchPath: string): Effect.Effect<BrowseExpansionType> =>
+	Effect.tryPromise(async (): Promise<BrowseExpansionType> => {
+		const expandedPath = searchPath.startsWith('~')
+			? await getHomeDirectory().then((home) =>
+					home === null ? searchPath : searchPath.replace(/^~(?=$|\/|\\)/, home),
+				)
+			: searchPath
+		const lastSlashIndex = expandedPath.lastIndexOf('/')
+		return BrowseExpansion.Expanded({
+			basePath: lastSlashIndex === -1 ? '' : expandedPath.substring(0, lastSlashIndex + 1),
+		})
+	}).pipe(Effect.catch(() => Effect.succeed<BrowseExpansionType>(BrowseExpansion.Unavailable())))
+
+export const applyBrowseExpansion = (
+	model: FilesystemBrowserModel,
+	expansion: BrowseExpansionType,
+): { readonly model: FilesystemBrowserModel; readonly read: string | null } => {
+	if (BrowseExpansion.$is('Unavailable')(expansion)) {
+		return { model: { ...model, isLoading: false }, read: null }
+	}
+	const cached = model.cache.get(expansion.basePath)
+	if (cached) {
+		return { model: { ...model, basePath: expansion.basePath, directories: cached, isLoading: false }, read: null }
+	}
+	return { model: { ...model, basePath: expansion.basePath }, read: expansion.basePath }
 }
 
-export type { FileMatch, FilesystemDirectory } from '@humanlayer/riptide-electron-rpc'
+export const readBrowseDirectories = (basePath: string): Effect.Effect<DirectoryReadType> =>
+	Effect.tryPromise(async (): Promise<DirectoryReadType> => {
+		const pathToRead = basePath || '/'
+		const directories: FilesystemDirectory[] = isElectron()
+			? [...(await electronFilesystem.browseDirectories(pathToRead))]
+			: await tauriFilesystem.browseDirectories(pathToRead)
+		return DirectoryRead.Read({ basePath, directories })
+	}).pipe(Effect.catch(() => Effect.succeed<DirectoryReadType>(DirectoryRead.Failed({ basePath }))))
+
+export const applyDirectoryRead = (model: FilesystemBrowserModel, read: DirectoryReadType): FilesystemBrowserModel => {
+	if (DirectoryRead.$is('Failed')(read)) {
+		return { ...model, error: 'Could not read directory', isLoading: false }
+	}
+	model.cache.set(read.basePath, read.directories)
+	return { ...model, directories: read.directories, isLoading: false }
+}

@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react'
+import { storeStream } from '@humanlayer/ui/runtime/store'
+import { Stream } from 'effect'
 
 import { getHostId } from '@/integrations/desktop/host'
 import { isDesktop } from '@/lib/utils'
@@ -51,7 +52,7 @@ export function resetLocalHostIdForTesting() {
 	processHostIdState = UNRESOLVED_STATE
 }
 
-function subscribeToProcessHostId(listener: () => void) {
+export function subscribeToProcessHostId(listener: () => void) {
 	processHostIdListeners.add(listener)
 	if (isDesktop() && (processHostIdState === UNRESOLVED_STATE || processHostIdState === FAILED_STATE)) {
 		requestProcessHostId()
@@ -61,28 +62,26 @@ function subscribeToProcessHostId(listener: () => void) {
 	}
 }
 
-function readProcessHostId(): LocalHostIdState {
+export function readProcessHostId(): LocalHostIdState {
 	return isDesktop() ? processHostIdState : BROWSER_STATE
 }
 
-/** Host id of the daemon on this machine; null in the browser or until the desktop shell answers. */
-export function useLocalHostIdState(): LocalHostIdState {
-	return useSyncExternalStore(subscribeToProcessHostId, readProcessHostId, readProcessHostId)
-}
+// `useLocalHostIdState()` as a Stream: the process-wide store the hook reads (one copy, above), now
+// and after each change. Subscribing is what asks the desktop shell for the host id, as it did for the hook.
+//   Subscription.make('localHost', localHostIdStateStream().pipe(Stream.map(toMessage)))
+export const localHostIdStateStream = (): Stream.Stream<LocalHostIdState> =>
+	storeStream({ subscribe: subscribeToProcessHostId, read: readProcessHostId })
 
-export function useLocalHostId(): string | null {
-	return useLocalHostIdState().localHostId
-}
+// `useLocalHostId()`.
+export const localHostIdStream = (): Stream.Stream<string | null> =>
+	localHostIdStateStream().pipe(
+		Stream.map((state) => state.localHostId),
+		Stream.changes,
+	)
 
-/**
- * Determines if the given hostId matches the local Tauri host.
- * Returns { isColocated: true } when the selected host is the same machine
- * running the Tauri app, false for remote hosts, and false in non-Tauri (browser).
- */
-export function useIsColocated(hostId: string | null | undefined) {
-	const localHostId = useLocalHostId()
+// The state now, for `init`.
+export const readLocalHostIdState = (): LocalHostIdState => readProcessHostId()
 
-	const isColocated = Boolean(localHostId && hostId && localHostId === hostId)
-
-	return { isColocated, localHostId }
-}
+// What `useIsColocated(hostId)` computed from the local host id.
+export const isColocatedHost = (localHostId: string | null, hostId: string | null | undefined): boolean =>
+	Boolean(localHostId && hostId && localHostId === hostId)

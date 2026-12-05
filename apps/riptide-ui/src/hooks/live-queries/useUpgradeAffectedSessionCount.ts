@@ -1,9 +1,10 @@
 import type { SessionStatus } from '@humanlayer/db/tables/sessions'
-import { and, eq, inArray, not, useLiveQuery } from '@tanstack/react-db'
+import { and, eq, inArray, not } from '@tanstack/db'
+import { Stream } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
+import { syncLiveQueryStream } from '@/app/live-query'
 
-const UPGRADE_AFFECTED_SESSION_STATUSES: SessionStatus[] = [
+export const UPGRADE_AFFECTED_SESSION_STATUSES: SessionStatus[] = [
 	'running',
 	'needs_approval',
 	'launching',
@@ -25,44 +26,42 @@ export interface UpgradeAffectedSessionCountInput {
 	enabled: boolean
 }
 
-export function useUpgradeAffectedSessionCount({
+// `useUpgradeAffectedSessionCount(input)` as a Stream of its value; the Model field holds `opaque<UpgradeAffectedSessionCount>()`.
+// Key the Subscription on the input's three fields (the hook's deps):
+//   Subscription.make('upgrade-affected', [userId ?? null, localHostId ?? null, enabled], ([userId, localHostId, enabled]) =>
+//     upgradeAffectedSessionCountStream({ userId, localHostId, enabled }).pipe(Stream.map(toMessage)))
+export const upgradeAffectedSessionCountStream = ({
 	userId,
 	localHostId,
 	enabled,
-}: UpgradeAffectedSessionCountInput): UpgradeAffectedSessionCount {
-	const { sessionsCollection } = useSync()
+}: UpgradeAffectedSessionCountInput): Stream.Stream<UpgradeAffectedSessionCount> => {
 	const queryEnabled = Boolean(enabled && userId && localHostId)
+	return syncLiveQueryStream((q, { sessionsCollection }) => {
+		if (!queryEnabled || !userId || !localHostId) {
+			return undefined
+		}
 
-	const {
-		data,
-		isLoading,
-		isReady: queryIsReady,
-		isError,
-	} = useLiveQuery(
-		(q) => {
-			if (!queryEnabled || !userId || !localHostId) return undefined
-
-			return q
-				.from({ sessions: sessionsCollection })
-				.where(({ sessions }) =>
-					and(
-						not(eq(sessions.archived, true)),
-						eq(sessions.resource_owner_user_id, userId),
-						eq(sessions.host_id, localHostId),
-						inArray(sessions.status, UPGRADE_AFFECTED_SESSION_STATUSES),
-					),
-				)
-				.select(({ sessions }) => ({ id: sessions.id }))
-		},
-		[sessionsCollection, queryEnabled, userId, localHostId],
+		return q
+			.from({ sessions: sessionsCollection })
+			.where(({ sessions }) =>
+				and(
+					not(eq(sessions.archived, true)),
+					eq(sessions.resource_owner_user_id, userId),
+					eq(sessions.host_id, localHostId),
+					inArray(sessions.status, UPGRADE_AFFECTED_SESSION_STATUSES),
+				),
+			)
+			.select(({ sessions }) => ({ id: sessions.id }))
+	}).pipe(
+		Stream.map((read) => {
+			const affectedSessionIds = read.data?.map(({ id }) => id) ?? []
+			return {
+				affectedSessionCount: affectedSessionIds.length,
+				affectedSessionIds,
+				isLoading: queryEnabled && read.isLoading,
+				isReady: queryEnabled && read.isReady,
+				isError: queryEnabled && read.isError,
+			}
+		}),
 	)
-	const affectedSessionIds = data?.map(({ id }) => id) ?? []
-
-	return {
-		affectedSessionCount: affectedSessionIds.length,
-		affectedSessionIds,
-		isLoading: queryEnabled && isLoading,
-		isReady: queryEnabled && queryIsReady,
-		isError: queryEnabled && isError,
-	}
 }

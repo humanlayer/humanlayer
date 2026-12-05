@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { MessageCircle, Settings } from 'lucide-react'
-import { SyncGridAnimation } from './sync-grid-animation'
+import { SyncGridAnimation } from './sync-grid-animation.react'
 
 const meta = {
 	title: 'Components/SyncGridAnimation',

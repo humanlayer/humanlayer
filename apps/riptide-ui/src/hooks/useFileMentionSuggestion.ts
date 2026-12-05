@@ -1,9 +1,7 @@
 import type { Editor, Range } from '@tiptap/core'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { Effect } from 'effect'
 
-import type { FileMentionDropdownRef } from '@/components/FileMentionDropdown'
-
-interface FileMentionSuggestionProps {
+export interface FileMentionSuggestionProps {
 	query: string
 	clientRect: (() => DOMRect | null) | null
 	command: (item: { id: string; label: string; isDirectory: boolean; isArtifact: boolean }) => void
@@ -14,7 +12,7 @@ interface FileMentionSuggestionProps {
 
 const VIEWPORT_MARGIN = 16
 
-function computePosition(rect: DOMRect) {
+export function computePosition(rect: DOMRect) {
 	const spaceBelow = window.innerHeight - rect.bottom
 	const direction: 'up' | 'down' = spaceBelow < 200 ? 'up' : 'down'
 	const top = direction === 'up' ? rect.top - 4 : rect.bottom + 4
@@ -32,104 +30,99 @@ function computePosition(rect: DOMRect) {
 	return { top, left, right, direction, horizontal, maxWidth }
 }
 
-export function useFileMentionSuggestion(enabled: boolean) {
-	const fileMentionDropdownRef = useRef<FileMentionDropdownRef>(null)
-	const fileMentionSuggestionPropsRef = useRef<FileMentionSuggestionProps | null>(null)
-
-	const [fileMentionOpen, setFileMentionOpen] = useState(false)
-	const [fileMentionPosition, setFileMentionPosition] = useState({
-		top: 0,
-		left: 0,
-		right: 0,
-		maxWidth: 0,
-		direction: 'down' as 'up' | 'down',
-		horizontal: 'left' as 'left' | 'right',
-	})
-	const [fileMentionQuery, setFileMentionQuery] = useState('')
-
-	const fileMentionSuggestion = useMemo(() => {
-		if (!enabled) return undefined
-		return {
-			render: () => ({
-				onStart: (props: FileMentionSuggestionProps) => {
-					fileMentionSuggestionPropsRef.current = props
-					setFileMentionQuery(props.query ?? '')
-					const rect = props.clientRect?.()
-					if (rect) {
-						setFileMentionPosition(computePosition(rect))
-					}
-					setFileMentionOpen(true)
+export function insertFileMention({ editor, range, props }: FileMentionSuggestionProps) {
+	editor
+		.chain()
+		.focus()
+		.deleteRange(range)
+		.insertContent([
+			{
+				type: 'file-mention',
+				attrs: {
+					id: props.id,
+					label: props.label,
+					isDirectory: props.isDirectory ?? false,
+					isArtifact: props.isArtifact ?? false,
 				},
-				onUpdate: (props: FileMentionSuggestionProps) => {
-					fileMentionSuggestionPropsRef.current = props
-					setFileMentionQuery(props.query ?? '')
-					const rect = props.clientRect?.()
-					if (rect) {
-						setFileMentionPosition(computePosition(rect))
-					}
-				},
-				onExit: () => {
-					fileMentionSuggestionPropsRef.current = null
-					setFileMentionOpen(false)
-					setFileMentionQuery('')
-				},
-				onKeyDown: ({ event }: { event: KeyboardEvent }) => {
-					if (event.key === 'Escape') {
-						setFileMentionOpen(false)
-						return true
-					}
-					return fileMentionDropdownRef.current?.onKeyDown({ event }) ?? false
-				},
-			}),
-			command: ({ editor, range, props }: FileMentionSuggestionProps) => {
-				editor
-					.chain()
-					.focus()
-					.deleteRange(range)
-					.insertContent([
-						{
-							type: 'file-mention',
-							attrs: {
-								id: props.id,
-								label: props.label,
-								isDirectory: props.isDirectory ?? false,
-								isArtifact: props.isArtifact ?? false,
-							},
-						},
-						{ type: 'text', text: ' ' },
-					])
-					.run()
 			},
-		}
-	}, [enabled])
+			{ type: 'text', text: ' ' },
+		])
+		.run()
+}
 
-	const commandAndClose = useCallback(
-		(item: { id: string; label: string; isDirectory: boolean; isArtifact: boolean }) => {
-			fileMentionSuggestionPropsRef.current?.command(item)
-			setFileMentionOpen(false)
-		},
-		[],
-	)
+export function continueFileMentionQuery(props: FileMentionSuggestionProps, text: string) {
+	props.editor.chain().focus().insertContentAt(props.range, `@${text}`).run()
+}
 
-	/**
-	 * Rewrites the mention being typed and leaves the dropdown open, so choosing
-	 * a directory descends into it instead of completing the mention. Descending
-	 * is also how a name containing spaces is reached: the suggestion stops at a
-	 * space, so such a name can be picked from a listing but never typed.
-	 */
-	const continueQuery = useCallback((text: string) => {
-		const props = fileMentionSuggestionPropsRef.current
-		if (!props) return
-		props.editor.chain().focus().insertContentAt(props.range, `@${text}`).run()
-	}, [])
+// `useFileMentionSuggestion(enabled)` as plain functions. The hook's state (`fileMentionOpen`, `fileMentionPosition`,
+// `fileMentionQuery`) is the owner's Model; the ref to the latest tiptap suggestion props is a Model field holding
+// `opaque<FileMentionSuggestionProps | null>()`; the dropdown ref's `onKeyDown` is a function the owner passes in.
+//
+// `fileMentionSuggestion(enabled, handlers)` builds the object the hook memoised on `enabled`; build it where the
+// editor is created. The handlers run from tiptap, outside the Effect runtime: they send the owner's messages:
+//   started / updated -> store `props` and `props.query ?? ''`, and the position from `fileMentionPositionOf(props)`
+//   (when it returns one), and for `started` set open
+//   exited -> clear the props and the query, close
+//   escaped -> close
+//   dropdownKeyDown -> the dropdown's key handler, `false` when it has none
+export interface FileMentionSuggestionHandlers {
+	readonly started: (props: FileMentionSuggestionProps) => void
+	readonly updated: (props: FileMentionSuggestionProps) => void
+	readonly exited: () => void
+	readonly escaped: () => void
+	readonly dropdownKeyDown: (event: KeyboardEvent) => boolean
+}
 
+export const fileMentionSuggestion = (enabled: boolean, handlers: FileMentionSuggestionHandlers) => {
+	if (!enabled) {
+		return undefined
+	}
 	return {
-		fileMentionSuggestion,
-		fileMentionOpen,
-		fileMentionPosition,
-		fileMentionQuery,
-		fileMentionDropdownRef,
-		commandAndClose,
-		continueQuery,
+		render: () => ({
+			onStart: (props: FileMentionSuggestionProps) => handlers.started(props),
+			onUpdate: (props: FileMentionSuggestionProps) => handlers.updated(props),
+			onExit: () => handlers.exited(),
+			onKeyDown: ({ event }: { event: KeyboardEvent }) => {
+				if (event.key === 'Escape') {
+					handlers.escaped()
+					return true
+				}
+				return handlers.dropdownKeyDown(event)
+			},
+		}),
+		command: insertFileMention,
 	}
 }
+
+// What the hook did with `props.clientRect?.()`: the dropdown's position, or `null` to leave it where it was.
+export const fileMentionPositionOf = (props: FileMentionSuggestionProps): ReturnType<typeof computePosition> | null => {
+	const rect = props.clientRect?.()
+	return rect ? computePosition(rect) : null
+}
+
+// The position the hook's state started from.
+export const initialFileMentionPosition = {
+	top: 0,
+	left: 0,
+	right: 0,
+	maxWidth: 0,
+	direction: 'down' as 'up' | 'down',
+	horizontal: 'left' as 'left' | 'right',
+}
+
+// `commandAndClose(item)`: a Command body that completes the mention; the owner sets `open` to false.
+export const commandAndClose = (
+	props: FileMentionSuggestionProps | null,
+	item: { id: string; label: string; isDirectory: boolean; isArtifact: boolean },
+): Effect.Effect<void> =>
+	Effect.sync(() => {
+		props?.command(item)
+	})
+
+// `continueQuery(text)`: a Command body that rewrites the mention being typed and leaves the dropdown open.
+export const continueQuery = (props: FileMentionSuggestionProps | null, text: string): Effect.Effect<void> =>
+	Effect.sync(() => {
+		if (props) {
+			continueFileMentionQuery(props, text)
+		}
+	})

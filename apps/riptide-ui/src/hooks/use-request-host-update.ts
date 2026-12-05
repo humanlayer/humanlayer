@@ -1,15 +1,19 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Effect } from 'effect'
 
-import { useRiptideApi } from '@/orpc/client'
+import { mutate, readApi, readQueryClient } from '@/app/query'
 
-const ONLINE_HOSTS_SYNC_QUERY_KEY = ['sync', 'onlineHosts'] as const
+export const ONLINE_HOSTS_SYNC_QUERY_KEY = ['sync', 'onlineHosts'] as const
 
-export function useRequestHostUpdate() {
-	const { client } = useRiptideApi()
-	const queryClient = useQueryClient()
-
-	return useMutation({
-		mutationFn: async (params: { hostId: string; version: string }) => client.hosts.update.request(params),
-		onSuccess: () => queryClient.invalidateQueries({ queryKey: ONLINE_HOSTS_SYNC_QUERY_KEY }),
+// `useRequestHostUpdate()`'s `mutateAsync`, for a Command body. It refreshes the online hosts on success.
+export const requestHostUpdate = (params: { hostId: string; version: string }) =>
+	Effect.suspend(() => {
+		const { client } = readApi()
+		return mutate(
+			{
+				mutationFn: async (variables: { hostId: string; version: string }) =>
+					client.hosts.update.request(variables),
+				onSuccess: () => readQueryClient().invalidateQueries({ queryKey: ONLINE_HOSTS_SYNC_QUERY_KEY }),
+			},
+			params,
+		)
 	})
-}

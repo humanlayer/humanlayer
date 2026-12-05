@@ -1,5 +1,4 @@
-import { useAuth } from '@workos-inc/authkit-react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { Effect } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
 export interface GuestArtifactIdentity {
@@ -8,17 +7,17 @@ export interface GuestArtifactIdentity {
 	guestEmail?: string
 }
 
-function fingerprint(value: string): string {
+export function fingerprint(value: string): string {
 	let hash = 5381
 	for (const character of value) hash = (hash * 33) ^ character.charCodeAt(0)
 	return (hash >>> 0).toString(36)
 }
 
-function storageKey(artifactId: string, shareKey: string) {
+export function storageKey(artifactId: string, shareKey: string) {
 	return `humanlayer:shared-artifact-commenter:${artifactId}:${fingerprint(shareKey)}`
 }
 
-function readStoredIdentity(key: string): GuestArtifactIdentity | null {
+export function readStoredIdentity(key: string): GuestArtifactIdentity | null {
 	try {
 		const raw = localStorage.getItem(key)
 		return raw ? (JSON.parse(raw) as GuestArtifactIdentity) : null
@@ -27,71 +26,120 @@ function readStoredIdentity(key: string): GuestArtifactIdentity | null {
 	}
 }
 
-type AccountUser = { id: string; email: string; firstName?: string | null; lastName?: string | null }
+export type AccountUser = { id: string; email: string; firstName?: string | null; lastName?: string | null }
 
-/**
- * Public comments are always stored as guest comments. A signed-in viewer comments as a guest
- * named after their account, so they never see the identity dialog. The account details are part
- * of the storage key, so a renamed account starts a fresh guest identity instead of a conflict.
- */
-function useAccountIdentity(artifactId: string, shareKey: string, user: AccountUser | null) {
-	const guestName = user ? [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email : ''
-	const key = user
-		? `${storageKey(artifactId, shareKey)}:account:${fingerprint(`${user.id}:${guestName}:${user.email}`)}`
-		: null
-	const email = user?.email
-	const [anonymousAuthorId] = useState(() => (key && readStoredIdentity(key)?.anonymousAuthorId) || uuidv7())
-	return useMemo(
-		() => (key && email ? { key, identity: { anonymousAuthorId, guestName, guestEmail: email } } : null),
-		[anonymousAuthorId, email, guestName, key],
-	)
+// `useGuestArtifactIdentity(artifactId, shareKey)` as plain pieces for an owner component. The owner's Model holds
+//   guestIdentity: opaque<GuestArtifactIdentity | null>() (init: `initialGuestIdentity(artifactId, shareKey)`),
+//   dialogOpen: Schema.Boolean (false), anonymousAuthorId: Schema.String (init: `initialAnonymousAuthorId(...)`),
+//   prompt: opaque<GuestIdentityPrompt>() (init: `makeGuestIdentityPrompt()`).
+// The signed-in user is `readBridge(AuthBridge).user` (read in `init`, and re-read through `bridgeStream(AuthBridge)`).
+// The result of `guestIdentityOf(...)` is the hook's `identity`.
+
+export const initialGuestIdentity = (artifactId: string, shareKey: string): GuestArtifactIdentity | null =>
+	readStoredIdentity(storageKey(artifactId, shareKey))
+
+export interface AccountIdentity {
+	readonly key: string
+	readonly identity: GuestArtifactIdentity
 }
 
-export function useGuestArtifactIdentity(artifactId: string, shareKey: string) {
-	const { user } = useAuth()
-	const account = useAccountIdentity(artifactId, shareKey, user)
-	const guestKey = storageKey(artifactId, shareKey)
-	const key = account?.key ?? guestKey
-	const [guestIdentity, setIdentity] = useState<GuestArtifactIdentity | null>(() => readStoredIdentity(guestKey))
-	const identity = account?.identity ?? guestIdentity
-	const [dialogOpen, setDialogOpen] = useState(false)
-	const pendingRef = useRef<((identity: GuestArtifactIdentity) => void) | null>(null)
-	const rejectPendingRef = useRef<((reason: DOMException) => void) | null>(null)
+const guestNameOf = (user: AccountUser): string =>
+	[user.firstName, user.lastName].filter(Boolean).join(' ') || user.email
 
-	const requireIdentity = useCallback((): Promise<GuestArtifactIdentity> => {
-		if (identity) return Promise.resolve(identity)
-		setDialogOpen(true)
-		return new Promise((resolve, reject) => {
-			pendingRef.current = resolve
-			rejectPendingRef.current = reject
-		})
-	}, [identity])
+const accountKeyOf = (artifactId: string, shareKey: string, user: AccountUser | null): string | null =>
+	user
+		? `${storageKey(artifactId, shareKey)}:account:${fingerprint(`${user.id}:${guestNameOf(user)}:${user.email}`)}`
+		: null
 
-	const provideIdentity = useCallback((input: { guestName: string; guestEmail?: string }) => {
-		const next: GuestArtifactIdentity = {
-			anonymousAuthorId: uuidv7(),
-			guestName: input.guestName.trim(),
-			guestEmail: input.guestEmail?.trim() || undefined,
-		}
-		setDialogOpen(false)
-		pendingRef.current?.(next)
-		pendingRef.current = null
-		rejectPendingRef.current = null
-		return next
-	}, [])
-	const cancelIdentity = useCallback(() => {
-		setDialogOpen(false)
-		rejectPendingRef.current?.(new DOMException('Guest identity collection cancelled', 'AbortError'))
-		pendingRef.current = null
-		rejectPendingRef.current = null
-	}, [])
-	const rememberIdentity = useCallback(
-		(next: GuestArtifactIdentity) => {
-			localStorage.setItem(key, JSON.stringify(next))
-			setIdentity(next)
+// The anonymous author id, fixed once at the first render in React (`useState` initialiser): a stored one for the
+// account's key wins, a fresh uuid otherwise.
+export const initialAnonymousAuthorId = (artifactId: string, shareKey: string, user: AccountUser | null): string => {
+	const key = accountKeyOf(artifactId, shareKey, user)
+	return (key && readStoredIdentity(key)?.anonymousAuthorId) || uuidv7()
+}
+
+// `useAccountIdentity`: a signed-in viewer comments as a guest named after their account.
+export const accountIdentityOf = (
+	artifactId: string,
+	shareKey: string,
+	user: AccountUser | null,
+	anonymousAuthorId: string,
+): AccountIdentity | null => {
+	const key = accountKeyOf(artifactId, shareKey, user)
+	if (!key || !user?.email) {
+		return null
+	}
+	return { key, identity: { anonymousAuthorId, guestName: guestNameOf(user), guestEmail: user.email } }
+}
+
+// The hook's `identity` and the storage `key` `rememberIdentity` writes to.
+export const guestIdentityOf = (input: {
+	readonly artifactId: string
+	readonly shareKey: string
+	readonly account: AccountIdentity | null
+	readonly guestIdentity: GuestArtifactIdentity | null
+}) => ({
+	identity: input.account?.identity ?? input.guestIdentity,
+	key: input.account?.key ?? storageKey(input.artifactId, input.shareKey),
+})
+
+// `rememberIdentity`: persist, then the owner sets `guestIdentity` to `next`.
+export const rememberGuestIdentity = (key: string, next: GuestArtifactIdentity): Effect.Effect<void> =>
+	Effect.sync(() => {
+		localStorage.setItem(key, JSON.stringify(next))
+	})
+
+// The hook's `pendingRef` / `rejectPendingRef`: one outstanding request for an identity, settled by provide or cancel.
+export interface GuestIdentityPrompt {
+	readonly require: (
+		identity: GuestArtifactIdentity | null,
+		openDialog: () => void,
+	) => Effect.Effect<GuestArtifactIdentity, DOMException>
+	readonly provide: (input: { guestName: string; guestEmail?: string }) => GuestArtifactIdentity
+	readonly cancel: () => void
+}
+
+export const makeGuestIdentityPrompt = (): GuestIdentityPrompt => {
+	let resolvePending: ((identity: GuestArtifactIdentity) => void) | null = null
+	let rejectPending: ((reason: DOMException) => void) | null = null
+	const settle = () => {
+		resolvePending = null
+		rejectPending = null
+	}
+	return {
+		// `requireIdentity`: the known identity at once; otherwise open the dialog and wait for provide or cancel.
+		require: (identity, openDialog) => {
+			if (identity) {
+				return Effect.succeed(identity)
+			}
+			return Effect.suspend(() => {
+				openDialog()
+				return Effect.tryPromise({
+					try: () =>
+						new Promise<GuestArtifactIdentity>((resolve, reject) => {
+							resolvePending = resolve
+							rejectPending = reject
+						}),
+					// SAFETY: the only rejection is `cancel`'s DOMException.
+					catch: (reason) => reason as DOMException,
+				})
+			})
 		},
-		[key],
-	)
-
-	return { identity, dialogOpen, requireIdentity, provideIdentity, cancelIdentity, rememberIdentity }
+		// `provideIdentity`: the owner also closes the dialog.
+		provide: (input) => {
+			const next: GuestArtifactIdentity = {
+				anonymousAuthorId: uuidv7(),
+				guestName: input.guestName.trim(),
+				guestEmail: input.guestEmail?.trim() || undefined,
+			}
+			resolvePending?.(next)
+			settle()
+			return next
+		},
+		// `cancelIdentity`: the owner also closes the dialog.
+		cancel: () => {
+			rejectPending?.(new DOMException('Guest identity collection cancelled', 'AbortError'))
+			settle()
+		},
+	}
 }

@@ -1,50 +1,43 @@
-import { useRouter } from '@tanstack/react-router'
-import { useCallback } from 'react'
+import { readBridge } from '@humanlayer/ui/runtime/bridge'
+import { Effect } from 'effect'
 
-import { useSync } from '@/components/providers/SyncProvider'
-import { useFocusStore } from '@/hooks/stores/focusStore'
-import { useSidebarStore } from '@/hooks/stores/sidebarStore'
+import { SyncBridge } from '@/app/bridge-keys'
+import { readRouter } from '@/app/router'
 
-/**
- * Returns a callback that focuses the left nav and seeds the focused sidebar
- * item from the current route (the active session or task), expanding the
- * relevant task so the focused item is visible.
- *
- * The callback reads the route (`router.state.matches`) and the session's
- * `task_id` (`sessionsCollection.state.get(...)`) *synchronously at call time*
- * rather than from render-time hooks/live queries. This is deliberate: closing
- * over a `useLiveQuery` result would reintroduce the CORE-1326 race where focus
- * lands before the query resolves and nothing gets seeded. Reading the
- * collection at the moment of the keypress always uses the freshest value.
- */
-export function useFocusSidebarFromRoute() {
-	const router = useRouter()
-	const { sessionsCollection } = useSync()
+import { useFocusStore } from './stores/focusStore'
+import { useSidebarStore } from './stores/sidebarStore'
 
-	return useCallback(() => {
-		const { focusSidebar, setFocusedSidebarItem } = useFocusStore.getState()
-		const { expandTask } = useSidebarStore.getState()
+// The callback `useFocusSidebarFromRoute()` returned, for a Command body: focuses the left nav and seeds the focused
+// sidebar item from the current route, reading the router and the session's `task_id` at the moment it runs.
+export const focusSidebarFromRoute: Effect.Effect<void> = Effect.sync(() => {
+	const sync = readBridge(SyncBridge)
+	if (sync === null) {
+		throw new Error('focusSidebarFromRoute must be used within a SyncProvider')
+	}
+	const { focusSidebar, setFocusedSidebarItem } = useFocusStore.getState()
+	const { expandTask } = useSidebarStore.getState()
 
-		// Always establish area focus, even if we can't resolve a route item below.
-		focusSidebar()
+	// Always establish area focus, even if we can't resolve a route item below.
+	focusSidebar()
 
-		const matches = router.state.matches
-		const sessionId = matches.find((m) => m.routeId === '/_app/sessions/$sessionId')?.params.sessionId as
-			| string
-			| undefined
-		const taskId = matches.find((m) => m.routeId === '/_app/tasks/$taskId')?.params.taskId as string | undefined
+	const matches = readRouter().state.matches
+	// SAFETY: the matched route's params carry its path params as strings.
+	const sessionId = matches.find((m) => m.routeId === '/_app/sessions/$sessionId')?.params.sessionId as
+		| string
+		| undefined
+	// SAFETY: as above.
+	const taskId = matches.find((m) => m.routeId === '/_app/tasks/$taskId')?.params.taskId as string | undefined
 
-		if (sessionId) {
-			const sessionTaskId = sessionsCollection.state.get(sessionId)?.task_id
-			if (sessionTaskId) {
-				setFocusedSidebarItem({ type: 'session', id: sessionId, taskId: sessionTaskId })
-				expandTask(sessionTaskId)
-			} else {
-				setFocusedSidebarItem({ type: 'standalone-session', id: sessionId })
-			}
-		} else if (taskId) {
-			setFocusedSidebarItem({ type: 'task', id: taskId })
-			expandTask(taskId)
+	if (sessionId) {
+		const sessionTaskId = sync.sessionsCollection.state.get(sessionId)?.task_id
+		if (sessionTaskId) {
+			setFocusedSidebarItem({ type: 'session', id: sessionId, taskId: sessionTaskId })
+			expandTask(sessionTaskId)
+		} else {
+			setFocusedSidebarItem({ type: 'standalone-session', id: sessionId })
 		}
-	}, [router, sessionsCollection])
-}
+	} else if (taskId) {
+		setFocusedSidebarItem({ type: 'task', id: taskId })
+		expandTask(taskId)
+	}
+})
