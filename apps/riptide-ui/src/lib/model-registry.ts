@@ -92,10 +92,12 @@ export function mergeHostRowsIntoBundledOrder(
 	provider: ProviderOption,
 ): ReadonlyArray<ModelPickerOption> {
 	let rows: OrderedRow[] = bundled.map((option) => ({ option, fromHost: false }))
+	const hostRowsInCatalogOrder: OrderedRow[] = []
 	let previousHostRow: OrderedRow | undefined
 
 	for (const entry of entries) {
 		const hostRow = toHostRow(entry, provider)
+		hostRowsInCatalogOrder.push(hostRow)
 		const coveredIndex = rows.findIndex((row) => !row.fromHost && hostRowCovers(entry, row.option))
 		if (coveredIndex >= 0) {
 			rows[coveredIndex] = hostRow
@@ -107,7 +109,11 @@ export function mergeHostRowsIntoBundledOrder(
 	}
 
 	const familiesReportedByHost = new Set(entries.map((entry) => modelFamily(entry.value)))
-	return rows.filter((row) => !supersededByVersionedHostRow(familiesReportedByHost)(row)).map((row) => row.option)
+	const visibleRows = rows.filter((row) => !supersededByVersionedHostRow(familiesReportedByHost)(row))
+	if (provider !== 'codex') return visibleRows.map((row) => row.option)
+	// A covered row keeps its bundled slot, so the bundled order (6.2 Sol before Astra) would override the host's ranking.
+	let hostIndex = 0
+	return visibleRows.map((row) => (row.fromHost ? (hostRowsInCatalogOrder[hostIndex++] ?? row) : row).option)
 }
 
 export function createModelRegistry(catalog: HostModelCatalog | null): ModelRegistry {

@@ -219,6 +219,14 @@ export const updateSessionApiProcedure = apiBaseOrgRequired.sessions.update
 				}
 				if (changedFields.includes('model')) {
 					updateFields.model = input.model
+					// The model picker sends the model alone, so an effort the new model rejects (Max from GPT-6.1 Sol on GPT-6.2) would otherwise survive the switch.
+					if (
+						input.effort === undefined &&
+						effectiveProvider === 'codex' &&
+						!isEffortSupported(effectiveCodingAgent, effectiveProvider, effectiveModel, session.effort)
+					) {
+						updateFields.effort = null
+					}
 				}
 				if (changedFields.includes('effort')) {
 					updateFields.effort = input.effort
