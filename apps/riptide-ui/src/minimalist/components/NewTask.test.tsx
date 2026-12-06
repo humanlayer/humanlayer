@@ -6,17 +6,27 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 
 import { NewTask } from './NewTask'
 
-const { useHosts, useProjects, useTask, useRecentDirectories, useSlashCommands, launchInTask, startTask, navigate } =
-	vi.hoisted(() => ({
-		startTask: vi.fn(),
-		useHosts: vi.fn(),
-		useProjects: vi.fn(),
-		useTask: vi.fn(),
-		useRecentDirectories: vi.fn(),
-		useSlashCommands: vi.fn(),
-		launchInTask: vi.fn(),
-		navigate: vi.fn(),
-	}))
+const {
+	useHosts,
+	useProjects,
+	useTask,
+	useRecentDirectories,
+	useSlashCommands,
+	useTaskWorkspaceSetup,
+	launchInTask,
+	startTask,
+	navigate,
+} = vi.hoisted(() => ({
+	startTask: vi.fn(),
+	useHosts: vi.fn(),
+	useProjects: vi.fn(),
+	useTask: vi.fn(),
+	useRecentDirectories: vi.fn(),
+	useSlashCommands: vi.fn(),
+	useTaskWorkspaceSetup: vi.fn(),
+	launchInTask: vi.fn(),
+	navigate: vi.fn(),
+}))
 
 function hostView(id: string, online = true) {
 	return { host: { host_id: id, supported_models: null }, name: id, online }
@@ -44,8 +54,10 @@ vi.mock('@/minimalist/lib/data', () => ({
 	useRecentDirectories,
 	useHosts,
 	useTaskTree: () => ({ recent: [] }),
+	useTaskWorkspaceBaseDirectory: () => null,
 	useSlashCommands,
 }))
+vi.mock('@/hooks/live-queries/useTaskWorkspaceSetup', () => ({ useTaskWorkspaceSetup }))
 vi.mock('@/minimalist/lib/ui-state', () => ({ useUi: () => ({ showToast: vi.fn() }) }))
 vi.mock('@/minimalist/lib/use-attachments', () => ({ useAttachments: () => ({ metadata: [], blocked: false }) }))
 vi.mock('@/minimalist/components/Composer', () => ({
@@ -128,6 +140,7 @@ beforeEach(() => {
 	useTask.mockReturnValue({ task: null, sessions: [], isReady: true })
 	useRecentDirectories.mockReturnValue([])
 	useSlashCommands.mockReturnValue([])
+	useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map(), isReady: true })
 })
 
 function expectPlainLanding(container: HTMLElement, heading: string) {
@@ -419,5 +432,197 @@ describe('a new session in a directory task', () => {
 		startSession()
 		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
 		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({ hostId: 'mac', workingDirectory: taskDirectory })
+	})
+})
+
+describe('a new session in a task a teammate set up on their host', () => {
+	const workspaceDirectory = '~/.humanlayer/workspaces/fix-login-45e1/monorepo'
+	const nestedSpec = {
+		directory: '/old/checkouts/services/api',
+		workspaceBaseDirectory: '/old/workspace',
+		repos: [
+			{ localPath: '.', targetPath: '/old/workspace/services/api', primary: true },
+			{ localPath: '../../clients/web', targetPath: '/old/workspace/clients/web', primary: false },
+		],
+	}
+
+	beforeEach(() => {
+		useHosts.mockReturnValue({ hosts: [hostView('mac')], isReady: true })
+		useTask.mockReturnValue({
+			task: {
+				id: 'task',
+				name: 'Fix the login bug',
+				project_id: null,
+				workspace_id: null,
+				slug: 'fix-login',
+				default_working_directory: workspaceDirectory,
+				worktree_timing: 'now',
+				workspace_spec: {
+					directory: '~/code/monorepo',
+					workspaceBaseDirectory: '~/.humanlayer/workspaces/fix-login-45e1',
+					repos: [{ localPath: '.', targetPath: workspaceDirectory, primary: true }],
+				},
+			},
+			// The teammate's session ran on their own host, which isn't one of yours.
+			sessions: [{ id: 'session', host_id: 'teammate-host', working_directory: workspaceDirectory }],
+			isReady: true,
+		})
+	})
+
+	function startSession() {
+		fireEvent.change(screen.getByRole('textbox', { name: 'Task instructions' }), {
+			target: { value: 'Keep going' },
+		})
+		fireEvent.click(screen.getByRole('button', { name: 'Start session' }))
+	}
+
+	it('asks where the repository is on your host before it starts', () => {
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.getByText("This task isn't set up on mac yet")).toBeInTheDocument()
+		expect(screen.getByRole('textbox', { name: 'Task instructions' })).toHaveAttribute(
+			'placeholder',
+			'Enter where the repository is on mac',
+		)
+		// The host sets up the task's worktree from the checkout, so there is no directory to choose.
+		expect(screen.queryByRole('button', { name: 'Choose a directory' })).not.toBeInTheDocument()
+		startSession()
+		expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled()
+		expect(launchInTask).not.toHaveBeenCalled()
+	})
+
+	it('starts on your host with the repository location you entered', async () => {
+		render(<NewTask existingTaskId="task" />)
+		fireEvent.change(screen.getByRole('textbox', { name: 'Repository directory' }), {
+			target: { value: ' ~/src/monorepo/ ' },
+		})
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({
+			hostId: 'mac',
+			workingDirectory: workspaceDirectory,
+			repositoryDirectory: '~/src/monorepo',
+		})
+	})
+
+	it('rejects a relative path', () => {
+		render(<NewTask existingTaskId="task" />)
+		fireEvent.change(screen.getByRole('textbox', { name: 'Repository directory' }), {
+			target: { value: 'src/monorepo' },
+		})
+		expect(screen.getByText('Enter an absolute path or one that starts with ~/.')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled()
+	})
+
+	it('starts without asking once your host has set the task up', async () => {
+		useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map([['mac', [{}]]]), isReady: true })
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.queryByText("This task isn't set up on mac yet")).not.toBeInTheDocument()
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({ hostId: 'mac', repositoryDirectory: null })
+	})
+
+	it('waits for the workspace setup to load before deciding', () => {
+		useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map(), isReady: false })
+		const { rerender } = render(<NewTask existingTaskId="task" />)
+		expect(screen.getByRole('textbox', { name: 'Task instructions' })).toHaveAttribute(
+			'placeholder',
+			'Loading workspace…',
+		)
+		expect(screen.queryByRole('textbox', { name: 'Repository directory' })).not.toBeInTheDocument()
+		startSession()
+		expect(launchInTask).not.toHaveBeenCalled()
+		useTaskWorkspaceSetup.mockReturnValue({ rowsByHost: new Map(), isReady: true })
+		rerender(<NewTask existingTaskId="task" />)
+		expect(screen.getByRole('textbox', { name: 'Repository directory' })).toBeInTheDocument()
+	})
+
+	it('uses the newly selected host’s primary worktree, not the last session’s directory', async () => {
+		useHosts.mockReturnValue({ hosts: [hostView('teammate-host'), hostView('vm')], isReady: true })
+		useTaskWorkspaceSetup.mockReturnValue({
+			isReady: true,
+			rowsByHost: new Map([
+				[
+					'vm',
+					[
+						{
+							host_id: 'vm',
+							resolved_workspace_spec: {
+								directory: '/vm/checkouts/monorepo',
+								workspaceBaseDirectory: '/vm/workspace',
+								repos: [{ localPath: '.', primary: true, targetPath: '/vm/workspace/monorepo' }],
+							},
+						},
+					],
+				],
+			]),
+		})
+		render(<NewTask existingTaskId="task" />)
+		fireEvent.click(screen.getByRole('button', { name: 'Pick vm' }))
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({
+			hostId: 'vm',
+			workingDirectory: '/vm/workspace/monorepo',
+			repositoryDirectory: null,
+		})
+	})
+
+	it.each([
+		[null, '/old/workspace/clients/web'],
+		['/old/workspace/clients/web/tests', '/old/workspace/clients/web/tests'],
+	])('launches with the selected non-primary or custom directory %s', async (customPath, workingDirectory) => {
+		const current = useTask.getMockImplementation()?.()
+		useTask.mockReturnValue({ ...current, task: { ...current.task, workspace_spec: nestedSpec } })
+		useTaskWorkspaceSetup.mockReturnValue({
+			isReady: true,
+			rowsByHost: new Map([['mac', [{ host_id: 'mac' }]]]),
+		})
+		render(<NewTask existingTaskId="task" />)
+		fireEvent.click(screen.getByRole('button', { name: 'api' }))
+		expect(screen.getByRole('button', { name: /workspace root/i })).toBeInTheDocument()
+		expect(screen.getByRole('textbox', { name: 'Directory path' })).toBeInTheDocument()
+		if (customPath) {
+			fireEvent.change(screen.getByRole('textbox', { name: 'Directory path' }), { target: { value: customPath } })
+			fireEvent.click(screen.getByRole('button', { name: 'Use directory' }))
+		} else {
+			fireEvent.click(screen.getByRole('button', { name: /clients\/web/ }))
+		}
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({
+			hostId: 'mac',
+			workingDirectory,
+			repositoryDirectory: null,
+		})
+	})
+
+	it('keeps the offline reason instead of asking for a checkout', () => {
+		useHosts.mockReturnValue({ hosts: [hostView('teammate-host', false)], isReady: true })
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.getByRole('textbox', { name: 'Task instructions' })).toHaveAttribute(
+			'placeholder',
+			'teammate-host is offline',
+		)
+		expect(screen.queryByRole('textbox', { name: 'Repository directory' })).not.toBeInTheDocument()
+	})
+
+	it('shows and previews nested checkout paths, but submits their containing directory', async () => {
+		const current = useTask.getMockImplementation()?.()
+		useTask.mockReturnValue({ ...current, task: { ...current.task, workspace_spec: nestedSpec } })
+		render(<NewTask existingTaskId="task" />)
+		expect(screen.getByText(/services\/api.*clients\/web/)).toBeInTheDocument()
+		fireEvent.change(screen.getByRole('textbox', { name: 'Directory containing repositories' }), {
+			target: { value: '/my/checkouts/' },
+		})
+		expect(screen.getByText('/my/checkouts/services/api')).toBeInTheDocument()
+		expect(screen.getByText('/my/checkouts/clients/web')).toBeInTheDocument()
+		startSession()
+		await waitFor(() => expect(launchInTask).toHaveBeenCalledOnce())
+		expect(launchInTask.mock.calls[0]?.[2]).toMatchObject({
+			hostId: 'mac',
+			workingDirectory: '/old/workspace/services/api',
+			repositoryDirectory: '/my/checkouts',
+		})
 	})
 })
