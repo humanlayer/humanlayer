@@ -20,6 +20,7 @@ env:
 jobs:
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -37,7 +38,10 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run type check
-        run: bun run typecheck
+        timeout-minutes: 8
+        env:
+          VERBOSE: "1"
+        run: bun run typecheck --concurrency=3
 
       - name: Check Zod version alignment
         run: bun run check:zod
