@@ -136,8 +136,34 @@ describe('launchError', () => {
 		expect(launchError(error)).toContain('The server rejected the request')
 	})
 
+	it("gives the server's reason when it refuses a session", () => {
+		const error = new ORPCError('BAD_REQUEST', {
+			status: 400,
+			data: { message: 'Repository directory is required for this task and host' },
+		})
+		expect(launchError(error, 'session')).toBe(
+			`Could not start the session. Repository directory is required for this task and host. ${kept}`,
+		)
+	})
+
 	it('keeps to the plain message otherwise', () => {
 		expect(launchError(new Error('boom'))).toBe(`Could not start the task. ${kept}`)
+	})
+
+	it.each(['data', 'message'])('shows the first validation issue from %s, not the JSON', (source) => {
+		const message = JSON.stringify([
+			{ code: 'custom', path: ['repos', 0, 'localPath'], message: 'Repository path must be relative' },
+			{ code: 'custom', path: ['repos', 1, 'localPath'], message: 'Another issue' },
+		])
+		const error = new ORPCError('BAD_REQUEST', source === 'data' ? { data: { message } } : { message })
+		expect(launchError(error, 'session')).toBe(
+			`Could not start the session. Repository path must be relative. ${kept}`,
+		)
+	})
+
+	it('uses the generic launch message when validation JSON has no readable issue', () => {
+		const error = new ORPCError('BAD_REQUEST', { data: { message: '[{"code":"custom"}]' } })
+		expect(launchError(error, 'session')).toBe(`Could not start the session. ${kept}`)
 	})
 })
 
@@ -350,6 +376,20 @@ describe('launchInTask', () => {
 			workingDirectory: '/code/app',
 		})
 		expect(launched.title).toBeNull()
+	})
+
+	it('sends the repository location for a host that has never set up the task', async () => {
+		const { api, client } = fakeApi()
+		await launchInTask(client, { id: 'task-1', workspace_id: null }, { ...input, repositoryDirectory: '~/src/app' })
+		const [launched] = api.sessions.launch.mock.calls[0] as unknown as [Record<string, unknown>]
+		expect(launched.repositoryDirectory).toBe('~/src/app')
+	})
+
+	it('leaves the repository location out when there is none', async () => {
+		const { api, client } = fakeApi()
+		await launchInTask(client, { id: 'task-1', workspace_id: null }, { ...input, repositoryDirectory: null })
+		const [launched] = api.sessions.launch.mock.calls[0] as unknown as [Record<string, unknown>]
+		expect(launched).not.toHaveProperty('repositoryDirectory')
 	})
 
 	it('starts a session in a project task through sessions.v2.create, also without a title', async () => {

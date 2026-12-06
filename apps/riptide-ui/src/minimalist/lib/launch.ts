@@ -273,8 +273,8 @@ export async function startTask(api: RiptideApiClient, input: NewTask): Promise<
  * What a failed launch tells you: the reason when the server gives one you can act on, and
  * that the prompt is kept. The launch calls are silent, so this is the only message.
  */
-export function launchError(error: unknown): string {
-	return ['Could not start the task.', launchFailure(error), 'Your prompt is still in the composer.']
+export function launchError(error: unknown, what: 'task' | 'session' = 'task'): string {
+	return [`Could not start the ${what}.`, launchFailure(error), 'Your prompt is still in the composer.']
 		.filter(Boolean)
 		.join(' ')
 }
@@ -286,6 +286,8 @@ function launchFailure(error: unknown): string | null {
 	if (code === 'BILLING_REQUIRED')
 		return 'The organization needs a billing plan. An admin can add one in Settings → Billing.'
 	if (code === 'FORBIDDEN') return "Your account can't start tasks here."
+	// A launch the server refuses says why, such as a repository location it can't use.
+	if (code === 'BAD_REQUEST') return sentence(serverMessage(error))
 	if (code === 'INPUT_VALIDATION_FAILED') {
 		const data = (error as { data?: unknown }).data as { fieldErrors?: Record<string, string[]> } | undefined
 		const fieldErrors = data?.fieldErrors
@@ -299,6 +301,28 @@ function launchFailure(error: unknown): string | null {
 		return 'The server rejected the request. Check the task name and try again.'
 	}
 	return null
+}
+
+function serverMessage(error: unknown): string | null {
+	if (!(error instanceof ORPCError)) return null
+	const data = error.data as { message?: unknown } | undefined
+	const message = typeof data?.message === 'string' ? data.message : error.message
+	const text = message.trim()
+	if (!text.startsWith('[')) return text || null
+	try {
+		const issues: unknown = JSON.parse(text)
+		const issue: unknown = Array.isArray(issues) ? issues[0] : undefined
+		return issue && typeof issue === 'object' && 'message' in issue && typeof issue.message === 'string'
+			? issue.message.trim() || null
+			: null
+	} catch {
+		return text
+	}
+}
+
+function sentence(text: string | null): string | null {
+	if (!text) return null
+	return /[.!?]$/.test(text) ? text : `${text}.`
 }
 
 /** The launch fields for an agent, model, effort, fast mode and permissions. */
@@ -353,6 +377,8 @@ type SessionInTask = {
 	hostId: string
 	/** Used by directory tasks: the task's directory, or one on the host it moved to. Project tasks get their workspace from the server. */
 	workingDirectory: string
+	/** Where the repository is on a host that has never set up a directory task's worktrees. */
+	repositoryDirectory?: string | null
 	settings: ComposerSettings
 }
 
@@ -380,8 +406,13 @@ export async function launchInTask(
 		)
 		return
 	}
-	await api.sessions.launch(
-		{ ...shared, id: input.sessionId, title: null, workingDirectory: input.workingDirectory },
-		{ context: { silent: true } },
-	)
+	const launch: Parameters<RiptideApiClient['sessions']['launch']>[0] = {
+		...shared,
+		id: input.sessionId,
+		title: null,
+		workingDirectory: input.workingDirectory,
+	}
+	// The server sets up a host that has never set up the task from this location.
+	if (input.repositoryDirectory) launch.repositoryDirectory = input.repositoryDirectory
+	await api.sessions.launch(launch, { context: { silent: true } })
 }

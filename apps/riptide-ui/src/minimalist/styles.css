@@ -2603,6 +2603,23 @@
 	.notice.fail > .i {
 		color: var(--del);
 	}
+	/* the new-session composer's repository location, for a host that never set the task up */
+	.notice.repo-location .repo-location-label {
+		display: block;
+		margin: 9px 0 4px;
+		font-size: 12px;
+		color: var(--fg-2);
+	}
+	.notice.repo-location .sinput {
+		width: 100%;
+		font-family: var(--mono);
+	}
+	.notice.repo-location .sinput[aria-invalid='true'] {
+		border-color: var(--del);
+	}
+	.notice.repo-location .sinput + .d {
+		margin-top: 4px;
+	}
 	.notice .log {
 		margin: 8px 0 0;
 		padding: 8px 10px;

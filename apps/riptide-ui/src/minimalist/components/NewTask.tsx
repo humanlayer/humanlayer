@@ -1,3 +1,4 @@
+import { getPrimaryTargetDirectory } from '@humanlayer/db/utils/repository-directory'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -15,11 +16,17 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { uuidv7 } from 'uuidv7'
 
+import { useTaskWorkspaceSetup } from '@/hooks/live-queries/useTaskWorkspaceSetup'
+import { useHomeDirectory } from '@/hooks/use-home-directory'
+import { resolveEffectiveDraftWorkingDirectory } from '@/lib/draft-working-directory'
+import { getLastSessionWorkingDir, setLastSessionWorkingDir } from '@/lib/preferences'
 import { missingRepositorySources } from '@/lib/repository-sources'
+import { deriveWorkspaceLaunchChoices, resolveHostScopedTaskDirectory } from '@/lib/workspace-launch'
 import { Composer } from '@/minimalist/components/Composer'
 import { IssueDialog } from '@/minimalist/components/IssueDialog'
 import { DirectoryMenu, HostIcon, HostMenu, TargetMenu } from '@/minimalist/components/LaunchMenus'
 import { Menu, MenuItem, MenuSeparator } from '@/minimalist/components/Menu'
+import { RepositoryLocationNotice } from '@/minimalist/components/RepositoryLocationNotice'
 import { WiredTaskNavigation } from '@/minimalist/components/WiredTaskNavigation'
 import { withAttachments } from '@/minimalist/lib/attachments'
 import {
@@ -30,6 +37,7 @@ import {
 	useSlashCommands,
 	useTask,
 	useTaskTree,
+	useTaskWorkspaceBaseDirectory,
 } from '@/minimalist/lib/data'
 import { useDirectoryWorktree, useEditInPlace } from '@/minimalist/lib/directory-worktree'
 import { newTaskDraftKey, useDraft } from '@/minimalist/lib/drafts'
@@ -50,6 +58,7 @@ import {
 	workingCopy,
 } from '@/minimalist/lib/launch'
 import { fitSettings, modelCatalog } from '@/minimalist/lib/models'
+import { needsRepositoryLocation, repositoryLocation, worktreeSpec } from '@/minimalist/lib/repository-location'
 import {
 	TASK_SIZES,
 	type TaskSize,
@@ -105,16 +114,55 @@ export function NewTask({
 	const moved = Boolean(
 		existingTaskId && host && latestExisting?.host_id && host.host.host_id !== latestExisting.host_id,
 	)
-	const directoryTask = Boolean(existingTaskId && existing.task && !existing.task.workspace_id)
-	// A directory chosen for a moved directory task belongs to the host it was chosen on.
-	const [pickedDirectory, setPickedDirectory] = useState<{ hostId: string; path: string } | null>(null)
-	const sessionDirectory = resolveSessionDirectory({
-		taskDirectory,
-		moved,
-		directoryTask,
-		directories,
-		picked: pickedDirectory && pickedDirectory.hostId === host?.host.host_id ? pickedDirectory.path : null,
-	})
+	const spec = existingTaskId ? worktreeSpec(existing.task) : null
+	const directoryTask = Boolean(existingTaskId && existing.task && !existing.task.workspace_id && !spec)
+	const selectedHostId = host?.host.host_id ?? null
+	const setup = useTaskWorkspaceSetup(spec ? existingTaskId : null, selectedHostId)
+	const setupRows = selectedHostId ? (setup.rowsByHost.get(selectedHostId) ?? []) : []
+	const homeDirectory = useHomeDirectory()
+	const userWorkspaceBaseDirectory = useTaskWorkspaceBaseDirectory(spec ? existingTaskId : undefined, selectedHostId)
+	const needsRepository =
+		Boolean(host?.online) &&
+		setup.isReady &&
+		needsRepositoryLocation(existing.task, setup.rowsByHost, selectedHostId)
+	const directoryScope = JSON.stringify([existingTaskId, selectedHostId])
+	const [repositoryEntry, setRepositoryEntry] = useState<{ scope: string; path: string } | null>(null)
+	const repositoryInput = repositoryEntry?.scope === directoryScope ? repositoryEntry.path : ''
+	const selectedRepositoryDirectory = needsRepository ? repositoryLocation(repositoryInput) : null
+	const [pickedDirectory, setPickedDirectory] = useState<{ scope: string; path: string } | null>(null)
+	const pickedPath = pickedDirectory?.scope === directoryScope ? pickedDirectory.path : null
+	const plannedWorkspaceDirectory = spec ? getPrimaryTargetDirectory(spec) : null
+	const workspaceDirectory =
+		spec && selectedHostId
+			? resolveHostScopedTaskDirectory({
+					hostId: selectedHostId,
+					taskOwnerUserId: existing.task?.resource_owner_user_id ?? null,
+					userId: undefined,
+					setupRows,
+					plannedWorkspaceDirectory,
+					fallback: '',
+				})
+			: null
+	const canChooseWorkspaceDirectory = Boolean(spec && host?.online && setup.isReady && setupRows.length > 0)
+	const workspaceChoices = canChooseWorkspaceDirectory
+		? deriveWorkspaceLaunchChoices({
+				workspaceView: null,
+				workspaceSpec: setupRows[0]?.resolved_workspace_spec ?? spec,
+				workspaceSetupState: setupRows[0]?.workspace_setup_state ?? null,
+				workspaceState: existing.task?.workspace_state ?? null,
+				userWorkspaceBaseDirectory,
+				homeDirectory,
+			})
+		: []
+	const sessionDirectory = spec
+		? canChooseWorkspaceDirectory && existingTaskId && selectedHostId
+			? (pickedPath ?? getLastSessionWorkingDir(selectedHostId, existingTaskId) ?? workspaceDirectory)
+			: workspaceDirectory
+		: resolveSessionDirectory({ taskDirectory, moved, directoryTask, directories, picked: pickedPath })
+	const launchWorkingDirectory = resolveEffectiveDraftWorkingDirectory(
+		spec ? sessionDirectory : (sessionDirectory ?? taskDirectory),
+		plannedWorkspaceDirectory,
+	).trim()
 	const [target, setTarget] = useState<Target | null>(null)
 	const [draft, setDraft] = useDraft(newTaskDraftKey(existingTaskId))
 	const [ticket, setTicket] = useState<Ticket | null>(null)
@@ -226,12 +274,16 @@ export function NewTask({
 		blocker = 'Could not load workspace. Refresh this task and try again.'
 	else if (
 		existingTaskId &&
+		!spec &&
 		!existing.task?.workspace_id &&
 		!latestExisting?.working_directory &&
 		!existing.task?.default_working_directory
 	)
 		blocker = 'Choose a task with a workspace or directory'
 	else if (host && moved && directoryTask && !sessionDirectory) blocker = `Choose a directory on ${host.name}`
+	else if (spec && host?.online && !setup.isReady) blocker = 'Loading workspace…'
+	else if (host && needsRepository && !selectedRepositoryDirectory)
+		blocker = `Enter where the repository is on ${host.name}`
 
 	const launch = async () => {
 		if (
@@ -254,9 +306,12 @@ export function NewTask({
 					eventId: ids.eventId,
 					text: withAttachments(draft, existing.task.slug ?? '', attachments.metadata),
 					hostId,
-					workingDirectory: sessionDirectory ?? taskDirectory ?? '',
+					workingDirectory: launchWorkingDirectory,
+					repositoryDirectory: selectedRepositoryDirectory,
 					settings,
 				})
+				if (spec && canChooseWorkspaceDirectory && launchWorkingDirectory)
+					setLastSessionWorkingDir(hostId, existingTaskId, launchWorkingDirectory)
 				rememberSettings(settings)
 				setDraft('')
 				void navigate({
@@ -282,7 +337,7 @@ export function NewTask({
 			setDraft('')
 			void navigate({ to: '/tasks/$taskId', params: { taskId: ids.taskId } })
 		} catch (error) {
-			showToast(launchError(error))
+			showToast(launchError(error, existingTaskId ? 'session' : 'task'))
 		} finally {
 			launchLock.current = false
 			setLaunching(false)
@@ -291,7 +346,7 @@ export function NewTask({
 
 	const strip = (
 		<div className="envstrip">
-			{moved && directoryTask ? (
+			{(moved && directoryTask) || canChooseWorkspaceDirectory ? (
 				<button
 					type="button"
 					ref={directoryAnchor}
@@ -358,6 +413,16 @@ export function NewTask({
 			)}
 			<div className="col">
 				{hostsReady && hosts.length === 0 ? <NoHostsNotice /> : null}
+				{spec && host && needsRepository ? (
+					<RepositoryLocationNotice
+						spec={spec}
+						hostId={host.host.host_id}
+						hostName={host.name}
+						value={repositoryInput}
+						onChange={(path) => setRepositoryEntry({ scope: directoryScope, path })}
+						disabled={launching}
+					/>
+				) : null}
 				<Composer
 					value={draft}
 					onChange={setDraft}
@@ -409,17 +474,22 @@ export function NewTask({
 				// A directory chosen for a session in a task is only good on its host, so it goes.
 				onPick={(id) => {
 					setHostId(id)
-					if (id !== host?.host.host_id) setPickedDirectory(null)
+					if (id !== selectedHostId) {
+						setPickedDirectory(null)
+						setMenu(null)
+					}
 				}}
 			/>
 			<DirectoryMenu
+				key={directoryScope}
 				anchor={directoryAnchor}
-				open={menu === 'directory'}
+				open={menu === 'directory' && ((moved && directoryTask) || canChooseWorkspaceDirectory)}
 				onClose={() => setMenu(null)}
 				host={host}
 				selected={sessionDirectory}
+				workspaceChoices={canChooseWorkspaceDirectory && workspaceChoices.length ? workspaceChoices : undefined}
 				onPick={(path) => {
-					if (host) setPickedDirectory({ hostId: host.host.host_id, path })
+					if (host) setPickedDirectory({ scope: directoryScope, path })
 				}}
 			/>
 			{issueDialog ? (

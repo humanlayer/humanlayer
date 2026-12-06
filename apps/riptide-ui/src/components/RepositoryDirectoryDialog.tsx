@@ -1,8 +1,4 @@
-import {
-	deriveRepositoryPlacement,
-	joinPortablePath,
-	normalizePortablePath,
-} from '@humanlayer/db/utils/repository-directory'
+import { deriveRepositoryPlacement, normalizePortablePath } from '@humanlayer/db/utils/repository-directory'
 import { useHotkeys } from '@humanlayer/react-hotkeys-hook'
 import type { WorkspaceSpec } from '@humanlayer/schemas/effect/workspace'
 import { Button } from '@humanlayer/ui/components/button'
@@ -16,15 +12,13 @@ import {
 } from '@humanlayer/ui/components/dialog'
 import { Input } from '@humanlayer/ui/components/input'
 import { KeyboardShortcut } from '@humanlayer/ui/components/keyboard-shortcut'
-import { useQuery } from '@tanstack/react-query'
-import { useDebounce } from '@uidotdev/usehooks'
 import { CircleCheck, CircleX, FolderGit2, Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
 import { DirectorySearchInputWithFilesystem } from '@/components/DirectorySearchInputWithFilesystem'
 import { HotkeyScopeBoundary } from '@/components/HotkeyScopeBoundary'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
-import { validateDirectoryExists } from '@/integrations/tauri/filesystem'
+import { repositoryName, useRepositoryDirectoryPreview } from '@/hooks/use-repository-directory-preview'
 
 type RepositoryCheck = { path: string; valid: boolean; error?: string }
 
@@ -37,10 +31,6 @@ export interface RepositoryDirectoryDialogProps {
 	initialDirectory?: string
 	onContinue: (repositoryDirectory: string) => void
 	onCancel: () => void
-}
-
-function repositoryName(path: string): string {
-	return path.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) ?? path
 }
 
 function RepositoryAvailability({
@@ -97,52 +87,14 @@ export function RepositoryDirectoryDialog({
 			return ''
 		}
 	}, [repositoryDirectory])
-	const expectedPaths = useMemo(() => {
-		if (!normalizedDirectory) return placement.repositories.map(() => '')
-		if (isSingleRepository) {
-			const repository = placement.repositories[0]
-			if (!repository) return ['']
-			const expectedName = repositoryName(repository.creatorPath)
-			const selectedName = repositoryName(normalizedDirectory)
-			return [
-				selectedName === expectedName
-					? normalizedDirectory
-					: joinPortablePath(normalizedDirectory, expectedName),
-			]
-		}
-		return placement.repositories.map((repository) =>
-			joinPortablePath(normalizedDirectory, repository.relativePath),
-		)
-	}, [isSingleRepository, normalizedDirectory, placement.repositories])
-	const debouncedExpectedPaths = useDebounce(expectedPaths, 300)
-	const checksEnabled = open && isColocated && debouncedExpectedPaths.every(Boolean)
-	const checksQuery = useQuery({
-		queryKey: ['repository-location-checks', hostId, debouncedExpectedPaths],
-		queryFn: async (): Promise<RepositoryCheck[]> =>
-			Promise.all(
-				debouncedExpectedPaths.map(async (path) => {
-					const result = await validateDirectoryExists(path)
-					const check: RepositoryCheck = { path, valid: result.valid }
-					if (result.error) check.error = result.error
-					return check
-				}),
-			),
-		enabled: checksEnabled,
-		staleTime: 0,
-		retry: false,
-	})
-	const checksMatchCurrentInput =
-		debouncedExpectedPaths.length === expectedPaths.length &&
-		debouncedExpectedPaths.every((path, index) => path === expectedPaths[index])
-	const isChecking =
-		isColocated &&
-		Boolean(normalizedDirectory) &&
-		(!checksMatchCurrentInput || checksQuery.isFetching || checksQuery.data === undefined)
-	const hasUnavailableRepositories =
-		isColocated &&
-		checksMatchCurrentInput &&
-		!isChecking &&
-		expectedPaths.some((path) => checksQuery.data?.find((candidate) => candidate.path === path)?.valid === false)
+	const { expectedPaths, checksQuery, isChecking, hasUnavailableRepositories } = useRepositoryDirectoryPreview(
+		placement,
+		normalizedDirectory,
+		isSingleRepository,
+		hostId,
+		isColocated,
+		open,
+	)
 	const continueDisabled = !normalizedDirectory
 
 	const handleContinue = useCallback(() => {

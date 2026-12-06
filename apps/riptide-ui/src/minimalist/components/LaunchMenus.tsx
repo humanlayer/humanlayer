@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Folder, FolderGit2, Laptop, Plus, Server } from 'lucide-react'
 import { type RefObject, useState } from 'react'
 
+import type { WorkspaceLaunchChoice } from '@/lib/workspace-launch'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/minimalist/components/Menu'
 import { usageSummary } from '@/minimalist/components/UsageBars'
 import { type HostView, useHosts, useProjects, useRecentDirectories } from '@/minimalist/lib/data'
@@ -65,14 +66,21 @@ export function DirectoryMenu({
 	onClose,
 	host,
 	selected,
+	workspaceChoices,
 	onPick,
-}: MenuProps & { host: HostView | null; selected: string | null; onPick: (path: string) => void }) {
+}: MenuProps & {
+	host: HostView | null
+	selected: string | null
+	workspaceChoices?: WorkspaceLaunchChoice[]
+	onPick: (path: string) => void
+}) {
 	const typedPath = useState('')
 	return (
 		<Menu anchor={anchor} open={open} onClose={onClose} placement="above-start" width={340}>
 			<DirectoryItems
 				host={host}
 				selected={selected}
+				workspaceChoices={workspaceChoices}
 				onPick={(path) => {
 					onPick(path)
 					onClose()
@@ -92,27 +100,44 @@ function DirectoryItems({
 	host,
 	selected,
 	onPick,
+	workspaceChoices,
 	typedPath: [typedPath, setTypedPath],
 }: {
 	host: HostView | null
 	selected: string | null
 	onPick: (path: string) => void
+	workspaceChoices?: WorkspaceLaunchChoice[]
 	typedPath: [string, (path: string) => void]
 }) {
 	const directories = useRecentDirectories(host?.host.host_id ?? null)
 	return (
 		<>
-			<MenuLabel>Directories on {host?.name ?? 'this host'}</MenuLabel>
-			{directories.slice(0, 8).map((path) => (
+			<MenuLabel>
+				{workspaceChoices ? 'Workspace directories' : `Directories on ${host?.name ?? 'this host'}`}
+			</MenuLabel>
+			{workspaceChoices?.map((choice) => (
 				<MenuItem
-					key={path}
-					icon={<Folder className="i sm" strokeWidth={1.6} />}
-					label={basename(path)}
-					detail={shortPath(path)}
-					checked={selected === path}
-					onSelect={() => onPick(path)}
+					key={choice.path}
+					icon={<FolderGit2 className="i sm" strokeWidth={1.6} />}
+					label={choice.kind === 'root' ? 'Workspace root' : choice.label}
+					detail={shortPath(choice.path)}
+					checked={selected === choice.path}
+					onSelect={() => onPick(choice.path)}
 				/>
 			))}
+			{!workspaceChoices &&
+				directories
+					.slice(0, 8)
+					.map((path) => (
+						<MenuItem
+							key={path}
+							icon={<Folder className="i sm" strokeWidth={1.6} />}
+							label={basename(path)}
+							detail={shortPath(path)}
+							checked={selected === path}
+							onSelect={() => onPick(path)}
+						/>
+					))}
 			<MenuSeparator />
 			<form
 				className="path-form"
