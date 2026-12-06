@@ -29,6 +29,19 @@
         "vitest": "catalog:",
       },
     },
+    "apps/claude-sdk-learning-tests": {
+      "name": "@humanlayer/claude-sdk-learning-tests",
+      "version": "0.0.0",
+      "dependencies": {
+        "@anthropic-ai/claude-agent-sdk": "0.3.280",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "apps/cli": {
       "name": "@humanlayer/cli",
       "version": "0.40.0",
@@ -1782,6 +1795,8 @@
     "@humanlayer/billing": ["@humanlayer/billing@workspace:packages/billing"],
 
     "@humanlayer/claude-code-humanlayer": ["@humanlayer/claude-code-humanlayer@workspace:apps/riptide-claude-code-plugin"],
+
+    "@humanlayer/claude-sdk-learning-tests": ["@humanlayer/claude-sdk-learning-tests@workspace:apps/claude-sdk-learning-tests"],
 
     "@humanlayer/cli": ["@humanlayer/cli@workspace:apps/cli"],
 
