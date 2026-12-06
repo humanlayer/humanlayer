@@ -112,11 +112,11 @@ In WorkOS (Redirects), add the redirect URIs the apps send:
 
 - `https://app.<suffix>`. The web app uses its bare origin, with no path. Make it the default redirect URI too, or accepting an invitation ends on a WorkOS "configure your app's sign-in callback" page.
 - `https://cloud.<suffix>/auth/callback`
-- `<deepLinkScheme>://oauth/callback` for the desktop app (see `riptide-ui:deepLinkScheme` below)
+- `<deepLinkScheme>://oauth/callback` for Tauri (see `riptide-ui:deepLinkScheme` below).
 
 Sign-out redirects: `https://app.<suffix>` and `https://cloud.<suffix>`. The CLI signs in with a device code and needs no redirect URI. Set the Initiate login URI to `https://app.<suffix>`.
 
-Allowed origins (CORS): `https://app.<suffix>`, `https://cloud.<suffix>` and `tauri://localhost`. The apps exchange the sign-in code with WorkOS from the page itself, and the desktop app's page origin is `tauri://localhost`. Without that origin, WorkOS sends no `access-control-allow-origin` header, the webview drops the response, and the desktop app stays on "Opening browser for sign in" after a successful browser sign-in.
+Allowed origins (CORS): `https://app.<suffix>`, `https://cloud.<suffix>` and `tauri://localhost` for the Tauri build described here. The apps exchange the sign-in code with WorkOS from the page itself, so the allowed origin must match the page that exchanges the code. Packaged Electron uses a different callback scheme and renderer origin; the Tauri values do not cover it.
 
 The access token needs a custom `internal_org_id` claim, or the app loops on "Organization required" after you pick an org. The API and the sync proxy read the org from that claim (`apps/riptide-api/src/auth/jwt-validator.ts`). Set the WorkOS JWT template (Authentication → Features → JWT template) to:
 
