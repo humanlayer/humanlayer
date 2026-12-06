@@ -165,6 +165,25 @@ describe('createModelRegistry with a host catalog', () => {
 		expect(merged.slice(-2)).toEqual(['gpt-5.4', 'gpt-5.4-mini'])
 	})
 
+	test('Codex rows the host ranks differently from the bundled list keep the host order', () => {
+		const bundled = getModelOptionsForAgentProvider({ agent: 'codelayer', provider: 'codex' })
+		const row = (value: string) => ({
+			provider: 'codex' as const,
+			value,
+			label: value,
+			isDefault: false,
+			hidden: false,
+			effortLevels: [],
+			supportsFastMode: false,
+			supportsAutoMode: false,
+		})
+		const merged = values(
+			mergeHostRowsIntoBundledOrder(bundled, [row('gpt-6.2-astra'), row('gpt-6.2-sol')], 'codex'),
+		)
+		expect(merged.slice(0, 2)).toEqual(['gpt-6.2-astra', 'gpt-6.2-sol'])
+		expect(merged).toContain('gpt-6.1-sol')
+	})
+
 	test('providers without a runtime source keep the bundled list', () => {
 		expect(hostModels.optionsFor({ agent: 'fold', provider: 'xai' })).toEqual(
 			getModelOptionsForAgentProvider({ agent: 'fold', provider: 'xai' }),
