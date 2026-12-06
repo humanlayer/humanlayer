@@ -6,6 +6,7 @@ This repository is a monorepo created by the HumanLayer team. It uses TurboRepo 
 There are three package directories / workspaces in this project:
 
 * `apps/` which are top-level applications. It contains
+    * `claude-sdk-learning-tests` (`@humanlayer/claude-sdk-learning-tests`), learning tests that pin down how the Claude Agent SDK behaves; read its CLAUDE.md before adding one
     * `cli` (`@humanlayer/cli`), HumanLayer CLI for daemon management and authentication
     * `linear-cli` (`@humanlayer/linear-cli`), Linear CLI tool
     * `updater-server` (`@humanlayer/updater-server`), AWS Lambda server for app update distribution via S3
