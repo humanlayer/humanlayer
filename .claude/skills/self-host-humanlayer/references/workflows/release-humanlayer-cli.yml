@@ -391,7 +391,8 @@ jobs:
           NPM_TAG: ${{ steps.version.outputs.npm_tag }}
         run: |
           VERSION="${{ steps.version.outputs.release_version }}"
-          CURRENT_VERSION=$(npm view "@humanlayer/cli@${NPM_TAG}" version 2>/dev/null || true)
+          PACKAGE=$(jq -er '.name // empty' apps/cli/package.json)
+          CURRENT_VERSION=$(npm view "${PACKAGE}@${NPM_TAG}" version 2>/dev/null || true)
 
           if [ -n "$CURRENT_VERSION" ] && ! bun -e \
             'process.exit(Bun.semver.order(process.argv[1], process.argv[2]) >= 0 ? 0 : 1)' \
@@ -409,7 +410,7 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.release_version }}"
           for dir in darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-x64; do
-            PACKAGE="@humanlayer/cli-${dir}"
+            PACKAGE=$(jq -er '.name // empty' "apps/cli/npm/$dir/package.json")
             if npm view "${PACKAGE}@${VERSION}" version >/dev/null 2>&1; then
               echo "Skipping ${PACKAGE}@${VERSION}; already published"
               continue
@@ -424,7 +425,8 @@ jobs:
           # Keep reruns idempotent and repair a missing/moved channel tag even
           # when the immutable package version was already published.
           for dir in darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-x64; do
-            npm dist-tag add "@humanlayer/cli-${dir}@${VERSION}" "$NPM_TAG"
+            PACKAGE=$(jq -er '.name // empty' "apps/cli/npm/$dir/package.json")
+            npm dist-tag add "${PACKAGE}@${VERSION}" "$NPM_TAG"
           done
 
       - name: Publish main package
@@ -433,12 +435,13 @@ jobs:
           NPM_TAG: ${{ steps.version.outputs.npm_tag }}
         run: |
           VERSION="${{ steps.version.outputs.release_version }}"
-          if npm view "@humanlayer/cli@${VERSION}" version >/dev/null 2>&1; then
-            echo "Skipping @humanlayer/cli@${VERSION}; already published"
+          PACKAGE=$(jq -er '.name // empty' apps/cli/package.json)
+          if npm view "${PACKAGE}@${VERSION}" version >/dev/null 2>&1; then
+            echo "Skipping ${PACKAGE}@${VERSION}; already published"
           else
             cd apps/cli
             npm publish --access public --tolerate-republish --tag "$NPM_TAG"
             cd ../..
           fi
 
-          npm dist-tag add "@humanlayer/cli@${VERSION}" "$NPM_TAG"
+          npm dist-tag add "${PACKAGE}@${VERSION}" "$NPM_TAG"
