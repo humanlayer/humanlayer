@@ -307,7 +307,17 @@ function serverMessage(error: unknown): string | null {
 	if (!(error instanceof ORPCError)) return null
 	const data = error.data as { message?: unknown } | undefined
 	const message = typeof data?.message === 'string' ? data.message : error.message
-	return message.trim() || null
+	const text = message.trim()
+	if (!text.startsWith('[')) return text || null
+	try {
+		const issues: unknown = JSON.parse(text)
+		const issue: unknown = Array.isArray(issues) ? issues[0] : undefined
+		return issue && typeof issue === 'object' && 'message' in issue && typeof issue.message === 'string'
+			? issue.message.trim() || null
+			: null
+	} catch {
+		return text
+	}
 }
 
 function sentence(text: string | null): string | null {

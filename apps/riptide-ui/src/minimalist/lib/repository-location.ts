@@ -39,7 +39,7 @@ export function repositoryLocation(input: string): string | null {
 	if (!input.trim()) return null
 	try {
 		const path = normalizePortablePath(input)
-		return path.startsWith('/') || path.startsWith('~') || /^[A-Z]:\//.test(path) ? path : null
+		return path.startsWith('/') || path === '~' || path.startsWith('~/') || /^[A-Z]:\//.test(path) ? path : null
 	} catch {
 		return null
 	}
@@ -54,16 +54,5 @@ export function specRepositoryLocation(spec: WorkspaceSpec): string {
 		return spec.repos.length === 1 ? spec.directory : deriveRepositoryPlacement(spec).repositoryDirectory
 	} catch {
 		return ''
-	}
-}
-
-/** The repository names in a spec, for telling you which checkout to point at. */
-export function specRepositoryNames(spec: WorkspaceSpec): string[] {
-	try {
-		return deriveRepositoryPlacement(spec).repositories.map(
-			(repository) => repository.creatorPath.split('/').filter(Boolean).at(-1) ?? repository.creatorPath,
-		)
-	} catch {
-		return []
 	}
 }

@@ -4,7 +4,6 @@ import {
 	needsRepositoryLocation,
 	repositoryLocation,
 	specRepositoryLocation,
-	specRepositoryNames,
 	type worktreeSpec,
 } from '@/minimalist/lib/repository-location'
 
@@ -51,16 +50,17 @@ describe('repositoryLocation', () => {
 		expect(repositoryLocation('src/monorepo')).toBeNull()
 		expect(repositoryLocation('/../x')).toBeNull()
 	})
+
+	it('only accepts the current user’s home paths', () => {
+		expect(repositoryLocation(' ~ ')).toBe('~')
+		expect(repositoryLocation('~another-user')).toBeNull()
+		expect(repositoryLocation('~another-user/src/repo')).toBeNull()
+	})
 })
 
 describe('spec repository helpers', () => {
 	it("gives a single repository's checkout and the directory that holds several", () => {
 		expect(specRepositoryLocation(single as Spec)).toBe('~/code/monorepo')
 		expect(specRepositoryLocation(multi as Spec)).toBe('/Users/sam/code')
-	})
-
-	it('names the repositories', () => {
-		expect(specRepositoryNames(single as Spec)).toEqual(['monorepo'])
-		expect(specRepositoryNames(multi as Spec)).toEqual(['api', 'web'])
 	})
 })

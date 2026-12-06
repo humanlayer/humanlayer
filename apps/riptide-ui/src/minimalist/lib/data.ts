@@ -288,6 +288,28 @@ export function useSession(sessionId: string | null): Session | null {
 	return data?.[0] ?? null
 }
 
+export function useTaskWorkspaceBaseDirectory(taskId: string | undefined, hostId: string | null) {
+	const { taskUserSettingsCollection } = useSync()
+	const { user } = useAuth()
+	const userId = user?.id
+	const { data } = useLiveQuery(
+		(q) =>
+			taskId && hostId && userId
+				? q
+						.from({ settings: taskUserSettingsCollection })
+						.where(({ settings }) =>
+							and(
+								eq(settings.task_id, taskId),
+								eq(settings.user_id, userId),
+								eq(settings.host_id, hostId),
+							),
+						)
+				: undefined,
+		[taskUserSettingsCollection, taskId, hostId, userId],
+	)
+	return data?.[0]?.workspace_base_directory ?? null
+}
+
 /** The task on screen: the one in the address, or the one the open session belongs to. */
 export function useOpenTaskId(): string | undefined {
 	const params = useParams({ strict: false }) as { taskId?: string; sessionId?: string }

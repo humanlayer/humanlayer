@@ -149,6 +149,22 @@ describe('launchError', () => {
 	it('keeps to the plain message otherwise', () => {
 		expect(launchError(new Error('boom'))).toBe(`Could not start the task. ${kept}`)
 	})
+
+	it.each(['data', 'message'])('shows the first validation issue from %s, not the JSON', (source) => {
+		const message = JSON.stringify([
+			{ code: 'custom', path: ['repos', 0, 'localPath'], message: 'Repository path must be relative' },
+			{ code: 'custom', path: ['repos', 1, 'localPath'], message: 'Another issue' },
+		])
+		const error = new ORPCError('BAD_REQUEST', source === 'data' ? { data: { message } } : { message })
+		expect(launchError(error, 'session')).toBe(
+			`Could not start the session. Repository path must be relative. ${kept}`,
+		)
+	})
+
+	it('uses the generic launch message when validation JSON has no readable issue', () => {
+		const error = new ORPCError('BAD_REQUEST', { data: { message: '[{"code":"custom"}]' } })
+		expect(launchError(error, 'session')).toBe(`Could not start the session. ${kept}`)
+	})
 })
 
 describe('slugify', () => {
