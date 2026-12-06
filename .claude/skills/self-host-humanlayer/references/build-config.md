@@ -53,6 +53,8 @@ The CLI publishes to npm as `@humanlayer/cli` (plus platform packages named `@hu
 
 Unset, all of them use `@humanlayer/cli`.
 
+If `@humanlayer/cli` is already installed globally, uninstall it before installing your custom package, or install the custom package into a separate npm prefix. Both packages provide the `humanlayer` executable, so npm reports `EEXIST` if you try to switch packages in the same prefix without uninstalling the old one.
+
 ## GitHub Actions secrets
 
 | Secret | Used by | What it is |
