@@ -27,5 +27,12 @@ export const processOpenClaudeSdkSession = Effect.fn('claude.process_open_sdk_se
 		sdkSession: input.sdkSession,
 		interruptState: input.prepared.interruptState,
 		onResult: input.onResult,
-	}).pipe(Effect.provide(StreamProducerLiveForSession({ sessionId })))
+	}).pipe(
+		Effect.provide(
+			StreamProducerLiveForSession({
+				sessionId,
+				getFinalizerBudget: input.sdkSession.remainingCleanupBudget,
+			}),
+		),
+	)
 })
