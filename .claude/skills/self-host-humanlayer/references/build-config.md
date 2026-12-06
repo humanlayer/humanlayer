@@ -21,15 +21,17 @@ The Pulumi programs (`references/deploy/riptide-ui/pulumi.ts`, `references/deplo
 | `VITE_PUBLIC_BLOCK_NEW_ORG_CREATION` | `true` for beta only | Empty, unless you want to block sign-ups |
 | `VITE_PUBLIC_BUILD_TYPE` | `dev` / `prod` | Your channel |
 | `VITE_PUBLIC_BUILD_VERSION`, `VITE_PUBLIC_DAEMON_VERSION` | Derived in the workflow | Leave as the workflow derives them |
-| `VITE_PUBLIC_DEEP_LINK_SCHEME` | `riptide-dev` / `humanlayer` | Your own scheme, so you don't clash with HumanLayer's installed app. Match `riptide-ui:deepLinkScheme`. |
+| `VITE_PUBLIC_DEEP_LINK_SCHEME` | `riptide-dev` / `humanlayer` | Your own scheme, so you don't clash with HumanLayer's installed app. For Tauri, match `riptide-ui:deepLinkScheme` and the scheme registered in the config below. When unset, each `apps/riptide-ui` `build:*` script falls back to its channel's default (`RIPTIDE_DEFAULT_DEEP_LINK_SCHEME`, e.g. `riptide` for `build:prod`). |
 | `VITE_PUBLIC_SENTRY_DSN`, `VITE_PUBLIC_SENTRY_ENVIRONMENT` | `PLACEHOLDER_SENTRY_DSN_PLACEHOLDER` | Your Sentry DSN, or leave empty |
 | `VITE_PUBLIC_POSTHOG_KEY`, `VITE_PUBLIC_POSTHOG_HOST` | `PLACEHOLDER_{DEV,PROD}_POSTHOG_KEY_PLACEHOLDER`, `https://us.i.posthog.com` | Your PostHog project, or leave empty |
 
 Other Sentry DSNs baked into desktop builds: `RIPTIDE_DAEMON_SENTRY_DSN`, `RIPTIDE_NATIVE_SENTRY_DSN` and `RIPTIDE_ELECTRON_SENTRY_DSN`, all `PLACEHOLDER_SENTRY_DSN_PLACEHOLDER`.
 
-Tauri also needs these, in this repo's code rather than the workflows:
-- `apps/riptide-native/tauri.<channel>.conf.json`: `plugins.updater.pubkey` (your minisign public key) and `plugins.updater.endpoints` (`https://update.<suffix>/<channel>/...`). The `EXPECTED_UPDATER_URL` check in `release-riptide-electron-dev-build.yml` uses the same URLs (`https://update.PLACEHOLDER_*_DOMAIN_PLACEHOLDER/...`).
-- Bundle identifiers and app names in the same files, if you don't want your build to replace HumanLayer's on a user's machine.
+For Tauri builds, use `apps/riptide-native/tauri.conf.json` for `build:stable` and `apps/riptide-native/tauri.<channel>.conf.json` for channel builds:
+
+- Add `<scheme>://oauth/callback` to the allowed redirect URIs for the WorkOS client set by `VITE_PUBLIC_WORKOS_CLIENT_ID`. Use the same scheme as the desktop build.
+- In the Tauri config, set `plugins.updater.pubkey` (your minisign public key) and `plugins.updater.endpoints` (`https://update.<suffix>/<channel>/...`). The `EXPECTED_UPDATER_URL` check in `release-riptide-electron-dev-build.yml` uses the same URLs (`https://update.PLACEHOLDER_*_DOMAIN_PLACEHOLDER/...`).
+- Set the bundle identifier and app name in the same config if you don't want your build to replace HumanLayer's on a user's machine.
 
 ### CLI and daemon (`release-humanlayer-cli.yml`)
 
