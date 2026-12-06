@@ -6,6 +6,9 @@ import { Sentry } from '../instrument'
 import { collectChildProcessOutput, loadInteractiveShellEnvironment } from './child-process-output'
 import { HumanLayerCli, HumanLayerCliUpdateFailure } from './humanlayer-cli.service'
 
+// Baked in at build time (tsup.config.ts). Self-hosted builds can publish the CLI under another name.
+const CLI_PACKAGE_NAME = process.env.HUMANLAYER_CLI_PACKAGE_NAME || '@humanlayer/cli'
+
 export const makeHumanLayerCliLive = (options: { readonly updateEnabled: boolean }) =>
 	Layer.effect(
 		HumanLayerCli,
@@ -18,7 +21,7 @@ export const makeHumanLayerCliLive = (options: { readonly updateEnabled: boolean
 				Effect.flatMap((loginEnvironment) =>
 					collectChildProcessOutput({
 						executable: 'npm',
-						arguments: ['install', '-g', '@humanlayer/cli@latest'],
+						arguments: ['install', '-g', `${CLI_PACKAGE_NAME}@latest`],
 						timeout: 30_000,
 						environment: loginEnvironment,
 						extendEnvironment: false,
