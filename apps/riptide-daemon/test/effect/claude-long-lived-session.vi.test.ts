@@ -110,7 +110,7 @@ describe('long-lived Claude SDK input', () => {
 			yield* Effect.yieldNow
 			expect(harness.interrupt).toHaveBeenCalledTimes(1)
 
-			yield* TestClock.adjust('2 seconds')
+			yield* TestClock.adjust('1 second')
 			yield* Fiber.join(stop)
 
 			expect(harness.close).toHaveBeenCalledTimes(1)

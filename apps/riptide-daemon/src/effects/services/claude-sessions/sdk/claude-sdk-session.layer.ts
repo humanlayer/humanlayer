@@ -1,15 +1,17 @@
 import { query as claudeQuery, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import * as Sentry from '@sentry/bun'
-import { Duration, Effect, Layer, Option, Stream } from 'effect'
+import { Clock, Duration, Effect, Layer, Option, Stream } from 'effect'
 
 import { ClaudeSdkError } from './claude-sdk-error'
 import { ClaudeSdk, type OpenClaudeSdkSessionInput } from './claude-sdk-session.service'
 
 export type ClaudeQueryFactory = typeof claudeQuery
 
-// Leave time inside the process-wide five-second shutdown budget for the query close,
-// remaining session finalizers, host notification, and runtime disposal.
-const gracefulInterruptTimeout = Duration.seconds(2)
+// Leave headroom inside the 3s run termination timeout (itself inside the 5s daemon
+// shutdown budget) so graceful SDK interruption, query close, and durable stream producer
+// flush + detach finish together before the supervisor marks the run timed-out.
+const runCleanupBudget = Duration.millis(2_500)
+const gracefulInterruptTimeout = Duration.seconds(1)
 
 const interruptAndCloseQuery = (sdkQuery: Query, sessionId: string) =>
 	Effect.gen(function* () {
@@ -104,6 +106,7 @@ function openQuery(query: ClaudeQueryFactory, input: OpenClaudeSdkSessionInput) 
 	let closed = false
 	let completed = false
 	let terminationStarted = false
+	let cleanupStartedAt: number | undefined
 
 	const closeInput = () => {
 		if (closed) return
@@ -145,6 +148,21 @@ function openQuery(query: ClaudeQueryFactory, input: OpenClaudeSdkSessionInput) 
 		prompt: prompt(),
 		options: input.options,
 	})
+	const recordCleanupStart = Clock.currentTimeMillis.pipe(
+		Effect.tap((now) =>
+			Effect.sync(() => {
+				if (cleanupStartedAt === undefined) cleanupStartedAt = now
+			}),
+		),
+		Effect.asVoid,
+	)
+	const remainingCleanupBudget = Clock.currentTimeMillis.pipe(
+		Effect.map((now) => {
+			if (cleanupStartedAt === undefined) return runCleanupBudget
+			const elapsedMs = Math.max(0, now - cleanupStartedAt)
+			return Duration.millis(Math.max(0, Duration.toMillis(runCleanupBudget) - elapsedMs))
+		}),
+	)
 	const interruptAndClose = Effect.suspend(() => {
 		if (terminationStarted) return Effect.void
 		terminationStarted = true
@@ -160,6 +178,8 @@ function openQuery(query: ClaudeQueryFactory, input: OpenClaudeSdkSessionInput) 
 		markCompleted: () => {
 			completed = true
 		},
+		recordCleanupStart,
+		remainingCleanupBudget,
 		interruptAndClose,
 	}
 }
@@ -184,7 +204,13 @@ export function makeClaudeSdkLive(query: ClaudeQueryFactory) {
 					output: Stream.fromAsyncIterable(
 						resource.messages,
 						(cause) => new ClaudeSdkError({ operation: 'output', cause }),
-					).pipe(Stream.onExit(() => (resource.messages.ended() ? Effect.void : resource.interruptAndClose))),
+					).pipe(
+						Stream.onExit(() =>
+							resource.messages.ended()
+								? Effect.void
+								: resource.recordCleanupStart.pipe(Effect.andThen(resource.interruptAndClose)),
+						),
+					),
 					input: {
 						sendMessage: resource.sendMessage,
 						close: Effect.sync(resource.closeInput),
@@ -211,6 +237,7 @@ export function makeClaudeSdkLive(query: ClaudeQueryFactory) {
 						}),
 					},
 					markCompleted: Effect.sync(resource.markCompleted),
+					remainingCleanupBudget: resource.remainingCleanupBudget,
 				})),
 			),
 	})
