@@ -1,5 +1,5 @@
 import { performDeviceAuth } from '../auth'
-import { saveSession, type WorkOSSession } from '../auth/storage'
+import { saveSession, sessionExpiresAt, type WorkOSSession } from '../auth/storage'
 import type { EnvironmentConfig, EnvironmentName } from '../lib/macros'
 import { createApiORPCClient } from '../orpc/client'
 
@@ -62,7 +62,7 @@ export async function loginCommand(envName: EnvironmentName, envConfig: Environm
 		const updatedSession: WorkOSSession = {
 			access_token: refreshed.accessToken,
 			refresh_token: refreshed.refreshToken,
-			expires_at: Date.now() + 60 * 60 * 1000,
+			expires_at: sessionExpiresAt(refreshed.accessToken),
 			user_id: session.user_id,
 			organization_id: targetOrgId,
 		}

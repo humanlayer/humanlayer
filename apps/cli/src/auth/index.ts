@@ -1,6 +1,6 @@
 import type { EnvironmentConfig, EnvironmentName } from '../lib/macros'
 import { createUnauthenticatedApiORPCClient } from '../orpc/client'
-import { isSessionExpired, loadSession, saveSession, type WorkOSSession } from './storage'
+import { isSessionExpired, loadSession, saveSession, sessionExpiresAt, type WorkOSSession } from './storage'
 import { pollForToken, requestDeviceCodes } from './workos-device-auth'
 
 interface ResolveWorkOSTokenDeps {
@@ -43,7 +43,7 @@ export async function resolveWorkOSTokenWithDeps(
 			const session: WorkOSSession = {
 				access_token: refreshed.accessToken,
 				refresh_token: refreshed.refreshToken,
-				expires_at: Date.now() + 60 * 60 * 1000,
+				expires_at: sessionExpiresAt(refreshed.accessToken),
 				user_id: stored.user_id,
 				organization_id: stored.organization_id,
 			}
@@ -87,7 +87,7 @@ export async function performDeviceAuth(
 	const session: WorkOSSession = {
 		access_token: result.access_token,
 		refresh_token: result.refresh_token,
-		expires_at: Date.now() + 60 * 60 * 1000,
+		expires_at: sessionExpiresAt(result.access_token),
 		user_id: result.user.id,
 		organization_id: result.organization_id,
 	}

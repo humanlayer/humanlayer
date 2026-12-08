@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
 import { refreshWorkOSToken, resolveWorkOSTokenWithDeps } from '../src/auth'
-import type { WorkOSSession } from '../src/auth/storage'
+import { accessTokenExpiresAt, isSessionExpired, type WorkOSSession } from '../src/auth/storage'
 
 const envConfig = { apiOrigin: 'http://api.test', syncOrigin: 'http://sync.test', workosClientId: 'client_test' }
+
+// Unsigned JWT with the given claims. The CLI only reads `exp`; the API checks signatures.
+function jwt(claims: Record<string, unknown>): string {
+	const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+	return `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode(claims)}.signature`
+}
+
+const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 function session(overrides: Partial<WorkOSSession> = {}): WorkOSSession {
 	return {
@@ -34,7 +42,7 @@ describe('resolveWorkOSToken', () => {
 
 	it('refreshes and persists a near-expiry token without bearer auth', async () => {
 		let saved: WorkOSSession | undefined
-		const stored = session({ expires_at: Date.now() + 60 * 1000 })
+		const stored = session({ expires_at: Date.now() + 10 * 1000 })
 		const resolved = await resolveWorkOSTokenWithDeps('local', envConfig, {
 			load: async () => stored,
 			save: async (_env, value) => {
@@ -74,5 +82,52 @@ describe('resolveWorkOSToken', () => {
 				refresh: refreshWorkOSToken,
 			}),
 		).rejects.toThrow('Run `humanlayer login` first')
+	})
+})
+
+describe('access token expiry', () => {
+	it('reads exp from a JWT access token', () => {
+		const exp = nowSeconds() + 300
+		expect(accessTokenExpiresAt(jwt({ iat: exp - 300, exp }))).toBe(exp * 1000)
+	})
+
+	it('returns null for tokens without a readable exp', () => {
+		expect(accessTokenExpiresAt('not-a-jwt')).toBeNull()
+		expect(accessTokenExpiresAt('a.!!!.c')).toBeNull()
+		expect(accessTokenExpiresAt(jwt({ sub: 'user-1' }))).toBeNull()
+	})
+
+	it('does not treat a fresh 5 minute token as expired', () => {
+		const exp = nowSeconds() + 300
+		expect(isSessionExpired(session({ access_token: jwt({ exp }), expires_at: exp * 1000 }))).toBe(false)
+	})
+
+	it('treats a session as expired when the token exp has passed, even if expires_at was guessed an hour out', () => {
+		const stale = session({
+			access_token: jwt({ exp: nowSeconds() - 60 }),
+			expires_at: Date.now() + 55 * 60 * 1000,
+		})
+		expect(isSessionExpired(stale)).toBe(true)
+	})
+
+	it('refreshes a stale session from an older CLI and saves the new token exp', async () => {
+		let saved: WorkOSSession | undefined
+		const stored = session({
+			access_token: jwt({ exp: nowSeconds() - 60 }),
+			expires_at: Date.now() + 55 * 60 * 1000,
+		})
+		const newExp = nowSeconds() + 300
+		const newToken = jwt({ iat: newExp - 300, exp: newExp })
+
+		const resolved = await resolveWorkOSTokenWithDeps('local', envConfig, {
+			load: async () => stored,
+			save: async (_env, value) => {
+				saved = value
+			},
+			refresh: async () => ({ accessToken: newToken, refreshToken: 'refresh-new' }),
+		})
+
+		expect(resolved.access_token).toBe(newToken)
+		expect(saved?.expires_at).toBe(newExp * 1000)
 	})
 })
