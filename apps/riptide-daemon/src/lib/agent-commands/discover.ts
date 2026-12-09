@@ -2,6 +2,8 @@ import type { AgentCommand, AgentCommandScope, AgentSkill } from '@humanlayer/db
 import { Config, Effect, FileSystem, Option, Path, Predicate } from 'effect'
 import matter from 'gray-matter'
 
+import { resolveWorkspacePath } from '@/effects/services/workspace-path-resolver/resolve-workspace-path'
+
 type Frontmatter = Record<string, unknown> | undefined
 
 // gray-matter throws on invalid YAML, which Claude Code does not load either; a file with no
@@ -130,6 +132,7 @@ export interface DiscoveredAgentCommands {
 }
 
 export interface DiscoverAgentCommandsInput {
+	/** May be home-relative (`~/repo`), as session and task directories are stored. */
 	readonly workspacePath?: string
 }
 
@@ -138,7 +141,9 @@ export const discoverAgentCommands = Effect.fn('agent_commands.discover')(functi
 ) {
 	const path = yield* Path.Path
 	const configDirectory = yield* resolveClaudeConfigDirectory
-	const projectRoot = input.workspacePath ? path.join(input.workspacePath, '.claude') : undefined
+	const projectRoot = input.workspacePath
+		? path.join(yield* resolveWorkspacePath({ path: input.workspacePath }), '.claude')
+		: undefined
 
 	const [userSkills, userCommands, projectSkills, projectCommands] = yield* Effect.all(
 		[
