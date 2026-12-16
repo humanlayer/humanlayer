@@ -6,7 +6,7 @@ import { createOpenAI } from '@ai-sdk/openai'
 import type { AgentState } from '@humanlayer/agentlayer-core'
 import { createSkillTool, sanitizeStateForPersistence, startState, userMessage } from '@humanlayer/agentlayer-core'
 import { type AuthInfo, ensureFileAuthStore } from '@humanlayer/agentlayer-provider-auth'
-import { isEffortSupported } from '@humanlayer/ai/config'
+import { isEffortSupported, isFastModeSupported } from '@humanlayer/ai/config'
 import {
 	createCodelayerAgent,
 	DEFAULT_MODELS,
@@ -17,6 +17,7 @@ import {
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { WorkspaceView } from '@humanlayer/db/utils/workspace-view'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
+import { findHostModelCatalogEntry } from '@humanlayer/schemas/zod/model-catalog'
 import { modelMessageSchema, type LanguageModel } from 'ai'
 import dedent from 'dedent'
 import { Effect, Option } from 'effect'
@@ -82,14 +83,6 @@ function isCodexReasoningEffort(value: string | null | undefined): value is Code
 
 function isAnthropicEffort(value: string | null | undefined): value is AnthropicEffort {
 	return value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh' || value === 'max'
-}
-
-function isSupportedSessionEffort(
-	provider: RiptideCodelayerProviderType,
-	modelId: string,
-	effort: string | null | undefined,
-): boolean {
-	return isEffortSupported('codelayer', provider, modelId, effort)
 }
 
 function apiKeyFromAuth(auth: AuthInfo | undefined): string | undefined {
@@ -177,7 +170,12 @@ export async function executeCodelayer(
 			? model
 			: await resolveRiptideModel('codex', researchSubagentModelId, resolveModelContext)
 		: undefined
-	const sessionEffort = isSupportedSessionEffort(provider, modelId, session.effort) ? session.effort : null
+	const entry = provider === 'codex' ? findHostModelCatalogEntry(hostModelCatalog, provider, modelId) : null
+	const sessionEffort = session.effort
+	if (!isEffortSupported('codelayer', provider, modelId, sessionEffort, entry))
+		throw new Error('Choose a different effort for this model on this host.')
+	if (provider === 'codex' && !isFastModeSupported('codelayer', provider, modelId, session.fast_mode, entry))
+		throw new Error('Turn off fast mode for this model on this host.')
 
 	// Fetch effective settings for feature flags
 	let effectiveSettings: EffectiveSettings = DEFAULT_EFFECTIVE_SETTINGS

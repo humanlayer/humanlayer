@@ -16,13 +16,16 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { BillingAccessLive } from '../../src/effects/services/billing/billing-access-service-live'
+import { continueSessionProcedure } from '../../src/orpc/api/sessions/continue'
 import { launchSessionProcedure } from '../../src/orpc/api/sessions/launch'
+import { updateSessionApiProcedure } from '../../src/orpc/api/sessions/update'
 import type { Services } from '../../src/orpc/base'
 import { billingKvLayerFromTestService, TestBillingKvService } from '../fixtures/billing-kv-runtime'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { createDefaultTestEffectRuntime } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
+import { catalog } from './host-model-catalog'
 
 await requireExternalTestServices()
 
@@ -213,6 +216,41 @@ describe('sessions.launch — task_user_settings upsert', async () => {
 			effort: 'max',
 			fast_mode: false,
 		})
+	})
+
+	test('launches, updates and continues with effort from the assigned host', async () => {
+		const context = makeContext(ownerUserId)
+		const hostId = randomUUID()
+		await db.insert(onlineHosts).values({
+			host_id: hostId,
+			user_id: ownerUserId,
+			organization_id: organizationId,
+			supported_models: catalog,
+		})
+		const { session } = await call(
+			launchSessionProcedure,
+			{
+				text: 'Launch',
+				workingDirectory: tmpdir(),
+				hostId,
+				codingAgent: 'codelayer',
+				provider: 'codex',
+				model: 'gpt-7-nova',
+				effort: 'medium',
+				permissionsMode: 'bypass',
+			},
+			{ context },
+		)
+		expect(session.effort).toBe('medium')
+		const sessionId = session.id
+		await db.update(sessions).set({ status: 'ready_for_input' }).where(eq(sessions.id, sessionId))
+		await call(updateSessionApiProcedure, { sessionId, effort: 'high' }, { context })
+		await expect(call(updateSessionApiProcedure, { sessionId, effort: 'max' }, { context })).rejects.toMatchObject({
+			code: 'BAD_REQUEST',
+		})
+		await call(continueSessionProcedure, { sessionId, model: 'gpt-7-nova', text: 'Continue' }, { context })
+		const [continued] = await db.select().from(sessions).where(eq(sessions.id, sessionId))
+		expect(continued?.effort).toBe('high')
 	})
 
 	test.each(['gpt-6-sol', 'gpt-6-luna'])(

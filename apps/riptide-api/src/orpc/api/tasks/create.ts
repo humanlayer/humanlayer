@@ -18,6 +18,7 @@ import { uuidv7 } from 'uuidv7'
 import { createSessionForLaunch } from '../../../db/create-session-for-launch'
 import { getTxId } from '../../../db/get-tx-id'
 import { validateHostOwnership } from '../../../db/host-auth'
+import { hostModelEntry } from '../../../db/host-model'
 import { activeTaskSlugIsAllocated, lockActiveTaskSlugAllocation } from '../../../db/task-slug-allocation'
 import {
 	buildTaskWorkspaceAndWorkflowValues,
@@ -328,6 +329,7 @@ export const createTaskProcedure = apiBaseOrgRequired.tasks.create
 					data: { slug: normalizedSlug, message: slugInTaskUsedMessage(normalizedSlug) },
 				})
 			}
+			const entry = firstSession ? await hostModelEntry(db, context.auth, firstSession) : null
 			if (
 				firstSession &&
 				!isEffortSupported(
@@ -335,6 +337,7 @@ export const createTaskProcedure = apiBaseOrgRequired.tasks.create
 					firstSession.provider,
 					firstSession.model,
 					firstSession.effort,
+					entry,
 				)
 			) {
 				throw errors.BAD_REQUEST({ data: { message: 'The selected effort is not supported by this model' } })
@@ -346,6 +349,7 @@ export const createTaskProcedure = apiBaseOrgRequired.tasks.create
 					firstSession.provider,
 					firstSession.model,
 					firstSession.fastMode,
+					entry,
 				)
 			) {
 				throw errors.BAD_REQUEST({ data: { message: 'Fast mode is not supported by this model' } })

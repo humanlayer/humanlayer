@@ -290,12 +290,12 @@ describe('capabilities from a host catalog entry', () => {
 		expect(getEffortCapability('codelayer', 'codex', 'gpt-7-nova')).toEqual({ supported: false })
 		expect(getEffortCapability('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toEqual({
 			supported: true,
-			levels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+			levels: ['low', 'medium', 'high', 'xhigh'],
 		})
 		expect(getDefaultEffort('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toBe('medium')
-		expect(getFastModeCapability('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toEqual({ supported: true })
-		expect(isEffortSupported('codelayer', 'codex', 'gpt-7-nova', 'ultra', codexEntry)).toBe(true)
-		expect(isFastModeSupported('codelayer', 'codex', 'gpt-7-nova', true, codexEntry)).toBe(true)
+		expect(getFastModeCapability('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toEqual({ supported: false })
+		expect(isEffortSupported('codelayer', 'codex', 'gpt-7-nova', 'ultra', codexEntry)).toBe(false)
+		expect(isFastModeSupported('codelayer', 'codex', 'gpt-7-nova', true, codexEntry)).toBe(false)
 	})
 
 	test('an entry without effort levels turns the selector off even for a bundled model', () => {
