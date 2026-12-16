@@ -11,6 +11,7 @@ import { and, count, eq, inArray } from 'drizzle-orm'
 
 import { getTxId } from '../../../db/get-tx-id'
 import { validateHostOwnership } from '../../../db/host-auth'
+import { hostModelEntry } from '../../../db/host-model'
 import { ACTIVE_SESSION_STATUSES } from '../../../db/session-statuses'
 import { checkTaskWritePermission } from '../../../db/task-auth'
 import {
@@ -156,8 +157,18 @@ export const updateSessionApiProcedure = apiBaseOrgRequired.sessions.update
 				const effectiveCodingAgent = input.codingAgent ?? session.coding_agent
 				const effectiveProvider = input.provider ?? session.provider
 				const effectiveModel = input.model ?? session.model
+				const entry = await hostModelEntry(tx, context.auth, {
+					hostId: input.hostId === undefined ? session.host_id : input.hostId,
+					codingAgent: effectiveCodingAgent,
+					provider: effectiveProvider,
+					model: effectiveModel,
+					effort: input.effort,
+					fastMode: input.fastMode,
+				})
 				if (input.effort !== undefined) {
-					if (!isEffortSupported(effectiveCodingAgent, effectiveProvider, effectiveModel, input.effort)) {
+					if (
+						!isEffortSupported(effectiveCodingAgent, effectiveProvider, effectiveModel, input.effort, entry)
+					) {
 						throw errors.BAD_REQUEST({
 							data: {
 								message: `effort=${input.effort} not supported for ${effectiveCodingAgent}/${effectiveProvider}/${effectiveModel}`,
@@ -166,7 +177,15 @@ export const updateSessionApiProcedure = apiBaseOrgRequired.sessions.update
 					}
 				}
 				if (input.fastMode !== undefined) {
-					if (!isFastModeSupported(effectiveCodingAgent, effectiveProvider, effectiveModel, input.fastMode)) {
+					if (
+						!isFastModeSupported(
+							effectiveCodingAgent,
+							effectiveProvider,
+							effectiveModel,
+							input.fastMode,
+							entry,
+						)
+					) {
 						throw errors.BAD_REQUEST({
 							data: {
 								message: `fastMode not supported for ${effectiveCodingAgent}/${effectiveProvider}/${effectiveModel}`,
