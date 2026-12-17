@@ -204,14 +204,19 @@ export function extractApplyPatchPaths(toolInput: unknown): string[] {
 
 /**
  * Extract the current task's artifact file paths referenced by apply_patch.
- * Only paths inside .humanlayer/tasks/<taskSlug>/ are returned.
+ * Only paths inside .humanlayer/tasks/<taskSlug>/, or the folder that this links to, are returned.
  */
-export function getTaskArtifactPathsFromApplyPatch(toolInput: unknown, cwd: string, taskSlug: string): string[] {
-	const taskArtifactDir = getArtifactSymlinkPath(cwd, taskSlug)
+export function getTaskArtifactPathsFromApplyPatch(
+	toolInput: unknown,
+	cwd: string,
+	taskId: string,
+	taskSlug: string,
+): string[] {
+	const taskFolders = [getArtifactSymlinkPath(cwd, taskSlug), getArtifactStoragePath(taskId)]
 
 	return extractApplyPatchPaths(toolInput)
 		.map((filePath) => resolveToolPath(filePath, cwd))
-		.filter((filePath) => extractArtifactSubpath(filePath, [taskArtifactDir]) !== null)
+		.filter((filePath) => extractArtifactSubpath(filePath, taskFolders) !== null)
 }
 
 /** The files that a patch moves, which it can edit too. */
@@ -227,14 +232,14 @@ export function getMovesFromApplyPatch(toolInput: unknown, cwd: string): { from:
 }
 
 /** Whether a patch writes, deletes or moves away any file in the task folder. */
-export function doesPatchTouchTaskFiles(toolInput: unknown, cwd: string, taskSlug: string): boolean {
-	if (getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug).length > 0) return true
+export function doesPatchTouchTaskFiles(toolInput: unknown, cwd: string, taskId: string, taskSlug: string): boolean {
+	if (getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskId, taskSlug).length > 0) return true
 	const { patch_text: patchText, patchText: otherPatchText } = (toolInput ?? {}) as Record<string, unknown>
 	const text = patchText ?? otherPatchText
 	if (typeof text !== 'string') return false
 	// A moved file counts by its new path, so look at the old ones too.
 	const withoutMoves = text.replaceAll(/^\*\*\*\s+Move to:.*$/gm, '')
-	return getTaskArtifactPathsFromApplyPatch({ patch_text: withoutMoves }, cwd, taskSlug).length > 0
+	return getTaskArtifactPathsFromApplyPatch({ patch_text: withoutMoves }, cwd, taskId, taskSlug).length > 0
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

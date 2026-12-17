@@ -1,5 +1,8 @@
+import { join } from 'node:path'
+
 import { describe, expect, test } from 'vitest'
 
+import { getArtifactStoragePath } from '../../../src/lib/artifact-paths'
 import {
 	doesPatchTouchTaskFiles,
 	folderNotes,
@@ -22,7 +25,7 @@ describe('doesPatchTouchTaskFiles', () => {
 		['changes other files', '*** Update File: src/index.ts\n*** Move to: src/main.ts', false],
 	])('a patch that %s', (_, patch, touches) => {
 		const input = { patch_text: `*** Begin Patch\n${patch}\n*** End Patch` }
-		expect(doesPatchTouchTaskFiles(input, '/repo', 'core-1025-task')).toBe(touches)
+		expect(doesPatchTouchTaskFiles(input, '/repo', 'task', 'core-1025-task')).toBe(touches)
 	})
 })
 
@@ -150,7 +153,7 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, 'task', taskSlug)).toEqual([
 			'/repo/.humanlayer/tasks/core-1025-task/research.md',
 		])
 	})
@@ -173,10 +176,10 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(addToolInput, cwd, 'comments-test')).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(addToolInput, cwd, 'task', 'comments-test')).toEqual([
 			'/repo/.humanlayer/tasks/comments-test/poem.md',
 		])
-		expect(getTaskArtifactPathsFromApplyPatch(updateToolInput, cwd, 'comments-test')).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(updateToolInput, cwd, 'task', 'comments-test')).toEqual([
 			'/repo/.humanlayer/tasks/comments-test/poem.md',
 		])
 	})
@@ -194,9 +197,17 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, 'task', taskSlug)).toEqual([
 			'/repo/.humanlayer/tasks/core-1025-task/new-plan.md',
 		])
+	})
+
+	test('knows the folder by its real path too, where the link in the repository leads', () => {
+		const path = join(getArtifactStoragePath('task'), 'plan.md')
+		const deletion = { patch_text: `*** Begin Patch\n*** Delete File: ${path}\n*** End Patch` }
+		expect(getTaskArtifactPathsFromApplyPatch(deletion, '/repo', 'task', 'slug')).toEqual([path])
+		expect(doesPatchTouchTaskFiles(deletion, '/repo', 'task', 'slug')).toBe(true)
+		expect(doesPatchTouchTaskFiles(deletion, '/repo', 'other-task', 'slug')).toBe(false)
 	})
 
 	test('excludes files in the task trash root', () => {
@@ -211,6 +222,6 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([])
+		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, 'task', taskSlug)).toEqual([])
 	})
 })

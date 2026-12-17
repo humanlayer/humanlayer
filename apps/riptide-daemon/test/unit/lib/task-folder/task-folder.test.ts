@@ -427,7 +427,7 @@ describe('looking for files that vanished', () => {
 		if (!found) throw new Error('The folder is there')
 		const send = vi.fn(async () => ({ moved: [], deleted: [] }))
 		const context = { listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => [row] }
-		await folder.applyChanges(found, { ...context, failedUploads: new Set(), send })
+		await folder.applyChanges(found, { ...context, failedUploads: new Set(), lookAgain: async () => {}, send })
 		expect(send).not.toHaveBeenCalled()
 	})
 

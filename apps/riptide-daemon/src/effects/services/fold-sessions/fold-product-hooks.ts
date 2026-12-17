@@ -283,8 +283,9 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	if (isApplyPatchTool(input.hookInput.toolName)) {
 		if (input.taskSlug === null) return keepToolResult
 		const { executedInput } = input.hookInput
-		if (!doesPatchTouchTaskFiles(executedInput, input.workingDirectory, input.taskSlug)) return keepToolResult
-		const editedPaths = getTaskArtifactPathsFromApplyPatch(executedInput, input.workingDirectory, input.taskSlug)
+		const patch = [executedInput, input.workingDirectory, input.taskId, input.taskSlug] as const
+		if (!doesPatchTouchTaskFiles(...patch)) return keepToolResult
+		const editedPaths = getTaskArtifactPathsFromApplyPatch(...patch)
 		const result = yield* Effect.tryPromise(() =>
 			syncShellCreatedArtifacts({
 				syncManager: input.syncManager,

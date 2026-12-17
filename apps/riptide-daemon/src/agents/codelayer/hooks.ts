@@ -369,8 +369,8 @@ async function handleApplyPatch(
 		const trashPathReferenced = extractApplyPatchPaths(ctx.input)
 			.map((filePath) => resolveToolPath(filePath, cwd))
 			.some((filePath) => isArtifactTrashPath(filePath, artifactSubpathPrefixes))
-		const artifactFiles = getTaskArtifactPathsFromApplyPatch(ctx.input, cwd, taskSlug)
-		if (!doesPatchTouchTaskFiles(ctx.input, cwd, taskSlug)) {
+		const artifactFiles = getTaskArtifactPathsFromApplyPatch(ctx.input, cwd, taskId, taskSlug)
+		if (!doesPatchTouchTaskFiles(ctx.input, cwd, taskId, taskSlug)) {
 			logger.debug({ sessionId, taskSlug }, 'No artifact files referenced by apply_patch')
 			return trashPathReferenced
 				? ctx.done(formatArtifactTrashSkipMessage(toolOutputToString(ctx.output)))

@@ -85,6 +85,9 @@ const VANISHED_FOR_MS = 500
 /** A program that rewrites one file again and again would look like a delete each time. */
 const VANISHED_AGAIN_FOR_MS = 30_000
 
+/** How often to look whether such a file is back. */
+const LOOK_FOR_VANISHED_MS = 1_000
+
 /** Claude stops a command after 10 minutes. If one seems to run for longer than this, nobody heard that it ended. */
 const MAX_COMMAND_MS = 15 * 60_000
 
@@ -126,7 +129,8 @@ export class TaskFolder {
 	/** For each vanished file, when it was noticed, and the uploads that failed then. One of them can be that file, edited. */
 	private readonly noticed = new Map<string, { readonly at: number; readonly failedUploads: readonly string[] }>()
 	private failedUploads: ReadonlySet<string> = new Set()
-	/** By the old path, where a patch moved a file, or where the cloud did after the agent had moved it back. */
+	private isWatchingVanished = false
+	/** By the old path, where a file went. Known from a patch, from a move in the cloud that the agent undid, or from an earlier scan. */
 	private readonly namedMoves = new Map<string, string>()
 	/** For each session, its commands that are running, and when they started. */
 	private readonly commands = new Map<string, Map<string, number>>()
@@ -246,10 +250,11 @@ export class TaskFolder {
 		this.forget(record, from)
 		const disk = await openFile(this.pathOf(from))
 		const to = row.file_name
-		if (disk && entry.unconfirmed?.includes(to) && !record.get(to)) {
-			// This host asked for the move, and the agent has undone it since. So the next scan moves it back.
+		if (entry.unconfirmed?.includes(to) && !record.get(to)) {
+			// This host asked for the move, and the agent can have undone it since, or moved, edited or deleted
+			// the file. With the cloud's state in the record, the next scan finds out.
 			record.set(to, { artifactId: entry.artifactId, hash: entry.hash, version: '' })
-			this.nameMoves([{ from: to, to: from }])
+			if (disk) this.nameMoves([{ from: to, to: from }])
 			return
 		}
 		if (!disk || !(await holdsRecorded(disk, entry))) return
@@ -403,12 +408,17 @@ export class TaskFolder {
 			/** Files this scan couldn't save. */
 			readonly failedUploads: ReadonlySet<string>
 			readonly signal?: AbortSignal
+			/** Does another scan for the files that aren't gone for long enough yet, because no command may follow. */
+			readonly lookAgain: () => Promise<void>
 			readonly send: (
 				changes: CloudChanges,
 			) => Promise<{ readonly moved: ArtifactsAtPaths; readonly deleted: ArtifactsAtPaths }>
 		},
 	): Promise<AppliedChanges> {
 		const waiting = this.findWaitingDeletes(first.vanished, context.failedUploads)
+		this.watchVanished(context.lookAgain).catch((error: unknown) => {
+			logger.warn({ err: error }, 'Task folder: could not look again for files that vanished')
+		})
 		const isAllWaiting = [...first.vanished.keys()].every((path) => waiting.has(path))
 		if (first.diff.moves.length === 0 && isAllWaiting) return NOTHING_APPLIED
 		const notNow: AppliedChanges = { ...NOTHING_APPLIED, postponed: first.diff.moves.map((move) => move.to) }
@@ -442,6 +452,7 @@ export class TaskFolder {
 			if (context.signal?.aborted || !isStillTrue) return notNow
 			const hasChanges = moves.length > 0 || deletes.length > 0
 			if (hasChanges) await this.recordUnconfirmed(record, { moves, deletes })
+			this.nameMoves(moves) // if the call fails, the agent can edit a moved file before the next one
 			const answer = hasChanges ? await context.send({ moves, deletes }) : { moved: [], deleted: [] }
 			const moved = this.recordMoves(record, moves, answer.moved)
 			for (const { artifactId, path } of deletes) this.takenAway.set(path, artifactId)
@@ -521,16 +532,38 @@ export class TaskFolder {
 	): ReadonlySet<string> {
 		const newlyFailed = [...failed].filter((path) => !this.failedUploads.has(path))
 		this.failedUploads = new Set(failed)
-		const now = Date.now()
 		for (const path of [...this.noticed.keys()]) if (!vanished.has(path)) this.noticed.delete(path)
 		for (const path of vanished.keys())
-			if (!this.noticed.has(path)) this.noticed.set(path, { at: now, failedUploads: newlyFailed })
-		const waiting = new Set<string>()
-		for (const [path, { at, failedUploads }] of this.noticed) {
-			const isTooEarly = this.deletedBefore.has(path) && now - at < VANISHED_AGAIN_FOR_MS
-			if (isTooEarly || failedUploads.some((upload) => failed.has(upload))) waiting.add(path)
-		}
+			if (!this.noticed.has(path)) this.noticed.set(path, { at: Date.now(), failedUploads: newlyFailed })
+		const waiting = new Set(this.tooEarlyToDelete())
+		for (const [path, { failedUploads }] of this.noticed)
+			if (failedUploads.some((upload) => failed.has(upload))) waiting.add(path)
 		return waiting
+	}
+
+	private tooEarlyToDelete(): string[] {
+		const latest = Date.now() - VANISHED_AGAIN_FOR_MS
+		return [...this.noticed].flatMap(([path, { at }]) =>
+			this.deletedBefore.has(path) && at > latest ? [path] : [],
+		)
+	}
+
+	/** Keeps looking at the files that it is too early to delete. One that comes back meanwhile wasn't deleted. */
+	private async watchVanished(lookAgain: () => Promise<void>): Promise<void> {
+		if (this.isWatchingVanished) return
+		const watched = new Set<string>()
+		this.isWatchingVanished = true
+		try {
+			for (let early = this.tooEarlyToDelete(); early.length > 0; early = this.tooEarlyToDelete()) {
+				for (const path of early) watched.add(path)
+				await sleep(LOOK_FOR_VANISHED_MS, undefined, { ref: false })
+				for (const path of watched)
+					if ((await identifyFile(this.pathOf(path))) !== undefined) this.noticed.delete(path)
+			}
+		} finally {
+			this.isWatchingVanished = false
+		}
+		if ([...watched].some((path) => this.noticed.has(path))) await lookAgain()
 	}
 
 	/** Whether the cloud has nothing newer than the file that was deleted here. */

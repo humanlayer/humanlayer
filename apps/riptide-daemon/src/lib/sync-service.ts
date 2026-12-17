@@ -195,6 +195,13 @@ export class SyncManager implements ISyncManager {
 				...this.scanContext(listNames),
 				failedUploads,
 				signal,
+				lookAgain: () =>
+					folder.scan(async () => {
+						const later = await this.compareFolder(listNames)
+						// A new file can be the one that vanished, edited. Only a command's scan uploads it, so that goes first.
+						if (!later || later.diff.uploads.length > 0) return
+						await this.applyFolderChanges(later, { listNames, failedUploads })
+					}),
 				send: ({ moves, deletes }) =>
 					orpc.artifacts.applyChanges(
 						{ taskId, sessionId, moves: [...moves], deletes: [...deletes] },

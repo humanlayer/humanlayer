@@ -1,5 +1,6 @@
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -412,6 +413,18 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': 'artifact-1: the plan grows' })
 	})
 
+	test.each([
+		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
+		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
+		['deletes the file', 'rm docs.md', {}],
+	])('a move after which the agent %s stays the same artifact', async (_, command, files) => {
+		await host.agent('mv plan.md docs.md')
+		await host.agent(command)
+		await applyLate()
+		await host.scan()
+		expect(cloud.files).toEqual({ 'notes.md': 'artifact-2: some notes', ...files })
+	})
+
 	test('a move onto a taken name that the agent has undone loses neither file', async () => {
 		await host.agent('mv plan.md notes.md')
 		await host.agent('mv notes.md plan.md')
@@ -463,6 +476,29 @@ describe('a program that deletes and rewrites a file', () => {
 		vi.setSystemTime(Date.now() + 25_000)
 		await host.scan()
 		expect(Object.keys(cloud.files)).toEqual(['notes.md'])
+	})
+
+	test('is deleted again without another command, once it is gone for long enough', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		await host.agent('rm plan.md')
+		await host.agent(rewrite)
+		await host.agent('rm plan.md')
+		expect(cloud.files).toEqual(unchanged)
+		vi.setSystemTime(Date.now() + 31_000)
+		await vi.waitFor(() => expect(Object.keys(cloud.files)).toEqual(['notes.md']), { timeout: 5_000 })
+	})
+
+	test('has to be gone all that time, not only whenever a scan looks', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		await host.agent('rm plan.md')
+		await host.agent(rewrite)
+		await host.agent('rm plan.md')
+		await host.shell(rewrite)
+		await sleep(1_500)
+		await host.shell('rm plan.md')
+		vi.setSystemTime(Date.now() + 31_000)
+		await host.scan()
+		expect(cloud.files).toEqual(unchanged)
 	})
 
 	test('never has a file on disk that is in the trash in the cloud', async () => {
