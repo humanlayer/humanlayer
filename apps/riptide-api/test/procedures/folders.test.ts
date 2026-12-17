@@ -365,15 +365,12 @@ describe('folders shared between tasks', () => {
 
 		test('for restoring an older artifact with a path in it', async () => {
 			const id = await saveText(taskId, 'design/plan.md', 'plan')
-			const { batchId } = await deletePaths(taskId, ['design/'], developer)
+			const { artifactIds } = await deletePaths(taskId, ['design/'], developer)
 			await share()
 
 			const restore = bindProcedureToRuntime(restoreArtifactsProcedure, effectRuntime)
 			const refusal = badRequest(/is in design, a folder that/)
-			await expect(call(restore, { taskId, batchId }, apiContext(developer))).rejects.toMatchObject(refusal)
-			await expect(call(restore, { taskId, artifactIds: [id] }, apiContext(developer))).rejects.toMatchObject(
-				refusal,
-			)
+			await expect(call(restore, { taskId, artifactIds }, apiContext(developer))).rejects.toMatchObject(refusal)
 			await expect(
 				call(
 					bindProcedureToRuntime(updateArtifactDeletionStatusProcedure, effectRuntime),
@@ -384,7 +381,7 @@ describe('folders shared between tasks', () => {
 			expect(await livePaths(taskId)).toEqual([])
 
 			await unshare()
-			await call(restore, { taskId, batchId }, apiContext(developer))
+			await call(restore, { taskId, artifactIds }, apiContext(developer))
 			expect(await livePaths(taskId)).toEqual(['design/plan.md'])
 		})
 	})

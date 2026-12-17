@@ -13,9 +13,8 @@ export const DeleteArtifactsInputSchema = z.object({
 })
 
 export const DeleteArtifactsOutputSchema = z.object({
-	/** Restores everything this call deleted, through `artifacts.restore`. */
-	batchId: z.uuid(),
-	count: z.number().int().nonnegative(),
+	/** The artifacts this call deleted. Pass them to `artifacts.restore` to undo it. */
+	artifactIds: z.array(z.uuid()),
 	transactionId: z.string(),
 })
 

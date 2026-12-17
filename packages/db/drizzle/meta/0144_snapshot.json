@@ -1,5 +1,5 @@
 {
-  "id": "4844ebab-5272-43b1-8bc4-79285a4c4bcb",
+  "id": "cc149f3f-a935-4ef0-b485-838092046532",
   "prevId": "48b67825-b45e-47ed-a56c-73a683f79d94",
   "version": "7",
   "dialect": "postgresql",
@@ -1144,6 +1144,36 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "storage_type": {
+          "name": "storage_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "s3_key": {
+          "name": "s3_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "file_size_bytes": {
+          "name": "file_size_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1231,6 +1261,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "former_names": {
+          "name": "former_names",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "content": {
           "name": "content",
           "type": "text",
@@ -1303,24 +1339,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_by": {
-          "name": "deleted_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trash_batch_id": {
-          "name": "trash_batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "storage_type": {
           "name": "storage_type",
@@ -6433,6 +6451,135 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.shared_folders": {
+      "name": "shared_folders",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_task_id": {
+          "name": "source_task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_path": {
+          "name": "source_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "(extract(epoch from now()) * 1000)::bigint"
+        }
+      },
+      "indexes": {
+        "shared_folders_source_task_id_idx": {
+          "name": "shared_folders_source_task_id_idx",
+          "columns": [
+            {
+              "expression": "source_task_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "shared_folders_organization_id_organizations_id_fk": {
+          "name": "shared_folders_organization_id_organizations_id_fk",
+          "tableFrom": "shared_folders",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "shared_folders_task_id_tasks_id_fk": {
+          "name": "shared_folders_task_id_tasks_id_fk",
+          "tableFrom": "shared_folders",
+          "tableTo": "tasks",
+          "columnsFrom": [
+            "task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "shared_folders_source_task_id_tasks_id_fk": {
+          "name": "shared_folders_source_task_id_tasks_id_fk",
+          "tableFrom": "shared_folders",
+          "tableTo": "tasks",
+          "columnsFrom": [
+            "source_task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "shared_folders_org_task_name_unique": {
+          "name": "shared_folders_org_task_name_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "organization_id",
+            "task_id",
+            "name"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

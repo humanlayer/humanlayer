@@ -4456,13 +4456,8 @@
 		color: var(--fg-3);
 		font-size: 12px;
 	}
-	.task-nav .row.archived .t,
-	.task-nav .row.trashed .t {
+	.task-nav .row.archived .t {
 		color: var(--fg-3);
-	}
-	.task-nav .row.trashed .linkbtn {
-		flex: none;
-		font-size: 11.5px;
 	}
 	.task-content {
 		display: flex;

@@ -1,9 +1,9 @@
 import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
 
 import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
-import type { DeletedTaskArtifact, TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { isImageFileName } from '@/lib/task-artifact-path'
-import { artifactName, isPromptArtifact, isTemporaryArtifact } from '@/minimalist/lib/artifacts'
+import { isPromptArtifact, isTemporaryArtifact } from '@/minimalist/lib/artifacts'
 import { toMs } from '@/minimalist/lib/format'
 
 export type ArtifactFolder = {
@@ -81,50 +81,6 @@ function folderRow(directory: Directory, parent: string, label: string): Artifac
 		artifacts: directory.artifacts,
 		shared: directory.shared,
 	}
-}
-
-/** Everything one delete removed that is still deleted. */
-export type TrashEntry = {
-	/** Stays the same while the entry is in the trash. */
-	key: string
-	/** The folder that holds all of it, else the first artifact's name. */
-	name: string
-	/** The folder's path, or null when the entry is one artifact or has no folder in common. */
-	folder: string | null
-	artifacts: DeletedTaskArtifact[]
-	/** What restores it as a whole, or null if it was deleted before deletes were batches. */
-	batchId: string | null
-}
-
-/**
- * What the Trash row shows, one entry for each delete, in the order given. Temporary files are left
- * out, as they are from the tree. So is a delete the server hasn't confirmed, since nothing can restore it yet.
- */
-export function trashEntries(deleted: DeletedTaskArtifact[]): TrashEntry[] {
-	const deletes = new Map<string, DeletedTaskArtifact[]>()
-	for (const artifact of deleted) {
-		const isUnconfirmed = artifact.deleted_at !== null && artifact.trash_batch_id === null
-		if (isUnconfirmed || isTemporaryArtifact(artifact)) continue
-		const key = artifact.trash_batch_id ?? artifact.id
-		const together = deletes.get(key) ?? []
-		deletes.set(key, together)
-		together.push(artifact)
-	}
-	return [...deletes].flatMap(([key, artifacts]) => {
-		const [first, ...others] = artifacts
-		if (!first) return []
-		const folder = others.length > 0 ? folderOfAll(artifacts) : null
-		const firstName = artifactName(first.file_name)
-		const name = folder ?? (others.length > 0 ? `${firstName} and ${others.length} more` : firstName)
-		return [{ key, name, folder, artifacts, batchId: first.trash_batch_id }]
-	})
-}
-
-/** The deepest folder that holds every one of the artifacts, or null when that is the top level. */
-function folderOfAll(artifacts: TaskArtifact[]): string | null {
-	const [first = [], ...others] = artifacts.map((artifact) => artifact.file_name.split('/').slice(0, -1))
-	const split = first.findIndex((name, depth) => others.some((folders) => folders[depth] !== name))
-	return first.slice(0, split === -1 ? undefined : split).join('/') || null
 }
 
 /** How an artifact opens: by its extension for images and web pages, else by whether it is stored as text. */

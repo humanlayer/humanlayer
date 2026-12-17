@@ -305,7 +305,6 @@ export function WiredSidebarWidget({ pendingFullscreenArtifactId }: { pendingFul
 							share_key: artifacts.share_key,
 							share_enabled: artifacts.share_enabled,
 						}))
-						.orderBy(({ artifacts }) => artifacts.deleted_at, { direction: 'desc', nulls: 'last' })
 						.orderBy(({ artifacts }) => artifacts.last_updated_at, 'desc')
 				: undefined,
 		[artifactsMetadataCollection, taskId],

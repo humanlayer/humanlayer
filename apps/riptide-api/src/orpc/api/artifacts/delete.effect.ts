@@ -17,9 +17,9 @@ export const deleteArtifactsProcedure = effectOrpcBaseOrganizationRequired.artif
 	return yield* postgres
 		.transaction((tx) => deleteArtifacts(tx, { taskId, paths, userId, organizationId }))
 		.pipe(
-			Effect.tap(({ batchId, count }) =>
+			Effect.tap(({ artifactIds }) =>
 				Effect.logInfo('Artifacts deleted').pipe(
-					Effect.annotateLogs({ taskId, batchId, count, userId, organizationId }),
+					Effect.annotateLogs({ taskId, count: artifactIds.length, userId, organizationId }),
 				),
 			),
 			Effect.catchTags({

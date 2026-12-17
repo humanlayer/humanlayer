@@ -153,7 +153,6 @@ describe('moves and deletes from a task folder', () => {
 		expect(result).toEqual({
 			moved: [{ artifactId: id, path: 'docs/plan.md' }],
 			deleted: [],
-			batchId: undefined,
 			transactionId: expect.stringMatching(/^\d+$/),
 		})
 		expect(await readRow(id)).toMatchObject({
@@ -235,7 +234,7 @@ describe('moves and deletes from a task folder', () => {
 		expect(await liveFiles()).toEqual({ b: onto })
 		expect(await readRow(onto)).toMatchObject({ content_hash, s3_key, content })
 		expect(await versionsOf(onto)).toHaveLength(1)
-		expect(await readRow(moved)).toMatchObject({ is_deleted: true, trash_batch_id: result.batchId, file_name: 'a' })
+		expect(await readRow(moved)).toMatchObject({ is_deleted: true, file_name: 'a' })
 	})
 
 	test('a name that only a deleted artifact has is free, and that one can still be restored', async () => {
@@ -261,16 +260,16 @@ describe('moves and deletes from a task folder', () => {
 		expect(await readRow(id)).toMatchObject({ file_name: 'a.md', former_names: ['b.md'] })
 	})
 
-	test('everything a scan deleted is one batch', async () => {
+	test('deletes everything a scan removed in one call', async () => {
 		const ids = [await saveText('a.md', 'a'), await saveText('b.md', 'b')]
-		const { batchId } = await apply({
+		const { deleted } = await apply({
 			deletes: [
 				{ artifactId: ids[0] ?? '', path: 'a.md' },
 				{ artifactId: ids[1] ?? '', path: 'b.md' },
 			],
 		})
-		expect(batchId).toBeDefined()
-		expect((await Promise.all(ids.map(readRow))).map((row) => row.trash_batch_id)).toEqual([batchId, batchId])
+		expect(deleted.map(({ artifactId }) => artifactId)).toEqual(ids)
+		expect((await Promise.all(ids.map(readRow))).map((row) => row.is_deleted)).toEqual([true, true])
 	})
 
 	test.each(['text', 'image'])('keeps a file whose %s is newer than what the host deleted', async (kind) => {
@@ -310,9 +309,9 @@ describe('moves and deletes from a task folder', () => {
 			deletes: [{ artifactId: deleted, path: 'deleted.md' }],
 		})
 		const otherTask = await insertTask()
-		expect(
-			(await apply({ deletes: [{ artifactId: kept, path: 'kept.md' }] }, owner, otherTask)).batchId,
-		).toBeUndefined()
+		expect((await apply({ deletes: [{ artifactId: kept, path: 'kept.md' }] }, owner, otherTask)).deleted).toEqual(
+			[],
+		)
 
 		const result = await apply({
 			moves: [
@@ -324,7 +323,7 @@ describe('moves and deletes from a task folder', () => {
 			deletes: [{ artifactId: moved, path: 'moved.md' }],
 		})
 
-		expect(result).toMatchObject({ moved: [{ artifactId: kept, path: 'docs/kept.md' }], batchId: undefined })
+		expect(result).toMatchObject({ moved: [{ artifactId: kept, path: 'docs/kept.md' }], deleted: [] })
 		expect(await liveFiles()).toEqual({ 'now-here.md': moved, 'docs/kept.md': kept })
 	})
 

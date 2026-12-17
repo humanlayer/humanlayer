@@ -102,8 +102,8 @@ describe('deleting and restoring artifacts by path', () => {
 		}),
 	})
 	const deletePaths = (paths: string[], uid = userId) => call(deleteProcedure, { taskId, paths }, as(uid))
-	const restoreBatch = (batchId: string, uid = userId) => call(restoreProcedure, { taskId, batchId }, as(uid))
-	const restoreArtifacts = (artifactIds: string[]) => call(restoreProcedure, { taskId, artifactIds }, as(userId))
+	const restoreArtifacts = (artifactIds: string[], uid = userId) =>
+		call(restoreProcedure, { taskId, artifactIds }, as(uid))
 	const readArtifact = async (id: string) => (await db.select().from(artifacts).where(eq(artifacts.id, id)))[0]
 	const namesLeft = async () => {
 		const rows = await db.select().from(artifacts).where(eq(artifacts.task_id, taskId))
@@ -113,23 +113,32 @@ describe('deleting and restoring artifacts by path', () => {
 			.sort()
 	}
 
-	test('deletes a whole folder as one batch, and not a folder whose name only starts the same', async () => {
+	test('deletes a whole folder, and not a folder whose name only starts the same', async () => {
 		const id = await insertArtifact('screens/a.png')
-		for (const name of ['screens/old/b.png', 'screenshots/c.png', 'evidence/screens/d.png', 'screens.md']) {
+		const nestedId = await insertArtifact('screens/old/b.png')
+		for (const name of ['screenshots/c.png', 'evidence/screens/d.png', 'screens.md']) {
 			await insertArtifact(name)
 		}
 
-		const { batchId, count, transactionId } = await deletePaths(['screens/'])
+		const { artifactIds, transactionId } = await deletePaths(['screens/'])
 
-		expect(count).toBe(2)
+		expect(artifactIds.sort()).toEqual([id, nestedId].sort())
 		expect(transactionId).toMatch(/^\d+$/)
 		expect(await namesLeft()).toEqual(['evidence/screens/d.png', 'screens.md', 'screenshots/c.png'])
-		expect(await readArtifact(id)).toMatchObject({
-			trash_batch_id: batchId,
-			deleted_by: userId,
-			deleted_at: expect.any(BigInt),
-			last_updated_at: 1000n,
-		})
+		expect(await readArtifact(id)).toMatchObject({ is_deleted: true, last_updated_at: 1000n })
+	})
+
+	test('returns only the artifacts it deleted, so Undo leaves earlier deletes alone', async () => {
+		const earlier = await insertArtifact('screens/old.png')
+		await deletePaths(['screens/old.png'])
+		const id = await insertArtifact('screens/a.png')
+
+		const { artifactIds } = await deletePaths(['screens/'])
+		expect(artifactIds).toEqual([id])
+
+		await restoreArtifacts(artifactIds)
+		expect(await namesLeft()).toEqual(['screens/a.png'])
+		expect(await readArtifact(earlier)).toMatchObject({ is_deleted: true })
 	})
 
 	test('deletes nothing when one of the paths has no artifact', async () => {
@@ -146,10 +155,10 @@ describe('deleting and restoring artifacts by path', () => {
 		await insertArtifact('screens/a.png')
 		const otherTaskId = await insertTask()
 		const otherId = await insertArtifact('screens/a.png', { task_id: otherTaskId })
-		const { batchId } = await deletePaths(['screens/'])
+		const { artifactIds } = await deletePaths(['screens/'])
 		expect(await readArtifact(otherId)).toMatchObject({ is_deleted: false })
 
-		await expect(call(restoreProcedure, { taskId: otherTaskId, batchId }, as(userId))).rejects.toMatchObject({
+		await expect(call(restoreProcedure, { taskId: otherTaskId, artifactIds }, as(userId))).rejects.toMatchObject({
 			code: 'NOT_FOUND',
 		})
 		expect(await namesLeft()).toEqual([])
@@ -167,8 +176,8 @@ describe('deleting and restoring artifacts by path', () => {
 		await expect(deletePaths(['screens/'], readerId)).rejects.toMatchObject({ code: 'FORBIDDEN' })
 		expect(await namesLeft()).toEqual(['screens/a.png'])
 
-		const { batchId } = await deletePaths(['screens/'])
-		await expect(restoreBatch(batchId, readerId)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+		const { artifactIds } = await deletePaths(['screens/'])
+		await expect(restoreArtifacts(artifactIds, readerId)).rejects.toMatchObject({ code: 'FORBIDDEN' })
 		expect(await namesLeft()).toEqual([])
 	})
 
@@ -178,25 +187,20 @@ describe('deleting and restoring artifacts by path', () => {
 		expect(await namesLeft()).toEqual(['screens/a.png'])
 	})
 
-	test('restores one batch and not the others', async () => {
+	test('undoes one delete by its IDs and not the others, and can do it twice', async () => {
 		const id = await insertArtifact('screens/a.png')
 		await insertArtifact('screens/b.png')
 		await insertArtifact('notes.md')
-		const { batchId } = await deletePaths(['screens/'])
+		const { artifactIds } = await deletePaths(['screens/'])
 		await deletePaths(['notes.md'])
 
-		const { count, transactionId } = await restoreBatch(batchId)
+		const { transactionId } = await restoreArtifacts(artifactIds)
 
-		expect(count).toBe(2)
 		expect(transactionId).toMatch(/^\d+$/)
 		expect(await namesLeft()).toEqual(['screens/a.png', 'screens/b.png'])
-		expect(await readArtifact(id)).toMatchObject({
-			trash_batch_id: null,
-			deleted_at: null,
-			deleted_by: null,
-			last_updated_at: 1000n,
-		})
-		await expect(restoreBatch(batchId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+		expect(await readArtifact(id)).toMatchObject({ is_deleted: false, last_updated_at: 1000n })
+		await restoreArtifacts(artifactIds)
+		expect(await namesLeft()).toEqual(['screens/a.png', 'screens/b.png'])
 	})
 
 	test('restores artifacts by ID, or none of them when one is not in the task', async () => {
@@ -207,7 +211,7 @@ describe('deleting and restoring artifacts by path', () => {
 		await expect(restoreArtifacts([id, randomUUID()])).rejects.toMatchObject({ code: 'NOT_FOUND' })
 		expect(await namesLeft()).toEqual([])
 
-		expect((await restoreArtifacts([id])).count).toBe(1)
+		await restoreArtifacts([id])
 		expect(await namesLeft()).toEqual(['screens/a.png'])
 	})
 
@@ -229,10 +233,10 @@ describe('deleting and restoring artifacts by path', () => {
 			)
 		expect(await openLink()).toHaveProperty('downloadUrl')
 
-		const { batchId } = await deletePaths(['demo.html'])
+		const { artifactIds } = await deletePaths(['demo.html'])
 		await expect(openLink()).rejects.toMatchObject({ code: 'NOT_FOUND' })
 
-		await restoreBatch(batchId)
+		await restoreArtifacts(artifactIds)
 		await expect(openLink()).rejects.toMatchObject({ code: 'NOT_FOUND' })
 		expect(await readArtifact(id)).toMatchObject({
 			is_deleted: false,
@@ -268,13 +272,11 @@ describe('deleting and restoring artifacts by path', () => {
 		await call(updateDeletionStatusProcedure, { artifactId: id, isDeleted: true }, as(userId))
 		expect(await readArtifact(id)).toMatchObject({
 			is_deleted: true,
-			deleted_by: userId,
-			trash_batch_id: expect.any(String),
 			share_enabled: false,
 			public_permission: 'off',
 		})
 		await call(updateDeletionStatusProcedure, { artifactId: id, isDeleted: false }, as(userId))
-		expect(await readArtifact(id)).toMatchObject({ is_deleted: false, trash_batch_id: null, share_enabled: false })
+		expect(await readArtifact(id)).toMatchObject({ is_deleted: false, share_enabled: false })
 	})
 
 	test('lists one folder, and deleted artifacts only when asked', async () => {

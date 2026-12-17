@@ -87,13 +87,13 @@ humanlayer --dev api artifacts delete --task-id <task id> --paths "screenshots/"
 - If nothing is at one of the paths, it fails and deletes nothing.
 - Deleting also removes the files from the task's folder on every host and turns off their public links, which stay off after a restore.
 
-To undo a delete, use the `batchId` from its output:
+To undo a delete, pass back the `artifactIds` from its output:
 
 ```bash
-humanlayer --dev api artifacts restore --task-id <task id> --batch-id "$(jq -r .batchId /tmp/hl-deleted.json)"
+humanlayer --dev api artifacts restore --task-id <task id> --artifact-ids $(jq -r '.artifactIds[]' /tmp/hl-deleted.json)
 ```
 
-To restore only some artifacts, or ones deleted earlier, use their `id` from `artifacts list --include-deleted`:
+To restore artifacts deleted earlier, use their `id` from `artifacts list --include-deleted`:
 
 ```bash
 humanlayer --dev api artifacts restore --task-id <task id> --artifact-ids <artifact id> <artifact id>

@@ -36,7 +36,7 @@ export const daemonApplyArtifactChangesProcedure = effectOrpcDaemonBase.artifact
 				moved: applied.moved.length,
 				sentMoves: moves.length,
 				sentDeletes: deletes.length,
-				batchId: applied.batchId,
+				deleted: applied.deleted.length,
 			}),
 		)
 		return applied

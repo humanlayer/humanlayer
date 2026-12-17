@@ -1,10 +1,8 @@
-import { randomUUID } from 'node:crypto'
-
 import type { ArtifactPublicPermission } from '@humanlayer/db/artifact-public-permission'
 import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { isAtArtifactPath } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm'
-import { Clock, Data, Effect } from 'effect'
+import { Data, Effect } from 'effect'
 
 import { getTransactionId, requireTaskEditPermission } from '../services/postgres/helpers'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
@@ -20,9 +18,6 @@ export class ArtifactsNotFoundError extends Data.TaggedError('ArtifactsNotFoundE
  */
 export const outOfTrash = {
 	is_deleted: false,
-	deleted_at: null,
-	deleted_by: null,
-	trash_batch_id: null,
 	share_enabled: sql<boolean>`${artifacts.share_enabled} and not ${artifacts.is_deleted}`,
 	public_permission: sql<ArtifactPublicPermission>`case when ${artifacts.is_deleted} then 'off' else ${artifacts.public_permission} end`,
 }
@@ -37,9 +32,9 @@ interface TrashRequest {
 }
 
 /**
- * Deletes a task's artifacts and turns off their public links, as one batch that can be restored
- * together. Fails without changing anything if a path has no artifact, or an ID isn't in the task.
- * Artifacts picked by ID that are already deleted stay in the batch they have.
+ * Deletes a task's artifacts and turns off their public links. Fails without changing anything if a
+ * path has no artifact, or an ID isn't in the task. Returns the artifacts it deleted, which Undo
+ * passes back to {@link restoreArtifacts}. Artifacts picked by ID that are already deleted are left out.
  */
 export const deleteArtifacts = Effect.fn('artifacts.delete')(function* (
 	tx: PostgresTransaction,
@@ -49,58 +44,41 @@ export const deleteArtifacts = Effect.fn('artifacts.delete')(function* (
 	const artifactIds =
 		'paths' in input ? yield* artifactIdsAtPaths(tx, input) : yield* requireArtifactsInTask(tx, input)
 
-	const batchId = randomUUID()
 	const deleted = yield* tx.query(
 		tx.client
 			.update(artifacts)
-			.set({
-				...sameContentTime,
-				is_deleted: true,
-				deleted_at: BigInt(yield* Clock.currentTimeMillis),
-				deleted_by: input.userId,
-				trash_batch_id: batchId,
-				share_enabled: false,
-				public_permission: 'off',
-			})
+			.set({ ...sameContentTime, is_deleted: true, share_enabled: false, public_permission: 'off' })
 			.where(and(inArray(artifacts.id, artifactIds), eq(artifacts.is_deleted, false)))
-			.returning(),
+			.returning({ id: artifacts.id }),
 	)
-	return { batchId, count: deleted.length, transactionId: yield* getTransactionId(tx) }
+	return { artifactIds: deleted.map((row) => row.id), transactionId: yield* getTransactionId(tx) }
 })
 
 /**
- * Restores everything one delete removed that is still deleted, or the artifacts you name. Fails
- * without changing anything if the batch has nothing left to restore, an ID isn't in the task, or a
- * folder that another task shares with this one now has the name.
+ * Restores the artifacts you name, which Undo takes from {@link deleteArtifacts}. Fails without
+ * changing anything if an ID isn't in the task, or a folder that another task shares with this one
+ * now has the name. Artifacts that aren't deleted are left alone.
  */
 export const restoreArtifacts = Effect.fn('artifacts.restore')(function* (
 	tx: PostgresTransaction,
-	input: TrashRequest & ({ batchId: string } | { artifactIds: readonly string[] }),
+	input: TrashRequest & { artifactIds: readonly string[] },
 ) {
 	const task = yield* requireTaskEditPermission(tx, input)
-	const inBatch = 'batchId' in input
-	const picked = inBatch
-		? eq(artifacts.trash_batch_id, input.batchId)
-		: inArray(artifacts.id, yield* requireArtifactsInTask(tx, input))
+	const artifactIds = yield* requireArtifactsInTask(tx, input)
 
 	const restored = yield* tx.query(
 		tx.client
 			.update(artifacts)
 			.set({ ...sameContentTime, ...outOfTrash })
-			.where(and(inTask(input), picked, eq(artifacts.is_deleted, true)))
-			.returning(),
+			.where(and(inTask(input), inArray(artifacts.id, artifactIds), eq(artifacts.is_deleted, true)))
+			.returning({ fileName: artifacts.file_name }),
 	)
-	if (inBatch && restored.length === 0) {
-		return yield* Effect.fail(
-			new ArtifactsNotFoundError({ message: 'Nothing to restore. These artifacts are no longer deleted.' }),
-		)
-	}
 	yield* refuseInSharedFolder(
 		tx,
 		task,
-		restored.map((row) => row.file_name),
+		restored.map((row) => row.fileName),
 	)
-	return { count: restored.length, transactionId: yield* getTransactionId(tx) }
+	return { transactionId: yield* getTransactionId(tx) }
 })
 
 function inTask({ taskId, organizationId }: TrashRequest): SQL | undefined {

@@ -2,19 +2,12 @@ import { ChevronRight, FileText, Folder, FolderUp, Image } from 'lucide-react'
 import { type CSSProperties, useRef, useState } from 'react'
 
 import { type SharedFolder, useSharedFolders } from '@/hooks/live-queries/useSharedFolders'
-import { type TaskArtifact, useDeletedTaskArtifacts } from '@/hooks/live-queries/useTaskArtifacts'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useMountEffect } from '@/hooks/useMountEffect'
-import {
-	type ArtifactFolder,
-	artifactTree,
-	type TrashEntry,
-	trashEntries,
-	viewerFor,
-} from '@/minimalist/lib/artifact-tree'
+import { type ArtifactFolder, artifactTree, viewerFor } from '@/minimalist/lib/artifact-tree'
 import { artifactName } from '@/minimalist/lib/artifacts'
 import { useTaskArtifacts } from '@/minimalist/lib/data'
 import { plural } from '@/minimalist/lib/format'
-import { useArtifactTrash } from '@/minimalist/lib/use-artifact-trash'
 import { useRemembered } from '@/minimalist/lib/use-remembered'
 
 import { ArtifactFolderMenu, ArtifactRowMenu } from './TaskNavMenus'
@@ -26,7 +19,7 @@ type Selection = {
 	onOpen: (artifact: TaskArtifact) => void
 }
 
-/** A task's artifacts: documents first, then folders you can expand, then the trash. Key it by task. */
+/** A task's artifacts: documents first, then folders you can expand. Key it by task. */
 export function ArtifactTree({
 	taskId,
 	selectedId,
@@ -47,7 +40,6 @@ export function ArtifactTree({
 		<>
 			{isEmpty ? <div className="empty">No artifacts yet</div> : null}
 			<ArtifactRows artifacts={documents} folders={folders} depth={0} selection={{ taskId, selected, onOpen }} />
-			<WiredTrash taskId={taskId} />
 		</>
 	)
 }
@@ -213,52 +205,6 @@ function ArtifactRow({
 function ArtifactIcon({ artifact }: { artifact: TaskArtifact }) {
 	const Icon = viewerFor(artifact) === 'image' ? Image : FileText
 	return <Icon className="i" strokeWidth={1.6} />
-}
-
-/** What was deleted from the task, one row for each delete. Hidden when empty, and collapsed until you open it. */
-function WiredTrash({ taskId }: { taskId: string }) {
-	const entries = trashEntries(useDeletedTaskArtifacts(taskId))
-	const [open, setOpen] = useState(false)
-	if (entries.length === 0) return null
-	const count = entries.reduce((total, entry) => total + entry.artifacts.length, 0)
-	return (
-		<>
-			<button
-				type="button"
-				className="row task-history"
-				aria-expanded={open}
-				aria-label={`Trash, ${plural(count, 'artifact')}`}
-				onClick={() => setOpen(!open)}
-			>
-				<span className="t">Trash</span>
-				<span className="meta">{count}</span>
-			</button>
-			{open ? entries.map((entry) => <WiredTrashRow key={entry.key} taskId={taskId} entry={entry} />) : null}
-		</>
-	)
-}
-
-/** One delete. You can restore it if you can edit the task. */
-function WiredTrashRow({ taskId, entry }: { taskId: string; entry: TrashEntry }) {
-	const { canEditTask, restoreEntry } = useArtifactTrash(taskId)
-	const [first] = entry.artifacts
-	return (
-		<div className="row trashed" title={entry.artifacts.map((artifact) => artifact.file_name).join('\n')}>
-			{first && !entry.folder ? <ArtifactIcon artifact={first} /> : <Folder className="i" strokeWidth={1.6} />}
-			<span className="t">{entry.name}</span>
-			{entry.folder ? <span className="meta">{entry.artifacts.length}</span> : null}
-			{canEditTask ? (
-				<button
-					type="button"
-					className="linkbtn"
-					aria-label={`Restore ${entry.name}`}
-					onClick={() => restoreEntry(entry)}
-				>
-					Restore
-				</button>
-			) : null}
-		</div>
-	)
 }
 
 /** How deep a row sits, for the stylesheet. */

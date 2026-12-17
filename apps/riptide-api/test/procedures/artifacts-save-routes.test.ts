@@ -594,9 +594,6 @@ describe('saving an artifact', () => {
 				.update(artifacts)
 				.set({
 					is_deleted: true,
-					deleted_at: 1n,
-					deleted_by: owner,
-					trash_batch_id: randomUUID(),
 					share_enabled: true,
 					public_permission: 'view',
 				})
@@ -605,9 +602,6 @@ describe('saving an artifact', () => {
 			expect((await save('a.txt', 'first')).artifactId).toBe(artifactId)
 			expect(await readRow(artifactId)).toMatchObject({
 				is_deleted: false,
-				deleted_at: null,
-				deleted_by: null,
-				trash_batch_id: null,
 				share_enabled: false,
 				public_permission: 'off',
 			})

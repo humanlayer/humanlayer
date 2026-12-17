@@ -12,14 +12,14 @@ export const restoreArtifactsProcedure = effectOrpcBaseOrganizationRequired.arti
 }) {
 	const postgres = yield* PostgresDb
 	const { userId, organizationId } = context.auth
-	const { taskId } = input
+	const { taskId, artifactIds } = input
 
 	return yield* postgres
-		.transaction((tx) => restoreArtifacts(tx, { ...input, userId, organizationId }))
+		.transaction((tx) => restoreArtifacts(tx, { taskId, artifactIds, userId, organizationId }))
 		.pipe(
-			Effect.tap(({ count }) =>
+			Effect.tap(() =>
 				Effect.logInfo('Artifacts restored').pipe(
-					Effect.annotateLogs({ taskId, count, userId, organizationId }),
+					Effect.annotateLogs({ taskId, count: artifactIds.length, userId, organizationId }),
 				),
 			),
 			Effect.catchTags({

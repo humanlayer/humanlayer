@@ -78,9 +78,6 @@ describe('saving to a deleted name restores the artifact', () => {
 				organization_id: organizationId,
 				created_by: userId,
 				is_deleted: true,
-				deleted_at: 1n,
-				deleted_by: userId,
-				trash_batch_id: randomUUID(),
 				share_key: randomUUID(),
 				share_enabled: true,
 				public_permission: 'view',
@@ -98,9 +95,6 @@ describe('saving to a deleted name restores the artifact', () => {
 	/** Out of the trash, with its public link still off. */
 	const restored = {
 		is_deleted: false,
-		deleted_at: null,
-		deleted_by: null,
-		trash_batch_id: null,
 		share_enabled: false,
 		public_permission: 'off',
 	}

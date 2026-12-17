@@ -62,7 +62,7 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 		yield* saveArtifact(tx, { task, path: onto.file_name, author: request.userId, content: contentOf(row) })
 	}
 	const trashed = [...plan.deleted, ...plan.replacements].map(({ row }) => row.id)
-	const batch = trashed.length > 0 ? yield* deleteArtifacts(tx, { ...request, artifactIds: trashed }) : undefined
+	if (trashed.length > 0) yield* deleteArtifacts(tx, { ...request, artifactIds: trashed })
 	yield* renameArtifacts(tx, plan.renames)
 
 	return {
@@ -71,7 +71,6 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 			...[...plan.renames, ...plan.alreadyMoved].map(({ row, to }) => ({ artifactId: row.id, path: to })),
 		],
 		deleted: plan.deleted.map(({ row, path }) => ({ artifactId: row.id, path })),
-		batchId: batch?.batchId,
 		transactionId: yield* getTransactionId(tx),
 	}
 })

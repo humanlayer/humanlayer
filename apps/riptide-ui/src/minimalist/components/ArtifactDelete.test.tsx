@@ -24,7 +24,7 @@ const { app, api, showToast } = vi.hoisted(() => ({
 	showToast: vi.fn<Toast>(),
 }))
 vi.mock('@/components/providers/SyncProvider', () => ({
-	useSync: () => ({ artifactsMetadataCollection: app.collection }),
+	useSync: () => ({ artifactsMetadataCollection: app.collection, artifactsCollection: app.collection }),
 	useSyncInternal: () => ({ confirmTx: { artifactsMetadata: async () => {} } }),
 }))
 vi.mock('@/orpc/client', () => ({ useRiptideApi: () => ({ client: api }) }))
@@ -39,9 +39,6 @@ vi.mock('@/minimalist/lib/data', async () => ({
 	useTaskArtifacts: (await import('@/hooks/live-queries/useTaskArtifacts')).useTaskArtifacts,
 }))
 
-const inTrash = { is_deleted: true, deleted_at: 5n, trash_batch_id: 'batch-1' }
-const outOfTrash = { is_deleted: false, deleted_at: null, trash_batch_id: null }
-
 /** The rows on the server. `write` changes them and syncs the change, as Electric does. */
 function syncedArtifacts(names: string[]) {
 	let rows = names.map(
@@ -52,10 +49,10 @@ function syncedArtifacts(names: string[]) {
 				file_name,
 				storage_type: 'postgres',
 				last_updated_at: BigInt(index),
-				...outOfTrash,
+				is_deleted: false,
 			}) as ArtifactMetadata,
 	)
-	let write: (matches: (row: ArtifactMetadata) => boolean, fields: Partial<ArtifactMetadata>) => number = () => 0
+	let write: (matches: (row: ArtifactMetadata) => boolean, fields: Partial<ArtifactMetadata>) => string[] = () => []
 	const sync: SyncConfig<ArtifactMetadata>['sync'] = ({ begin, write: send, commit, markReady }) => {
 		begin()
 		for (const value of rows) send({ type: 'insert', value })
@@ -67,7 +64,7 @@ function syncedArtifacts(names: string[]) {
 			begin()
 			for (const value of changed) send({ type: 'update', value })
 			commit()
-			return changed.length
+			return changed.map(({ id }) => id)
 		}
 	}
 	const collection = createCollection({ getKey: (row: ArtifactMetadata) => row.id, sync: { sync }, startSync: true })
@@ -75,6 +72,7 @@ function syncedArtifacts(names: string[]) {
 }
 
 let server: ReturnType<typeof syncedArtifacts>
+const isAt = (paths: string[]) => (row: ArtifactMetadata) => paths.some((path) => isAtArtifactPath(row.file_name, path))
 
 beforeEach(() => {
 	localStorage.clear()
@@ -82,15 +80,21 @@ beforeEach(() => {
 	app.canEditTask = true
 	server = syncedArtifacts(['notes.md', 'screens/a.png', 'screens/old/b.png', 'screenshots/c.png'])
 	app.collection = server.collection
-	api.artifacts.delete.mockImplementation(async ({ paths }: { paths: string[] }) => ({
-		batchId: 'batch-1',
-		count: server.write((row) => paths.some((path) => isAtArtifactPath(row.file_name, path)), inTrash),
-		transactionId: '1',
-	}))
-	api.artifacts.restore.mockImplementation(async ({ batchId }: { batchId: string }) => ({
-		count: server.write((row) => row.trash_batch_id === batchId, outOfTrash),
-		transactionId: '2',
-	}))
+	api.artifacts.delete.mockImplementation(async ({ paths }: { paths: string[] }) => {
+		const matches = isAt(paths)
+		const artifactIds = server.write((row) => matches(row) && !row.is_deleted, { is_deleted: true })
+		return { artifactIds, transactionId: '1' }
+	})
+	api.artifacts.restore.mockImplementation(async ({ artifactIds }: { artifactIds: string[] }) => {
+		server.write((row) => artifactIds.includes(row.id), { is_deleted: false })
+		return { transactionId: '2' }
+	})
+	api.artifacts.updateDeletionStatus.mockImplementation(
+		async ({ artifactId, isDeleted }: { artifactId: string; isDeleted: boolean }) => {
+			server.write((row) => row.id === artifactId, { is_deleted: isDeleted })
+			return { success: true, transactionId: '3' }
+		},
+	)
 })
 afterEach(cleanup)
 
@@ -115,7 +119,7 @@ function held() {
 }
 
 describe('deleting a folder', () => {
-	it('hides the folder at once, says how much it deleted, and undo brings it back', async () => {
+	it('hides the folder at once, says how much it deleted, and undo brings it back by its IDs', async () => {
 		renderTree()
 		deleteFolder('screens')
 		expect(row('screens')).toBeNull()
@@ -128,9 +132,13 @@ describe('deleting a folder', () => {
 
 		act(() => undo?.run())
 		expect(row('screens')).toBeInTheDocument()
-		await waitFor(() => expect(api.artifacts.restore).toHaveBeenCalledWith({ taskId: 'task', batchId: 'batch-1' }))
-		await waitFor(() => expect(row('Trash')).toBeNull())
-		expect(row('screens')).toBeInTheDocument()
+		await waitFor(() =>
+			expect(api.artifacts.restore).toHaveBeenCalledWith({
+				taskId: 'task',
+				artifactIds: ['screens/a.png', 'screens/old/b.png'],
+			}),
+		)
+		await waitFor(() => expect(row('screens')).toHaveAccessibleName('screens, 2 artifacts'))
 	})
 
 	it('brings the folder back and says so when the delete fails', async () => {
@@ -139,12 +147,22 @@ describe('deleting a folder', () => {
 		renderTree()
 		deleteFolder('screens')
 		expect(row('screens')).toBeNull()
-		// Nothing can be restored until the server answers.
-		expect(row('Trash')).toBeNull()
 
 		call.fail()
 		await waitFor(() => expect(row('screens')).toBeInTheDocument())
 		expect(showToast.mock.lastCall).toEqual(['Could not delete screens. It is back in the list.'])
+	})
+
+	it('keeps the folder deleted and says so when the undo fails', async () => {
+		api.artifacts.restore.mockRejectedValue(new Error('offline'))
+		renderTree()
+		deleteFolder('screens')
+		await waitFor(() => expect(showToast).toHaveBeenCalled())
+		const [, undo] = showToast.mock.lastCall!
+
+		act(() => undo?.run())
+		await waitFor(() => expect(showToast).toHaveBeenLastCalledWith('Could not restore screens. Try again.'))
+		await waitFor(() => expect(row('screens')).toBeNull())
 	})
 
 	it('offers it only to people who can edit the task', () => {
@@ -156,60 +174,33 @@ describe('deleting a folder', () => {
 	})
 })
 
-describe('the Trash row', () => {
-	const openTrash = () => fireEvent.click(row('Trash')!)
-	/** Syncs a delete and waits until the Trash row shows it. */
-	const synced = async (change: () => void) => {
-		act(change)
-		await waitFor(() => expect(row('Trash')).toBeInTheDocument())
-	}
-
-	it('is hidden while empty, then lists each delete and restores it', async () => {
+describe('deleting one artifact', () => {
+	it('hides it at once, and undo brings it back', async () => {
 		renderTree()
-		expect(row('Trash')).toBeNull()
-		await synced(() => server.write((artifact) => artifact.file_name.startsWith('screens/'), inTrash))
-		expect(row('Trash')).toHaveAccessibleName('Trash, 2 artifacts')
-		expect(screen.queryByRole('button', { name: 'Restore screens' })).toBeNull()
+		fireEvent.contextMenu(screen.getByRole('button', { name: 'notes.md' }))
+		fireEvent.click(screen.getByText('Delete'))
+		expect(screen.queryByRole('button', { name: 'notes.md' })).toBeNull()
 
-		openTrash()
-		fireEvent.click(screen.getByRole('button', { name: 'Restore screens' }))
-		expect(row('screens')).toBeInTheDocument()
-		expect(row('Trash')).toBeNull()
-		await waitFor(() => expect(api.artifacts.restore).toHaveBeenCalledWith({ taskId: 'task', batchId: 'batch-1' }))
-	})
-
-	it('keeps the entry and says so when the restore fails', async () => {
-		api.artifacts.restore.mockRejectedValue(new Error('offline'))
-		renderTree()
-		await synced(() => server.write((artifact) => artifact.file_name === 'notes.md', inTrash))
-		openTrash()
-		fireEvent.click(screen.getByRole('button', { name: 'Restore notes.md' }))
+		await waitFor(() => expect(showToast).toHaveBeenCalled())
+		const [message, undo] = showToast.mock.lastCall!
+		expect([message, undo?.label]).toEqual(['Deleted notes.md', 'Undo'])
+		act(() => undo?.run())
 		await waitFor(() =>
-			expect(showToast).toHaveBeenCalledWith('Could not restore notes.md. It is still in the trash.'),
-		)
-		expect(row('Trash')).toBeInTheDocument()
-	})
-
-	it('restores an artifact deleted before deletes were batches', async () => {
-		api.artifacts.updateDeletionStatus.mockResolvedValue({ success: true, transactionId: '3' })
-		renderTree()
-		await synced(() => server.write((artifact) => artifact.file_name === 'notes.md', { is_deleted: true }))
-		openTrash()
-		fireEvent.click(screen.getByRole('button', { name: 'Restore notes.md' }))
-		await waitFor(() =>
-			expect(api.artifacts.updateDeletionStatus).toHaveBeenCalledWith({
+			expect(api.artifacts.updateDeletionStatus).toHaveBeenLastCalledWith({
 				artifactId: 'notes.md',
 				isDeleted: false,
 			}),
 		)
+		expect(screen.getByRole('button', { name: 'notes.md' })).toBeInTheDocument()
 	})
+})
 
-	it('shows what was deleted, without Restore, to people who cannot edit the task', async () => {
-		app.canEditTask = false
-		renderTree()
-		await synced(() => server.write((artifact) => artifact.file_name === 'notes.md', inTrash))
-		openTrash()
-		expect(screen.getByText('notes.md')).toBeInTheDocument()
-		expect(screen.queryByRole('button', { name: 'Restore notes.md' })).toBeNull()
+it('has no Trash row, even when the task has deleted artifacts', async () => {
+	renderTree()
+	act(() => {
+		server.write((artifact) => artifact.file_name === 'notes.md', { is_deleted: true })
 	})
+	await waitFor(() => expect(screen.queryByRole('button', { name: 'notes.md' })).toBeNull())
+	expect(screen.queryByText('Trash')).toBeNull()
+	expect(screen.queryByRole('button', { name: /^Trash/ })).toBeNull()
 })

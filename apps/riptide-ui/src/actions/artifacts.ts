@@ -9,26 +9,22 @@ import type { RiptideApiClient } from '@/orpc/client'
 
 type UpdateDeletionStatusParams = RiptideApiInputs['artifacts']['updateDeletionStatus']
 type DeletePathsParams = RiptideApiInputs['artifacts']['delete']
-type DeletedBatch = RiptideApiOutputs['artifacts']['delete']
-type RestoreBatchParams = { taskId: string; batchId: string }
+type DeletedArtifacts = RiptideApiOutputs['artifacts']['delete']
+type RestoreArtifactsParams = RiptideApiInputs['artifacts']['restore']
 
 export function createArtifactActions(
 	artifactsMetadataCollection: ArtifactsMetadataCollection | QueryArtifactsMetadataCollection,
 	api: Pick<RiptideApiClient, 'artifacts'>,
 	artifactsMetadataConfirmTx: ConfirmTxFn,
 ) {
-	// The server names the batch. Until it answers, the row has a deleted_at and no trash_batch_id.
 	const showAsDeleted = (artifactId: string) => {
 		artifactsMetadataCollection.update(artifactId, (draft) => {
 			draft.is_deleted = true
-			draft.deleted_at = BigInt(Date.now())
 		})
 	}
 	const showAsRestored = (artifactId: string) => {
 		artifactsMetadataCollection.update(artifactId, (draft) => {
 			draft.is_deleted = false
-			draft.deleted_at = null
-			draft.trash_batch_id = null
 		})
 	}
 
@@ -51,11 +47,11 @@ export function createArtifactActions(
 	})
 
 	/**
-	 * Deletes everything at the paths, where one that ends in `/` is a whole folder. Resolves to the
-	 * batch that restores it, or undefined if nothing was there. Rejects once the rows are back.
+	 * Deletes everything at the paths, where one that ends in `/` is a whole folder. Resolves to the IDs
+	 * that {@link restoreArtifacts} takes to undo it. Rejects once the rows are back.
 	 */
-	const deletePaths = async (params: DeletePathsParams): Promise<DeletedBatch | undefined> => {
-		let batch: DeletedBatch | undefined
+	const deletePaths = async (params: DeletePathsParams): Promise<DeletedArtifacts | undefined> => {
+		let deleted: DeletedArtifacts | undefined
 		const deleteAtPaths = createOptimisticAction<DeletePathsParams>({
 			onMutate: ({ taskId, paths }) => {
 				for (const artifact of artifactsMetadataCollection.toArray) {
@@ -64,21 +60,20 @@ export function createArtifactActions(
 				}
 			},
 			mutationFn: async (input) => {
-				batch = await api.artifacts.delete(input)
-				await artifactsMetadataConfirmTx(batch.transactionId)
-				return batch
+				deleted = await api.artifacts.delete(input)
+				await artifactsMetadataConfirmTx(deleted.transactionId)
+				return deleted
 			},
 		})
 		await deleteAtPaths(params).isPersisted.promise
-		return batch
+		return deleted
 	}
 
-	/** Restores everything one delete removed that is still deleted. */
-	const restoreBatch = createOptimisticAction<RestoreBatchParams>({
-		onMutate: ({ taskId, batchId }) => {
-			for (const artifact of artifactsMetadataCollection.toArray) {
-				if (artifact.task_id === taskId && artifact.is_deleted && artifact.trash_batch_id === batchId)
-					showAsRestored(artifact.id)
+	/** Undoes {@link deletePaths} with the IDs it resolved to. */
+	const restoreArtifacts = createOptimisticAction<RestoreArtifactsParams>({
+		onMutate: ({ artifactIds }) => {
+			for (const artifactId of artifactIds) {
+				if (artifactsMetadataCollection.get(artifactId)?.is_deleted) showAsRestored(artifactId)
 			}
 		},
 		mutationFn: async (input) => {
@@ -88,5 +83,5 @@ export function createArtifactActions(
 		},
 	})
 
-	return { deleteArtifact, restoreArtifact, deletePaths, restoreBatch }
+	return { deleteArtifact, restoreArtifact, deletePaths, restoreArtifacts }
 }

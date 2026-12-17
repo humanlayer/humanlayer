@@ -382,10 +382,12 @@ export function folderNotes({
 	listMoves(false, 'Moved in the cloud too, with their comments and links:')
 	listMoves(
 		true,
-		'Moved onto files that were in the cloud already. Those keep their own comments, links and earlier versions. What the moved files had is in the trash, where the user can get it back:',
+		'Moved onto files that were in the cloud already. Each of those now has the moved content as a new version, and keeps its own comments, links and earlier versions. The comments and links of the moved files did not come along:',
 	)
 	if (deleted.length > 0) {
-		notes.push(listChanges('Deleted in the cloud too. The user can get these back from the trash:', deleted))
+		notes.push(
+			`${listChanges('Deleted in the cloud too:', deleted)}\nTo bring one back, write it again at the same path.`,
+		)
 	}
 	if (failure) {
 		const next = failure.willRetry ? ' HumanLayer tries again after your next shell command.' : ''

@@ -42,8 +42,6 @@ export const daemonApplyArtifactChangesContract = contractBuilder.input(ApplyArt
 		moved: z.array(z.object({ artifactId: z.uuid(), path: z.string() })),
 		/** The deletes that weren't skipped. */
 		deleted: z.array(z.object({ artifactId: z.uuid(), path: z.string() })),
-		/** What was deleted, to restore together. Absent if nothing was. */
-		batchId: z.uuid().optional(),
 		transactionId: z.string(),
 	}),
 )

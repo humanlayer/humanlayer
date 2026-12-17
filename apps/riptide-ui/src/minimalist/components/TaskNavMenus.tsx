@@ -21,7 +21,7 @@ import { useTask } from '@/minimalist/lib/data'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { useUi } from '@/minimalist/lib/ui-state'
 import { useArchive } from '@/minimalist/lib/use-archive'
-import { useArtifactTrash } from '@/minimalist/lib/use-artifact-trash'
+import { useArtifactDelete } from '@/minimalist/lib/use-artifact-delete'
 import { useCopy } from '@/minimalist/lib/use-copy'
 import { useStopSharing } from '@/minimalist/lib/use-stop-sharing'
 import { useRiptideApi } from '@/orpc/client'
@@ -148,8 +148,8 @@ export function ArtifactRowMenu({
 	const isDocument = viewerFor(artifact) === 'document'
 	const content = useArtifactContent(isDocument ? artifact.id : null).artifact?.content ?? ''
 	const { user } = useBrowserAuth()
-	const trash = useArtifactTrash(artifact.task_id ?? '')
-	const canDelete = !sharedFrom && (trash.canEditTask || artifact.resource_owner_user_id === user?.id)
+	const deletion = useArtifactDelete(artifact.task_id ?? '')
+	const canDelete = !sharedFrom && (deletion.canEditTask || artifact.resource_owner_user_id === user?.id)
 	const link = getAuthenticatedArtifactUrl(artifact.task_id ?? '', artifact.id)
 	const run = (action: () => void) => () => {
 		onClose()
@@ -177,7 +177,7 @@ export function ArtifactRowMenu({
 			{canDelete ? (
 				<>
 					<MenuSeparator />
-					<MenuItem label="Delete" onSelect={run(() => trash.deleteArtifact(artifact))} />
+					<MenuItem label="Delete" onSelect={run(() => deletion.deleteArtifact(artifact))} />
 				</>
 			) : null}
 		</Menu>
@@ -209,10 +209,10 @@ export function ArtifactFolderMenu({
 	const directory = useLocalTaskArtifactDirectory(taskId)
 	const root = directory ? `${directory.replace(/\/+$/, '')}/` : ''
 	const target = task?.slug ? `${root}.humanlayer/tasks/${task.slug}/${path}` : path
-	const trash = useArtifactTrash(taskId)
+	const deletion = useArtifactDelete(taskId)
 	const stopSharing = useStopSharing()
 	const change = !shared
-		? { label: 'Delete folder', apply: () => trash.deleteFolder(path) }
+		? { label: 'Delete folder', apply: () => deletion.deleteFolder(path) }
 		: shared.name === path
 			? { label: 'Stop sharing', apply: () => stopSharing(shared) }
 			: null
@@ -226,7 +226,7 @@ export function ArtifactFolderMenu({
 				label="Copy path"
 				onSelect={run(() => copy(target, 'Path copied', 'Could not copy the path. Try again.'))}
 			/>
-			{trash.canEditTask && change ? (
+			{deletion.canEditTask && change ? (
 				<>
 					<MenuSeparator />
 					<MenuItem label={change.label} onSelect={run(change.apply)} />

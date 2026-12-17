@@ -70,7 +70,7 @@ interface CloudChanges {
 interface AppliedMove extends Move {
 	/**
 	 * The path already had an artifact, which got the file as its new version. The one that moved there
-	 * is in the trash, with its comments and links.
+	 * is deleted, with its comments and links.
 	 */
 	readonly isNewVersion: boolean
 }
