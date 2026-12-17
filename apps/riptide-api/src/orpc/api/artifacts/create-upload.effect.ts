@@ -31,6 +31,7 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 						path: normalizedFileName,
 						author: userId,
 						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
+						isFromTaskFolder: true,
 					})
 
 					const transactionId = yield* getTransactionId(tx)

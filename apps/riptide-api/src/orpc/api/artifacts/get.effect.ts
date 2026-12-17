@@ -1,8 +1,7 @@
-import { artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import { presignBlobDownload } from '../../../effects/artifacts/blob-storage'
+import { findArtifactByPath } from '../../../effects/artifacts/find-artifact-by-path'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { requireTaskReadPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
@@ -22,27 +21,12 @@ export const getArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts
 			Effect.gen(function* () {
 				yield* requireTaskReadPermission(tx, { taskId, userId, organizationId })
 
-				const [foundArtifact] = yield* tx.query(
-					tx.client
-						.select({
-							content: artifacts.content,
-							contentHash: artifacts.content_hash,
-							storageType: artifacts.storage_type,
-							s3Key: artifacts.s3_key,
-							contentType: artifacts.content_type,
-						})
-						.from(artifacts)
-						.where(
-							and(
-								eq(artifacts.task_id, taskId),
-								eq(artifacts.organization_id, organizationId),
-								eq(artifacts.file_name, fileName),
-								eq(artifacts.is_deleted, false),
-							),
-						)
-						.limit(1),
-				)
-
+				const foundArtifact = yield* findArtifactByPath(tx, {
+					taskId,
+					organizationId,
+					path: fileName,
+					includeDeleted: false,
+				})
 				if (!foundArtifact) {
 					return yield* Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } }))
 				}
@@ -57,19 +41,19 @@ export const getArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts
 			}),
 		)
 
-	if (artifactRecord.storageType === 's3') {
-		if (!artifactRecord.s3Key) {
+	if (artifactRecord.storage_type === 's3') {
+		if (!artifactRecord.s3_key) {
 			return yield* Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } }))
 		}
-		const downloadUrl = yield* presignBlobDownload(artifactRecord.s3Key, artifactRecord.contentType).pipe(
+		const downloadUrl = yield* presignBlobDownload(artifactRecord.s3_key, artifactRecord.content_type).pipe(
 			Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create download URL' } })),
 		)
-		return { storageType: 's3' as const, contentHash: artifactRecord.contentHash, downloadUrl }
+		return { storageType: 's3' as const, contentHash: artifactRecord.content_hash, downloadUrl }
 	}
 
 	return {
 		storageType: 'postgres' as const,
 		content: artifactRecord.content,
-		contentHash: artifactRecord.contentHash,
+		contentHash: artifactRecord.content_hash,
 	}
 })

@@ -237,6 +237,7 @@ import { updateWorkspaceSetupRepositoryDirectoryContract } from './api/workspace
 import { reportAgentCommandsContract } from './daemon/agent-commands/report'
 import { researchContract } from './daemon/agents/research'
 import { createApprovalContract } from './daemon/approvals/create'
+import { daemonApplyArtifactChangesContract } from './daemon/artifacts/apply-changes'
 import { daemonCreateUploadContract } from './daemon/artifacts/create-upload'
 import { getDaemonDownloadUrlContract } from './daemon/artifacts/download-url'
 import { daemonRequestUploadContract } from './daemon/artifacts/request-upload'
@@ -732,6 +733,7 @@ export const RiptideDaemonApiContract = {
 		createUpload: daemonCreateUploadContract,
 		requestUpload: daemonRequestUploadContract,
 		saveUpload: daemonSaveUploadContract,
+		applyChanges: daemonApplyArtifactChangesContract,
 	},
 	settings: {
 		get: daemonGetSettingsContract,

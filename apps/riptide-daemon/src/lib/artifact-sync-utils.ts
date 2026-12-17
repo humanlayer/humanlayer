@@ -24,6 +24,7 @@ import { extractArtifactSubpath, getArtifactSubpathPrefixes } from '@/lib/artifa
 import { ARTIFACT_TRASH_DIRECTORY } from '@/lib/artifact-trash'
 import { readFrontmatter, uploadFailureReason } from '@/lib/daemon-artifact-host'
 import type { ISyncManager } from '@/lib/sync-service'
+import type { FolderChangesResult } from '@/lib/sync-service-types'
 import { openFile } from '@/lib/task-folder/files'
 import logger from '@/logger'
 
@@ -212,6 +213,17 @@ export function getTaskArtifactPathsFromApplyPatch(toolInput: unknown, cwd: stri
 		.filter((filePath) => extractArtifactSubpath(filePath, [taskArtifactDir]) !== null)
 }
 
+/** Whether a patch writes, deletes or moves away any file in the task folder. */
+export function doesPatchTouchTaskFiles(toolInput: unknown, cwd: string, taskSlug: string): boolean {
+	if (getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug).length > 0) return true
+	const { patch_text: patchText, patchText: otherPatchText } = (toolInput ?? {}) as Record<string, unknown>
+	const text = patchText ?? otherPatchText
+	if (typeof text !== 'string') return false
+	// A moved file counts by its new path, so look at the old ones too.
+	const withoutMoves = text.replaceAll(/^\*\*\*\s+Move to:.*$/gm, '')
+	return getTaskArtifactPathsFromApplyPatch({ patch_text: withoutMoves }, cwd, taskSlug).length > 0
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Output formatting
 // "Extract Method: consolidate duplicated formatting logic"
@@ -262,6 +274,41 @@ export function uploadFailedNote(failures: ReadonlyArray<UploadFailure>): string
 export function formatUploadFailedMessage(originalOutput: string, failures: ReadonlyArray<UploadFailure>): string {
 	if (failures.length === 0) return originalOutput
 	return `${originalOutput}\n\n<system-reminder>\n${uploadFailedNote(failures)}\n</system-reminder>`
+}
+
+const MAX_LISTED_CHANGES = 20
+
+function listChanges(title: string, lines: readonly string[]): string {
+	const listed = lines.slice(0, MAX_LISTED_CHANGES).map((line) => `- ${line}`)
+	if (lines.length > listed.length) listed.push(`- and ${lines.length - listed.length} more`)
+	return `${title}\n${listed.join('\n')}`
+}
+
+/** What an agent should know about a scan, besides the files it uploaded. */
+export function folderNotes({ changes, failed }: Pick<ShellSyncResult, 'changes' | 'failed'>): string[] {
+	const { moved, deleted, failure } = changes
+	const notes: string[] = []
+	if (moved.length > 0) {
+		const lines = moved.map(({ from, to }) => `${from} is now ${to}`)
+		notes.push(listChanges('Moved in the cloud too, with their comments and links:', lines))
+	}
+	if (deleted.length > 0) {
+		notes.push(listChanges('Deleted in the cloud too. The user can get these back from the trash:', deleted))
+	}
+	if (failure) {
+		const next = failure.willRetry ? ' HumanLayer tries again after your next shell command.' : ''
+		notes.push(
+			`Could not move or delete files in the cloud: ${failure.reason}\nThe user and other hosts still see them where they were.${next}`,
+		)
+	}
+	if (failed.length > 0) notes.push(uploadFailedNote(failed))
+	return notes
+}
+
+export function formatFolderNotes(originalOutput: string, result: Pick<ShellSyncResult, 'changes' | 'failed'>): string {
+	const notes = folderNotes(result)
+	if (notes.length === 0) return originalOutput
+	return `${originalOutput}\n\n<system-reminder>\n${notes.join('\n\n')}\n</system-reminder>`
 }
 
 /** The file is gone, so there is nothing to upload. */
@@ -474,14 +521,22 @@ export interface ShellSyncResult {
 	readonly synced: SyncResult[]
 	/** Only failures the agent hasn't heard about. */
 	readonly failed: UploadFailure[]
+	/** What was moved and deleted in the cloud, or why not if the agent hasn't heard about it. */
+	readonly changes: Pick<FolderChangesResult, 'moved' | 'deleted' | 'failure'>
 }
+
+const NO_CHANGES: ShellSyncResult['changes'] = { moved: [], deleted: [] }
+
+/** Stands for the moves and deletes among the notices. No file can have this name. */
+const FOLDER_CHANGES = ''
 
 /** The agent waits for a scan, so one that keeps failing gives up after this long. */
 const MAX_FAILING_SCAN_MS = 30_000
 
 /**
- * Upload files in the task directory whose content the cloud doesn't have. That includes files whose
- * earlier upload failed, in this session or before a restart.
+ * Makes the cloud match the task directory after a command. It uploads files whose content the cloud
+ * doesn't have, which includes files whose earlier upload failed, in this session or before a restart.
+ * Then it moves and deletes what the agent moved and deleted.
  */
 export async function syncShellCreatedArtifacts(params: {
 	syncManager: ISyncManager
@@ -490,47 +545,86 @@ export async function syncShellCreatedArtifacts(params: {
 	taskId: string
 	taskSlug: string | null
 	notices: UploadFailureNotices
+	/** Files that a patch wrote. Like after any edit, they are sent even if the cloud has their content. */
+	editedPaths?: readonly string[]
 	signal?: AbortSignal
 	maxFailingMs?: number
 }): Promise<ShellSyncResult> {
-	const { syncManager, sessionId, cwd, taskId, taskSlug, notices, signal } = params
+	const { syncManager, sessionId, cwd, taskId, taskSlug, notices, signal, editedPaths = [] } = params
 	const { maxFailingMs = MAX_FAILING_SCAN_MS } = params
 	const subpathPrefixes = getArtifactSubpathPrefixes(cwd, taskId, taskSlug)
+	const listFiles = () => listTaskArtifactFiles(taskArtifactRoots(cwd, taskId, taskSlug), subpathPrefixes)
+	const listNames = async () => new Set((await listFiles()).map((file) => file.fileName))
+
 	return syncManager.scan(async () => {
 		const synced: SyncResult[] = []
 		const failed: UploadFailure[] = []
-		if (signal?.aborted) return { synced, failed }
-		const files = await listTaskArtifactFiles(taskArtifactRoots(cwd, taskId, taskSlug), subpathPrefixes)
+		if (signal?.aborted) return { synced, failed, changes: NO_CHANGES }
+
+		// Before any upload, because a moved file that is uploaded first becomes a new artifact.
+		const found = await syncManager.compareFolder(listNames)
+		const files = new Map<string, TaskArtifactFile>()
+		for (const path of editedPaths) {
+			const fileName = extractArtifactSubpath(path, subpathPrefixes)
+			if (fileName) files.set(fileName, { fileName, path })
+		}
+		const editedNames = new Set(files.keys())
+		const listed = await listFiles()
 		// Files that failed before go last, so they can't use up the time of the others.
-		files.sort((a, b) => Number(notices.has(a.fileName)) - Number(notices.has(b.fileName)))
+		listed.sort((a, b) => Number(notices.has(a.fileName)) - Number(notices.has(b.fileName)))
+		for (const { fileName: listedName, path } of listed) {
+			const fileName = found?.recordedNames.get(listedName) ?? listedName
+			if (!files.has(fileName)) files.set(fileName, { fileName, path })
+		}
 
 		const start = Date.now()
+		const failedUploads = new Set<string>()
 		let isGivingUp = false
-		for (const { fileName, path } of files) {
-			if (signal?.aborted) break
+		const upload = async ({ fileName, path }: TaskArtifactFile): Promise<void> => {
 			try {
 				if (isGivingUp) {
-					if (await syncManager.findSaved(fileName, path)) continue
+					if (await syncManager.findSaved(fileName, path)) return
 					throw new UploadError('not tried yet, because other uploads keep failing', true)
 				}
 				const file = { name: fileName, path }
-				const result = await syncManager.send(file)
+				const result = await syncManager.send(
+					file,
+					editedNames.has(fileName) ? { type: 'Edit', contents: { file_path: path } } : undefined,
+				)
 				if (result.status !== 'unchanged') synced.push(await toSyncResult(file, result))
 			} catch (error) {
-				if (isFileMissing(error)) continue
+				if (isFileMissing(error)) return
+				failedUploads.add(fileName)
 				const failure = toUploadFailure(fileName, error)
 				isGivingUp ||= failure.willRetry && Date.now() - start > maxFailingMs
 				const version = (await openFile(path).catch(() => undefined))?.mtimeSize ?? ''
-				if (!notices.isNew(fileName, `${version}:${failure.willRetry}`)) continue
-				logger.warn(
-					{ err: error, sessionId, filePath: path },
-					'Failed to sync artifact created by shell command',
-				)
+				if (!notices.isNew(fileName, `${version}:${failure.willRetry}`)) return
+				logger.warn({ err: error, sessionId, filePath: path }, 'Failed to sync an artifact after a command')
 				Sentry.captureException(error, { tags: { session_id: sessionId }, extra: { filePath: path } })
 				failed.push(failure)
 			}
 		}
-		return { synced, failed }
+		const uploadAll = async (wanted: (fileName: string) => boolean): Promise<void> => {
+			for (const file of files.values()) {
+				if (signal?.aborted) return
+				if (wanted(file.fileName)) await upload(file)
+			}
+		}
+
+		const movedTo = new Set(found?.diff.moves.map((move) => move.to))
+		await uploadAll((fileName) => !movedTo.has(fileName))
+		if (!found || signal?.aborted || isGivingUp) return { synced, failed, changes: NO_CHANGES }
+
+		const { postponed, failure, ...applied } = await syncManager.applyFolderChanges(found, {
+			listNames,
+			failedUploads,
+			signal,
+		})
+		// A moved file can have something to upload too: an edit, or all of it if the server skipped its move.
+		await uploadAll((fileName) => movedTo.has(fileName) && !postponed.includes(fileName))
+		const isNewFailure = failure !== undefined && notices.isNew(FOLDER_CHANGES, failure.reason)
+		const changes = { moved: applied.moved, deleted: applied.deleted, failure: isNewFailure ? failure : undefined }
+		return { synced, failed, changes }
 	})
 }
 

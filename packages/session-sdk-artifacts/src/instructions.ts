@@ -3,9 +3,15 @@ const MAX_LISTED_FILES = 50
 
 /**
  * What every agent is told about its task's artifacts. `folder` is the path the agent should use, and
- * `missingFiles` names the files that couldn't be downloaded to this host.
+ * `missingFiles` names the files that couldn't be downloaded to this host. Set `movesFollowFiles` only
+ * when the host moves and deletes artifacts with their files. The plugins only upload.
  */
-export function artifactInstructions(folder: string, missingFiles: readonly string[] = []): string {
+export function artifactInstructions(
+	folder: string,
+	missingFiles: readonly string[] = [],
+	movesFollowFiles = false,
+): string {
+	const reorganize = movesFollowFiles ? '\nUse mv and rm to reorganize. Comments and links follow a moved file.' : ''
 	const missing = missingFiles.length > 0 ? `\n\n${missingFilesNote(missingFiles)}` : ''
 	return `Your task's artifacts are in ${folder}.
 
@@ -23,7 +29,7 @@ same name in the repository:
   tmp/           anything nobody needs next week. The user doesn't see this folder, but it
                  still uploads, so keep browser profiles and secrets out of it
 
-These won't fit every case. If none does, make a folder with a short, plain name.
+These won't fit every case. If none does, make a folder with a short, plain name.${reorganize}
 
 To search, use this folder as the search path, for example: rg "text" ${folder}
 A search that starts at the repository root won't find these files.

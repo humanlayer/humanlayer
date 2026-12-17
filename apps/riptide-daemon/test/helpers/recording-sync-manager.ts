@@ -22,6 +22,8 @@ export function createRecordingSyncManager(
 		},
 		findSaved: async () => undefined,
 		scan: (run) => run(),
+		compareFolder: async () => undefined,
+		applyFolderChanges: async () => ({ moved: [], deleted: [], postponed: [] }),
 		getCollection: () => undefined,
 	}
 }
@@ -31,6 +33,7 @@ export function createEmptyTaskSync(manager: ISyncManager = createRecordingSyncM
 	return {
 		createSessionManager: () => manager,
 		findMissingFiles: async () => [],
+		canMoveArtifacts: () => false,
 		getCollection: () => undefined,
 		getTaskSlug: () => null,
 	}

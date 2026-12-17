@@ -30,6 +30,7 @@ import { updateTaskProcedure } from '../../src/orpc/api/tasks/update'
 import type { Services } from '../../src/orpc/base'
 import { researchProcedure } from '../../src/orpc/daemon/agents/research'
 import { createApprovalProcedure } from '../../src/orpc/daemon/approvals/create'
+import { daemonApplyArtifactChangesProcedure } from '../../src/orpc/daemon/artifacts/apply-changes.effect'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
 import { daemonRequestUploadProcedure } from '../../src/orpc/daemon/artifacts/request-upload.effect'
 import { daemonSaveUploadProcedure } from '../../src/orpc/daemon/artifacts/save-upload.effect'
@@ -521,6 +522,16 @@ describe('billing enforcement route coverage', async () => {
 						contentHash: 'a'.repeat(64),
 						fileSizeBytes: 1024,
 					},
+					blockedDaemonContext(),
+				),
+			)
+		})
+
+		test('daemon.artifacts.applyChanges', async () => {
+			await expectBillingRequired(() =>
+				call(
+					daemonApplyArtifactChangesProcedure,
+					{ taskId: uuidv7(), moves: [], deletes: [{ artifactId: uuidv7(), path: 'test.md' }] },
 					blockedDaemonContext(),
 				),
 			)

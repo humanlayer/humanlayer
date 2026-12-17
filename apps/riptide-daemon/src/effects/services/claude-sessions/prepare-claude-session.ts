@@ -188,11 +188,13 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		let workspaceView: WorkspaceView | null = null
 		let workspaceSetupProgress: string | null = null
 		let missingFiles: string[] = []
+		let movesFollowFiles = false
 		if (session.task_id) {
 			const taskId = session.task_id
 			const taskSync = yield* taskSyncService.ensureTaskSync({ taskId, workingDirectory: cwd })
 			syncManager = taskSync.createSessionManager(sessionId)
 			missingFiles = yield* Effect.promise(() => taskSync.findMissingFiles())
+			movesFollowFiles = taskSync.canMoveArtifacts()
 			taskRecord = currentCollections.tasks.toArray.find((task) => task.id === taskId)
 			taskSlug = taskRecord?.slug ?? taskSync.getTaskSlug()
 			ticketId = taskRecord?.ticket_id ?? null
@@ -308,7 +310,7 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		if (taskSlug) {
 			const artifactPath = getArtifactSymlinkPath(cwd, taskSlug)
 			systemPromptAdditions.push(
-				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles)}\n</${HINT_SECTION}>`,
+				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles)}\n</${HINT_SECTION}>`,
 			)
 		}
 		const contextShardsBlock = yield* loadClaudeContextShards(input)

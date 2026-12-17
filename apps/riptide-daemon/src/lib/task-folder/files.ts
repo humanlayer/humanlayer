@@ -23,7 +23,7 @@ export interface FileOnDisk {
 	hash(format: HashFormat): Promise<string>
 }
 
-const isMissing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')
+export const isMissing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')
 
 /** A file, read only when its hash is needed. Undefined when there is no file at the path. */
 export async function openFile(path: string): Promise<FileOnDisk | undefined> {
@@ -47,8 +47,47 @@ export async function openFile(path: string): Promise<FileOnDisk | undefined> {
 	}
 }
 
+/**
+ * Tells a folder from another one that was made at the same path later. Undefined when there is none.
+ * Inode numbers are used again, so this includes when it was made.
+ */
+export async function identifyFolder(path: string): Promise<string | undefined> {
+	const stats = await stat(path, { bigint: true }).catch((error: unknown) => {
+		if (isMissing(error)) return undefined
+		throw error
+	})
+	return stats?.isDirectory() ? `${stats.dev}:${stats.ino}:${stats.birthtimeNs}` : undefined
+}
+
+/**
+ * Every name in a task folder outside its trash, and whether it is a plain file. Rejects if any part
+ * of it can't be read, because a name that isn't in the answer counts as gone.
+ */
+export async function listFolder(folder: string): Promise<Map<string, { isFile: boolean }>> {
+	const names = new Map<string, { isFile: boolean }>()
+	const list = async (subfolder: string): Promise<void> => {
+		for (const entry of await readdir(join(folder, subfolder), { withFileTypes: true })) {
+			const name = subfolder ? `${subfolder}/${entry.name}` : entry.name
+			if (name === ARTIFACT_TRASH_DIRECTORY) continue
+			if (entry.isDirectory()) await list(name)
+			else names.set(name, { isFile: entry.isFile() })
+		}
+	}
+	await list('')
+	return names
+}
+
+/** Which file is at a path, even if the path spells its name differently. Undefined only when there is none. */
+export async function identifyFile(path: string): Promise<string | undefined> {
+	const stats = await lstat(path, { bigint: true }).catch((error: unknown) => {
+		if (isMissing(error)) return undefined
+		throw error
+	})
+	return stats && `${stats.dev}:${stats.ino}`
+}
+
 /** Renames, or copies when the two paths are on different volumes. Replaces whatever is at the target. */
-async function moveFile(source: string, target: string): Promise<void> {
+export async function moveFile(source: string, target: string): Promise<void> {
 	await mkdir(dirname(target), { recursive: true })
 	try {
 		await rename(source, target)

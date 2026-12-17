@@ -51,6 +51,7 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 								path: fileName,
 								author: userId,
 								content: { text: content, frontmatter: frontmatter ?? {} },
+								isFromTaskFolder: true,
 								newId: clientId,
 								operation:
 									operationType && operationContents

@@ -2,6 +2,15 @@ import type { TaskFile, UploadOperation, UploadResult } from '@humanlayer/sessio
 
 import type { ArtifactCollectionLike } from '@/collections/types'
 
+import type { FolderComparison } from './task-folder/compare-folder'
+import type { AppliedChanges, ScanContext } from './task-folder/task-folder'
+
+/** What a scan did to match the agent's moves and deletes. */
+export interface FolderChangesResult extends AppliedChanges {
+	/** Why the cloud still has the files as they were. */
+	readonly failure?: { readonly reason: string; readonly willRetry: boolean }
+}
+
 /** Uploads for one session. They never change the file. */
 export interface ISyncManager {
 	/**
@@ -16,6 +25,19 @@ export interface ISyncManager {
 	findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined>
 	/** Runs a scan of the task's folder after those before it, and tries again to download missing files. */
 	scan<Result>(run: () => Promise<Result>): Promise<Result>
+	/**
+	 * What the agent moved and deleted in the task's folder. Undefined when nobody can say, and then the
+	 * scan only uploads. Never rejects.
+	 */
+	compareFolder(listNames: ScanContext['listNames']): Promise<FolderComparison | undefined>
+	/** Makes the same moves and deletes in the cloud, after the scan uploaded the other files. Never rejects. */
+	applyFolderChanges(
+		found: FolderComparison,
+		scan: Pick<ScanContext, 'listNames'> & {
+			readonly failedUploads: ReadonlySet<string>
+			readonly signal?: AbortSignal
+		},
+	): Promise<FolderChangesResult>
 	getCollection(): ArtifactCollectionLike | undefined
 }
 
@@ -33,6 +55,8 @@ export interface ITaskSyncContext {
 	 * that just started, and tries the ones that failed before again in the background.
 	 */
 	findMissingFiles(): Promise<string[]>
+	/** Whether comments and links follow a file that an agent moves. */
+	canMoveArtifacts(): boolean
 	getCollection(): ArtifactCollectionLike | undefined
 	getTaskSlug(): string | null
 }

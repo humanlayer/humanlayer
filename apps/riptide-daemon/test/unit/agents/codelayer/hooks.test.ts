@@ -260,6 +260,28 @@ describe('createCodelayerArtifactSyncHook', () => {
 		})
 	})
 
+	test.each([
+		['deletes', `*** Delete File: .humanlayer/tasks/${taskSlug}/plan.md`],
+		['moves away', `*** Update File: .humanlayer/tasks/${taskSlug}/plan.md\n*** Move to: docs/plan.md`],
+	])('looks for moved and deleted files after a patch that only %s a task file', async (_, patch) => {
+		const manager = createRecordingSyncManager()
+		const moved = { artifactId: 'a', from: 'plan.md', to: 'old/plan.md' }
+		manager.compareFolder = async () => ({
+			diff: { moves: [moved], deletes: [], uploads: [] },
+			vanished: new Map(),
+			unclear: [],
+			recordedNames: new Map(),
+			versions: new Map(),
+		})
+		manager.applyFolderChanges = async () => ({ moved: [moved], deleted: [], postponed: [] })
+		await withCodelayerHookTest(async ({ hook }) => {
+			const result = await hook(
+				createCtx('apply_patch', { patch_text: `*** Begin Patch\n${patch}\n*** End Patch` }),
+			)
+			expect(result.mutatedResult).toContain('plan.md is now old/plan.md')
+		}, manager)
+	})
+
 	test('apply_patch skips sync when patch does not touch current task artifacts', async () => {
 		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(

@@ -18,13 +18,16 @@ export type RowDecision =
 	| 'write'
 	/** Disk already has the row's content. Remember that the two agree. */
 	| 'record'
-	/** Change nothing. The disk is ahead of this row: a later save is on its way, or the next scan uploads an edit. */
+	/**
+	 * Change nothing. The disk is ahead of this row: a later save is on its way, or the next scan sends
+	 * what happened here. That can be an edit, and also that an agent moved or deleted the file.
+	 */
 	| 'leave'
 	/** Both sides changed. Keep the local file in the trash, then write the row. */
 	| 'trash-then-write'
 
 export function decideRow({ disk, row, record, isEarlierSave }: PathFacts): RowDecision {
-	if (disk === undefined) return 'write'
+	if (disk === undefined) return row === record || (record !== undefined && isEarlierSave) ? 'leave' : 'write'
 	if (disk === row) return 'record'
 	if (isEarlierSave) return 'leave'
 	if (disk === record) return 'write'

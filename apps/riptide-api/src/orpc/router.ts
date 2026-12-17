@@ -235,6 +235,7 @@ import { daemonBase, os } from './base'
 import { reportAgentCommandsProcedure } from './daemon/agent-commands/report.effect'
 import { researchProcedure } from './daemon/agents/research'
 import { createApprovalProcedure } from './daemon/approvals/create'
+import { daemonApplyArtifactChangesProcedure } from './daemon/artifacts/apply-changes.effect'
 import { daemonCreateUploadProcedure } from './daemon/artifacts/create-upload'
 import { getDaemonDownloadUrlProcedure } from './daemon/artifacts/download-url'
 import { daemonRequestUploadProcedure } from './daemon/artifacts/request-upload.effect'
@@ -730,6 +731,7 @@ export const daemonRouter = daemonBase.router({
 		createUpload: daemonCreateUploadProcedure,
 		requestUpload: daemonRequestUploadProcedure,
 		saveUpload: daemonSaveUploadProcedure,
+		applyChanges: daemonApplyArtifactChangesProcedure,
 	},
 	settings: {
 		get: daemonGetSettingsEffectProcedure,

@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto'
+import { posix } from 'node:path'
+
+import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
+import { and, eq } from 'drizzle-orm'
+import { Effect } from 'effect'
+
+import { getTransactionId, requireTaskEditPermission } from '../services/postgres/helpers'
+import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
+import { saveArtifact, type SaveArtifactInput } from './save-artifact'
+import { deleteArtifacts, sameContentTime } from './trash'
+
+interface Move {
+	artifactId: string
+	from: string
+	/** Already normalized. */
+	to: string
+}
+
+interface FolderChanges {
+	taskId: string
+	userId: string
+	organizationId: string
+	moves: readonly Move[]
+	deletes: readonly { artifactId: string; path: string }[]
+}
+
+/** Hosts skip everything in the trash folder, so none of them sees an artifact that is between two names. */
+const temporaryName = () => `.trash/moving-${randomUUID()}`
+
+/**
+ * Moves and deletes artifacts to match what happened in a host's task folder. The host may be out of
+ * date, so an entry counts only while its artifact is still at the path the host saw it at.
+ *
+ * A moved artifact keeps its ID, and so its comments, versions and public link. If another artifact
+ * already has the name, that one gets the content as a new version and the moved one goes to the trash.
+ */
+export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(function* (
+	tx: PostgresTransaction,
+	{ moves, deletes, ...request }: FolderChanges,
+) {
+	const task = yield* requireTaskEditPermission(tx, request)
+	const rows = yield* tx.query(
+		tx.client
+			.select()
+			.from(artifacts)
+			.where(and(eq(artifacts.task_id, task.id), eq(artifacts.organization_id, task.organization_id))),
+	)
+	const plan = planChanges(rows, moves, deletes)
+
+	for (const { row, onto } of plan.replacements) {
+		yield* saveArtifact(tx, { task, path: onto.file_name, author: request.userId, content: contentOf(row) })
+	}
+	const trashed = [...plan.deleted, ...plan.replacements.map(({ row }) => row)].map((row) => row.id)
+	const batch = trashed.length > 0 ? yield* deleteArtifacts(tx, { ...request, artifactIds: trashed }) : undefined
+	yield* renameArtifacts(tx, plan.renames)
+
+	return {
+		moved: [
+			...plan.replacements.map(({ onto }) => ({ artifactId: onto.id, path: onto.file_name })),
+			...plan.renames.map(({ row, to }) => ({ artifactId: row.id, path: to })),
+		],
+		batchId: batch?.batchId,
+		transactionId: yield* getTransactionId(tx),
+	}
+})
+
+interface Rename {
+	row: Artifact
+	to: string
+}
+
+function planChanges(
+	rows: readonly Artifact[],
+	moves: FolderChanges['moves'],
+	deletes: FolderChanges['deletes'],
+): { replacements: { row: Artifact; onto: Artifact }[]; renames: Rename[]; deleted: Artifact[] } {
+	const byId = new Map(rows.map((row) => [row.id, row]))
+	const byPath = new Map(rows.map((row) => [row.file_name, row]))
+	const liveAt = (artifactId: string, path: string) => {
+		const row = byId.get(artifactId)
+		return row && !row.is_deleted && row.file_name === path ? row : undefined
+	}
+
+	const leaving = new Set<string>()
+	const targets = new Set<string>()
+	const accepted: Rename[] = []
+	for (const { artifactId, from, to } of moves) {
+		const row = liveAt(artifactId, from)
+		if (!row || from === to || leaving.has(artifactId) || targets.has(to)) continue
+		leaving.add(artifactId)
+		targets.add(to)
+		accepted.push({ row, to })
+	}
+	const deleted: Artifact[] = []
+	for (const { artifactId, path } of deletes) {
+		const row = liveAt(artifactId, path)
+		if (!row || leaving.has(artifactId)) continue
+		leaving.add(artifactId)
+		deleted.push(row)
+	}
+
+	const replacements: { row: Artifact; onto: Artifact }[] = []
+	const renames: Rename[] = []
+	for (const move of accepted) {
+		const onto = byPath.get(move.to)
+		if (!onto || onto.is_deleted || leaving.has(onto.id)) renames.push(move)
+		else replacements.push({ row: move.row, onto })
+	}
+	// An artifact in the trash still has its name, so it makes way for the one that moves there.
+	const moving = new Set(renames.map(({ row }) => row.id))
+	const taken = new Set([...byPath.keys(), ...targets])
+	for (const { to } of [...renames]) {
+		const inTrash = byPath.get(to)
+		if (!inTrash || moving.has(inTrash.id)) continue
+		const free = freeName(to, taken)
+		taken.add(free)
+		renames.unshift({ row: inTrash, to: free })
+	}
+	return { replacements, renames, deleted }
+}
+
+/** `shots/a.png` becomes `shots/a (2).png`. */
+function freeName(path: string, taken: ReadonlySet<string>): string {
+	const { dir, name, ext } = posix.parse(path)
+	for (let number = 2; ; number++) {
+		const candidate = posix.join(dir, `${name} (${number})${ext}`)
+		if (!taken.has(candidate)) return candidate
+	}
+}
+
+function contentOf(row: Artifact): SaveArtifactInput['content'] {
+	if (row.storage_type !== 's3')
+		return { text: row.content, frontmatter: row.frontmatter, type: row.content_type ?? undefined }
+	const size = row.file_size_bytes === null ? null : Number(row.file_size_bytes)
+	return { blob: { hash: row.content_hash, type: row.content_type, size, uploadedTo: row.s3_key ?? undefined } }
+}
+
+/** Two artifacts can't share a name even for a moment, so one waits for its new name to be free. */
+const renameArtifacts = Effect.fn('artifacts.rename')(function* (tx: PostgresTransaction, renames: readonly Rename[]) {
+	const setName = (artifactId: string, columns: { file_name: string; former_names?: string[] }) =>
+		tx.query(
+			tx.client
+				.update(artifacts)
+				.set({ ...sameContentTime, ...columns })
+				.where(eq(artifacts.id, artifactId)),
+		)
+	const rename = ({ row, to }: Rename) => {
+		const earlier = (row.former_names ?? []).filter((name) => name !== row.file_name && name !== to)
+		return setName(row.id, { file_name: to, former_names: [...earlier, row.file_name] })
+	}
+
+	const waiting = new Map(renames.map((move) => [move.row.file_name, move]))
+	const betweenNames: Rename[] = []
+	while (waiting.size > 0) {
+		const ready = [...waiting.values()].filter(({ to }) => !waiting.has(to))
+		for (const move of ready) {
+			yield* rename(move)
+			waiting.delete(move.row.file_name)
+		}
+		// Only files that swapped names are left, so one of them steps aside for the others.
+		const [first] = ready.length > 0 ? [] : waiting.values()
+		if (first) {
+			yield* setName(first.row.id, { file_name: temporaryName() })
+			waiting.delete(first.row.file_name)
+			betweenNames.push(first)
+		}
+	}
+	yield* Effect.forEach(betweenNames, rename, { discard: true })
+})

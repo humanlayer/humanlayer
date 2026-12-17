@@ -19,7 +19,13 @@ const facts = (changed: Partial<PathFacts>): PathFacts => ({
 describe('a row arrives', () => {
 	test.each<[string, Partial<PathFacts>, RowDecision]>([
 		['there is no file', {}, 'write'],
-		['the file was removed here', { record: 'old' }, 'write'],
+		['the file was removed here, and the cloud has a newer version', { record: 'old' }, 'write'],
+		['the file was removed here, and the cloud does not know yet', { record: 'new' }, 'leave'],
+		[
+			'the file was removed here, and the row echoes an earlier save',
+			{ record: 'newer', isEarlierSave: true },
+			'leave',
+		],
 		['the file has the row content already', { disk: 'new', record: 'old' }, 'record'],
 		['the file has the row content, with no record', { disk: 'new' }, 'record'],
 		[

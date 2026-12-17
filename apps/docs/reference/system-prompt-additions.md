@@ -73,6 +73,7 @@ same name in the repository:
                  still uploads, so keep browser profiles and secrets out of it
 
 These won't fit every case. If none does, make a folder with a short, plain name.
+Use mv and rm to reorganize. Comments and links follow a moved file.
 
 To search, use this folder as the search path, for example: rg "text" $TASK_DIR
 A search that starts at the repository root won't find these files.
@@ -86,6 +87,8 @@ Note: Do not use task-artifact fenced blocks for Markdown artifacts. To referenc
 Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/screenshots/image.png). Images elsewhere, like /tmp, won't display.
 </artifacts_directory_information>
 ````
+
+The sentence about `mv` and `rm` is left out when the HumanLayer server can't move or delete artifacts yet.
 
 If some of the task's files could not be downloaded to the host, the block ends with their names, up to 50:
 

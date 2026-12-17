@@ -5,6 +5,9 @@ import { useSync } from '@/components/providers/SyncProvider'
 export interface TaskArtifact {
 	id: string
 	file_name: string
+	/** The paths it was moved away from, newest last. */
+	former_names?: string[] | null
+	created_at?: bigint | null
 	/** Where the content lives: `postgres` for text, `s3` for any other file. */
 	storage_type: string
 	task_id: string | null
@@ -40,6 +43,8 @@ export function useTaskArtifacts(taskId: string | undefined): TaskArtifact[] {
 				.select(({ artifacts }) => ({
 					id: artifacts.id,
 					file_name: artifacts.file_name,
+					former_names: artifacts.former_names,
+					created_at: artifacts.created_at,
 					storage_type: artifacts.storage_type,
 					task_id: artifacts.task_id,
 					task_slug: artifacts.task_slug,
@@ -73,6 +78,8 @@ export function useDeletedTaskArtifacts(taskId: string | undefined): DeletedTask
 				.select(({ artifacts }) => ({
 					id: artifacts.id,
 					file_name: artifacts.file_name,
+					former_names: artifacts.former_names,
+					created_at: artifacts.created_at,
 					storage_type: artifacts.storage_type,
 					task_id: artifacts.task_id,
 					task_slug: artifacts.task_slug,

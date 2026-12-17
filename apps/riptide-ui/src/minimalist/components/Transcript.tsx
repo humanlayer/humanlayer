@@ -4,7 +4,9 @@ import { useState } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { useArtifactContent } from '@/hooks/live-queries/useArtifactContent'
+import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useTaskArtifactUrl } from '@/hooks/useTaskArtifactUrl'
+import { artifactFinder } from '@/lib/find-artifact'
 import { Avatar, WiredUserAvatar } from '@/minimalist/components/Avatar'
 import { CopyButton } from '@/minimalist/components/CopyButton'
 import { StepGlyph } from '@/minimalist/components/icons'
@@ -215,9 +217,9 @@ function AgentTurn({
 			) : null}
 			{todos.length > 0 && (live || !isOpen) ? <TodoCard todos={todos} /> : null}
 			{turn.answer ? <Prose text={turn.answer} /> : null}
-			{!live && taskId && onOpen
-				? docs.map((fileName) => <DocCard key={fileName} taskId={taskId} fileName={fileName} onOpen={onOpen} />)
-				: null}
+			{!live && taskId && onOpen && docs.length > 0 ? (
+				<DocCards taskId={taskId} fileNames={docs} onOpen={onOpen} />
+			) : null}
 			{!live && files.length > 0 ? (
 				<EditsSummary
 					files={files}
@@ -299,21 +301,33 @@ function EditsSummary({ files: rows, onReview }: { files: FileEdits[]; onReview?
 	)
 }
 
-/** A document the agent wrote this turn, with enough to decide whether to open it. */
-function DocCard({ taskId, fileName, onOpen }: { taskId: string; fileName: string; onOpen: (tab: PanelTab) => void }) {
-	const artifact = useTaskArtifacts(taskId).find((row) => row.file_name === fileName)
-	const content = useArtifactContent(artifact?.id ?? null).artifact?.content ?? ''
+/** The documents the agent wrote this turn, each once, even if it moved one between two edits. */
+function DocCards({
+	taskId,
+	fileNames,
+	onOpen,
+}: {
+	taskId: string
+	fileNames: string[]
+	onOpen: (tab: PanelTab) => void
+}) {
+	const find = artifactFinder(useTaskArtifacts(taskId))
+	const artifacts = new Set(fileNames.flatMap((fileName) => find(fileName).slice(0, 1)))
+	return [...artifacts].map((artifact) => <DocCard key={artifact.id} artifact={artifact} onOpen={onOpen} />)
+}
+
+/** A document, with enough to decide whether to open it. */
+function DocCard({ artifact, onOpen }: { artifact: TaskArtifact; onOpen: (tab: PanelTab) => void }) {
+	const content = useArtifactContent(artifact.id).artifact?.content ?? ''
 	const { artifactCommentsCollection: comments } = useSync()
 	const { data } = useLiveQuery(
-		(q) =>
-			artifact ? q.from({ comments }).where(({ comments }) => eq(comments.artifact_id, artifact.id)) : undefined,
-		[comments, artifact?.id],
+		(q) => q.from({ comments }).where(({ comments }) => eq(comments.artifact_id, artifact.id)),
+		[comments, artifact.id],
 	)
-	if (!artifact) return null
 	const open = (data ?? []).filter((row) => !row.is_deleted && !row.is_resolved && !row.reply_to_comment_id).length
 	const words = wordCount(content)
 	const facts = [
-		docKind(fileName),
+		docKind(artifact.file_name),
 		words ? `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}` : null,
 		open ? plural(open, 'comment') : null,
 	]
@@ -321,7 +335,7 @@ function DocCard({ taskId, fileName, onOpen }: { taskId: string; fileName: strin
 		<button type="button" className="doccard" onClick={() => onOpen(`artifact:${artifact.id}`)}>
 			<FileText className="i" strokeWidth={1.6} />
 			<span className="t">
-				<b>{artifactName(fileName)}</b>
+				<b>{artifactName(artifact.file_name)}</b>
 				<span className="muted">{facts.filter(Boolean).join(' · ')}</span>
 			</span>
 			<span className="btn">Open</span>

@@ -2,18 +2,33 @@
 // never destroys bytes the cloud doesn't have. decide.ts holds the rules, and the folder's record
 // holds what they need to know: what this host and the cloud last agreed on for each path.
 
-import { rm } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { isTextFile, MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactData } from '@/collections/types'
+import { validateArtifactWritePath } from '@/lib/artifact-path-validation'
+import { isReservedArtifactTrashSubpath } from '@/lib/artifact-trash'
 import logger from '@/logger'
 
+import { compareFolder, type FolderComparison, foldName, holdsRecorded } from './compare-folder'
 import { decideDelete, decideRow, type PathFacts } from './decide'
+import type { FolderDiff, Move } from './diff-folder'
 import { ArtifactDownloadError, type DownloadTiming, downloadFile, removeAbandonedDownloads } from './download'
-import { type FileOnDisk, hashFormatOf, hashText, moveToTrash, openFile, removeTrashCopies, replaceFile } from './files'
+import {
+	type FileOnDisk,
+	hashFormatOf,
+	hashText,
+	identifyFile,
+	identifyFolder,
+	moveFile,
+	moveToTrash,
+	openFile,
+	removeTrashCopies,
+	replaceFile,
+} from './files'
 import { FolderRecord, type FolderRecordEntry } from './folder-record'
 
 export interface TaskFolderPaths {
@@ -29,6 +44,28 @@ export interface SavedFile {
 	/** Can be older than the artifact's row, when this host hasn't written the newest one yet. */
 	readonly hash: string
 }
+
+/** What a comparison needs to know beyond the folder itself. Both are read again for each look. */
+export interface ScanContext {
+	/** Every name a scan finds, which includes the older `rpi/` path. A file that is there isn't gone. */
+	readonly listNames: () => Promise<ReadonlySet<string>>
+	/** The task's artifacts, as far as this host knows them. */
+	readonly listRows: () => readonly ArtifactData[]
+}
+
+type CloudChanges = Pick<FolderDiff, 'moves' | 'deletes'>
+
+export interface AppliedChanges {
+	readonly moved: readonly Move[]
+	readonly deleted: readonly string[]
+	/** Moved files that the next scan looks at again. Saving one now would make a new artifact of it. */
+	readonly postponed: readonly string[]
+}
+
+const NOTHING_APPLIED: AppliedChanges = { moved: [], deleted: [], postponed: [] }
+
+/** A program can remove a file and write it again. One that is still gone after this long was deleted. */
+const VANISHED_FOR_MS = 500
 
 /** A file that keeps changing is one a program is writing to. After this many tries, the next row or restart tries again. */
 const MAX_ATTEMPTS = 5
@@ -57,6 +94,10 @@ const contentHashOf = (row: ArtifactData) => (isStoredInS3(row) ? row.content_ha
 
 export class TaskFolder {
 	private readonly record: Promise<FolderRecord>
+	/** The record once it is loaded. Changes that need it can then be queued at once, in the order they came. */
+	private loadedRecord: FolderRecord | undefined
+	/** The folder that the record is about. Another one at the same path doesn't count. */
+	private identity: string | undefined
 	/** The last thing queued for each path, which the next one waits for. */
 	private readonly queues = new Map<string, Promise<unknown>>()
 	/** Hashes this host saved for a path, oldest first. Rows for all but the last are echoes of saves that were replaced. */
@@ -65,7 +106,14 @@ export class TaskFolder {
 	private readonly missingFiles = new Map<string, MissingFile>()
 	/** Rows that are still being applied. */
 	private readonly arriving = new Set<Promise<void>>()
+	/** For each artifact, where its rows that are still being applied put its file, oldest first. */
+	private readonly arrivingAt = new Map<string, readonly string[]>()
 	private lastScan: Promise<unknown> = Promise.resolve()
+	/** Artifacts this host took away from a path. Their deleted rows say nothing about a file that is there now. */
+	private readonly takenAway = new Map<string, string>()
+	/** For each vanished file, the uploads that failed when it was noticed. One of them can be that file, edited. */
+	private readonly deletesWaitFor = new Map<string, readonly string[]>()
+	private failedUploads: ReadonlySet<string> = new Set()
 
 	constructor(
 		private readonly paths: TaskFolderPaths,
@@ -73,10 +121,33 @@ export class TaskFolder {
 		private readonly getDownloadUrl: (row: ArtifactData) => Promise<string>,
 		private readonly downloadTiming?: DownloadTiming,
 	) {
-		this.record = FolderRecord.load(paths.recordPath)
+		this.record = this.loadRecord()
 		removeAbandonedDownloads(this.temporaryFolder).catch((error: unknown) => {
 			logger.warn({ err: error }, 'Task folder: could not remove old downloads')
 		})
+	}
+
+	/**
+	 * A scan takes a recorded file that isn't there as deleted. So the record starts with only the files
+	 * that are there now: one that went missing while no daemon ran comes back with its row.
+	 */
+	private async loadRecord(): Promise<FolderRecord> {
+		const { recordPath, storagePath } = this.paths
+		const record = await FolderRecord.load(recordPath)
+		try {
+			await mkdir(storagePath, { recursive: true })
+			this.identity = await identifyFolder(storagePath)
+		} catch (error) {
+			logger.warn({ err: error, storagePath }, 'Task folder: could not look at the folder')
+		}
+		await Promise.all(
+			[...record.entriesNow().keys()].map(async (path) => {
+				const file = await identifyFile(this.pathOf(path)).catch(() => undefined)
+				if (file === undefined) record.delete(path)
+			}),
+		)
+		this.loadedRecord = record
+		return record
 	}
 
 	/**
@@ -97,15 +168,64 @@ export class TaskFolder {
 
 	private async receive(row: ArtifactData): Promise<void> {
 		const path = row.file_name
-		this.missingFiles.delete(path)
+		const record = this.loadedRecord ?? (await this.record)
+		const whereItCanBe = this.whereItCanBe(record, row)
+		const arrivingAt = this.arrivingAt.get(row.id) ?? []
+		this.arrivingAt.set(row.id, [...arrivingAt, path])
+		this.stopDownloads(row)
 		const content = isStoredInS3(row) ? undefined : { data: Buffer.from(row.content), hash: contentHashOf(row) }
-		const outcome = await this.oneAtATime(path, async () => {
+		const outcome = await this.exclusively([path, ...whereItCanBe], async () => {
+			const formerPaths = record.pathsOf(row.id).filter((recorded) => recorded !== path)
+			if (formerPaths.some((former) => !row.former_names?.includes(former))) {
+				// This host moved the file after the cloud sent the row.
+				logger.debug({ path, formerPaths }, 'Task folder: ignored a row from before a move')
+				return 'done'
+			}
+			this.takenAway.delete(path)
+			for (const former of formerPaths) await this.followMove(record, row, former)
 			const result = await this.bringUpToDate(row, content)
 			if (result === 'needs-content') this.missingFiles.set(path, { row, isDownloading: false })
 			return result
+		}).finally(() => {
+			const [, ...later] = this.arrivingAt.get(row.id) ?? []
+			if (later.length > 0) this.arrivingAt.set(row.id, later)
+			else this.arrivingAt.delete(row.id)
 		})
 		const missing = this.missingFiles.get(path)
 		if (outcome === 'needs-content' && missing?.row === row) await this.download(missing, DOWNLOAD_TRIES)
+	}
+
+	/** What a row says replaces every download for its path, and for its artifact under an earlier name. */
+	private stopDownloads(row: ArtifactData): void {
+		for (const [path, file] of [...this.missingFiles])
+			if (path === row.file_name || file.row.id === row.id) this.missingFiles.delete(path)
+	}
+
+	/** Where an artifact's file is, or will be once the rows before this one are applied. */
+	private whereItCanBe(record: FolderRecord, row: ArtifactData): string[] {
+		return record.pathsOf(row.id).concat(this.arrivingAt.get(row.id) ?? [])
+	}
+
+	/**
+	 * The artifact was moved in the cloud, so its file moves here too. An edit that isn't saved yet
+	 * stays where it is, and the next scan uploads it as a new file.
+	 */
+	private async followMove(record: FolderRecord, row: ArtifactData, from: string): Promise<void> {
+		const entry = record.get(from)
+		if (entry?.artifactId !== row.id) return
+		this.forget(record, from)
+		const disk = await openFile(this.pathOf(from))
+		if (!disk || !(await holdsRecorded(disk, entry))) return
+		const to = row.file_name
+		const atTarget = await identifyFile(this.pathOf(to))
+		if (atTarget === undefined || atTarget === (await identifyFile(this.pathOf(from)))) {
+			await moveFile(this.pathOf(from), this.pathOf(to))
+			record.set(to, entry)
+			logger.info({ from, to }, 'Task folder: moved a file, as in the cloud')
+		} else {
+			// Another file has the name here, and the row decides what happens to it.
+			await moveToTrash(this.paths.storagePath, from)
+		}
 	}
 
 	/**
@@ -137,13 +257,207 @@ export class TaskFolder {
 		return scan
 	}
 
+	/**
+	 * What an agent did to the folder, as far as the files show it. Undefined when the folder itself was
+	 * removed: that says nothing about its files, so they are all downloaded again. Rejects if any of
+	 * the folder can't be read.
+	 */
+	async compare({ listNames, listRows }: ScanContext): Promise<FolderComparison | undefined> {
+		const record = await this.record
+		if (!(await this.isSameFolder())) {
+			await this.startOver(record, listRows())
+			return undefined
+		}
+		const elsewhere = await listNames()
+		const comparison = await compareFolder({
+			folder: this.paths.storagePath,
+			recorded: record.entriesNow(),
+			elsewhere,
+		})
+		for (const path of comparison.unclear) this.forget(record, path)
+		return comparison
+	}
+
+	/**
+	 * Sends the moves and deletes that `first` found, if a second look finds them too. They go in one
+	 * call, and their paths wait until the record has the answer. Rejects if the call does, and then the
+	 * next scan finds the same changes.
+	 */
+	async applyChanges(
+		first: FolderComparison,
+		context: ScanContext & {
+			/** Files this scan couldn't save. */
+			readonly failedUploads: ReadonlySet<string>
+			readonly signal?: AbortSignal
+			readonly send: (
+				changes: CloudChanges,
+			) => Promise<{ readonly moved: readonly { readonly artifactId: string; readonly path: string }[] }>
+		},
+	): Promise<AppliedChanges> {
+		const waiting = this.findWaitingDeletes(first.vanished, context.failedUploads)
+		if (first.diff.moves.length === 0 && first.vanished.size === 0) return NOTHING_APPLIED
+		const notNow: AppliedChanges = { ...NOTHING_APPLIED, postponed: first.diff.moves.map((move) => move.to) }
+
+		await sleep(VANISHED_FOR_MS)
+		const second = await this.compare(context)
+		if (!second) return NOTHING_APPLIED
+		const moves = second.diff.moves.filter(({ from, to }) =>
+			first.diff.moves.some((move) => move.from === from && move.to === to),
+		)
+		const movedAway = new Set(second.diff.moves.map((move) => move.from))
+		const gone = new Map(
+			[...second.vanished].filter(
+				([path]) => first.vanished.has(path) && !movedAway.has(path) && !waiting.has(path),
+			),
+		)
+		const rows = context.listRows()
+		const deletes = second.diff.deletes.filter(({ path }) => {
+			const entry = gone.get(path)
+			return entry !== undefined && this.isNewestVersion(path, entry, rows)
+		})
+
+		const paths = [...moves.flatMap(({ from, to }) => [from, to]), ...gone.keys()]
+		return this.exclusively(paths, async () => {
+			const record = await this.record
+			const isStillTrue = await this.isStillTrue(record, second, { moves, deletes })
+			if (context.signal?.aborted || !isStillTrue) return notNow
+			const hasChanges = moves.length > 0 || deletes.length > 0
+			const { moved } = hasChanges ? await context.send({ moves, deletes }) : { moved: [] }
+			const applied = this.recordMoves(record, moves, moved)
+			for (const { artifactId, path } of deletes) this.takenAway.set(path, artifactId)
+			// A file that is gone but wasn't deleted in the cloud comes back with its next row.
+			for (const path of gone.keys()) this.forget(record, path)
+			return { moved: applied, deleted: deletes.map(({ path }) => path), postponed: [] }
+		})
+	}
+
+	/**
+	 * Forgets files that vanished, when the server can't move or delete them. They come back with their
+	 * next row, and no later scan takes them for new deletes.
+	 */
+	async forgetVanished({ vanished }: FolderComparison): Promise<void> {
+		const record = await this.record
+		await this.exclusively([...vanished.keys()], async () => {
+			for (const [path, entry] of vanished) if (isSameEntry(record.get(path), entry)) this.forget(record, path)
+		})
+	}
+
+	private forget(record: FolderRecord, path: string): void {
+		record.delete(path)
+		this.saves.delete(path)
+		this.missingFiles.delete(path)
+		this.deletesWaitFor.delete(path)
+	}
+
+	private async isSameFolder(): Promise<boolean> {
+		return this.identity !== undefined && (await identifyFolder(this.paths.storagePath)) === this.identity
+	}
+
+	/** The folder is gone, or a new one has its path. So the record is about files that were never in it. */
+	private async startOver(record: FolderRecord, rows: readonly ArtifactData[]): Promise<void> {
+		const { storagePath } = this.paths
+		logger.warn({ storagePath }, 'Task folder: the folder was removed, so its files are downloaded again')
+		record.clear()
+		this.saves.clear()
+		this.deletesWaitFor.clear()
+		await mkdir(storagePath, { recursive: true })
+		this.identity = await identifyFolder(storagePath)
+		for (const row of rows) {
+			const path = row.file_name
+			if (row.is_deleted || isReservedArtifactTrashSubpath(path)) continue
+			if (!validateArtifactWritePath(path, storagePath).valid) continue
+			if ((await identifyFile(this.pathOf(path))) !== undefined) continue // a new file, which this scan uploads
+			this.applyRow(row).catch((error: unknown) => {
+				if (error instanceof ArtifactDownloadError) return // logged with each try
+				logger.error({ err: error, path }, 'Task folder: could not write a file again')
+			})
+		}
+	}
+
+	/**
+	 * Deletes that must wait. A file that failed to upload in the same scan can be the deleted one after
+	 * an edit, and then the cloud would have neither. Files that already failed before don't count.
+	 */
+	private findWaitingDeletes(
+		vanished: ReadonlyMap<string, FolderRecordEntry>,
+		failed: ReadonlySet<string>,
+	): ReadonlySet<string> {
+		const newlyFailed = [...failed].filter((path) => !this.failedUploads.has(path))
+		this.failedUploads = new Set(failed)
+		for (const path of [...this.deletesWaitFor.keys()]) if (!vanished.has(path)) this.deletesWaitFor.delete(path)
+		for (const path of vanished.keys())
+			if (!this.deletesWaitFor.has(path)) this.deletesWaitFor.set(path, newlyFailed)
+		const isWaiting = ([, uploads]: [string, readonly string[]]) => uploads.some((path) => failed.has(path))
+		return new Set([...this.deletesWaitFor].filter(isWaiting).map(([path]) => path))
+	}
+
+	/** Whether the cloud has nothing newer than the file that was deleted here. */
+	private isNewestVersion(path: string, entry: FolderRecordEntry, rows: readonly ArtifactData[]): boolean {
+		const row = rows.find((artifact) => artifact.id === entry.artifactId)
+		const saves = this.saves.get(path) ?? []
+		if (!row) return saves.includes(entry.hash) // saved here a moment ago, and the row isn't back yet
+		if (row.is_deleted || row.file_name !== path) return false
+		const hash = contentHashOf(row)
+		return hash === entry.hash || saves.includes(hash)
+	}
+
+	/** The last look before the cloud changes. Nothing else in this class can touch these paths now. */
+	private async isStillTrue(record: FolderRecord, seen: FolderComparison, changes: CloudChanges): Promise<boolean> {
+		const targets = new Set(changes.moves.map((move) => move.to))
+		const fileAt = (path: string) => identifyFile(this.pathOf(path))
+		const isGone = async (path: string) =>
+			isSameEntry(record.get(path), seen.vanished.get(path)) && (await fileAt(path)) === undefined
+		for (const { from, to } of changes.moves) {
+			if ((await openFile(this.pathOf(to)))?.mtimeSize !== seen.versions.get(to)) return false
+			// Another file took this one's place, or only the case of its name changed.
+			if (targets.has(from) || (await fileAt(from)) === (await fileAt(to))) continue
+			if (!(await isGone(from))) return false
+		}
+		for (const { path } of changes.deletes) if (!(await isGone(path))) return false
+		return this.isSameFolder()
+	}
+
+	/** Returns the moves that the server didn't skip. The scan uploads the others as new files. */
+	private recordMoves(
+		record: FolderRecord,
+		moves: readonly Move[],
+		moved: readonly { readonly artifactId: string; readonly path: string }[],
+	): Move[] {
+		const artifactAt = new Map(moved.map(({ artifactId, path }) => [path, artifactId]))
+		const before = record.entriesNow()
+		for (const { artifactId, from } of moves) {
+			this.forget(record, from)
+			this.takenAway.set(from, artifactId)
+		}
+		return moves.filter(({ from, to }) => {
+			const entry = before.get(from)
+			const artifactId = artifactAt.get(to)
+			if (!entry || !artifactId) return false
+			this.missingFiles.delete(to)
+			this.saves.set(to, (this.saves.get(to) ?? []).concat(entry.hash))
+			record.set(to, { ...entry, artifactId, mtimeSize: '' })
+			return true
+		})
+	}
+
 	/** Moves the file of a deleted artifact to the trash, unless it holds an edit the cloud doesn't have. */
 	async applyDelete(row: ArtifactData): Promise<void> {
-		const path = row.file_name
-		this.missingFiles.delete(path)
-		await this.oneAtATime(path, async () => {
+		const record = this.loadedRecord ?? (await this.record)
+		this.stopDownloads(row)
+		// This host may not have heard yet that the file was moved before it was deleted.
+		const formerPaths = this.whereItCanBe(record, row).filter((path) => row.former_names?.includes(path))
+		await Promise.all([...new Set([row.file_name, ...formerPaths])].map((path) => this.removeFile(row, path)))
+	}
+
+	private async removeFile(row: ArtifactData, path: string): Promise<void> {
+		await this.exclusively([path], async () => {
+			if (this.takenAway.get(path) === row.id) return
 			const record = await this.record
-			const facts = await this.factsAbout(row, await openFile(this.pathOf(path)), record.get(path))
+			const entry = record.get(path)
+			// Another artifact can have the name now. A former name counts only while the file is still there.
+			const isItsFile = entry?.artifactId === row.id || (!entry && path === row.file_name)
+			if (!isItsFile) return
+			const facts = await this.factsAbout(row, path, await openFile(this.pathOf(path)), entry)
 			const decision = decideDelete({ ...facts, hasRecords: record.existed })
 			logger.debug({ path, decision }, 'Task folder: artifact deleted')
 			if (decision === 'leave') return
@@ -163,7 +477,7 @@ export class TaskFolder {
 		/** Calls `rowSaved` if the artifact row names this content before its bytes are in S3. */
 		upload: (rowSaved: (artifactId: string) => Promise<void>) => Promise<Result>,
 	): Promise<Result> {
-		return this.oneAtATime(path, async () => {
+		return this.exclusively([path], async () => {
 			const record = await this.record
 			const before = record.get(path)
 			const saves = this.saves.get(path) ?? []
@@ -188,16 +502,16 @@ export class TaskFolder {
 		file: string,
 		findRow: () => ArtifactData | undefined,
 	): Promise<SavedFile | undefined> {
-		return this.oneAtATime(path, async () => {
+		return this.exclusively([path], async () => {
 			const disk = await openFile(file)
 			if (!disk) return undefined
 			const record = await this.record
 			const entry = record.get(path)
 			if (entry && !entry.bytesMissing) {
 				if (entry.mtimeSize === disk.mtimeSize) return entry
-				if (await this.holds(disk, entry)) {
+				if (await holdsRecorded(disk, entry)) {
 					if (this.shouldBecomeText(path, disk, entry.hash, findRow())) return undefined
-					record.set(path, { ...entry, mtimeSize: this.mtimeSizeToRecord(path, entry.hash, disk.mtimeSize) })
+					await this.recordVersion(record, path, entry, disk)
 					return entry
 				}
 			}
@@ -206,12 +520,16 @@ export class TaskFolder {
 			if ((await disk.hash(hashFormatOf(row.content_hash))) !== row.content_hash) return undefined
 			if (this.shouldBecomeText(path, disk, row.content_hash, row)) return undefined
 			const saved = { artifactId: row.id, hash: row.content_hash }
-			record.set(path, {
-				...saved,
-				mtimeSize: this.mtimeSizeToRecord(path, saved.hash, disk.mtimeSize),
-			})
+			await this.recordVersion(record, path, saved, disk)
 			return saved
 		})
+	}
+
+	/** Remembers that this version of a file is saved, unless the file isn't the one in this folder. */
+	private async recordVersion(record: FolderRecord, path: string, saved: SavedFile, file: FileOnDisk): Promise<void> {
+		if ((await openFile(this.pathOf(path)))?.mtimeSize !== file.mtimeSize) return
+		const { artifactId, hash } = saved
+		record.set(path, { artifactId, hash, mtimeSize: this.mtimeSizeToRecord(path, hash, file.mtimeSize) })
 	}
 
 	/** Resolves once the record is on disk. Doesn't wait for downloads or uploads. */
@@ -242,7 +560,7 @@ export class TaskFolder {
 			downloaded = result.path
 			const hash =
 				format === 'bytes' ? result.sha256 : ((await (await openFile(result.path))?.hash(format)) ?? '')
-			await this.oneAtATime(path, async () => {
+			await this.exclusively([path], async () => {
 				if (!isStillMissing()) return
 				await this.bringUpToDate(row, { data: result.path, hash })
 				this.missingFiles.delete(path)
@@ -259,7 +577,7 @@ export class TaskFolder {
 		for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
 			const disk = await openFile(this.pathOf(path))
 			const entry = record.get(path)
-			const facts = await this.factsAbout(row, disk, entry)
+			const facts = await this.factsAbout(row, path, disk, entry)
 			const decision = decideRow(facts)
 			if (decision === 'leave') {
 				logger.debug({ path }, 'Task folder: kept a file that is newer than its row')
@@ -294,22 +612,21 @@ export class TaskFolder {
 
 	private async factsAbout(
 		row: ArtifactData,
+		path: string,
 		disk: FileOnDisk | undefined,
 		entry: FolderRecordEntry | undefined,
 	): Promise<PathFacts> {
 		const rowHash = contentHashOf(row)
 		const format = hashFormatOf(rowHash)
-		const isRecorded = disk !== undefined && entry !== undefined && (await this.holds(disk, entry))
+		const isRecorded = disk !== undefined && entry !== undefined && (await holdsRecorded(disk, entry))
 		const diskHash = isRecorded && hashFormatOf(entry.hash) === format ? entry.hash : await disk?.hash(format)
 		let record = entry?.hash
 		// Use the disk's hash, because the record's can be in the other format. Content whose bytes
 		// never reached S3 was never agreed on.
 		if (isRecorded) record = entry.bytesMissing ? undefined : diskHash
-		return { disk: diskHash, row: rowHash, record, isEarlierSave: this.isEarlierSave(row.file_name, rowHash) }
-	}
-
-	private async holds(disk: FileOnDisk, entry: FolderRecordEntry): Promise<boolean> {
-		return disk.mtimeSize === entry.mtimeSize || (await disk.hash(hashFormatOf(entry.hash))) === entry.hash
+		// Without a file, the record says that this artifact's file was here and something removed it.
+		if (!disk && (entry?.bytesMissing || entry?.artifactId !== row.id)) record = undefined
+		return { disk: diskHash, row: rowHash, record, isEarlierSave: this.isEarlierSave(path, rowHash) }
 	}
 
 	/** Rows arrive in the order they were saved, so seeing one means its predecessors won't come. */
@@ -332,7 +649,7 @@ export class TaskFolder {
 		const isOnDisk = (await disk.hash(hashFormatOf(saved.hash))) === saved.hash
 		if (isOnDisk) {
 			record.set(path, { ...saved, mtimeSize: disk.mtimeSize })
-		} else if (before && (await this.holds(disk, before))) {
+		} else if (before && (await holdsRecorded(disk, before))) {
 			// A row replaced the file while this save waited. The disk holds that version and no edit,
 			// so the record keeps saying so, and this save's own row replaces it.
 			record.set(path, before)
@@ -365,12 +682,13 @@ export class TaskFolder {
 		return canBeText && row !== undefined && isStoredInS3(row) && row.content_hash === hash
 	}
 
-	private oneAtATime<Result>(path: string, change: () => Promise<Result>): Promise<Result> {
-		const previous = this.queues.get(path) ?? Promise.resolve()
-		const next = previous.then(change, change)
-		this.queues.set(path, next)
+	/** Waits for whatever is queued for any of these paths, then holds all of them until the change is done. */
+	private exclusively<Result>(paths: readonly string[], change: () => Promise<Result>): Promise<Result> {
+		const names = [...new Set(paths.map(foldName))]
+		const next = Promise.allSettled(names.map(async (name) => this.queues.get(name))).then(change)
+		for (const name of names) this.queues.set(name, next)
 		const forget = () => {
-			if (this.queues.get(path) === next) this.queues.delete(path)
+			for (const name of names) if (this.queues.get(name) === next) this.queues.delete(name)
 		}
 		next.then(forget, forget)
 		return next
@@ -385,3 +703,6 @@ export class TaskFolder {
 		return join(this.paths.storagePath, ...path.split('/'))
 	}
 }
+
+const isSameEntry = (one: FolderRecordEntry | undefined, other: FolderRecordEntry | undefined) =>
+	one !== undefined && one.artifactId === other?.artifactId && one.hash === other.hash

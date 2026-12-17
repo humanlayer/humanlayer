@@ -1,7 +1,7 @@
 import type { HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
 
 import { Sentry } from '@/instrument'
-import { createUploadFailureNotices, syncShellCreatedArtifacts, uploadFailedNote } from '@/lib/artifact-sync-utils'
+import { createUploadFailureNotices, folderNotes, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
@@ -34,7 +34,7 @@ export function createArtifactBashSyncHook(
 		}
 
 		try {
-			const { synced, failed } = await syncShellCreatedArtifacts({
+			const result = await syncShellCreatedArtifacts({
 				syncManager,
 				sessionId,
 				cwd,
@@ -43,6 +43,7 @@ export function createArtifactBashSyncHook(
 				notices,
 				signal: options.signal,
 			})
+			const { synced } = result
 			const notes: string[] = []
 			if (synced.length > 0) {
 				logger.info(
@@ -54,7 +55,7 @@ export function createArtifactBashSyncHook(
 				)
 				notes.push(`Artifacts synced to cloud:\n${links.join('\n')}`)
 			}
-			if (failed.length > 0) notes.push(uploadFailedNote(failed))
+			notes.push(...folderNotes(result))
 			if (notes.length === 0) return { continue: true }
 
 			return {

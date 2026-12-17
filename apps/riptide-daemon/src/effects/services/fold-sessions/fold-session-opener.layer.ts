@@ -214,6 +214,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 	let ticketProvider: string | null = null
 	let syncManager: ISyncManager | undefined
 	let missingFiles: string[] = []
+	let movesFollowFiles = false
 	let workspaceDirectories: ReadonlyArray<string> | undefined
 	let workspaceSourcePath: string | undefined
 
@@ -237,6 +238,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			)
 		syncManager = taskSync.createSessionManager(input.sessionId)
 		missingFiles = yield* Effect.promise(() => taskSync.findMissingFiles())
+		movesFollowFiles = taskSync.canMoveArtifacts()
 		taskSlug = task?.slug ?? taskSync.getTaskSlug()
 		ticketId = task?.ticket_id ?? null
 		ticketProvider = task?.ticket_provider ?? null
@@ -281,7 +283,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			)
 			const artifactPath = getArtifactSymlinkPath(decoded.identity.workingDirectory, resolvedTaskSlug)
 			systemPrompt.push(
-				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles)}\n</${HINT_SECTION}>`,
+				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles)}\n</${HINT_SECTION}>`,
 			)
 		}
 

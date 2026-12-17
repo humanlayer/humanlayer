@@ -26,8 +26,8 @@ export const outOfTrash = {
 	public_permission: sql<ArtifactPublicPermission>`case when ${artifacts.is_deleted} then 'off' else ${artifacts.public_permission} end`,
 }
 
-/** Deleting and restoring leave the content alone, so a restored artifact goes back where it was in every list. */
-const sameContentTime = { last_updated_at: sql<bigint>`${artifacts.last_updated_at}` }
+/** Deleting, restoring and moving leave the content alone, so the artifact stays where it was in every list. */
+export const sameContentTime = { last_updated_at: sql<bigint>`${artifacts.last_updated_at}` }
 
 interface TrashRequest {
 	taskId: string

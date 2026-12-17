@@ -4,18 +4,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useSync } from '@/components/providers/SyncProvider'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
 import { useTaskIdFromRouteParams } from '@/hooks/useTaskIdFromRouteParams'
+import { artifactFinder } from '@/lib/find-artifact'
 import { getTaskArtifactScope, type TaskArtifactReference } from '@/lib/task-artifact-path'
 import { useRiptideApi } from '@/orpc/client'
-
-function normalizeWhitespace(str: string): string {
-	// macOS screenshot filenames use U+202F (narrow no-break space) instead of regular space.
-	return str.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
-}
 
 /**
  * Gets the S3 presigned URL for a task artifact, including artifacts of other tasks.
  * Draft tasks can share a slug, so the route task wins among slug matches.
- * Handles Unicode whitespace normalization for macOS screenshot filenames.
+ * A file that was moved is also found by the path it had before.
  */
 export function useTaskArtifactUrl(reference: TaskArtifactReference) {
 	const { artifactsMetadataCollection } = useSync()
@@ -26,7 +22,6 @@ export function useTaskArtifactUrl(reference: TaskArtifactReference) {
 	const scope = getTaskArtifactScope(reference, routeTaskId)
 	const scopeColumn = scope?.column
 	const scopeValue = scope?.value
-	const normalizedFileName = normalizeWhitespace(fileName)
 
 	const { data: artifactData } = useLiveQuery(
 		(q) => {
@@ -44,6 +39,8 @@ export function useTaskArtifactUrl(reference: TaskArtifactReference) {
 					task_id: artifacts.task_id,
 					task_slug: artifacts.task_slug,
 					file_name: artifacts.file_name,
+					former_names: artifacts.former_names,
+					created_at: artifacts.created_at,
 					storage_type: artifacts.storage_type,
 					last_updated_at: artifacts.last_updated_at,
 				}))
@@ -51,8 +48,8 @@ export function useTaskArtifactUrl(reference: TaskArtifactReference) {
 		[artifactsMetadataCollection, scopeColumn, scopeValue, fileName],
 	)
 
-	const matchingArtifacts = artifactData?.filter((a) => normalizeWhitespace(a.file_name) === normalizedFileName)
-	const artifact = matchingArtifacts?.find((a) => a.task_id === routeTaskId) ?? matchingArtifacts?.[0]
+	const matchingArtifacts = artifactFinder(artifactData ?? [])(fileName)
+	const artifact = matchingArtifacts.find((a) => a.task_id === routeTaskId) ?? matchingArtifacts[0]
 
 	const {
 		data: downloadUrl,

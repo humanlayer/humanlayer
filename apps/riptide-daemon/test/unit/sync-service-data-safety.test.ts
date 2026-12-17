@@ -97,6 +97,7 @@ const cloud = {
 			resource_owner_user_id: 'user',
 			organization_id: crypto.randomUUID(),
 			file_name: fileName,
+			former_names: null,
 			content: '',
 			content_hash: '',
 			frontmatter: {},

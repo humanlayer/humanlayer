@@ -1,0 +1,288 @@
+import { execFile } from 'node:child_process'
+import { access, mkdir, readdir, readFile, symlink } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+
+import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
+import { createUploadFailureNotices, type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
+import { SyncManager } from '@/lib/sync-service'
+import { hashText } from '@/lib/task-folder/files'
+import { TaskFolder } from '@/lib/task-folder/task-folder'
+import type { ORPCClient } from '@/orpc/client'
+
+const run = promisify(execFile)
+
+const TASK_SLUG = 'two-hosts'
+
+type ApplyChangesInput = Parameters<ORPCClient['artifacts']['applyChanges']>[0]
+
+interface Row extends ArtifactData {
+	former_names: string[] | null
+}
+
+/**
+ * The server side of a task that several hosts share. It keeps only text, and follows the same rules
+ * as `saveArtifact` and `applyFolderChanges` in riptide-api, whose own tests check them.
+ */
+export class ArtifactCloud {
+	readonly taskId = crypto.randomUUID()
+	readonly rows = new Map<string, Row>()
+	readonly applied: ApplyChangesInput[] = []
+	/** Makes the upload of a file fail. */
+	refuseUpload: (fileName: string) => Error | undefined = () => undefined
+	/** Makes the call that moves and deletes fail. */
+	refuseChanges: Error | undefined
+	/** Runs when a host's moves and deletes arrive, before they count. */
+	beforeChanges: () => Promise<void> = async () => {}
+	private readonly hosts: Host[] = []
+	private nextId = 1
+
+	addHost(directory: string, options: { canMoveArtifacts?: boolean } = {}): Promise<Host> {
+		const host = new Host(this, directory, options.canMoveArtifacts ?? true)
+		this.hosts.push(host)
+		return host.start().then(() => host)
+	}
+
+	/** Saves a file, as another host or the web app does. */
+	save(fileName: string, content: string): Row {
+		const current = this.at(fileName)
+		const contentHash = hashText(content)
+		const moved = [...this.rows.values()].find(
+			(row) => row.former_names?.includes(fileName) && row.content_hash === contentHash,
+		)
+		if (!current && moved) return moved
+		return this.commit({
+			id: current?.id ?? `artifact-${this.nextId++}`,
+			file_name: fileName,
+			former_names: current?.former_names ?? null,
+			content,
+			content_hash: contentHash,
+			task_slug: TASK_SLUG,
+			storage_type: 'postgres',
+			s3_key: null,
+			is_deleted: false,
+		})
+	}
+
+	move(from: string, to: string): void {
+		const { id: artifactId } = this.at(from) ?? { id: '' }
+		this.change({ taskId: this.taskId, moves: [{ artifactId, from, to }], deletes: [] })
+	}
+
+	delete(path: string): void {
+		const { id: artifactId } = this.at(path) ?? { id: '' }
+		this.change({ taskId: this.taskId, moves: [], deletes: [{ artifactId, path }] })
+	}
+
+	/** The files that aren't deleted: `{ 'plan.md': 'artifact-1: what it says' }`. */
+	get files(): Record<string, string> {
+		const live = [...this.rows.values()].filter((row) => !row.is_deleted)
+		return Object.fromEntries(live.map((row) => [row.file_name, `${row.id}: ${row.content}`]).sort())
+	}
+
+	readonly orpc = {
+		artifacts: {
+			upsert: async ({ fileName, content }: { fileName: string; content: string }) => {
+				const refusal = this.refuseUpload(fileName)
+				if (refusal) throw refusal
+				return { artifactId: this.save(fileName, content).id, transactionId: '1', created: true }
+			},
+			applyChanges: async (input: ApplyChangesInput) => {
+				this.applied.push(input)
+				await this.beforeChanges()
+				if (this.refuseChanges) throw this.refuseChanges
+				return { moved: this.change(input), transactionId: '1' }
+			},
+		},
+	} as unknown as ORPCClient
+
+	private at(fileName: string): Row | undefined {
+		return [...this.rows.values()].find((row) => row.file_name === fileName)
+	}
+
+	private change({ moves, deletes }: ApplyChangesInput): { artifactId: string; path: string }[] {
+		const isAt = (artifactId: string, path: string) => {
+			const row = this.rows.get(artifactId)
+			return row?.file_name === path && !row.is_deleted
+		}
+		const changed: Row[] = []
+		const update = (artifactId: string, change: Partial<Row>) => {
+			const row = this.rows.get(artifactId)
+			if (!row) return
+			this.rows.set(artifactId, { ...row, ...change })
+			changed.push({ ...row, ...change })
+		}
+		const valid = moves.filter((move) => isAt(move.artifactId, move.from))
+		const moving = new Set(valid.map((move) => move.artifactId))
+		const holders = new Map(valid.map((move) => [move.to, this.at(move.to)]))
+		for (const { artifactId, path } of deletes) if (isAt(artifactId, path)) update(artifactId, { is_deleted: true })
+		const moved = valid.map(({ artifactId, from, to }) => {
+			const holder = holders.get(to)
+			const { content = '', content_hash = '', former_names } = this.rows.get(artifactId) ?? {}
+			if (holder && !holder.is_deleted && !moving.has(holder.id)) {
+				update(holder.id, { content, content_hash })
+				update(artifactId, { is_deleted: true })
+				return { artifactId: holder.id, path: to }
+			}
+			if (holder?.is_deleted) update(holder.id, { file_name: `${to} (2)` })
+			const earlier = (former_names ?? []).filter((name) => name !== from && name !== to)
+			update(artifactId, { file_name: to, former_names: [...earlier, from] })
+			return { artifactId, path: to }
+		})
+		for (const row of changed) this.deliver(row)
+		return moved
+	}
+
+	private commit(row: Row): Row {
+		this.rows.set(row.id, row)
+		this.deliver(row)
+		return row
+	}
+
+	private deliver(row: Row): void {
+		for (const host of this.hosts) host.deliver(row)
+	}
+}
+
+/** One host with an agent: the real sync manager and task folder, and a folder that real commands change. */
+export class Host {
+	/** Rows arrive at once, unless this is set. Then they wait for `catchUp`. */
+	isOffline = false
+	private folder: TaskFolder
+	private manager: SyncManager
+	private readonly received = new Map<string, Row>()
+	private waiting: Row[] = []
+	private applying: Promise<unknown>[] = []
+	private notices = createUploadFailureNotices()
+
+	constructor(
+		private readonly cloud: ArtifactCloud,
+		private readonly directory: string,
+		private readonly canMoveArtifacts: boolean,
+	) {
+		;[this.folder, this.manager] = this.open()
+	}
+
+	/** Where the task's files are. */
+	get path(): string {
+		return join(this.directory, 'artifacts', 'task')
+	}
+
+	get recordPath(): string {
+		return join(this.directory, 'artifact-records', 'task.json')
+	}
+
+	private get worktree(): string {
+		return join(this.directory, 'worktree')
+	}
+
+	async start(): Promise<void> {
+		const link = join(this.worktree, '.humanlayer', 'tasks', TASK_SLUG)
+		await mkdir(this.path, { recursive: true })
+		await mkdir(dirname(link), { recursive: true })
+		await symlink(this.path, link)
+		for (const row of this.cloud.rows.values()) this.deliver(row)
+		await this.settle()
+	}
+
+	/** The record and the folder are all that a daemon has left after a restart. The rows arrive again. */
+	async restart(): Promise<void> {
+		await this.folder.flush()
+		;[this.folder, this.manager] = this.open()
+		this.notices = createUploadFailureNotices()
+		for (const row of this.cloud.rows.values()) this.deliver(row)
+		await this.settle()
+	}
+
+	private open(): [TaskFolder, SyncManager] {
+		const folder = new TaskFolder({ storagePath: this.path, recordPath: this.recordPath }, () =>
+			Promise.reject(new Error('these tests have no files in S3')),
+		)
+		const rows = this.received
+		const manager = new SyncManager({
+			orpc: this.cloud.orpc,
+			taskId: this.cloud.taskId,
+			sessionId: crypto.randomUUID(),
+			folder,
+			collection: {
+				get toArray() {
+					return [...rows.values()]
+				},
+				toArrayWhenReady: async () => [...rows.values()],
+				subscribeChanges: (_: (changes: ArtifactChangeMessage[]) => void) => ({ unsubscribe: () => {} }),
+			},
+			backoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
+			serverCan: () => this.canMoveArtifacts,
+		})
+		return [folder, manager]
+	}
+
+	deliver(row: Row): void {
+		if (this.isOffline) {
+			this.waiting.push(row)
+			return
+		}
+		this.received.set(row.id, row)
+		if (row.file_name.startsWith('.trash/')) return
+		this.applying.push(row.is_deleted ? this.folder.applyDelete(row) : this.folder.applyRow(row))
+	}
+
+	async catchUp(): Promise<void> {
+		this.isOffline = false
+		for (const row of this.waiting.splice(0)) this.deliver(row)
+		await this.settle()
+	}
+
+	/** Waits for the rows that arrived, and for rows those led to. */
+	async settle(): Promise<void> {
+		while (this.applying.length > 0) await Promise.all(this.applying.splice(0))
+		await this.folder.missing(1_000) // also waits for rows that the folder applies again by itself
+		await this.folder.flush()
+	}
+
+	/** Runs a shell command in the task folder without the hook that follows an agent's command. */
+	async shell(command: string): Promise<void> {
+		await run('sh', ['-c', command], { cwd: this.path })
+	}
+
+	/** What the hook after an agent's command does. */
+	async scan(options: { editedPaths?: string[]; signal?: AbortSignal } = {}): Promise<ShellSyncResult> {
+		const result = await syncShellCreatedArtifacts({
+			syncManager: this.manager,
+			sessionId: 'session',
+			cwd: this.worktree,
+			taskId: this.cloud.taskId,
+			taskSlug: TASK_SLUG,
+			notices: this.notices,
+			signal: options.signal,
+			editedPaths: options.editedPaths?.map((name) => join(this.path, name)),
+		})
+		await this.settle()
+		return result
+	}
+
+	/** An agent's shell command, with its hook. */
+	async agent(command: string): Promise<ShellSyncResult> {
+		await this.shell(command)
+		return this.scan()
+	}
+
+	exists(name: string): Promise<boolean> {
+		return access(join(this.path, name)).then(
+			() => true,
+			() => false,
+		)
+	}
+
+	/** Every file outside the trash, with its content. */
+	async files(): Promise<Record<string, string>> {
+		const entries = await readdir(this.path, { recursive: true, withFileTypes: true })
+		const paths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
+		const names = paths
+			.map((path) => path.slice(this.path.length + 1))
+			.filter((name) => !name.startsWith('.trash/'))
+		return Object.fromEntries(
+			await Promise.all(names.sort().map(async (name) => [name, await readFile(join(this.path, name), 'utf8')])),
+		)
+	}
+}

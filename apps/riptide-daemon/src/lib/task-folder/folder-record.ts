@@ -53,6 +53,18 @@ export class FolderRecord {
 		return this.entries.get(path)
 	}
 
+	/** Where this host has an artifact's file. An out-of-date copy of a moved file makes that more than one place. */
+	pathsOf(artifactId: string): string[] {
+		const paths: string[] = []
+		for (const [path, entry] of this.entries) if (entry.artifactId === artifactId) paths.push(path)
+		return paths
+	}
+
+	/** Every path, as it is now. */
+	entriesNow(): ReadonlyMap<string, FolderRecordEntry> {
+		return new Map(this.entries)
+	}
+
 	set(path: string, entry: FolderRecordEntry): void {
 		this.entries.set(path, entry)
 		this.save()
@@ -60,6 +72,11 @@ export class FolderRecord {
 
 	delete(path: string): void {
 		if (this.entries.delete(path)) this.save()
+	}
+
+	clear(): void {
+		this.entries.clear()
+		this.save()
 	}
 
 	/** Resolves once every change so far is on disk. */

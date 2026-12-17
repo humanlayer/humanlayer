@@ -20,6 +20,12 @@ describe('artifactInstructions', () => {
 		expect(text).toContain(`![alt](${folder}/screenshots/image.png)`)
 	})
 
+	it('mentions mv and rm only for a host that moves artifacts with their files', () => {
+		const sentence = 'Use mv and rm to reorganize. Comments and links follow a moved file.'
+		expect(artifactInstructions(folder)).not.toContain('mv')
+		expect(artifactInstructions(folder, [], true)).toContain(`\n${sentence}\n`)
+	})
+
 	it('names the files that are not on this host, up to a limit', () => {
 		expect(artifactInstructions(folder)).not.toContain("hasn't reached this host")
 		expect(artifactInstructions(folder, ['plan.md', 'mocks/a.png'])).toContain('\n- plan.md\n- mocks/a.png\n')

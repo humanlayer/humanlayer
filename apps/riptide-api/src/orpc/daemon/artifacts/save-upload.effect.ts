@@ -32,6 +32,7 @@ export const daemonSaveUploadProcedure = effectOrpcDaemonBase.artifacts.saveUplo
 						path,
 						author: userId,
 						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes, uploadedTo } },
+						isFromTaskFolder: true,
 					})
 					return { artifactId, transactionId: yield* getTransactionId(tx) }
 				}),

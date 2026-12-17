@@ -6,6 +6,7 @@ import * as Sentry from '@sentry/node'
 import { and, eq } from 'drizzle-orm'
 import { Effect, Schema } from 'effect'
 
+import { findArtifactByPath } from '../../artifacts/find-artifact-by-path'
 import { requireTaskReadPermission, requireTaskReadPermissionForUpdate } from '../postgres/helpers'
 import type { PostgresDbQueryError, PostgresDbTransactionError } from '../postgres/postgres-db.errors'
 import type { PostgresTransaction } from '../postgres/postgres-db.service'
@@ -90,20 +91,8 @@ export const findTaskArtifactByFilename = (
 	organizationId: string,
 ) =>
 	Effect.gen(function* () {
-		const rows = yield* tx.query(
-			tx.client
-				.select()
-				.from(artifacts)
-				.where(
-					and(
-						eq(artifacts.task_id, taskId),
-						eq(artifacts.file_name, filename),
-						eq(artifacts.organization_id, organizationId),
-					),
-				)
-				.limit(1),
-		)
-		if (rows[0]) return rows[0]
+		const found = yield* findArtifactByPath(tx, { taskId, organizationId, path: filename, includeDeleted: true })
+		if (found) return found
 		const available = yield* tx.query(
 			tx.client
 				.select({ fileName: artifacts.file_name })

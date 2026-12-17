@@ -34,6 +34,7 @@ describe('/v1/shared/artifacts/:artifactId', () => {
 			task_id: task.id,
 			task_slug: task.slug,
 			file_name: 'public-safe.md',
+			former_names: ['secret-project/draft.md'],
 			content: '# Public safe',
 			share_key: shareKey,
 			share_enabled: true,
@@ -52,6 +53,7 @@ describe('/v1/shared/artifacts/:artifactId', () => {
 				.filter((key) => !key.startsWith('$'))
 				.sort(),
 		).toEqual([...PUBLIC_ARTIFACT_COLUMNS].sort())
+		expect(row).not.toHaveProperty('former_names')
 		expect(row).toMatchObject({ id: artifact.id, file_name: 'public-safe.md', content: '# Public safe' })
 	})
 

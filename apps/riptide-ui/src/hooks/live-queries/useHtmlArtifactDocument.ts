@@ -1,10 +1,11 @@
 import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
-import { resolveArtifactSubpath, rewriteRelativeAssets } from '@humanlayer/ui/lib/html-artifact-assets'
+import { rewriteRelativeAssets } from '@humanlayer/ui/lib/html-artifact-assets'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Key } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
+import { findHtmlAsset } from '@/lib/find-artifact'
 import { useRiptideApi } from '@/orpc/client'
 
 const DOWNLOAD_URL_STALE_TIME_MS = 4 * 60 * 60 * 1000
@@ -47,16 +48,12 @@ export function useHtmlArtifactDocument({
 			if (!response.ok) return null
 			const html = await response.text()
 
+			const siblings = artifactsMetadataCollection.toArray.filter(
+				(artifact) =>
+					artifact.task_id === source.task_id && !artifact.is_deleted && artifact.storage_type === 's3',
+			)
 			const { html: rewritten, rewrittenCount } = await rewriteRelativeAssets(html, async (reference) => {
-				const siblingFileName = resolveArtifactSubpath(source.file_name, reference)
-				if (!siblingFileName) return null
-				const sibling = artifactsMetadataCollection.toArray.find(
-					(artifact) =>
-						artifact.task_id === source.task_id &&
-						artifact.file_name === siblingFileName &&
-						!artifact.is_deleted &&
-						artifact.storage_type === 's3',
-				)
+				const sibling = findHtmlAsset(siblings, source, reference)
 				if (!sibling) return null
 				const { downloadUrl } = await tanstackQueryClient.fetchQuery({
 					...artifactDownloadUrlQueryOptions(api, sibling),

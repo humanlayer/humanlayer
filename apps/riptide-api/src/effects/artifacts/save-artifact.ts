@@ -1,10 +1,11 @@
 import { type ArtifactOperationType, artifactOperationsLog } from '@humanlayer/db/tables/artifact-operations-log'
 import { artifactVersions } from '@humanlayer/db/tables/artifact-versions'
 import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, eq, max } from 'drizzle-orm'
+import { and, arrayContains, desc, eq, exists, max, or } from 'drizzle-orm'
 import { Clock, Effect } from 'effect'
 import { hash as hashText } from 'ohash'
 
+import { buildUncheckedBlobKey } from '../../lib/s3-key-builder'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
 import { chooseBlobKeys } from './blob-storage'
 import { outOfTrash } from './trash'
@@ -19,8 +20,8 @@ interface TextContent {
 
 interface BlobContent {
 	hash: string
-	type: string
-	size: number
+	type: string | null
+	size: number | null
 	/** The key that has the bytes. Without it, the save picks one and returns it as `uploadKey`. */
 	uploadedTo?: string
 }
@@ -33,6 +34,11 @@ export interface SaveArtifactInput {
 	/** The user who saves. */
 	author: string
 	content: TextContent | { blob: BlobContent }
+	/**
+	 * Set when the content comes from a host's task folder, which can be out of date. A file that was
+	 * moved away from this path and still has content that it had before isn't saved again.
+	 */
+	isFromTaskFolder?: boolean
 	/** The ID for an artifact that doesn't exist yet. */
 	newId?: string
 	/** The tool call behind the save. */
@@ -41,7 +47,8 @@ export interface SaveArtifactInput {
 
 export interface SavedArtifact {
 	artifactId: string
-	outcome: 'created' | 'updated' | 'unchanged'
+	/** `stale copy`: the artifact was moved to another path, and nothing was saved. */
+	outcome: 'created' | 'updated' | 'unchanged' | 'stale copy'
 	/** The version that now holds the content from before. */
 	versionNumber?: number
 	/** Where the caller must still put the bytes. */
@@ -76,6 +83,13 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 			? yield* chooseBlobKeys(tx, { task, path, existing, ...content.blob })
 			: { s3Key: null, uploadKey: undefined }
 	const columns = 'blob' in content ? blobColumns(content.blob, keys.s3Key) : textColumns(content)
+
+	if (!existing && input.isFromTaskFolder) {
+		const moved = yield* findMovedAway(tx, { taskId: task.id, path, hash: columns.content_hash })
+		// A host that sends the bytes after this still needs somewhere to put them, which nothing reads.
+		const uploadKey = keys.uploadKey && buildUncheckedBlobKey(task.organization_id, task.id, columns.content_hash)
+		if (moved) return { artifactId: moved.id, outcome: 'stale copy', uploadKey } satisfies SavedArtifact
+	}
 
 	const isUnchanged = existing?.content_hash === columns.content_hash
 	// An older app stores a file by its name, and sent the new bytes before this save.
@@ -125,6 +139,32 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 	return saved
 })
 
+/** The artifact that had this path and this content, then or in an earlier version. */
+const findMovedAway = Effect.fnUntraced(function* (
+	tx: PostgresTransaction,
+	{ taskId, path, hash }: { taskId: string; path: string; hash: string },
+) {
+	const hadContent = tx.client
+		.select({ id: artifactVersions.id })
+		.from(artifactVersions)
+		.where(and(eq(artifactVersions.artifact_id, artifacts.id), eq(artifactVersions.content_hash, hash)))
+	const [moved] = yield* tx.query(
+		tx.client
+			.select({ id: artifacts.id })
+			.from(artifacts)
+			.where(
+				and(
+					eq(artifacts.task_id, taskId),
+					arrayContains(artifacts.former_names, [path]),
+					or(eq(artifacts.content_hash, hash), exists(hadContent)),
+				),
+			)
+			.orderBy(artifacts.is_deleted, desc(artifacts.created_at))
+			.limit(1),
+	)
+	return moved
+})
+
 // Text lives in the row, and bytes live in S3. So each kind clears what the other one set.
 
 function textColumns({ text, frontmatter, type }: TextContent) {
@@ -146,7 +186,7 @@ function blobColumns({ hash, type, size }: BlobContent, s3Key: string | null) {
 		content: '',
 		content_hash: hash,
 		content_type: type,
-		file_size_bytes: BigInt(size),
+		file_size_bytes: size === null ? null : BigInt(size),
 	}
 }
 

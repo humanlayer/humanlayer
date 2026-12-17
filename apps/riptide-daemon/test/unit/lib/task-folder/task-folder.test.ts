@@ -1,15 +1,30 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { ArtifactData } from '@/collections/types'
 import { hashText, moveFolderInto } from '@/lib/task-folder/files'
 import { TaskFolder } from '@/lib/task-folder/task-folder'
 
+import { ArtifactCloud } from '../../../helpers/artifact-cloud'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
+
+// Scans also look in the task's storage folder under homedir(). Keep them out of the real one.
+const testHome = vi.hoisted(async () => {
+	const { mkdtemp } = await import('node:fs/promises')
+	const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
+	const { join } = await import('node:path')
+	return mkdtemp(join(tmpdir(), 'task-folder-home-'))
+})
+vi.mock('node:os', async (importOriginal) => {
+	const os = await importOriginal<typeof import('node:os')>()
+	const home = await testHome
+	return { ...os, default: { ...os, homedir: () => home }, homedir: () => home }
+})
+afterAll(async () => rm(await testHome, { recursive: true, force: true }))
 
 const sha256 = (content: string) => createHash('sha256').update(content).digest('hex')
 
@@ -375,5 +390,174 @@ describe('moving a plain folder into the task folder', () => {
 		expect(await read('.trash/a/notes.md')).toBe('from the task folder')
 		expect(await read('a/other.md')).toBe('other')
 		expect(await readdir(pathOf('.trash'))).toEqual(['a'])
+	})
+})
+
+describe('looking for files that vanished', () => {
+	const compare = (rows: ArtifactData[]) => folder.compare({ listNames: async () => new Set(), listRows: () => rows })
+	const noDownloads = () => Promise.reject(Object.assign(new Error('gone'), { status: 404 }))
+
+	test('a file that never downloaded did not vanish', async () => {
+		getUrl = noDownloads
+		const row = s3Row('shot.png', 'pixels')
+		await folder.applyRow(row).catch(() => undefined)
+		expect(await folder.missing(0)).toEqual(['shot.png'])
+
+		expect((await compare([row]))?.diff).toEqual({ moves: [], deletes: [], uploads: [] })
+	})
+
+	test('a file that was moved in the cloud before it downloaded is missing only under its new name', async () => {
+		getUrl = noDownloads
+		const row = s3Row('shot.png', 'pixels')
+		await folder.applyRow(row).catch(() => undefined)
+		const moved = { ...row, file_name: 'screenshots/shot.png', former_names: ['shot.png'] }
+		await folder.applyRow(moved).catch(() => undefined)
+		expect(await folder.missing(0)).toEqual(['screenshots/shot.png'])
+	})
+
+	test('a file whose newer version never downloaded is not deleted in the cloud', async () => {
+		await folder.applyRow(s3Row('shot.png', 'old pixels'))
+		getUrl = noDownloads
+		const row = s3Row('shot.png', 'new pixels')
+		await folder.applyRow(row).catch(() => undefined)
+		await rm(pathOf('shot.png'))
+
+		const found = await compare([row])
+		if (!found) throw new Error('The folder is there')
+		const send = vi.fn(async () => ({ moved: [] }))
+		const context = { listNames: async () => new Set<string>(), listRows: () => [row] }
+		await folder.applyChanges(found, { ...context, failedUploads: new Set(), send })
+		expect(send).not.toHaveBeenCalled()
+	})
+
+	test('a file whose bytes never reached the cloud is not deleted there', async () => {
+		await write('shot.png', 'pixels')
+		const upload = folder.save('shot.png', sha256('pixels'), async (rowSaved) => {
+			await rowSaved('artifact-shot.png')
+			throw new Error('HTTP 403')
+		})
+		await expect(upload).rejects.toThrow()
+		await rm(pathOf('shot.png'))
+		expect((await compare([s3Row('shot.png', 'pixels')]))?.diff.deletes).toEqual([])
+	})
+
+	test('a folder that cannot be listed completely says nothing', async () => {
+		await writeAndSave('docs/a.md', 'a')
+		await writeAndSave('b.md', 'b')
+		await rm(pathOf('b.md'))
+		await chmod(pathOf('docs'), 0o000)
+		await expect(compare([])).rejects.toThrow()
+		await chmod(pathOf('docs'), 0o755)
+	})
+})
+
+describe('two hosts', () => {
+	async function startTwoHosts() {
+		const cloud = new ArtifactCloud()
+		cloud.save('plan.md', 'the plan')
+		cloud.save('notes.md', 'some notes')
+		const one = await cloud.addHost(join(root, 'one'))
+		const two = await cloud.addHost(join(root, 'two'))
+		return { cloud, one, two }
+	}
+
+	test('a move on one host renames the file on the other, where nothing is uploaded for it', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		const before = await stat(join(two.path, 'plan.md'))
+		await one.agent('mkdir docs && mv plan.md docs/')
+		await two.settle()
+
+		expect(await two.files()).toEqual({ 'docs/plan.md': 'the plan', 'notes.md': 'some notes' })
+		expect((await stat(join(two.path, 'docs/plan.md'))).ino).toBe(before.ino)
+		const files = cloud.files
+		expect((await two.scan()).synced).toEqual([])
+		expect(cloud.files).toEqual(files)
+	})
+
+	test('an edit that was not uploaded yet survives a move on the other host', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		await two.shell('printf edited > plan.md')
+		await one.agent('mv plan.md docs.md')
+		await two.settle()
+		expect(await two.files()).toMatchObject({ 'plan.md': 'edited', 'docs.md': 'the plan' })
+
+		await two.scan()
+		expect(cloud.files).toMatchObject({ 'docs.md': 'artifact-1: the plan', 'plan.md': 'artifact-3: edited' })
+	})
+
+	test('a file that is in the way of a moved one goes to the trash', async () => {
+		const { one, two } = await startTwoHosts()
+		await two.shell('printf mine > docs.md')
+		await one.agent('mv plan.md docs.md')
+		await two.settle()
+		expect(await two.files()).toEqual({ 'docs.md': 'the plan', 'notes.md': 'some notes' })
+		expect(await readFile(join(two.path, '.trash', 'docs.md'), 'utf8')).toBe('mine')
+	})
+
+	test('a swap and a new case arrive as they are', async () => {
+		const { one, two } = await startTwoHosts()
+		await one.agent('mv plan.md tmp && mv notes.md plan.md && mv tmp notes.md')
+		await two.settle()
+		expect(await two.files()).toEqual({ 'plan.md': 'some notes', 'notes.md': 'the plan' })
+		await one.agent('mv plan.md Plan.md')
+		await two.settle()
+		expect(await two.files()).toEqual({ 'Plan.md': 'some notes', 'notes.md': 'the plan' })
+	})
+
+	test('a host that was away catches up with moves, deletes and a new file at an old path', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		two.isOffline = true
+		await one.agent('mv plan.md a.md')
+		await one.agent('mv a.md b.md && printf new > plan.md')
+		await one.agent('mv notes.md c.md')
+		await one.agent('rm c.md')
+		await two.catchUp()
+		expect(await two.files()).toEqual({ 'b.md': 'the plan', 'plan.md': 'new' })
+		const files = cloud.files
+		await two.scan()
+		expect(cloud.files).toEqual(files)
+	})
+
+	test('a host that did not hear about a move does not bring the old file back', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		two.isOffline = true
+		await one.agent('mv plan.md docs.md')
+		await two.restart() // it forgets nothing, but looks at every file again
+		await two.agent('touch -t 203001010000 plan.md')
+		await two.catchUp()
+		await two.scan()
+		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' })
+		expect(await two.files()).toEqual({ 'docs.md': 'the plan', 'notes.md': 'some notes' })
+	})
+
+	test('when both move the same file, the first one counts and nothing is lost', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		two.isOffline = true
+		await one.agent('mv plan.md one.md')
+		await two.agent('mv plan.md two.md')
+		await two.catchUp()
+		expect(cloud.files).toMatchObject({ 'one.md': 'artifact-1: the plan', 'two.md': 'artifact-3: the plan' })
+		expect(await two.files()).toMatchObject({ 'one.md': 'the plan', 'two.md': 'the plan' })
+	})
+
+	test('a delete on one host and an edit on the other keep the edit', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		await two.shell('printf edited > plan.md')
+		await one.agent('rm plan.md')
+		await two.settle()
+		await two.scan()
+		await one.settle()
+		expect(cloud.files).toMatchObject({ 'plan.md': 'artifact-1: edited' })
+		expect(await one.files()).toMatchObject({ 'plan.md': 'edited' })
+	})
+
+	test('a late row from before a move does not move the file back', async () => {
+		const { cloud, one } = await startTwoHosts()
+		one.isOffline = true
+		await one.agent('printf edited > plan.md')
+		await one.agent('mv plan.md docs.md')
+		await one.catchUp()
+		expect(await one.files()).toEqual({ 'docs.md': 'edited', 'notes.md': 'some notes' })
+		expect(cloud.files).toMatchObject({ 'docs.md': 'artifact-1: edited' })
 	})
 })

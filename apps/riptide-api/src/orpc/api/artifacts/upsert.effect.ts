@@ -42,6 +42,7 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 						path: normalizedFileName,
 						author: userId,
 						content: { text: content, frontmatter: frontmatter ?? {} },
+						isFromTaskFolder: true,
 						newId: input.id,
 						operation:
 							operationType && operationContents

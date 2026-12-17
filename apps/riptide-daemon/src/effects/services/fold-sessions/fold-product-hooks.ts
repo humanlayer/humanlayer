@@ -20,6 +20,8 @@ import { isArtifactPath } from '@/agents/claudecode/whitelist'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes } from '@/lib/artifact-subpath'
 import {
 	createUploadFailureNotices,
+	doesPatchTouchTaskFiles,
+	formatFolderNotes,
 	formatMultiSyncMessage,
 	formatSyncMessage,
 	formatUploadFailedMessage,
@@ -192,7 +194,27 @@ const attachSynchronizedArtifactToTicket = Effect.fn('fold.artifacts.attach_to_t
 	)
 })
 
-/** The file is gone, for example because the patch deleted it. */
+const attachAllToTicket = (
+	ticket: {
+		readonly taskId: string
+		readonly ticketId: string | null
+		readonly ticketProvider: string | null
+	},
+	results: ReadonlyArray<SyncResult>,
+) =>
+	Effect.forEach(
+		results,
+		(result) =>
+			attachSynchronizedArtifactToTicket({
+				taskId: ticket.taskId,
+				ticketId: ticket.ticketId,
+				ticketProvider: ticket.ticketProvider,
+				result,
+			}),
+		{ discard: true },
+	)
+
+/** The file is gone, for example because another program deleted it. */
 class ArtifactFileMissingError extends Data.TaggedError('ArtifactFileMissingError')<{ readonly fileName: string }> {}
 
 /** The file didn't reach the cloud. Only this host has it. */
@@ -249,47 +271,34 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	readonly taskSlug: string | null
 	readonly ticketId: string | null
 	readonly ticketProvider: string | null
+	readonly notices: UploadFailureNotices
 }) {
 	if (input.hookInput.isFailure) return keepToolResult
 	const prefixes = getArtifactSubpathPrefixes(input.workingDirectory, input.taskId, input.taskSlug)
 
 	if (isApplyPatchTool(input.hookInput.toolName)) {
 		if (input.taskSlug === null) return keepToolResult
-		const paths = getTaskArtifactPathsFromApplyPatch(
-			input.hookInput.executedInput,
-			input.workingDirectory,
-			input.taskSlug,
+		const { executedInput } = input.hookInput
+		if (!doesPatchTouchTaskFiles(executedInput, input.workingDirectory, input.taskSlug)) return keepToolResult
+		const editedPaths = getTaskArtifactPathsFromApplyPatch(executedInput, input.workingDirectory, input.taskSlug)
+		const result = yield* Effect.tryPromise(() =>
+			syncShellCreatedArtifacts({
+				syncManager: input.syncManager,
+				sessionId: input.sessionId,
+				cwd: input.workingDirectory,
+				taskId: input.taskId,
+				taskSlug: input.taskSlug,
+				notices: input.notices,
+				editedPaths,
+			}),
 		)
-		const uploads = paths.flatMap((path) => {
-			const fileName = extractArtifactSubpath(path, prefixes)
-			return fileName === null ? [] : [{ path, fileName }]
-		})
-		const [outcomes, failures] = yield* Effect.partition(
-			uploads,
-			({ path, fileName }) =>
-				uploadArtifact({
-					fileName,
-					sessionId: input.sessionId,
-					upload: () => syncFileAtPath(path, 'Edit', input.syncManager, input.sessionId, prefixes),
-				}).pipe(
-					Effect.tap((result) =>
-						attachSynchronizedArtifactToTicket({
-							taskId: input.taskId,
-							ticketId: input.ticketId,
-							ticketProvider: input.ticketProvider,
-							result,
-						}),
-					),
-					Effect.catchTag('ArtifactFileMissingError', () => Effect.succeed(null)),
-				),
-			{ concurrency: 4 },
-		)
-		const results = outcomes.filter(Predicate.isNotNull)
-		if (results.length === 0 && failures.length === 0) return keepToolResult
+		yield* attachAllToTicket(input, result.synced)
+		const context = formatFolderNotes(formatMultiSyncMessage('', result.synced), result).trim()
+		if (context === '') return keepToolResult
 		return yield* appendContextToToolResult({
 			toolName: input.hookInput.toolName,
 			result: input.hookInput.result,
-			context: formatUploadFailedMessage(formatMultiSyncMessage('', results), failures).trim(),
+			context,
 		})
 	}
 
@@ -346,7 +355,7 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 	readonly notices: UploadFailureNotices
 }) {
 	if (input.hookInput.isFailure || !isShellTool(input.hookInput.toolName)) return keepToolResult
-	const { synced, failed } = yield* Effect.tryPromise(() =>
+	const result = yield* Effect.tryPromise(() =>
 		syncShellCreatedArtifacts({
 			syncManager: input.syncManager,
 			sessionId: input.sessionId,
@@ -356,17 +365,15 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 			notices: input.notices,
 		}),
 	)
-	yield* Effect.forEach(synced, (result) =>
-		attachSynchronizedArtifactToTicket({
-			taskId: input.taskId,
-			ticketId: input.ticketId,
-			ticketProvider: input.ticketProvider,
-			result,
-		}),
-	)
-	// Uploaded files need no mention, but the agent has to know about a file that only this host has.
-	if (failed.length === 0) return keepToolResult
-	return yield* reportFailedUploads(input.hookInput, failed)
+	yield* attachAllToTicket(input, result.synced)
+	// Uploaded files need no mention. The agent has to know what only this host has, and what moved or went away.
+	const context = formatFolderNotes('', result).trim()
+	if (context === '') return keepToolResult
+	return yield* appendContextToToolResult({
+		toolName: input.hookInput.toolName,
+		result: input.hookInput.result,
+		context,
+	})
 })
 
 const synchronizeReadArtifact = Effect.fn('fold.artifacts.synchronize_read')(function* (input: {
@@ -456,13 +463,14 @@ export const makeFoldArtifactWriteSyncHook = Effect.fn('fold.hooks.make_artifact
 	readonly ticketProvider: string | null
 }) {
 	const daemonApi = yield* DaemonApi
+	const notices = createUploadFailureNotices()
 	return {
 		name: 'humanlayer-artifact-write-sync',
 		tools: ['write', 'edit', 'apply_patch'],
 		handler: Effect.fn('fold.hooks.synchronize_written_artifact')((hookInput) =>
 			runProductHookBestEffort(
 				{ sessionId: input.sessionId, hookName: 'humanlayer-artifact-write-sync' },
-				synchronizeWrittenArtifact({ ...input, hookInput }).pipe(
+				synchronizeWrittenArtifact({ ...input, hookInput, notices }).pipe(
 					// eslint-disable-next-line anti-slop/no-reprovide-ambient-service -- Fold invokes this fixed post-tool hook without DaemonApi in its declared environment.
 					Effect.provideService(DaemonApi, daemonApi),
 				),

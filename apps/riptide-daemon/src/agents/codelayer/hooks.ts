@@ -17,7 +17,10 @@ import { Sentry } from '@/instrument'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes, isArtifactTrashPath } from '@/lib/artifact-subpath'
 import {
 	createUploadFailureNotices,
+	doesPatchTouchTaskFiles,
 	extractApplyPatchPaths,
+	folderNotes,
+	formatFolderNotes,
 	formatMultiSyncMessage,
 	formatSyncMessage,
 	formatUploadFailedMessage,
@@ -30,12 +33,13 @@ import {
 	isShellTool,
 	isWriteTool,
 	resolveToolPath,
+	type ShellSyncResult,
 	type SyncResult,
 	syncFileAtPath,
 	syncFileOnRead,
 	syncShellCreatedArtifacts,
 	toUploadFailure,
-	type UploadFailure,
+	type UploadFailureNotices,
 } from '@/lib/artifact-sync-utils'
 import { formatArtifactTrashSkipMessage } from '@/lib/artifact-trash'
 import type { ISyncManager } from '@/lib/sync-service'
@@ -162,6 +166,16 @@ export function createCodelayerWorkflowRoutingHook(
 	}
 }
 
+/** The tool's own output, with what the scan of the task folder did. */
+function reportFolderSync(
+	ctx: Pick<PostToolUseHookContext, 'output' | 'done'>,
+	{ synced, ...result }: ShellSyncResult,
+): DoneResult {
+	const isWorthMentioning = synced.length > 0 || folderNotes(result).length > 0
+	if (!isWorthMentioning || isMultimodalOutput(ctx.output)) return ctx.done()
+	return ctx.done(formatFolderNotes(formatMultiSyncMessage(toolOutputToString(ctx.output), synced), result))
+}
+
 /** The tool's own output, with a note that the file didn't reach the cloud. */
 function uploadFailedResult(
 	ctx: Pick<PostToolUseHookContext, 'output' | 'done'>,
@@ -201,7 +215,7 @@ export function createCodelayerArtifactSyncHook(
 		// naming them; diff the task directory to catch them.
 		if (isShellTool(toolName)) {
 			try {
-				const { synced, failed } = await syncShellCreatedArtifacts({
+				const result = await syncShellCreatedArtifacts({
 					syncManager,
 					sessionId,
 					cwd,
@@ -209,13 +223,10 @@ export function createCodelayerArtifactSyncHook(
 					taskSlug,
 					notices: shellNotices,
 				})
-				if (synced.length === 0 && failed.length === 0) return ctx.done()
-				for (const result of synced) {
-					await attachToTicketTracker(result, taskId, ticketId, ticketProvider, services)
+				for (const synced of result.synced) {
+					await attachToTicketTracker(synced, taskId, ticketId, ticketProvider, services)
 				}
-				if (isMultimodalOutput(ctx.output)) return ctx.done()
-				const output = formatMultiSyncMessage(toolOutputToString(ctx.output), synced)
-				return ctx.done(formatUploadFailedMessage(output, failed))
+				return reportFolderSync(ctx, result)
 			} catch (error) {
 				logger.error({ err: error, sessionId, taskId }, 'Artifact directory scan after shell command failed')
 				Sentry.captureException(error, { tags: { session_id: sessionId } })
@@ -223,7 +234,7 @@ export function createCodelayerArtifactSyncHook(
 			}
 		}
 
-		// Handle apply_patch: sync only artifact files referenced in the patch
+		// A patch can also move and delete files, so it is followed by the same scan.
 		if (isApplyPatchTool(toolName)) {
 			if (!taskSlug) {
 				logger.debug({ sessionId }, 'apply_patch skipped: no task slug')
@@ -240,6 +251,7 @@ export function createCodelayerArtifactSyncHook(
 				ticketProvider,
 				taskId,
 				services,
+				shellNotices,
 			)
 		}
 
@@ -304,7 +316,7 @@ export function createCodelayerArtifactSyncHook(
 
 // ─────────────────────────────────────────────────────────────────────────────
 // apply_patch handler
-// Syncs only artifact files referenced by the patch text
+// Syncs the task folder if the patch text references it
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function handleApplyPatch(
@@ -322,6 +334,7 @@ async function handleApplyPatch(
 	ticketProvider: string | null,
 	taskId: string,
 	services: HookServices,
+	notices: UploadFailureNotices,
 ): Promise<DoneResult> {
 	logger.info({ sessionId, taskSlug }, 'apply_patch detected, filtering artifact paths from patch text')
 
@@ -330,53 +343,32 @@ async function handleApplyPatch(
 			.map((filePath) => resolveToolPath(filePath, cwd))
 			.some((filePath) => isArtifactTrashPath(filePath, artifactSubpathPrefixes))
 		const artifactFiles = getTaskArtifactPathsFromApplyPatch(ctx.input, cwd, taskSlug)
-		if (artifactFiles.length === 0) {
+		if (!doesPatchTouchTaskFiles(ctx.input, cwd, taskSlug)) {
 			logger.debug({ sessionId, taskSlug }, 'No artifact files referenced by apply_patch')
 			return trashPathReferenced
 				? ctx.done(formatArtifactTrashSkipMessage(toolOutputToString(ctx.output)))
 				: ctx.done()
 		}
 
-		const failed: UploadFailure[] = []
-		const settledResults = await Promise.all(
-			artifactFiles.map(async (filePath) => {
-				try {
-					const result = await syncFileAtPath(
-						filePath,
-						'Edit',
-						syncManager,
-						sessionId,
-						artifactSubpathPrefixes,
-					)
-					await attachToTicketTracker(result, taskId, ticketId, ticketProvider, services)
-					return result
-				} catch (err) {
-					if (isFileMissing(err)) return null // the patch deleted or moved it
-					logger.warn({ err, filePath, sessionId }, 'Failed to sync artifact file after apply_patch')
-					Sentry.captureException(err, { tags: { session_id: sessionId }, extra: { filePath } })
-					const fileName = extractArtifactSubpath(filePath, artifactSubpathPrefixes)
-					if (fileName) failed.push(toUploadFailure(fileName, err))
-					return null
-				}
-			}),
-		)
-		const results = settledResults.filter((result): result is SyncResult => result !== null)
-
-		if (results.length === 0 && failed.length === 0) {
-			return trashPathReferenced
-				? ctx.done(formatArtifactTrashSkipMessage(toolOutputToString(ctx.output)))
-				: ctx.done()
+		const result = await syncShellCreatedArtifacts({
+			syncManager,
+			sessionId,
+			cwd,
+			taskId,
+			taskSlug,
+			notices,
+			editedPaths: artifactFiles,
+		})
+		for (const synced of result.synced) {
+			await attachToTicketTracker(synced, taskId, ticketId, ticketProvider, services)
 		}
-
 		logger.info(
-			{ sessionId, syncedCount: results.length, failedCount: failed.length },
+			{ sessionId, syncedCount: result.synced.length, failedCount: result.failed.length },
 			'apply_patch artifact sync complete',
 		)
-		const output = formatUploadFailedMessage(
-			formatMultiSyncMessage(toolOutputToString(ctx.output), results),
-			failed,
-		)
-		return ctx.done(trashPathReferenced ? formatArtifactTrashSkipMessage(output) : output)
+		const report = reportFolderSync(ctx, result)
+		if (!trashPathReferenced) return report
+		return ctx.done(formatArtifactTrashSkipMessage(toolOutputToString(report.mutatedResult ?? ctx.output)))
 	} catch (error) {
 		logger.error({ err: error, sessionId }, 'apply_patch artifact scan failed')
 		Sentry.captureException(error, { tags: { session_id: sessionId } })

@@ -1,0 +1,1 @@
+ALTER TABLE "artifacts" ADD COLUMN "former_names" text[];

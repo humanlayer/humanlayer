@@ -17,10 +17,22 @@ import type { ORPCClient } from '@/orpc/client'
 import { validateArtifactWritePath } from './artifact-path-validation'
 import { getArtifactRecordPath, getArtifactStoragePath, setupArtifactPaths } from './artifact-paths'
 import { isReservedArtifactTrashSubpath } from './artifact-trash'
-import { type DaemonArtifactHostOptions, daemonArtifactHost } from './daemon-artifact-host'
-import type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
+import {
+	classifyUploadError,
+	type DaemonArtifactHostOptions,
+	daemonArtifactHost,
+	uploadFailureReason,
+} from './daemon-artifact-host'
+import type {
+	FolderChangesResult,
+	ISyncManager,
+	ISyncService,
+	ITaskSyncContext,
+	SyncServiceDebugState,
+} from './sync-service-types'
+import type { FolderComparison } from './task-folder/compare-folder'
 import { ArtifactDownloadError, type DownloadTiming } from './task-folder/download'
-import { TaskFolder, type TaskFolderPaths } from './task-folder/task-folder'
+import { type ScanContext, TaskFolder, type TaskFolderPaths } from './task-folder/task-folder'
 
 export type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
 
@@ -92,6 +104,9 @@ const MISSING_FILES_WAIT_MS = 5_000
 /** Asking the API for a signed URL takes a moment, so a longer wait means a lost connection. */
 const URL_TIMEOUT_MS = 30_000
 
+/** The agent and the files' rows wait for this call. If it fails, the next scan makes it again. */
+const APPLY_CHANGES_TIMEOUT_MS = 30_000
+
 /** Production implementation of ISyncManager. The task folder remembers what the cloud has. */
 export class SyncManager implements ISyncManager {
 	private readonly uploader: ArtifactUploader
@@ -112,6 +127,55 @@ export class SyncManager implements ISyncManager {
 
 	scan<Result>(run: () => Promise<Result>): Promise<Result> {
 		return this.options.folder.scan(run)
+	}
+
+	async compareFolder(listNames: ScanContext['listNames']): Promise<FolderComparison | undefined> {
+		const { folder, taskId, sessionId } = this.options
+		try {
+			const comparison = await folder.compare(this.scanContext(listNames))
+			if (!comparison || this.canChangeCloud) return comparison
+			await folder.forgetVanished(comparison)
+		} catch (error) {
+			logger.warn({ err: error, taskId, sessionId }, 'Task folder: could not compare it, so only uploading')
+		}
+		return undefined
+	}
+
+	async applyFolderChanges(
+		found: FolderComparison,
+		{ listNames, failedUploads, signal }: Parameters<ISyncManager['applyFolderChanges']>[1],
+	): Promise<FolderChangesResult> {
+		const { folder, orpc, taskId, sessionId } = this.options
+		try {
+			const applied = await folder.applyChanges(found, {
+				...this.scanContext(listNames),
+				failedUploads,
+				signal,
+				send: ({ moves, deletes }) =>
+					orpc.artifacts.applyChanges(
+						{ taskId, sessionId, moves: [...moves], deletes: [...deletes] },
+						{ signal: AbortSignal.timeout(APPLY_CHANGES_TIMEOUT_MS) },
+					),
+			})
+			if (applied.moved.length + applied.deleted.length > 0)
+				logger.info({ taskId, sessionId, ...applied }, 'Task folder: moved and deleted artifacts')
+			return applied
+		} catch (error) {
+			const willRetry = classifyUploadError(error).kind !== 'skip'
+			logger.warn({ err: error, taskId, sessionId, willRetry }, 'Task folder: could not change the cloud')
+			if (!willRetry) await folder.forgetVanished(found)
+			const postponed = willRetry ? found.diff.moves.map((move) => move.to) : []
+			return { moved: [], deleted: [], postponed, failure: { reason: uploadFailureReason(error), willRetry } }
+		}
+	}
+
+	/** Without the rows, this host can't tell whether the cloud has something newer. */
+	private get canChangeCloud(): boolean {
+		return this.options.collection !== undefined && this.options.serverCan?.('moveArtifacts') === true
+	}
+
+	private scanContext(listNames: ScanContext['listNames']): ScanContext {
+		return { listNames, listRows: () => this.options.collection?.toArray ?? [] }
 	}
 
 	getCollection(): ArtifactCollectionLike | undefined {
@@ -153,6 +217,10 @@ export class TaskSyncContext implements ITaskSyncContext {
 
 	getCollection(): ArtifactCollectionLike | undefined {
 		return this.collection
+	}
+
+	canMoveArtifacts(): boolean {
+		return this.collection !== undefined && this.uploadOptions.serverCan?.('moveArtifacts') === true
 	}
 
 	getTaskSlug(): string | null {
