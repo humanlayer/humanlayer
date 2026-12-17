@@ -416,7 +416,9 @@ export class SharedFolders {
 		})
 		for (const entry of entries) {
 			if (!entry.isDirectory() || !this.contains(entry.name)) continue
-			for (const [name, { isFile }] of await listFolder(this.pathOf(entry.name))) {
+			// The scan tells the agent about a folder that can't be read. The rest of the report still counts.
+			const names = await listFolder(this.pathOf(entry.name), () => {})
+			for (const [name, { isFile }] of names) {
 				const path = `${entry.name}/${name}`
 				if (!isFile || !isSyncableSubpath(path) || record.get(path)) continue
 				const other = spellings.get(foldName(path))

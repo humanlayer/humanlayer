@@ -194,6 +194,8 @@ describe('a row from another host', () => {
 
 		expect(await read('a/notes.md')).toBe('theirs')
 		expect(await read('.trash/a/notes.md')).toBe('mine')
+		expect(folder.takeTrashed()).toEqual([{ path: 'a/notes.md', trashed: '.trash/a/notes.md', isDeleted: false }])
+		expect(folder.takeTrashed()).toEqual([])
 	})
 
 	test('does not count as a local change, so an agent that reads the old file uploads nothing', async () => {
@@ -275,6 +277,16 @@ describe('a delete', () => {
 
 		await expect(stat(pathOf('uploads/b.png'))).rejects.toThrow()
 		expect(await read('.trash/uploads/b.png')).toBe('pixels')
+		expect(folder.takeTrashed()).toEqual([]) // the cloud's trash has the same file
+	})
+
+	test('of a file that differs, on the first run without a record, says where that file is now', async () => {
+		await write('notes.md', 'mine')
+
+		await folder.applyDelete(textRow('notes.md', 'theirs', { is_deleted: true }))
+
+		expect(await read('.trash/notes.md')).toBe('mine')
+		expect(folder.takeTrashed()).toEqual([{ path: 'notes.md', trashed: '.trash/notes.md', isDeleted: true }])
 	})
 
 	test('leaves a file that holds an edit the cloud does not have', async () => {

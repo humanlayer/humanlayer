@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
 import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
-import { createUploadFailureNotices, type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
+import { type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
 import { handleSharedFile } from '@/lib/shared-folder-notes'
 import { SyncManager } from '@/lib/sync-service'
 import { hashText } from '@/lib/task-folder/files'
@@ -209,7 +209,6 @@ export class Host {
 	private readonly received = new Map<string, Row>()
 	private waiting: Row[] = []
 	private applying: Promise<unknown>[] = []
-	private notices = createUploadFailureNotices()
 
 	constructor(
 		private readonly cloud: ArtifactCloud,
@@ -251,7 +250,6 @@ export class Host {
 	async restart(): Promise<void> {
 		await this.folder.flush()
 		;[this.folder, this.manager] = this.open()
-		this.notices = createUploadFailureNotices()
 		for (const row of this.cloud.rows.values()) this.deliver(row)
 		this.deliverShares()
 		await this.settle()
@@ -349,7 +347,6 @@ export class Host {
 			cwd: this.worktree,
 			taskId: this.cloud.taskId,
 			taskSlug: TASK_SLUG,
-			notices: this.notices,
 			signal: options.signal,
 			editedPaths: options.editedPaths?.map((name) => join(this.link, name)),
 			movedPaths: options.movedPaths?.map(({ from, to }) => ({

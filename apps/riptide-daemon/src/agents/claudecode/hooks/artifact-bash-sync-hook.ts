@@ -1,7 +1,7 @@
 import type { CanUseTool, HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
 
 import { Sentry } from '@/instrument'
-import { createUploadFailureNotices, folderNotes, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
+import { folderNotes, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
@@ -40,7 +40,6 @@ export function createArtifactBashSyncHook(
 	deps: ArtifactBashSyncHookDeps = {},
 ): HookCallback {
 	const getArtifactCloudUrlFn = deps.getArtifactCloudUrl ?? getArtifactCloudUrl
-	const notices = createUploadFailureNotices()
 
 	return async (
 		input: HookInput,
@@ -63,7 +62,6 @@ export function createArtifactBashSyncHook(
 				cwd,
 				taskId,
 				taskSlug,
-				notices,
 				signal: options.signal,
 			})
 			const { synced } = result

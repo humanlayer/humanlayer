@@ -99,7 +99,7 @@ const makeTaskWithArtifactHooks = Effect.gen(function* () {
 		if (toolName === 'read') return makeFoldArtifactReadSyncHook(input)
 		return makeFoldArtifactWriteSyncHook(input).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
 	}
-	return { folder, cwd, hookFor, upserts, cloud }
+	return { folder, cwd, hookFor, upserts, cloud, manager }
 })
 
 describe('Fold product hooks', () => {
@@ -291,6 +291,30 @@ describe('Fold product hooks', () => {
 				expect(yield* Effect.promise(() => readFile(path, 'utf8'))).toBe('# Plan')
 			}),
 		)
+
+	it.effect('tells the agent once about a refused file that a patch and the next command both send', () =>
+		Effect.gen(function* () {
+			const { folder, cwd, hookFor, cloud, manager } = yield* makeTaskWithArtifactHooks
+			cloud.refusal = refusedByApi('Edit permission required')
+			const path = join(folder, 'plan.md')
+			yield* Effect.promise(() => writeFile(path, '# Plan'))
+			const input = { patch_text: patchOf(path) }
+			const output = { _tag: 'text', text: 'patched' }
+
+			const patched = yield* runPostToolHooks([yield* hookFor('apply_patch')], {
+				toolName: 'apply_patch',
+				originalInput: input,
+				executedInput: input,
+				handlerResult: output,
+				result: output,
+			})
+			const command = yield* runCommand(manager, cwd, 'echo listed')
+
+			expect(JSON.stringify(patched)).toContain('- plan.md: Edit permission required')
+			expect(JSON.stringify(command)).toContain('listed')
+			expect(JSON.stringify(command)).not.toContain('plan.md')
+		}),
+	)
 
 	for (const toolName of ['write', 'read'] as const)
 		it.effect(`does not upload a file in a shared folder after a ${toolName}, and says where it comes from`, () =>

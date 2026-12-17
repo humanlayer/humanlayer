@@ -47,6 +47,11 @@ describe('artifactInstructions', () => {
 		expect(text).toContain(`\n- ${folder}/design/ comes from tokens/ in the task "Design system"\n`)
 		expect(text).toContain(`\n- ${folder}/shots/ comes from screenshots/ in the task 42. It has no files here: `)
 	})
+
+	it('says how to copy a shared file so that the copy can be changed at once', () => {
+		const text = artifactInstructions(folder, [], true, [{ name: 'design', source: 'tokens/', isEmpty: false }])
+		expect(text).toContain('cat design/colors.md > colors.md')
+	})
 })
 
 describe('artifactsHint', () => {

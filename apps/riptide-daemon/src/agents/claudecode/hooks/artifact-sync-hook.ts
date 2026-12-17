@@ -9,9 +9,10 @@ import {
 	buildDesignResolvedTemplateContext,
 	isFileMissing,
 	isTextFile,
+	newUploadFailedNote,
+	resolveToolPath,
 	syncFileAtPath,
-	toUploadFailure,
-	uploadFailedNote,
+	takeTrashedNote,
 } from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
 import { handleSharedFile } from '@/lib/shared-folder-notes'
@@ -42,6 +43,20 @@ function hasWriteContent(toolInput: unknown): boolean {
 	return typeof content === 'string' && content !== ''
 }
 
+/** Adds to a hook's answer where the agent's edits are that rows from the cloud put in the trash. */
+export function withTrashedNote(syncManager: Pick<ISyncManager, 'takeTrashed'>, hook: HookCallback): HookCallback {
+	return async (input, toolUseID, options) => {
+		const output = await hook(input, toolUseID, options)
+		if (input.hook_event_name !== 'PostToolUse' || options.signal.aborted || 'async' in output) return output
+		const note = takeTrashedNote(syncManager)
+		if (note === undefined) return output
+		const { hookSpecificOutput: before } = output
+		const context = before?.hookEventName === 'PostToolUse' ? before.additionalContext : undefined
+		const additionalContext = context ? `${context}\n\n${note}` : note
+		return { ...output, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }
+	}
+}
+
 /**
  * Creates a PostToolUse hook that syncs artifacts to the database when files in rpi/ are written.
  *
@@ -65,7 +80,7 @@ export function createArtifactSyncHook(
 ): HookCallback {
 	const getArtifactCloudUrlFn = deps.getArtifactCloudUrl ?? getArtifactCloudUrl
 
-	return async (
+	const hook = async (
 		input: HookInput,
 		_toolUseID: string | undefined,
 		options: { signal: AbortSignal },
@@ -256,14 +271,11 @@ export function createArtifactSyncHook(
 				tags: { session_id: sessionId },
 				extra: { filePath, toolName },
 			})
-			if (!fileName) return { continue: true }
-			return {
-				continue: true,
-				hookSpecificOutput: {
-					hookEventName: 'PostToolUse',
-					additionalContext: uploadFailedNote([toUploadFailure(fileName, error)]),
-				},
-			}
+			if (!fileName || !filePath) return { continue: true }
+			const note = await newUploadFailedNote(syncManager, resolveToolPath(filePath, cwd), fileName, error)
+			if (note === undefined) return { continue: true }
+			return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }
 		}
 	}
+	return withTrashedNote(syncManager, hook)
 }

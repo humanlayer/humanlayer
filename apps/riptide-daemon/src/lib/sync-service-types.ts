@@ -10,7 +10,8 @@ import type { ArtifactCollectionLike } from '@/collections/types'
 import type { FolderComparison } from './task-folder/compare-folder'
 import type { Move } from './task-folder/diff-folder'
 import type { SharedFolder, SharedFolderReport } from './task-folder/shared-folders'
-import type { AppliedChanges, ScanContext } from './task-folder/task-folder'
+import type { AppliedChanges, ScanContext, TrashedFile } from './task-folder/task-folder'
+import type { UploadFailureNotices } from './upload-failure-notices'
 
 /** What a scan did to match the agent's moves and deletes. */
 export interface FolderChangesResult extends AppliedChanges {
@@ -67,6 +68,13 @@ export interface ISyncManager {
 		},
 	): Promise<FolderChangesResult>
 	getCollection(): ArtifactCollectionLike | undefined
+	/** What this session's agent heard about failures, so that every hook and scan tells it once. */
+	readonly notices: UploadFailureNotices
+	/**
+	 * The agent's edits that rows from the cloud put in the trash since any session of the task last
+	 * asked. Ask only when the agent gets the answer.
+	 */
+	takeTrashed(): readonly TrashedFile[]
 }
 
 export interface ISyncService {

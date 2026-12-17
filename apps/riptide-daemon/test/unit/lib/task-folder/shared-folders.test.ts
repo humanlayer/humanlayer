@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { ArtifactData } from '@/collections/types'
+import { folderNotes } from '@/lib/artifact-sync-utils'
 import { TaskFolder } from '@/lib/task-folder/task-folder'
 
 import { ArtifactCloud, type Host } from '../../../helpers/artifact-cloud'
@@ -239,6 +240,13 @@ describe('moving files in and out', () => {
 		expect(source.files).toEqual(sharedInCloud)
 	})
 
+	test('a copy that cp makes is read-only until the next scan, and one that cat makes is not', async () => {
+		await shareDesign()
+		await expect(host.shell('cp design/colors.txt cp.txt && echo more >> cp.txt')).rejects.toThrow()
+		await host.shell('cat design/colors.txt > cat.txt && echo more >> cat.txt')
+		expect(await host.files()).toMatchObject({ 'cp.txt': 'blue', 'cat.txt': 'bluemore\n' })
+	})
+
 	test('a shared folder that is moved into another folder comes back, and leaves a copy', async () => {
 		await shareDesign()
 		await host.agent('mkdir archive && mv plan.md archive/ && mv design archive/')
@@ -291,6 +299,28 @@ describe('things in the way', () => {
 		expect(await host.files()).toEqual({ ...own, 'design/icons/close.md': '<svg/>', ...files })
 		expect((await host.scan()).sharedNotes).toEqual([])
 		expect(await trash()).toEqual({})
+	})
+})
+
+describe('a folder in a shared folder that cannot be read', () => {
+	test('holds up nothing else, and the agent hears about it once', async () => {
+		await shareDesign()
+		const edit = 'chmod +w design/colors.txt && printf green > design/colors.txt && chmod 000 design/icons'
+		try {
+			const notes = folderNotes(await host.agent(`${edit} && echo new > new.md`)).join('\n')
+			expect(notes).toContain('Could not read:\n- design/icons\n')
+			expect(notes).toContain('- design/colors.txt (your version is now .trash/design/colors.txt)')
+
+			const later = folderNotes(await host.agent('rm notes.md')).join('\n')
+			expect(later).not.toContain('Could not read')
+			expect(later).toContain('Deleted in the cloud too')
+		} finally {
+			await chmod(join(host.path, 'design/icons'), 0o755)
+		}
+		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: the plan', 'new.md': 'artifact-3: new\n' })
+		expect(source.files).toEqual(sharedInCloud)
+		await host.scan()
+		expect(await host.files()).toEqual({ 'plan.md': 'the plan', 'new.md': 'new\n', ...shared })
 	})
 })
 

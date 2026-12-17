@@ -82,7 +82,7 @@ export function createFolderSyncManager(input: {
 		folder,
 		backoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
 	})
-	return { manager, upserts, uploads, cloud, flush: () => folder.flush() }
+	return { manager, upserts, uploads, cloud, folder, flush: () => folder.flush() }
 }
 
 /** The shape of an error the daemon API defines, such as the one for a file over the size limit. */

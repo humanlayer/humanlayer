@@ -63,7 +63,8 @@ function sharedFoldersNote(folder: string, sharedFolders: readonly SharedFolderI
 	})
 	return `Other tasks share these folders with your task. They are read-only here, and follow their source:
 ${lines.join('\n')}
-To change a file, change it in the task it comes from. To make your own version, copy it to another folder.`
+To change a file, change it in the task it comes from. To make your own version, copy it to another folder
+with cat, for example cat design/colors.md > colors.md. A copy that cp makes is read-only until that command ends.`
 }
 
 function missingFilesNote(files: readonly string[]): string {

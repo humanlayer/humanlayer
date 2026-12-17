@@ -22,7 +22,6 @@ import { getWorkflowRoutingContext } from '@/agents/claudecode/hooks/workflow-ro
 import { isArtifactPath } from '@/agents/claudecode/whitelist'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes } from '@/lib/artifact-subpath'
 import {
-	createUploadFailureNotices,
 	doesPatchTouchTaskFiles,
 	formatFolderNotes,
 	formatMultiSyncMessage,
@@ -34,6 +33,7 @@ import {
 	isApplyPatchTool,
 	isEditTool,
 	isFileMissing,
+	isNewUploadFailure,
 	isReadTool,
 	isShellTool,
 	isWriteTool,
@@ -42,9 +42,9 @@ import {
 	syncFileOnRead,
 	syncShellCreatedArtifacts,
 	type SyncResult,
+	takeTrashedNote,
 	toUploadFailure,
 	type UploadFailure,
-	type UploadFailureNotices,
 } from '@/lib/artifact-sync-utils'
 import { recordAttributedAgentActivity } from '@/lib/git/commit-attribution'
 import { handleSharedFile } from '@/lib/shared-folder-notes'
@@ -258,13 +258,37 @@ const uploadArtifact = Effect.fn('fold.artifacts.upload')(function* (input: {
 	)
 })
 
-/** The tool's own result, with a note that some files didn't reach the cloud. */
-const reportFailedUploads = (hookInput: PostToolUseHookInput, failures: ReadonlyArray<UploadFailure>) =>
-	appendContextToToolResult({
-		toolName: hookInput.toolName,
-		result: hookInput.result,
-		context: formatUploadFailedMessage('', failures).trim(),
+/** The tool's own result, with a note that the file didn't reach the cloud, unless the agent heard of this version. */
+const reportFailedUpload = Effect.fn('fold.artifacts.report_failed_upload')(function* (input: {
+	readonly hookInput: PostToolUseHookInput
+	readonly syncManager: ISyncManager
+	readonly path: string
+	readonly failure: UploadFailure
+}) {
+	const { fileName, reason, willRetry } = input.failure
+	const failure = { fileName, reason, willRetry }
+	const isNew = yield* Effect.promise(() => isNewUploadFailure(input.syncManager.notices, input.path, failure))
+	if (!isNew) return keepToolResult
+	return yield* appendContextToToolResult({
+		toolName: input.hookInput.toolName,
+		result: input.hookInput.result,
+		context: formatUploadFailedMessage('', [failure]).trim(),
 	})
+})
+
+/** Adds to a file tool's result where the agent's edits are that rows from the cloud put in the trash. Commands hear it from their scan. */
+const addTrashedNote = Effect.fn('fold.artifacts.add_trashed_note')(function* (input: {
+	readonly hookInput: PostToolUseHookInput
+	readonly syncManager: ISyncManager
+	readonly decision: typeof PostToolUseHookDecision.Type
+}) {
+	const { hookInput, decision } = input
+	if (hookInput.isFailure) return decision
+	const note = takeTrashedNote(input.syncManager)
+	if (note === undefined) return decision
+	const result = Predicate.isTagged(decision, 'replace') ? decision.result : hookInput.result
+	return yield* appendContextToToolResult({ toolName: hookInput.toolName, result, context: note })
+})
 
 const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')(function* (input: {
 	readonly hookInput: PostToolUseHookInput
@@ -275,7 +299,6 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	readonly taskSlug: string | null
 	readonly ticketId: string | null
 	readonly ticketProvider: string | null
-	readonly notices: UploadFailureNotices
 }) {
 	if (input.hookInput.isFailure) return keepToolResult
 	const prefixes = getArtifactSubpathPrefixes(input.workingDirectory, input.taskId, input.taskSlug)
@@ -293,7 +316,6 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 				cwd: input.workingDirectory,
 				taskId: input.taskId,
 				taskSlug: input.taskSlug,
-				notices: input.notices,
 				editedPaths,
 				movedPaths: getMovesFromApplyPatch(executedInput, input.workingDirectory),
 			}),
@@ -352,7 +374,7 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 		),
 		Effect.catchTags({
 			ArtifactFileMissingError: () => Effect.succeed(keepToolResult),
-			ArtifactUploadError: (failure) => reportFailedUploads(input.hookInput, [failure]),
+			ArtifactUploadError: (failure) => reportFailedUpload({ ...input, path: resolvedPath, failure }),
 		}),
 	)
 })
@@ -366,7 +388,6 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 	readonly taskSlug: string | null
 	readonly ticketId: string | null
 	readonly ticketProvider: string | null
-	readonly notices: UploadFailureNotices
 }) {
 	const result = yield* Effect.tryPromise(() =>
 		syncShellCreatedArtifacts({
@@ -375,7 +396,6 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 			cwd: input.workingDirectory,
 			taskId: input.taskId,
 			taskSlug: input.taskSlug,
-			notices: input.notices,
 		}),
 	)
 	yield* attachAllToTicket(input, result.synced)
@@ -428,7 +448,7 @@ const synchronizeReadArtifact = Effect.fn('fold.artifacts.synchronize_read')(fun
 		),
 		Effect.catchTags({
 			ArtifactFileMissingError: () => Effect.succeed(keepToolResult),
-			ArtifactUploadError: (failure) => reportFailedUploads(input.hookInput, [failure]),
+			ArtifactUploadError: (failure) => reportFailedUpload({ ...input, path: resolvedPath, failure }),
 		}),
 	)
 })
@@ -478,14 +498,14 @@ export const makeFoldArtifactWriteSyncHook = Effect.fn('fold.hooks.make_artifact
 	readonly ticketProvider: string | null
 }) {
 	const daemonApi = yield* DaemonApi
-	const notices = createUploadFailureNotices()
 	return {
 		name: 'humanlayer-artifact-write-sync',
 		tools: ['write', 'edit', 'apply_patch'],
 		handler: Effect.fn('fold.hooks.synchronize_written_artifact')((hookInput) =>
 			runProductHookBestEffort(
 				{ sessionId: input.sessionId, hookName: 'humanlayer-artifact-write-sync' },
-				synchronizeWrittenArtifact({ ...input, hookInput, notices }).pipe(
+				synchronizeWrittenArtifact({ ...input, hookInput }).pipe(
+					Effect.flatMap((decision) => addTrashedNote({ ...input, hookInput, decision })),
 					// eslint-disable-next-line anti-slop/no-reprovide-ambient-service -- Fold invokes this fixed post-tool hook without DaemonApi in its declared environment.
 					Effect.provideService(DaemonApi, daemonApi),
 				),
@@ -507,7 +527,9 @@ export const makeFoldArtifactReadSyncHook = Effect.fn('fold.hooks.make_artifact_
 		handler: Effect.fn('fold.hooks.synchronize_read_artifact')((hookInput) =>
 			runProductHookBestEffort(
 				{ sessionId: input.sessionId, hookName: 'humanlayer-artifact-read-sync' },
-				synchronizeReadArtifact({ ...input, hookInput }),
+				synchronizeReadArtifact({ ...input, hookInput }).pipe(
+					Effect.flatMap((decision) => addTrashedNote({ ...input, hookInput, decision })),
+				),
 			),
 		),
 	} satisfies PostToolUseHook
@@ -527,13 +549,12 @@ export const makeFoldShellSync = Effect.fn('fold.tools.make_shell_sync')(functio
 	readonly ticketProvider: string | null
 }) {
 	const daemonApi = yield* DaemonApi
-	const notices = createUploadFailureNotices()
 	const hasText = Schema.is(Schema.Union([ToolResultText, ToolResultFailure]))
 	const syncAndAddNotes = (result: unknown) =>
 		runBestEffort(
 			{ sessionId: input.sessionId, hookName: 'humanlayer-shell-sync' },
 			'',
-			synchronizeShellCreatedArtifact({ ...input, notices }).pipe(
+			synchronizeShellCreatedArtifact(input).pipe(
 				// eslint-disable-next-line anti-slop/no-reprovide-ambient-service -- Fold runs this tool without DaemonApi in its declared environment.
 				Effect.provideService(DaemonApi, daemonApi),
 			),

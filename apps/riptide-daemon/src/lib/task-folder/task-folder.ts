@@ -26,6 +26,7 @@ import {
 	moveFile,
 	moveToTrash,
 	openFile,
+	relativeTrashPath,
 	removeTrashCopies,
 	replaceFile,
 } from './files'
@@ -81,6 +82,15 @@ export interface AppliedChanges {
 	readonly deleted: readonly string[]
 	/** Moved files that the next scan looks at again. Saving one now would make a new artifact of it. */
 	readonly postponed: readonly string[]
+}
+
+/** A file with bytes the cloud doesn't have, which a row from the cloud put in the trash. */
+export interface TrashedFile {
+	readonly path: string
+	/** Where that version is now, as an agent names it: `.trash/plan.md`. */
+	readonly trashed: string
+	/** The cloud deleted the file. Otherwise its newer version from the cloud is at `path` now. */
+	readonly isDeleted: boolean
 }
 
 const NOTHING_APPLIED: AppliedChanges = { moved: [], deleted: [], postponed: [] }
@@ -140,6 +150,8 @@ export class TaskFolder {
 	private readonly namedMoves = new Map<string, string>()
 	/** For each session, its commands that are running, and when they started. */
 	private readonly commands = new Map<string, Map<string, number>>()
+	/** Until an agent hears about them. Its edit would seem to be in place otherwise. */
+	private trashed: TrashedFile[] = []
 
 	constructor(
 		private readonly paths: TaskFolderPaths,
@@ -295,6 +307,11 @@ export class TaskFolder {
 				logger.error({ err: error, path: file.row.file_name }, 'Task folder: could not write a download')
 			})
 		}
+	}
+
+	/** Files that rows put in the trash since the last call. Each is for the next agent of the task, in any session. */
+	takeTrashed(): TrashedFile[] {
+		return this.trashed.splice(0)
 	}
 
 	/** Runs scans of this folder one after another, so two sessions never send the same file at once. */
@@ -656,7 +673,11 @@ export class TaskFolder {
 			const decision = decideDelete({ ...facts, hasRecords: record.existed })
 			logger.debug({ path, decision }, 'Task folder: artifact deleted')
 			if (decision === 'leave') return
-			if (decision === 'trash') await moveToTrash(this.paths.storagePath, path)
+			if (decision === 'trash') {
+				const trashed = await moveToTrash(this.paths.storagePath, path)
+				// The cloud's trash has its own version of the file, so only another one is news.
+				if (facts.disk !== facts.row && facts.disk !== facts.record) this.noteTrashed(path, trashed, true)
+			}
 			record.delete(path)
 			this.saves.delete(path)
 		})
@@ -791,6 +812,7 @@ export class TaskFolder {
 			if (decision === 'trash-then-write') {
 				const trashed = await moveToTrash(this.paths.storagePath, path)
 				logger.warn({ path, trashed }, 'Task folder: both sides changed; kept the local file in the trash')
+				this.noteTrashed(path, trashed, false)
 			}
 			const written = await replaceFile({
 				path: this.pathOf(path),
@@ -805,6 +827,10 @@ export class TaskFolder {
 			return 'done'
 		}
 		throw new Error(`${path} kept changing while its newer version was written`)
+	}
+
+	private noteTrashed(path: string, trashed: string, isDeleted: boolean): void {
+		this.trashed.push({ path, trashed: relativeTrashPath(this.paths.storagePath, trashed), isDeleted })
 	}
 
 	private async factsAbout(

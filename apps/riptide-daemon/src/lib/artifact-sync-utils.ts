@@ -27,6 +27,8 @@ import { sharedFolderNotes } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service'
 import type { FolderChangesResult } from '@/lib/sync-service-types'
 import { openFile, readFolder } from '@/lib/task-folder/files'
+import type { TrashedFile } from '@/lib/task-folder/task-folder'
+import type { UploadFailureNotices } from '@/lib/upload-failure-notices'
 import logger from '@/logger'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -294,6 +296,56 @@ export function formatUploadFailedMessage(originalOutput: string, failures: Read
 	return `${originalOutput}\n\n<system-reminder>\n${uploadFailedNote(failures)}\n</system-reminder>`
 }
 
+/**
+ * Whether the agent of this session hasn't heard of this failure for this version of the file. A hook
+ * and the scan after the next command both try a file that the cloud refused, and only one says so.
+ */
+export async function isNewUploadFailure(
+	notices: UploadFailureNotices,
+	path: string,
+	{ fileName, willRetry }: UploadFailure,
+): Promise<boolean> {
+	const version = (await openFile(path).catch(() => undefined))?.version ?? ''
+	return notices.isNew(fileName, `${version}:${willRetry}`)
+}
+
+/** The note about a file that a tool used and that didn't reach the cloud, unless the agent heard of this version already. */
+export async function newUploadFailedNote(
+	syncManager: Pick<ISyncManager, 'notices'>,
+	path: string,
+	fileName: string,
+	error: unknown,
+): Promise<string | undefined> {
+	const failure = toUploadFailure(fileName, error)
+	return (await isNewUploadFailure(syncManager.notices, path, failure)) ? uploadFailedNote([failure]) : undefined
+}
+
+/** Tells the agent where its edits are that a row from the cloud put in the trash. Without this, it would take them for done. */
+export function trashedNotes(trashed: readonly TrashedFile[]): string[] {
+	const notes: string[] = []
+	const lines = (files: readonly TrashedFile[]) =>
+		files.map(({ path, trashed }) => `${path} (your version is now ${trashed})`)
+	const replaced = trashed.filter((file) => !file.isDeleted)
+	if (replaced.length > 0) {
+		notes.push(
+			`${listChanges('These files changed in the cloud before their changes here were saved. HumanLayer put the newer version from the cloud in their place:', lines(replaced))}\nCopy what you still need from your version into the file.`,
+		)
+	}
+	const deleted = trashed.filter((file) => file.isDeleted)
+	if (deleted.length > 0) {
+		notes.push(
+			`${listChanges('These files were deleted in the cloud before their changes here were saved:', lines(deleted))}\nMove your version back if the file should stay.`,
+		)
+	}
+	return notes
+}
+
+/** The notes about files in the trash, for a tool whose answer can take text. Each is given once. */
+export function takeTrashedNote(syncManager: Pick<ISyncManager, 'takeTrashed'>): string | undefined {
+	const notes = trashedNotes(syncManager.takeTrashed())
+	return notes.length > 0 ? notes.join('\n\n') : undefined
+}
+
 const MAX_LISTED_CHANGES = 20
 
 function listChanges(title: string, lines: readonly string[]): string {
@@ -308,9 +360,14 @@ export function folderNotes({
 	failed,
 	sharedNotes,
 	unreadable = [],
-}: Pick<ShellSyncResult, 'changes' | 'failed' | 'sharedNotes' | 'unreadable'>): string[] {
+	unreadableShared = [],
+	trashed = [],
+}: Pick<
+	ShellSyncResult,
+	'changes' | 'failed' | 'sharedNotes' | 'unreadable' | 'unreadableShared' | 'trashed'
+>): string[] {
 	const { moved, deleted, failure } = changes
-	const notes: string[] = [...sharedNotes]
+	const notes: string[] = [...trashedNotes(trashed), ...sharedNotes]
 	const listMoves = (isNewVersion: boolean, title: string) => {
 		const lines = moved.filter((move) => move.isNewVersion === isNewVersion)
 		const isNow = isNewVersion ? 'is the new version of' : 'is now'
@@ -342,6 +399,11 @@ export function folderNotes({
 				'Could not read:',
 				unreadable.map((name) => name || 'the task folder'),
 			)}\nUntil HumanLayer can read all of the task folder, other files are still uploaded, but files you move or delete stay where they were in the cloud.`,
+		)
+	}
+	if (unreadableShared.length > 0) {
+		notes.push(
+			`${listChanges('Could not read:', unreadableShared)}\nThese are in folders that other tasks share with this one, so HumanLayer cannot keep the files in them up to date. Everything else still syncs.`,
 		)
 	}
 	if (failed.length > 0) notes.push(uploadFailedNote(failed))
@@ -552,26 +614,6 @@ async function listTaskArtifactFiles(
 	return { files: [...byFileName.values()], unreadable: [...unreadable] }
 }
 
-/** Which failed versions an agent has heard about, so a file that keeps failing is mentioned once. */
-export interface UploadFailureNotices {
-	/** True the first time a version of a file fails, and when it is refused after that. */
-	isNew(fileName: string, version: string): boolean
-	/** Whether any version of the file has failed. */
-	has(fileName: string): boolean
-}
-
-export function createUploadFailureNotices(): UploadFailureNotices {
-	const versions = new Map<string, string>()
-	return {
-		isNew: (fileName, version) => {
-			if (versions.get(fileName) === version) return false
-			versions.set(fileName, version)
-			return true
-		},
-		has: (fileName) => versions.has(fileName),
-	}
-}
-
 export interface ShellSyncResult {
 	readonly synced: SyncResult[]
 	/** Only failures the agent hasn't heard about. */
@@ -582,6 +624,10 @@ export interface ShellSyncResult {
 	readonly sharedNotes: readonly string[]
 	/** Files and folders that can't be read, if the agent hasn't heard about them. */
 	readonly unreadable?: readonly string[]
+	/** The same for folders in shared folders. They hold up no moves or deletes, because nothing in them is this task's. */
+	readonly unreadableShared?: readonly string[]
+	/** The agent's edits that rows from the cloud put in the trash. */
+	readonly trashed?: readonly TrashedFile[]
 }
 
 const NO_CHANGES: ShellSyncResult['changes'] = { moved: [], deleted: [] }
@@ -604,7 +650,6 @@ export async function syncShellCreatedArtifacts(params: {
 	cwd: string
 	taskId: string
 	taskSlug: string | null
-	notices: UploadFailureNotices
 	/** Files that a patch wrote. Like after any edit, they are sent even if the cloud has their content. */
 	editedPaths?: readonly string[]
 	/** Files that a patch moved. The artifact follows, even if the patch edited the file too. */
@@ -612,7 +657,8 @@ export async function syncShellCreatedArtifacts(params: {
 	signal?: AbortSignal
 	maxFailingMs?: number
 }): Promise<ShellSyncResult> {
-	const { syncManager, sessionId, cwd, taskId, taskSlug, notices, signal, editedPaths = [] } = params
+	const { syncManager, sessionId, cwd, taskId, taskSlug, signal, editedPaths = [] } = params
+	const { notices } = syncManager
 	const { maxFailingMs = MAX_FAILING_SCAN_MS, movedPaths = [] } = params
 	const subpathPrefixes = getArtifactSubpathPrefixes(cwd, taskId, taskSlug)
 	const listFiles = () => listTaskArtifactFiles(taskArtifactRoots(cwd, taskId, taskSlug), subpathPrefixes)
@@ -645,9 +691,12 @@ export async function syncShellCreatedArtifacts(params: {
 		}
 		const editedNames = new Set(files.keys())
 		const inFolder = await listFiles()
-		const notRead = found?.unreadable ?? inFolder.unreadable
-		const isNews = notices.isNew(UNREADABLE, notRead.join('\n')) && notRead.length > 0
-		const unreadable = isNews ? notRead : undefined
+		const notReadShared = inFolder.unreadable.filter((name) => syncManager.isInSharedFolder(name))
+		const notRead = found?.unreadable ?? inFolder.unreadable.filter((name) => !notReadShared.includes(name))
+		const allNotRead = [...notRead, ...notReadShared]
+		const isNews = notices.isNew(UNREADABLE, allNotRead.join('\n')) && allNotRead.length > 0
+		const unreadable = isNews && notRead.length > 0 ? notRead : undefined
+		const unreadableShared = isNews && notReadShared.length > 0 ? notReadShared : undefined
 		const listed = inFolder.files.filter(({ fileName }) => !syncManager.isInSharedFolder(fileName))
 		// Files that failed before go last, so they can't use up the time of the others.
 		listed.sort((a, b) => Number(notices.has(a.fileName)) - Number(notices.has(b.fileName)))
@@ -677,8 +726,7 @@ export async function syncShellCreatedArtifacts(params: {
 				failedUploads.add(fileName)
 				const failure = toUploadFailure(fileName, error)
 				isGivingUp ||= failure.willRetry && Date.now() - start > maxFailingMs
-				const version = (await openFile(path).catch(() => undefined))?.version ?? ''
-				if (!notices.isNew(fileName, `${version}:${failure.willRetry}`)) return
+				if (!(await isNewUploadFailure(notices, path, failure))) return
 				logger.warn({ err: error, sessionId, filePath: path }, 'Failed to sync an artifact after a command')
 				Sentry.captureException(error, { tags: { session_id: sessionId }, extra: { filePath: path } })
 				failed.push(failure)
@@ -693,8 +741,14 @@ export async function syncShellCreatedArtifacts(params: {
 
 		const movedTo = new Set(found?.diff.moves.map((move) => move.to))
 		await uploadAll((fileName) => !movedTo.has(fileName))
+		// A scan that was stopped tells nobody, so the next one tells about these.
+		const notes = () => ({
+			unreadable,
+			unreadableShared,
+			trashed: signal?.aborted ? [] : syncManager.takeTrashed(),
+		})
 		if (!found || signal?.aborted || isGivingUp)
-			return { synced, failed, changes: NO_CHANGES, sharedNotes, unreadable }
+			return { synced, failed, changes: NO_CHANGES, sharedNotes, ...notes() }
 
 		const { postponed, failure, moved, deleted } = await syncManager.applyFolderChanges(found, {
 			listNames,
@@ -713,7 +767,7 @@ export async function syncShellCreatedArtifacts(params: {
 			deleted: deleted.filter((path) => !cameBack.some(({ fileName }) => fileName === path)),
 			failure: isNewFailure ? failure : undefined,
 		}
-		return { synced, failed, changes, sharedNotes, unreadable }
+		return { synced, failed, changes, sharedNotes, ...notes() }
 	})
 }
 

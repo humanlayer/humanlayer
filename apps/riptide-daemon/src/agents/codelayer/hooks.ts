@@ -22,7 +22,6 @@ import { isDefinedError } from '@orpc/client'
 import { Sentry } from '@/instrument'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes, isArtifactTrashPath } from '@/lib/artifact-subpath'
 import {
-	createUploadFailureNotices,
 	doesPatchTouchTaskFiles,
 	extractApplyPatchPaths,
 	folderNotes,
@@ -36,6 +35,7 @@ import {
 	isApplyPatchTool,
 	isEditTool,
 	isFileMissing,
+	isNewUploadFailure,
 	isReadTool,
 	isShellTool,
 	isWriteTool,
@@ -45,8 +45,8 @@ import {
 	syncFileAtPath,
 	syncFileOnRead,
 	syncShellCreatedArtifacts,
+	takeTrashedNote,
 	toUploadFailure,
-	type UploadFailureNotices,
 } from '@/lib/artifact-sync-utils'
 import { formatArtifactTrashSkipMessage } from '@/lib/artifact-trash'
 import { handleSharedFile } from '@/lib/shared-folder-notes'
@@ -190,15 +190,36 @@ function sharedFileResult(ctx: Pick<PostToolUseHookContext, 'output' | 'done'>, 
 	return ctx.done(`${toolOutputToString(ctx.output)}\n\n<system-reminder>\n${note}\n</system-reminder>`)
 }
 
-/** The tool's own output, with a note that the file didn't reach the cloud. */
-function uploadFailedResult(
+/** The tool's own output, with a note that the file didn't reach the cloud, unless the agent heard of this version. */
+async function uploadFailedResult(
 	ctx: Pick<PostToolUseHookContext, 'output' | 'done'>,
+	syncManager: ISyncManager,
+	path: string,
 	fileName: string | null,
 	error: unknown,
-): DoneResult {
+): Promise<DoneResult> {
 	// Text can't be added to an image. The next shell command tries the upload again, and reports it.
 	if (!fileName || isMultimodalOutput(ctx.output)) return ctx.done()
-	return ctx.done(formatUploadFailedMessage(toolOutputToString(ctx.output), [toUploadFailure(fileName, error)]))
+	const failure = toUploadFailure(fileName, error)
+	if (!(await isNewUploadFailure(syncManager.notices, path, failure))) return ctx.done()
+	return ctx.done(formatUploadFailedMessage(toolOutputToString(ctx.output), [failure]))
+}
+
+/**
+ * Adds to a file tool's output where the agent's edits are that rows from the cloud put in the trash.
+ * Commands hear it from their scan. The hook it wraps runs after every tool, so it covers reads too.
+ */
+function withTrashedNote(syncManager: ISyncManager, hook: PostToolUseHook): PostToolUseHook {
+	return async (ctx) => {
+		const result = await hook(ctx)
+		const { toolName } = ctx
+		const isFileTool = [isWriteTool, isEditTool, isReadTool].some((is) => is(toolName))
+		const output = result.mutatedResult ?? ctx.output
+		if (!isFileTool || isMultimodalOutput(output)) return result
+		const note = takeTrashedNote(syncManager)
+		if (note === undefined) return result
+		return ctx.done(`${toolOutputToString(output)}\n\n<system-reminder>\n${note}\n</system-reminder>`)
+	}
 }
 
 /** The sync hook below hears when a command ended, also when it failed. Other sessions share the task's folder. */
@@ -228,9 +249,8 @@ export function createCodelayerArtifactSyncHook(
 	logger.debug({ sessionId, cwd, taskId, taskSlug, ticketId, ticketProvider }, 'CodeLayer artifact sync hook created')
 
 	const artifactSubpathPrefixes = getArtifactSubpathPrefixes(cwd, taskId, taskSlug)
-	const shellNotices = createUploadFailureNotices()
 
-	return async (ctx) => {
+	return withTrashedNote(syncManager, async (ctx) => {
 		const toolName = ctx.toolName
 
 		// Shell commands (cp, screenshots, scripts) leave files with no tool input
@@ -244,7 +264,6 @@ export function createCodelayerArtifactSyncHook(
 					cwd,
 					taskId,
 					taskSlug,
-					notices: shellNotices,
 				})
 				for (const synced of result.synced) {
 					await attachToTicketTracker(synced, taskId, ticketId, ticketProvider, services)
@@ -274,7 +293,6 @@ export function createCodelayerArtifactSyncHook(
 				ticketProvider,
 				taskId,
 				services,
-				shellNotices,
 			)
 		}
 
@@ -336,9 +354,10 @@ export function createCodelayerArtifactSyncHook(
 			}
 			logger.error({ err: error, sessionId, filePath, toolName }, 'Artifact sync failed')
 			Sentry.captureException(error, { tags: { session_id: sessionId }, extra: { filePath, toolName } })
-			return uploadFailedResult(ctx, extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes), error)
+			const fileName = extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes)
+			return uploadFailedResult(ctx, syncManager, resolvedFilePath, fileName, error)
 		}
-	}
+	})
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -361,7 +380,6 @@ async function handleApplyPatch(
 	ticketProvider: string | null,
 	taskId: string,
 	services: HookServices,
-	notices: UploadFailureNotices,
 ): Promise<DoneResult> {
 	logger.info({ sessionId, taskSlug }, 'apply_patch detected, filtering artifact paths from patch text')
 
@@ -383,7 +401,6 @@ async function handleApplyPatch(
 			cwd,
 			taskId,
 			taskSlug,
-			notices,
 			editedPaths: artifactFiles,
 			movedPaths: getMovesFromApplyPatch(ctx.input, cwd),
 		})
@@ -468,7 +485,8 @@ export function createCodelayerArtifactReadSyncHook(
 			}
 			logger.error({ err: error, sessionId, filePath }, 'Artifact read sync failed')
 			Sentry.captureException(error, { tags: { session_id: sessionId }, extra: { filePath } })
-			return uploadFailedResult(ctx, extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes), error)
+			const fileName = extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes)
+			return uploadFailedResult(ctx, syncManager, resolvedFilePath, fileName, error)
 		}
 	}
 }

@@ -7,9 +7,9 @@ import { extractArtifactSubpath, getArtifactSubpathPrefixes, isArtifactTrashPath
 import {
 	buildDesignResolvedTemplateContext,
 	isFileMissing,
+	newUploadFailedNote,
+	resolveToolPath,
 	syncFileOnRead,
-	toUploadFailure,
-	uploadFailedNote,
 } from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
 import { handleSharedFile } from '@/lib/shared-folder-notes'
@@ -17,6 +17,7 @@ import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
 import { getFilePath, isArtifactPath } from '../whitelist'
+import { withTrashedNote } from './artifact-sync-hook'
 import { artifactSyncedNote, getArtifactCloudUrl } from './artifact-url'
 
 export interface ArtifactReadSyncHookDeps {
@@ -43,7 +44,7 @@ export function createArtifactReadSyncHook(
 ): HookCallback {
 	const getArtifactCloudUrlFn = deps.getArtifactCloudUrl ?? getArtifactCloudUrl
 
-	return async (
+	const hook = async (
 		input: HookInput,
 		_toolUseID: string | undefined,
 		options: { signal: AbortSignal },
@@ -126,13 +127,10 @@ export function createArtifactReadSyncHook(
 				extra: { filePath },
 			})
 			if (!fileName) return { continue: true }
-			return {
-				continue: true,
-				hookSpecificOutput: {
-					hookEventName: 'PostToolUse',
-					additionalContext: uploadFailedNote([toUploadFailure(fileName, error)]),
-				},
-			}
+			const note = await newUploadFailedNote(syncManager, resolveToolPath(filePath, cwd), fileName, error)
+			if (note === undefined) return { continue: true }
+			return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }
 		}
 	}
+	return withTrashedNote(syncManager, hook)
 }

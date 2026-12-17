@@ -1,16 +1,19 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { CanUseTool, HookInput } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
 import { hash } from 'ohash'
 import { afterAll, describe, expect, test, vi } from 'vitest'
 
+import type { ArtifactData } from '@/collections/types'
 import type { ISyncManager } from '@/lib/sync-service'
+import { hashText } from '@/lib/task-folder/files'
 
 import {
 	createArtifactBashSyncHook,
 	pauseWhileAsking,
 } from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
+import { createArtifactSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
 import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
@@ -251,6 +254,63 @@ describe('createArtifactBashSyncHook', () => {
 			})
 			expect(second).toEqual({ continue: true })
 			expect(uploads).toMatchObject([{ fileName: 'shot.png' }])
+		})
+	})
+
+	describe('with the hook after a Write tool', () => {
+		const contextOf = (output: HookJSONOutput) =>
+			(output as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext
+		const writeHook = (manager: ISyncManager, cwd: string) => {
+			const hook = createArtifactSyncHook(manager, sessionId, cwd, taskId, taskSlug, null, null, undefined)
+			return async (path: string, content: string) => {
+				const input = {
+					...bashInput,
+					tool_name: 'Write',
+					tool_input: { file_path: path, content },
+				} as HookInput
+				return contextOf(await hook(input, undefined, { signal }))
+			}
+		}
+
+		test('a refused file is reported once per version, also when a command follows', async () => {
+			await withTaskDir(async ({ taskDir, cwd }) => {
+				const path = join(taskDir, 'plan.md')
+				await writeFile(path, 'a long plan')
+				const { manager, cloud } = createFolderSyncManager({ folder: taskDir })
+				cloud.refusal = refusedByApi('Content size (12MB) exceeds maximum of 10MB')
+				const command = async () => contextOf(await createHook(manager, cwd)(bashInput, undefined, { signal }))
+
+				expect(await writeHook(manager, cwd)(path, 'a long plan')).toContain('- plan.md: Content size (12MB)')
+				expect(await command()).toBeUndefined()
+				expect(await command()).toBeUndefined()
+
+				await writeFile(path, 'a longer plan')
+				expect(await command()).toContain('- plan.md: Content size (12MB)')
+			})
+		})
+
+		test('the next note says once that a newer version from the cloud replaced an edit', async () => {
+			await withTaskDir(async ({ taskDir, cwd }) => {
+				const path = join(taskDir, 'plan.md')
+				await writeFile(path, 'v1')
+				const { manager, folder } = createFolderSyncManager({ folder: taskDir })
+				const { artifactId } = (await manager.send({ name: 'plan.md', path })) as { artifactId: string }
+				await writeFile(path, 'mine')
+				await folder.applyRow({
+					id: artifactId,
+					file_name: 'plan.md',
+					content: 'theirs',
+					content_hash: hashText('theirs'),
+					storage_type: 'postgres',
+					is_deleted: false,
+				} as ArtifactData)
+
+				const note = await writeHook(manager, cwd)(join(taskDir, 'other.md'), 'other')
+				expect(note).toContain('- plan.md (your version is now .trash/plan.md)')
+				const later = contextOf(await createHook(manager, cwd)(bashInput, undefined, { signal }))
+				expect(later ?? '').not.toContain('plan.md')
+				expect(await readFile(join(taskDir, '.trash', 'plan.md'), 'utf8')).toBe('mine')
+			})
 		})
 	})
 

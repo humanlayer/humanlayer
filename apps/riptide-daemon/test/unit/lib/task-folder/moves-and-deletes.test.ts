@@ -4,6 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { folderNotes } from '@/lib/artifact-sync-utils'
+
 import { ArtifactCloud, type Host } from '../../../helpers/artifact-cloud'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
 
@@ -640,5 +642,20 @@ describe('names that the disk treats as one', () => {
 		expect(cloud.files).toMatchObject({ 'docs/menu.md': 'artifact-3: samemore\n' })
 		await host.agent('rm docs/menu.md')
 		expect(cloud.files).toEqual(unchanged)
+	})
+})
+
+describe('an edit that a newer version from the cloud replaced', () => {
+	test('is in the trash, and the next agent of the task hears where, once', async () => {
+		await host.shell('echo mine >> plan.md') // no scan yet, so the cloud doesn't have it
+		cloud.save('plan.md', 'their plan')
+		await host.settle()
+		expect(await host.files()).toEqual({ 'plan.md': 'their plan', 'notes.md': 'some notes' })
+
+		const notes = folderNotes(await host.agent('ls', host.addSession()))
+		expect(notes.join('\n')).toContain('- plan.md (your version is now .trash/plan.md)')
+		expect(folderNotes(await host.agent('ls'))).toEqual([])
+		expect(await readFile(join(host.path, '.trash/plan.md'), 'utf8')).toBe('the planmine\n')
+		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: their plan', 'notes.md': 'artifact-2: some notes' })
 	})
 })

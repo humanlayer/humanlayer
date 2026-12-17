@@ -2,6 +2,7 @@ import type { TaskFile, UploadOperation, UploadResult } from '@humanlayer/sessio
 
 import type { ISyncManager, ITaskSyncContext } from '@/lib/sync-service'
 import type { SharedFolder } from '@/lib/task-folder/shared-folders'
+import { createUploadFailureNotices } from '@/lib/upload-failure-notices'
 
 type SentFile = TaskFile & { operation: UploadOperation | undefined }
 
@@ -42,6 +43,8 @@ export function createRecordingSyncManager(
 		compareFolder: async () => undefined,
 		applyFolderChanges: async () => ({ moved: [], deleted: [], postponed: [] }),
 		getCollection: () => undefined,
+		notices: createUploadFailureNotices(),
+		takeTrashed: () => [],
 	}
 }
 

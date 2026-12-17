@@ -3,6 +3,9 @@ import { join } from 'node:path'
 
 import { afterAll, describe, expect, test, vi } from 'vitest'
 
+import type { ArtifactData } from '@/collections/types'
+import { hashText } from '@/lib/task-folder/files'
+
 import type { HookServices } from '../../../../src/agents/claudecode/types'
 import {
 	createCodelayerArtifactReadSyncHook,
@@ -451,6 +454,25 @@ describe('a rejected upload', () => {
 		})
 	})
 
+	test('that a tool reported is not mentioned again by a command or a read of the same version', async () => {
+		await withRefusingCloud(async ({ folder, hookFor }) => {
+			const path = join(folder, 'plan.md')
+			await writeFile(path, content)
+			const mentions = async (toolName: string, input: Record<string, unknown>) =>
+				(await hookFor(toolName)(createCtx(toolName, input))).mutatedResult !== undefined
+
+			const results = [
+				await mentions('write', { file_path: path, content }),
+				await mentions('bash', { command: 'ls' }),
+				await mentions('read', { file_path: path }),
+			]
+			await writeFile(path, 'a longer plan')
+			results.push(await mentions('bash', { command: 'ls' }))
+
+			expect(results).toEqual([true, false, false, true])
+		})
+	})
+
 	async function withRefusingCloud(
 		use: (context: {
 			folder: string
@@ -483,4 +505,38 @@ describe('a rejected upload', () => {
 			await rm(testDir, { recursive: true, force: true })
 		}
 	}
+})
+
+describe('an edit that a newer version from the cloud replaced', () => {
+	test('the next file tool says once where the edit is', async () => {
+		const testDir = await createUniqueTempDir('codelayer-trashed-edit-test')
+		const folder = join(testDir, '.humanlayer', 'tasks', taskSlug)
+		await mkdir(folder, { recursive: true })
+		try {
+			const path = join(folder, 'plan.md')
+			await writeFile(path, 'v1')
+			const { manager, folder: taskFolder } = createFolderSyncManager({ folder })
+			const { artifactId } = (await manager.send({ name: 'plan.md', path })) as { artifactId: string }
+			await writeFile(path, 'mine')
+			const content = 'theirs'
+			const row = { id: artifactId, file_name: 'plan.md', content, content_hash: hashText(content) }
+			await taskFolder.applyRow({ ...row, storage_type: 'postgres', is_deleted: false } as ArtifactData)
+			const hook = createCodelayerArtifactSyncHook(
+				manager,
+				sessionId,
+				testDir,
+				'task-uuid',
+				taskSlug,
+				null,
+				null,
+				createNoopServices(),
+			)
+			const read = () => hook(createCtx('read', { file_path: join(folder, 'other.md') }, 'tool output'))
+
+			expect((await read()).mutatedResult).toContain('- plan.md (your version is now .trash/plan.md)')
+			expect((await read()).mutatedResult).toBeUndefined()
+		} finally {
+			await rm(testDir, { recursive: true, force: true })
+		}
+	})
 })

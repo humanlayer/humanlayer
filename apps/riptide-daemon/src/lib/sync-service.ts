@@ -37,7 +37,8 @@ import type {
 import type { FolderComparison } from './task-folder/compare-folder'
 import { ArtifactDownloadError, type DownloadTiming } from './task-folder/download'
 import { NOTHING_IN_SHARED_FOLDERS, type SharedFolder, type SharedFolderReport } from './task-folder/shared-folders'
-import { type ScanContext, TaskFolder, type TaskFolderPaths } from './task-folder/task-folder'
+import { type ScanContext, TaskFolder, type TaskFolderPaths, type TrashedFile } from './task-folder/task-folder'
+import { createUploadFailureNotices } from './upload-failure-notices'
 
 export type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
 
@@ -118,6 +119,7 @@ const APPLY_CHANGES_TIMEOUT_MS = 30_000
 /** Production implementation of ISyncManager. The task folder remembers what the cloud has. */
 export class SyncManager implements ISyncManager {
 	private readonly uploader: ArtifactUploader
+	readonly notices = createUploadFailureNotices()
 
 	constructor(private readonly options: DaemonArtifactHostOptions) {
 		this.uploader = new ArtifactUploader(daemonArtifactHost(options))
@@ -231,6 +233,10 @@ export class SyncManager implements ISyncManager {
 
 	getCollection(): ArtifactCollectionLike | undefined {
 		return this.options.collection
+	}
+
+	takeTrashed(): readonly TrashedFile[] {
+		return this.options.folder.takeTrashed()
 	}
 }
 
