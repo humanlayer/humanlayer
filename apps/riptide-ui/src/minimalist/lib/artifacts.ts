@@ -1,7 +1,4 @@
-import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
-
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
-import { isImageFileName } from '@/lib/task-artifact-path'
 
 /**
  * What a reader should see: no YAML frontmatter (the panel header already shows it)
@@ -108,24 +105,23 @@ export function isAttachment(artifact: Pick<TaskArtifact, 'file_name'>): boolean
 	return artifact.file_name.startsWith('uploads/') || /\.(png|jpe?g|gif|webp|svg|pdf|zip)$/i.test(artifact.file_name)
 }
 
-/** An image the agent saved in the task, such as a screenshot. Your own uploads stay attachments. */
-export function isImageArtifact(artifact: Pick<TaskArtifact, 'file_name'>): boolean {
-	return !artifact.file_name.startsWith('uploads/') && isImageFileName(artifact.file_name)
+/** A file the agent keeps in the task's `tmp/` folder. No list shows it, but a link to it still opens. */
+export function isTemporaryArtifact(artifact: Pick<TaskArtifact, 'file_name'>): boolean {
+	return artifact.file_name.startsWith('tmp/')
 }
 
-/** A web page the agent saved, such as a mockup. It runs in a frame rather than reading as markdown. */
-export function isHtmlArtifact(artifact: Pick<TaskArtifact, 'file_name'>): boolean {
-	return isHtmlFile(artifact.file_name)
-}
-
-/** What a task's artifact lists show: documents and the agent's images, not attachments or archives. */
+/** What the Artifacts page shows: documents and the agent's images, not your uploads, temporary files or archives. */
 export function isListedArtifact(artifact: Pick<TaskArtifact, 'file_name'>): boolean {
-	return !isAttachment(artifact) || isImageArtifact(artifact)
+	return (
+		!artifact.file_name.startsWith('uploads/') &&
+		!isTemporaryArtifact(artifact) &&
+		!/\.(pdf|zip)$/i.test(artifact.file_name)
+	)
 }
 
-/** The task's own prompt, saved as task.md. The thread already shows it, so it never leads the panel. */
+/** The task's own prompt, saved as task.md at the top level. The thread already shows it, so it never leads a list. */
 export function isPromptArtifact(artifact: Pick<TaskArtifact, 'file_name'>): boolean {
-	return artifactName(artifact.file_name) === 'task.md'
+	return artifact.file_name === 'task.md'
 }
 
 /** The paths in a ```task-artifact block, one per line. */

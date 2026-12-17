@@ -569,6 +569,7 @@ export function useRecentArtifacts(): { artifacts: RecentArtifact[]; isReady: bo
 				.select(({ artifact }) => ({
 					id: artifact.id,
 					file_name: artifact.file_name,
+					storage_type: artifact.storage_type,
 					task_id: artifact.task_id,
 					task_slug: artifact.task_slug,
 					last_updated_at: artifact.last_updated_at,

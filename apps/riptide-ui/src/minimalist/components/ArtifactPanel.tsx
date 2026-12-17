@@ -5,7 +5,7 @@ import { draftSessionStorageKeys } from '@humanlayer/ui/lib/draft-session-storag
 import { eq, useLiveQuery } from '@tanstack/react-db'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, ChevronUp, Copy, History, ListTree, MessageSquarePlus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, Download, File, History, ListTree, MessageSquarePlus } from 'lucide-react'
 import { Fragment, type MouseEvent, type ReactNode, type TouchEvent, useMemo, useRef, useState } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
@@ -25,14 +25,13 @@ import {
 import { Menu, MenuItem } from '@/minimalist/components/Menu'
 import { Prose } from '@/minimalist/components/Prose'
 import { commentsMessage, documentThreads, isClosedComment, threadOf } from '@/minimalist/lib/artifact-comments'
+import { viewerFor } from '@/minimalist/lib/artifact-tree'
 import {
 	artifactName,
 	body,
 	docKind,
 	type Heading,
 	headingsOf,
-	isHtmlArtifact,
-	isImageArtifact,
 	plainText,
 	splitBlocks,
 } from '@/minimalist/lib/artifacts'
@@ -48,6 +47,7 @@ import { useAskAgent } from '@/minimalist/lib/send'
 import { sessionName } from '@/minimalist/lib/session-name'
 import type { PanelFocus } from '@/minimalist/lib/thread-panel'
 import { useUi } from '@/minimalist/lib/ui-state'
+import { useAction } from '@/minimalist/lib/use-action'
 import { useCopy } from '@/minimalist/lib/use-copy'
 import { useCommentAuthor, useDocComments } from '@/minimalist/lib/use-doc-comments'
 import { useRiptideApi } from '@/orpc/client'
@@ -95,7 +95,10 @@ type Draft = { block: number; anchor: AnchorV2; quote: string | null }
 /** Text you selected, and where its Comment button floats in the document. */
 type Picked = { selection: DocSelection; x: number; y: number }
 
-/** One artifact: an image or web page the agent saved, or a document you can comment on. Children end its header row. */
+/**
+ * One artifact: an image, a web page, a document you can comment on, or a file to download when
+ * there is nothing to show. Children end its header row.
+ */
 export function ArtifactView(props: {
 	task: Task
 	artifact: TaskArtifact
@@ -103,9 +106,54 @@ export function ArtifactView(props: {
 	focus?: PanelFocus
 	children?: ReactNode
 }) {
-	if (isImageArtifact(props.artifact)) return <ImageView artifact={props.artifact}>{props.children}</ImageView>
-	if (isHtmlArtifact(props.artifact)) return <HtmlView artifact={props.artifact}>{props.children}</HtmlView>
+	const viewer = viewerFor(props.artifact)
+	if (viewer === 'image') return <ImageView artifact={props.artifact}>{props.children}</ImageView>
+	if (viewer === 'web page') return <HtmlView artifact={props.artifact}>{props.children}</HtmlView>
+	if (viewer === 'download') return <DownloadView artifact={props.artifact}>{props.children}</DownloadView>
 	return <DocumentView {...props} />
+}
+
+/** A file with no preview here, such as a PDF or an archive. */
+function DownloadView({ artifact, children }: { artifact: TaskArtifact; children?: ReactNode }) {
+	const { client: api } = useRiptideApi()
+	const download = useAction()
+	const name = artifactName(artifact.file_name)
+	const save = async () => {
+		const { downloadUrl } = await api.uploads.downloadUrl({ artifactId: artifact.id })
+		const response = await fetch(downloadUrl)
+		if (!response.ok) throw new Error(`HTTP ${response.status}`)
+		// The signed link is on another origin, where browsers ignore `download` and open the file instead.
+		const url = URL.createObjectURL(await response.blob())
+		const link = document.createElement('a')
+		link.href = url
+		link.download = name
+		link.click()
+		setTimeout(() => URL.revokeObjectURL(url), 0)
+	}
+	return (
+		<>
+			<div className="phead">
+				<span className="title ell">{name}</span>
+				<span className="sp" />
+				{children}
+			</div>
+			<div className="doc download-artifact">
+				<File className="i" strokeWidth={1.4} />
+				<span className="muted">No preview for this file type</span>
+				<button
+					type="button"
+					className="btn"
+					disabled={download.pending}
+					onClick={() =>
+						void download.run(save, `Could not download ${name}. Check your connection and try again.`)
+					}
+				>
+					<Download className="i sm" strokeWidth={1.6} />
+					{download.pending ? 'Downloading…' : 'Download'}
+				</button>
+			</div>
+		</>
+	)
 }
 
 /** An image artifact, fetched through the same signed download link the standard viewer uses. */

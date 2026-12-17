@@ -2,6 +2,7 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { WorkspaceView } from '@humanlayer/db/utils/workspace-view'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
+import { artifactInstructions, HINT_SECTION } from '@humanlayer/session-sdk-artifacts'
 import dedent from 'dedent'
 import { Clock, Effect, Option } from 'effect'
 import * as Path from 'effect/Path'
@@ -311,28 +312,7 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		}
 		if (taskSlug) {
 			const artifactPath = getArtifactSymlinkPath(cwd, taskSlug)
-			systemPromptAdditions.push(dedent`
-								<artifacts_directory_information>
-								Your task artifacts directory is: ${artifactPath}
-
-								If the user requests an rpi: skill and doesn't mention a file, check here first.
-								If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
-
-								**Important**: this directory, ${artifactPath}, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-								You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-								You should read and write files in this directory as though they were normal files.
-								You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-								**IMPORTANT**: you MUST NOT ever edit artifacts with the Bash tool using python, node, sed, or other CLI utilities. Artifacts may only be edited using the explicit write and edit tools. Otherwise the user will not be able to see the changes.
-
-								When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
-								\`\`\`task-artifact
-								${artifactPath}/filename.html
-								\`\`\`
-								Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
-								Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
-								Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${artifactPath}/image.png). Images elsewhere, like /tmp, won't display.
-								</artifacts_directory_information>
-			`)
+			systemPromptAdditions.push(`<${HINT_SECTION}>\n${artifactInstructions(artifactPath)}\n</${HINT_SECTION}>`)
 		}
 		const contextShardsBlock = yield* loadClaudeContextShards(input)
 		if (contextShardsBlock) systemPromptAdditions.push(contextShardsBlock)

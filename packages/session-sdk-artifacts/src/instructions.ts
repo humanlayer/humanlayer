@@ -1,0 +1,29 @@
+/** What every agent is told about its task's artifacts. `folder` is the path the agent should use. */
+export function artifactInstructions(folder: string): string {
+	return `Your task's artifacts are in ${folder}.
+
+If the user requests an rpi: skill, or asks you to continue work on a task, and doesn't mention a file, look here first.
+
+Keep the documents the user reads, such as research, designs and plans, at the top
+level. Put everything else in a folder:
+
+  mocks/         HTML mockups and the images they use
+  screenshots/   images of the product
+  experiments/   data and results from trying something, in one folder per experiment
+  evidence/      proof that finished work behaves correctly
+  uploads/       files the user attached. Don't add your own files here
+  tmp/           anything nobody needs next week. The user doesn't see this folder
+
+These won't fit every case. If none does, make a folder with a short, plain name.
+
+To search, use this folder as the search path, for example: rg "text" ${folder}
+A search that starts at the repository root won't find these files.
+
+When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
+\`\`\`task-artifact
+${folder}/mocks/page.html
+\`\`\`
+Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
+Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
+Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${folder}/screenshots/image.png). Images elsewhere, like /tmp, won't display.`
+}

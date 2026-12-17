@@ -7,9 +7,8 @@ import {
 	docKind,
 	headingsOf,
 	isAttachment,
-	isHtmlArtifact,
-	isImageArtifact,
 	isListedArtifact,
+	isPromptArtifact,
 	wordCount,
 } from '@/minimalist/lib/artifacts'
 
@@ -94,25 +93,24 @@ describe('isAttachment', () => {
 })
 
 describe('isListedArtifact', () => {
-	it('lists documents and images the agent saved, but not uploads or archives', () => {
+	it('lists documents and images the agent saved, but not uploads, temporary files or archives', () => {
 		const listed = (file_name: string) => isListedArtifact({ file_name })
 		expect(listed('02-research.md')).toBe(true)
 		expect(listed('screens/board.png')).toBe(true)
 		expect(listed('model-menu.JPG')).toBe(true)
 		expect(listed('uploads/01a1-shot.png')).toBe(false)
 		expect(listed('uploads/notes.md')).toBe(false)
+		expect(listed('tmp/scratch.md')).toBe(false)
+		expect(listed('evidence/tmp/log.md')).toBe(true)
 		expect(listed('bundle.zip')).toBe(false)
 		expect(listed('report.pdf')).toBe(false)
-		expect(isImageArtifact({ file_name: 'board.png' })).toBe(true)
-		expect(isImageArtifact({ file_name: 'uploads/board.png' })).toBe(false)
 	})
 })
 
-describe('isHtmlArtifact', () => {
-	it('picks out web pages by extension', () => {
-		expect(isHtmlArtifact({ file_name: 'demo.html' })).toBe(true)
-		expect(isHtmlArtifact({ file_name: 'mockups/board.HTM' })).toBe(true)
-		expect(isHtmlArtifact({ file_name: '02-research.md' })).toBe(false)
+describe('isPromptArtifact', () => {
+	it('is only the task.md at the top level', () => {
+		expect(isPromptArtifact({ file_name: 'task.md' })).toBe(true)
+		expect(isPromptArtifact({ file_name: 'evidence/task.md' })).toBe(false)
 	})
 })
 

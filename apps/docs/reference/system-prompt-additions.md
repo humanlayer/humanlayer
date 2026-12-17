@@ -50,58 +50,38 @@ In a shared session a user turn may contain one or more <message from="Name"> bl
 When blocks in one turn conflict, follow the later one and say which person's instruction you followed. Address people by name when it removes ambiguity.
 ```
 
-## If a Claude Code session has a task
+## If a session has a task
 
-`$TASK_DIR` is the task artifact symlink in the session working directory.
+Claude Code, CodeLayer, and Fold sessions all get this text. `$TASK_DIR` is the task artifact symlink in the session working directory.
 
 ````text
 <artifacts_directory_information>
-Your task artifacts directory is: $TASK_DIR
+Your task's artifacts are in $TASK_DIR.
 
-If the user requests an rpi: skill and doesn't mention a file, check here first.
-If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
+If the user requests an rpi: skill, or asks you to continue work on a task, and doesn't mention a file, look here first.
 
-**Important**: this directory, $TASK_DIR, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-You should read and write files in this directory as though they were normal files.
-You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-**IMPORTANT**: you MUST NOT ever edit artifacts with the Bash tool using python, node, sed, or other CLI utilities. Artifacts may only be edited using the explicit write and edit tools. Otherwise the user will not be able to see the changes.
+Keep the documents the user reads, such as research, designs and plans, at the top
+level. Put everything else in a folder:
+
+  mocks/         HTML mockups and the images they use
+  screenshots/   images of the product
+  experiments/   data and results from trying something, in one folder per experiment
+  evidence/      proof that finished work behaves correctly
+  uploads/       files the user attached. Don't add your own files here
+  tmp/           anything nobody needs next week. The user doesn't see this folder
+
+These won't fit every case. If none does, make a folder with a short, plain name.
+
+To search, use this folder as the search path, for example: rg "text" $TASK_DIR
+A search that starts at the repository root won't find these files.
 
 When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
 ```task-artifact
-$TASK_DIR/filename.html
+$TASK_DIR/mocks/page.html
 ```
 Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
 Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
-Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/image.png). Images elsewhere, like /tmp, won't display.
-</artifacts_directory_information>
-````
-
-## If a CodeLayer session has a task
-
-`$TASK_DIR` is the task artifact symlink in the session working directory.
-
-````text
-<artifacts_directory_information>
-	Your task artifacts directory is: $TASK_DIR
-
-	If the user requests an rpi: skill and doesn't mention a file, check here first.
-	If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
-
-	**Important**: this directory, $TASK_DIR, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-	You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-	You should read and write files in this directory as though they were normal files.
-	You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-	**IMPORTANT**: you MUST NOT ever edit artifacts with the Bash tool using python, node, sed, or other CLI utilities. Artifacts may only be edited using the apply patch tool. Otherwise the user will not be able to see the changes.
-
-
-	When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
-	```task-artifact
-	$TASK_DIR/filename.html
-	```
-	Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
-	Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
-	Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/image.png). Images elsewhere, like /tmp, won't display.
+Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/screenshots/image.png). Images elsewhere, like /tmp, won't display.
 </artifacts_directory_information>
 ````
 
@@ -119,30 +99,7 @@ Use the available tools to read files, make changes, and run commands.
 
 ## If a Fold session has a task
 
-`$TASK_DIR` is the task artifact symlink in the session working directory.
-
-````text
-<artifacts_directory_information>
-	Your task artifacts directory is: $TASK_DIR
-
-	If the user requests an rpi: skill and doesn't mention a file, check here first.
-	If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
-
-	**Important**: this directory, $TASK_DIR, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-	You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-	You should read and write files in this directory as though they were normal files.
-	You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-	Artifacts may only be edited using the explicit write, edit, or apply-patch tools.
-
-	When conversing with the user or writing markdown artifacts, you can inline artifact previews using:
-	```task-artifact
-	$TASK_DIR/filename.html
-	```
-	Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/image.png). Images elsewhere, like /tmp, won't display.
-</artifacts_directory_information>
-````
-
-`$TICKET_PROVIDER`, `$TICKET_ID`, and `$WORKFLOW` come from the task. A task without one of these values shows `none` in its place.
+A Fold session with a task also gets this block after the artifact instructions. `$TICKET_PROVIDER`, `$TICKET_ID`, and `$WORKFLOW` come from the task. A task without one of these values shows `none` in its place.
 
 ```text
 <task_information>

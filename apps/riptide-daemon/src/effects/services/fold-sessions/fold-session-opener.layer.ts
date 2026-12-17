@@ -15,6 +15,7 @@ import {
 	WorktreeTiming,
 	type WorktreeTiming as WorktreeTimingValue,
 } from '@humanlayer/schemas/effect/taskconfiguration'
+import { artifactInstructions, HINT_SECTION } from '@humanlayer/session-sdk-artifacts'
 import * as Sentry from '@sentry/bun'
 import dedent from 'dedent'
 import { Cause, Effect, Layer, Schema } from 'effect'
@@ -89,27 +90,6 @@ const BASE_SYSTEM_PROMPT = [
 		When writing markdown documents or sending messages to the user, mermaid blocks with \`\`\`mermaid will render as diagrams for the user. The UI is themed so do not use custom colors or styles in mermaid diagrams.
 	`,
 ]
-
-const artifactDirectoryInstructions = (artifactPath: string): string => dedent`
-	<artifacts_directory_information>
-		Your task artifacts directory is: ${artifactPath}
-
-		If the user requests an rpi: skill and doesn't mention a file, check here first.
-		If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
-
-		**Important**: this directory, ${artifactPath}, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-		You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-		You should read and write files in this directory as though they were normal files.
-		You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-		Artifacts may only be edited using the explicit write, edit, or apply-patch tools.
-
-		When conversing with the user or writing markdown artifacts, you can inline artifact previews using:
-		\`\`\`task-artifact
-		${artifactPath}/filename.html
-		\`\`\`
-		Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${artifactPath}/image.png). Images elsewhere, like /tmp, won't display.
-	</artifacts_directory_information>
-`
 
 const captureConfiguredRepositoryFailure = (sessionId: string, workingDirectory: string, cause: Cause.Cause<unknown>) =>
 	Effect.logError('Failed to load configured repository context; continuing with the working directory', cause).pipe(
@@ -297,11 +277,8 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 						}),
 				),
 			)
-			systemPrompt.push(
-				artifactDirectoryInstructions(
-					getArtifactSymlinkPath(decoded.identity.workingDirectory, resolvedTaskSlug),
-				),
-			)
+			const artifactPath = getArtifactSymlinkPath(decoded.identity.workingDirectory, resolvedTaskSlug)
+			systemPrompt.push(`<${HINT_SECTION}>\n${artifactInstructions(artifactPath)}\n</${HINT_SECTION}>`)
 		}
 
 		if (task !== undefined) {

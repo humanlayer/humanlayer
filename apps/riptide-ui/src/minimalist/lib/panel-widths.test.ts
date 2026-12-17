@@ -22,7 +22,7 @@ describe('panel widths', () => {
 
 	it('ignores junk and clamps a saved width that is out of range', () => {
 		localStorage.setItem('hl-min-width-sidebar', 'wide')
-		localStorage.setItem('hl-min-width-panel', '5000')
-		expect(storedWidthStyle()).toEqual({ '--panel-w': '1000px' })
+		localStorage.setItem('hl-min-width-task-right', '5000')
+		expect(storedWidthStyle()).toEqual({ '--task-right-w': '760px' })
 	})
 })

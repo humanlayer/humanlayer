@@ -121,13 +121,13 @@ When an answer reshapes the work, touch every affected section in the same pass:
 
 Mockups are how you communicate visually - use them liberally when discussing UI.
 
-- Write HTML files to `.humanlayer/tasks/{task-slug}/mockup-{description}.html`
+- Write HTML files to `.humanlayer/tasks/{task-slug}/mocks/{description}.html`
 - Follow the **user's product** design system (colors, fonts, components) found in Step 1; use realistic labels, not lorem ipsum
 - Keep each mockup focused on the decision at hand
 
 Display inline:
 ```task-artifact
-.humanlayer/tasks/{task-slug}/mockup-{description}.html
+.humanlayer/tasks/{task-slug}/mocks/{description}.html
 ```
 
 Update mockups as decisions evolve; the final PRD should embed the "winning" versions.

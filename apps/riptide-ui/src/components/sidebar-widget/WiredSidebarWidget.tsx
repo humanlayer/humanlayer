@@ -297,6 +297,7 @@ export function WiredSidebarWidget({ pendingFullscreenArtifactId }: { pendingFul
 						.select(({ artifacts }) => ({
 							id: artifacts.id,
 							file_name: artifacts.file_name,
+							storage_type: artifacts.storage_type,
 							task_id: artifacts.task_id,
 							task_slug: artifacts.task_slug,
 							last_updated_at: artifacts.last_updated_at,

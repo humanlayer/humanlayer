@@ -1,37 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { askSummary, changesFiles, editCounts, latestTodos, turnWrites } from '@/minimalist/lib/tools'
+import { askSummary, editCounts, latestTodos, turnWrites } from '@/minimalist/lib/tools'
 import type { ToolStep } from '@/minimalist/lib/transcript'
-
-describe('changesFiles', () => {
-	it('counts edit tools', () => {
-		expect(changesFiles('Edit', {})).toBe(true)
-		expect(changesFiles('MultiEdit', {})).toBe(true)
-	})
-
-	it('counts shell commands that write files', () => {
-		for (const command of [
-			"echo 'Third line.' >> README",
-			'sed -i "" s/a/b/ x.ts',
-			'cat x | tee out.txt',
-			'git apply p.diff',
-			'cd src && rm old.ts',
-		])
-			expect(changesFiles('Bash', { command })).toBe(true)
-	})
-
-	it('ignores reads and discarded output', () => {
-		for (const command of [
-			'cat README',
-			'git status 2>&1',
-			'ls > /dev/null',
-			'grep -rn foo src 2>/dev/null',
-			'bun test',
-		])
-			expect(changesFiles('Bash', { command })).toBe(false)
-		expect(changesFiles('Read', { file_path: 'x' })).toBe(false)
-	})
-})
 
 describe('editCounts', () => {
 	const step = (name: string, input: Record<string, unknown>) => ({ name, input }) as unknown as ToolStep

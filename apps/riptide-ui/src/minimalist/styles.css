@@ -1157,52 +1157,6 @@
 		color: var(--fg);
 	}
 
-	/* right panel */
-	.panel {
-		position: relative;
-		width: var(--panel-w, min(640px, 44vw));
-		flex: none;
-		border-left: 1px solid var(--line);
-		display: flex;
-		flex-direction: column;
-		background: var(--bg);
-	}
-	/* The panel takes the page; the thread it sits beside steps aside until you collapse it. */
-	.panel.wide {
-		flex: 1;
-		width: auto;
-		border-left: none;
-	}
-	.main:has(~ .panel.wide) {
-		display: none;
-	}
-	.panel.wide .doc {
-		padding-inline: max(36px, calc((100% - 760px) / 2));
-	}
-	.tabs {
-		height: 44px;
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		padding: 0 8px;
-		border-bottom: 1px solid var(--line);
-	}
-	.tab {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 4px 10px;
-		border-radius: 7px;
-		color: var(--fg-2);
-		font-size: 12.5px;
-	}
-	.tab.sel {
-		background: var(--active);
-		color: var(--fg);
-	}
-	.tabs .sp {
-		flex: 1;
-	}
 	.phead {
 		display: flex;
 		align-items: center;
@@ -1962,10 +1916,6 @@
 	.seg.effort button {
 		padding: 3px 6px;
 	}
-	.panel .tabs {
-		gap: 6px;
-		flex-shrink: 0;
-	}
 	.doc {
 		position: relative;
 		padding: 22px 36px 40px;
@@ -1992,6 +1942,18 @@
 		border: 1px solid var(--line);
 		border-radius: 8px;
 	}
+	.download-artifact {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+		padding-top: 72px;
+	}
+	.download-artifact > .i:first-child {
+		width: 22px;
+		height: 22px;
+		color: var(--fg-3);
+	}
 	.doc .prose {
 		font-size: 13.5px;
 		line-height: 1.65;
@@ -2000,15 +1962,6 @@
 		font-size: 21px;
 		font-weight: 600;
 		margin: 0 0 12px;
-	}
-	.panel-toggle {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-	}
-	.panel-toggle .count {
-		font-size: 11px;
-		color: var(--fg-3);
 	}
 	.slash-menu {
 		position: absolute;
@@ -2029,8 +1982,7 @@
 	}
 
 	.main,
-	.scroll,
-	.panel {
+	.scroll {
 		min-height: 0;
 	}
 	.titlebar > .btn,
@@ -2062,8 +2014,7 @@
 		clip-path: inset(50%);
 		white-space: nowrap;
 	}
-	.sidebar-scrim,
-	.panel-scrim {
+	.sidebar-scrim {
 		display: none;
 	}
 	.hover-reveal:focus-within {
@@ -2703,29 +2654,6 @@
 	.row.unread .t {
 		font-weight: 600;
 	}
-	/* side panel: review, artifacts, PR */
-	.tab-row {
-		display: flex;
-		gap: 2px;
-		overflow-x: auto;
-		min-width: 0;
-		scrollbar-width: none;
-	}
-	.tab-row .tab {
-		white-space: nowrap;
-		flex: none;
-	}
-	.panel-body {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		min-height: 0;
-		container-type: inline-size;
-	}
-	/* A tab kept mounted while hidden; when shown it lays out as if it weren't wrapped. */
-	.pane:not([hidden]) {
-		display: contents;
-	}
 	.empty.pad {
 		padding: 28px 20px;
 		text-align: center;
@@ -3196,31 +3124,9 @@
 		border-top: 1px solid var(--line);
 	}
 	@media (max-width: 1200px) {
-		/* The panel covers the thread here, so a click beside it closes it. */
-		.panel-scrim {
-			display: block;
-			position: absolute;
-			inset: 0;
-			background: var(--scrim);
-			z-index: 5;
-		}
 		.sidebar {
 			position: relative;
 			z-index: 6;
-		}
-		.panel {
-			position: absolute;
-			right: 0;
-			top: 0;
-			bottom: 0;
-			width: min(640px, 100vw);
-			z-index: 6;
-			box-shadow: var(--shadow);
-		}
-		/* The panel already covers the thread here. */
-		.panel-widen,
-		.panel .resize-handle {
-			display: none;
 		}
 	}
 	@media (max-width: 900px) {
@@ -3840,9 +3746,6 @@
 		display: none;
 	}
 	@container (min-width: 1080px) {
-		.panel.wide .doc {
-			padding-left: max(270px, calc((100% - 760px) / 2));
-		}
 		.doc-toc:not([hidden]) {
 			display: flex;
 			flex-direction: column;
@@ -4487,6 +4390,22 @@
 	.task-nav .row .meta {
 		color: var(--fg-3);
 		font-size: 11.5px;
+	}
+	/* Artifact folders. What is inside lines up with the folder's icon, past the chevron. */
+	.task-nav .row.folder {
+		padding-left: calc(8px + var(--depth) * 18px);
+	}
+	.task-nav .row.in-folder {
+		padding-left: calc(26px + var(--depth) * 18px);
+	}
+	.task-nav .row .chev {
+		width: 12px;
+		height: 12px;
+		margin-right: -3px;
+		transition: transform 120ms;
+	}
+	.task-nav .row.open .chev {
+		transform: rotate(90deg);
 	}
 	.task-nav .companion {
 		background: var(--hover);

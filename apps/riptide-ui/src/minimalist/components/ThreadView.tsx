@@ -1,8 +1,7 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
-import { ArrowDown, PanelRight } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { TaskDiffScope } from '@/components/diffs/TaskDiffScope'
 import { useSharedResponseOptions } from '@/hooks/session-detail/use-response-editor-collaboration'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
@@ -19,23 +18,20 @@ import { QueueHeader, QueuedMessage } from '@/minimalist/components/QueuedMessag
 import { DiffStat } from '@/minimalist/components/ReviewPanel'
 import { ReadOnlyNotice, SessionNotice } from '@/minimalist/components/SessionNotice'
 import { SharedComposer } from '@/minimalist/components/SharedComposer'
-import { SidePanel } from '@/minimalist/components/SidePanel'
 import { ThreadActions } from '@/minimalist/components/ThreadActions'
 import { Transcript } from '@/minimalist/components/Transcript'
 import { WorkspaceSetup } from '@/minimalist/components/WorkspaceSetup'
 import { isMultiplayerThread, usePromptSharing, useSessionAccess } from '@/minimalist/lib/access'
 import { withAttachments } from '@/minimalist/lib/attachments'
-import { useHost, useSessionThread, useSlashCommands, useTask, useTaskArtifacts } from '@/minimalist/lib/data'
+import { useHost, useSessionThread, useSlashCommands, useTask } from '@/minimalist/lib/data'
 import { useDraft } from '@/minimalist/lib/drafts'
 import { plural } from '@/minimalist/lib/format'
 import { type ModelOption, sessionSettings } from '@/minimalist/lib/models'
 import { contextUsage, type SendIntent, sendToSession, useAskAgent } from '@/minimalist/lib/send'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { useSessionSettings } from '@/minimalist/lib/session-settings'
-import { shortcutHint } from '@/minimalist/lib/shortcuts'
 import { isBusy, statusAnnouncement } from '@/minimalist/lib/status'
 import { useTaskNavigation } from '@/minimalist/lib/task-navigation'
-import { useThreadPanel } from '@/minimalist/lib/thread-panel'
 import { type ThreadRequest, useThreadRequests } from '@/minimalist/lib/thread-requests'
 import { buildTurns, type EventRow } from '@/minimalist/lib/transcript'
 import { useUi } from '@/minimalist/lib/ui-state'
@@ -60,7 +56,6 @@ export function ThreadView({
 	const { showToast } = useUi()
 	const { session, events, pendingApprovals, queued, isReady } = useSessionThread(sessionId)
 	const taskId = session?.task_id ?? null
-	const artifacts = useTaskArtifacts(taskId)
 	const { task } = useTask(taskId)
 	const attachments = useAttachments(taskId, true)
 	const commands = useSlashCommands({
@@ -93,9 +88,7 @@ export function ThreadView({
 	}, [sessionId, visible])
 
 	const turns = useMemo(() => buildTurns(events as EventRow[]), [events])
-	const legacyPanel = useThreadPanel(events as EventRow[], artifacts, task)
 	const navigation = useTaskNavigation(taskId, sessionId)
-	const panel = taskManaged ? { ...legacyPanel, open: navigation.open } : legacyPanel
 	// ⌘Y forks from the latest message you sent; the first message has nothing before it to keep.
 	const forkTarget =
 		turns
@@ -181,7 +174,7 @@ export function ThreadView({
 		}
 	}
 
-	const page = (
+	return (
 		<>
 			<main className="main">
 				<div className="sr-only" role="status">
@@ -195,20 +188,9 @@ export function ThreadView({
 					<ThreadActions session={session} />
 					<span className="sp" />
 					<SharingPill session={session} />
-					{task ? <DiffStat task={task} onOpen={() => panel.open('review')} /> : null}
+					{/* The diff streams come from the task page, so a thread outside it has no counts. */}
+					{task && taskManaged ? <DiffStat task={task} onOpen={() => navigation.open('review')} /> : null}
 					<EnvironmentMenu session={session} host={host} />
-					{task && !taskManaged ? (
-						<button
-							type="button"
-							className="iconbtn panel-toggle"
-							title={`${panel.show ? 'Close side panel' : 'Review, artifacts and PR'} (${shortcutHint('panel')})`}
-							aria-label="Toggle side panel"
-							aria-pressed={panel.show}
-							onClick={panel.toggle}
-						>
-							<PanelRight className="i" strokeWidth={1.6} />
-						</button>
-					) : null}
 				</div>
 				<div className="scroll" ref={latest.ref}>
 					<div className="col">
@@ -219,7 +201,7 @@ export function ThreadView({
 							running={running && !settingUp}
 							onFork={canFork ? setFork : undefined}
 							taskId={taskId}
-							onOpen={task ? panel.open : undefined}
+							onOpen={task ? navigation.open : undefined}
 						/>
 						{showOutgoing ? (
 							<div className="turn-user outgoing">
@@ -353,38 +335,7 @@ export function ThreadView({
 			{fork ? <ForkDialog session={session} from={fork} onClose={() => setFork(null)} /> : null}
 			{sharingOpen ? <PromptAccessDialog session={session} onClose={() => setSharingOpen(false)} /> : null}
 			{handoff ? <HandoffDialog session={session} model={handoff} onClose={() => setHandoff(null)} /> : null}
-			{task && !taskManaged && panel.show ? (
-				<button className="panel-scrim" type="button" aria-label="Close panel" onClick={panel.toggle} />
-			) : null}
-			{task && !taskManaged && panel.show ? (
-				<SidePanel
-					task={task}
-					preferred={panel.preferred}
-					requested={panel.request}
-					sessionId={session.id}
-					artifacts={artifacts}
-					onClose={panel.toggle}
-				/>
-			) : null}
 		</>
-	)
-	// One diff stream per task, shared by the title bar's stat and the Review tab.
-	return taskId && !taskManaged ? (
-		<TaskDiffScope
-			taskId={taskId}
-			loading={
-				<main className="main">
-					<div className="hero">
-						<div className="boot-mark" />
-					</div>
-				</main>
-			}
-			missing={page}
-		>
-			{page}
-		</TaskDiffScope>
-	) : (
-		page
 	)
 }
 

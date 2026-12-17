@@ -26,6 +26,7 @@ import {
 import { git } from '@humanlayer/session-sdk-sessions'
 
 import { frontmatter } from './frontmatter.ts'
+import { artifactInstructions } from './instructions.ts'
 import { getMimeType, isSyncableSubpath, isTextFile, MAX_ARTIFACT_TEXT_BYTES } from './rules.ts'
 
 /** hash: what the cloud stores for the file. mtimeSize: `${mtimeMs}:${size}` when it was read. */
@@ -85,37 +86,16 @@ export function taskFolder(cwd: string, slug: string): string {
 	return join(cwd, '.humanlayer', 'tasks', slug)
 }
 
-/**
- * The prompt hint for a bound or pending session, modeled on riptide-daemon's own: the task folder,
- * and the session's web app link once the cloud session exists.
- */
+/** The prompt hint for a bound or pending session: the shared instructions, and its web app link once it has one. */
 export function artifactsHint(cwd: string, taskSlug: string | undefined, sessionUrl?: string): string | undefined {
-	const lines: string[] = []
+	const parts: string[] = []
 	const slug = safeSlug(taskSlug)
-	if (slug) {
-		const folder = taskFolder(cwd, slug)
-		lines.push(
-			`Your task artifacts directory is: ${folder}`,
-			'',
-			"Files you write there sync to the user's HumanLayer task, where the user can read them.",
-			"If the user asks you to continue work on a task, design discussion or plan and doesn't mention a file, check here first.",
-			"This directory may be a symlink: list it with `ls -La`, and read and write files through this path, never through the link's target.",
-			'Use the write and edit tools for artifacts.',
-			'',
-			'To show the user an HTML page or an image inline, put its path in a fenced block:',
-			'```task-artifact',
-			`${folder}/page.html`,
-			'```',
+	if (slug) parts.push(artifactInstructions(taskFolder(cwd, slug)))
+	if (sessionUrl)
+		parts.push(
+			`The user can follow this session in HumanLayer at ${sessionUrl}\nIf they ask to see or open the session, open that URL (for example with \`open\` on macOS or \`xdg-open\` on Linux).`,
 		)
-	}
-	if (sessionUrl) {
-		if (lines.length > 0) lines.push('')
-		lines.push(
-			`The user can follow this session in HumanLayer at ${sessionUrl}`,
-			'If they ask to see or open the session, open that URL (for example with `open` on macOS or `xdg-open` on Linux).',
-		)
-	}
-	return lines.length > 0 ? lines.join('\n') : undefined
+	return parts.length > 0 ? parts.join('\n\n') : undefined
 }
 
 /**

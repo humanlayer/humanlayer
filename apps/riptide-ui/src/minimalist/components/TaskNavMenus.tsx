@@ -17,7 +17,8 @@ import { Menu, MenuItem, MenuSeparator } from '@/minimalist/components/Menu'
 import { PromptAccessDialog } from '@/minimalist/components/PromptAccessDialog'
 import { TextDialog } from '@/minimalist/components/TextDialog'
 import { useSessionAccess } from '@/minimalist/lib/access'
-import { artifactName, isImageArtifact } from '@/minimalist/lib/artifacts'
+import { viewerFor } from '@/minimalist/lib/artifact-tree'
+import { artifactName } from '@/minimalist/lib/artifacts'
 import { useTask } from '@/minimalist/lib/data'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { useUi } from '@/minimalist/lib/ui-state'
@@ -142,8 +143,8 @@ export function ArtifactRowMenu({
 	onClose: () => void
 }) {
 	const copy = useCopy()
-	const image = isImageArtifact(artifact)
-	const content = useArtifactContent(image ? null : artifact.id).artifact?.content ?? ''
+	const isDocument = viewerFor(artifact) === 'document'
+	const content = useArtifactContent(isDocument ? artifact.id : null).artifact?.content ?? ''
 	const deletion = useArtifactDelete(artifact)
 	const link = getAuthenticatedArtifactUrl(artifact.task_id ?? '', artifact.id)
 	const run = (action: () => void) => () => {
@@ -152,7 +153,7 @@ export function ArtifactRowMenu({
 	}
 	return (
 		<Menu anchor={anchor} open onClose={onClose} placement="below-start" width={240}>
-			{image ? null : (
+			{isDocument ? (
 				<MenuItem
 					label="Copy contents"
 					disabled={!content}
@@ -160,7 +161,7 @@ export function ArtifactRowMenu({
 						copy(content, 'Contents copied', 'Could not copy the contents. Open the file and copy it.'),
 					)}
 				/>
-			)}
+			) : null}
 			<MenuItem
 				label="Copy link"
 				onSelect={run(() =>
@@ -175,6 +176,39 @@ export function ArtifactRowMenu({
 					<MenuItem label="Delete" onSelect={run(deletion.remove)} />
 				</>
 			) : null}
+		</Menu>
+	)
+}
+
+/**
+ * An artifact folder's right-click menu. It copies the full path when this computer has the task's
+ * directory, and otherwise the path from the working directory, which works on any host.
+ */
+export function ArtifactFolderMenu({
+	anchor,
+	taskId,
+	path,
+	onClose,
+}: {
+	anchor: RefObject<HTMLElement | null>
+	taskId: string
+	path: string
+	onClose: () => void
+}) {
+	const copy = useCopy()
+	const { task } = useTask(taskId)
+	const directory = useLocalTaskArtifactDirectory(taskId)
+	const root = directory ? `${directory.replace(/\/+$/, '')}/` : ''
+	const target = task?.slug ? `${root}.humanlayer/tasks/${task.slug}/${path}` : path
+	return (
+		<Menu anchor={anchor} open onClose={onClose} placement="below-start" width={190}>
+			<MenuItem
+				label="Copy path"
+				onSelect={() => {
+					onClose()
+					copy(target, 'Path copied', 'Could not copy the path. Try again.')
+				}}
+			/>
 		</Menu>
 	)
 }
