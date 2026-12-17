@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { getTxId } from '../../../db/get-tx-id'
 import { getTaskWithEffectivePermissions } from '../../../db/task-auth'
 import { outOfTrash } from '../../../effects/artifacts/trash'
+import { hostUploadRefusal } from '../../../lib/constants'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
 import { buildS3Key } from '../../../lib/s3-key-builder'
 import logger from '../../../logger'
@@ -16,6 +17,9 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 		const fileName = normalizeSubpath(rawFileName)
 		const { organizationId, userId } = context.auth
 		const { db, s3 } = context.services
+
+		const refusal = hostUploadRefusal(fileSizeBytes)
+		if (refusal) throw errors.BAD_REQUEST({ data: { message: refusal } })
 
 		const txResult = await db.transaction(async (tx) => {
 			const task = await getTaskWithEffectivePermissions(tx, taskId, userId, organizationId, {

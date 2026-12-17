@@ -1,52 +1,32 @@
+import { ORPCError } from '@orpc/client'
 import { describe, expect, test } from 'vitest'
 
-/**
- * Test the auth failure detection logic used in oRPC shouldRetry.
- * We test the predicate directly since the oRPC plugin doesn't expose shouldRetry for testing.
- */
+import { isAuthFailure } from '@/orpc/retry-policy'
 
-function isAuthFailure(error: unknown): boolean {
-	if (
-		error != null &&
-		typeof error === 'object' &&
-		'defined' in error &&
-		(error as { defined: boolean }).defined === true &&
-		'status' in error
-	) {
-		const status = (error as { status: number }).status
-		return status === 401 || status === 403
-	}
-	return false
-}
+const apiError = (code: string, status: number) => new ORPCError(code, { defined: true, status })
 
-describe('oRPC auth failure detection', () => {
-	test('detects 401 UNAUTHORIZED as auth failure', () => {
-		const error = { defined: true, code: 'UNAUTHORIZED', status: 401, data: undefined }
-		expect(isAuthFailure(error)).toBe(true)
+describe('an error that ends the daemon', () => {
+	test.each([
+		['an invalid login', apiError('UNAUTHORIZED', 401), ['artifacts', 'upsert']],
+		['an invalid login with status 403', apiError('UNAUTHORIZED', 403), ['artifacts', 'createUpload']],
+		['a 401 anywhere else', apiError('UNAUTHORIZED', 401), ['sessions', 'update']],
+		['a 403 anywhere else', apiError('FORBIDDEN', 403), ['sessions', 'update']],
+	])('is %s', (_name, error, path) => {
+		expect(isAuthFailure(error, path)).toBe(true)
 	})
+})
 
-	test('detects 403 FORBIDDEN as auth failure', () => {
-		const error = { defined: true, code: 'FORBIDDEN', status: 403, data: undefined }
-		expect(isAuthFailure(error)).toBe(true)
-	})
-
-	test('does not treat 500 as auth failure', () => {
-		const error = { defined: true, code: 'INTERNAL_SERVER_ERROR', status: 500, data: undefined }
-		expect(isAuthFailure(error)).toBe(false)
-	})
-
-	test('does not treat 400 as auth failure', () => {
-		const error = { defined: true, code: 'BAD_REQUEST', status: 400, data: undefined }
-		expect(isAuthFailure(error)).toBe(false)
-	})
-
-	test('does not treat non-defined errors as auth failure', () => {
-		const error = new Error('Network error')
-		expect(isAuthFailure(error)).toBe(false)
-	})
-
-	test('does not treat null/undefined as auth failure', () => {
-		expect(isAuthFailure(null)).toBe(false)
-		expect(isAuthFailure(undefined)).toBe(false)
+describe('an error that the daemon survives', () => {
+	test.each([
+		['a refused artifact', apiError('FORBIDDEN', 403), ['artifacts', 'upsert']],
+		['a refused upload', apiError('FORBIDDEN', 403), ['artifacts', 'createUpload']],
+		['a refused download', apiError('FORBIDDEN', 403), ['artifacts', 'downloadUrl']],
+		['a billing error', apiError('PAYMENT_REQUIRED', 402), ['artifacts', 'upsert']],
+		['a bad request', apiError('BAD_REQUEST', 400), ['sessions', 'update']],
+		['a server error', apiError('INTERNAL_SERVER_ERROR', 500), ['sessions', 'update']],
+		['a network error', new Error('Network error'), ['sessions', 'update']],
+		['nothing', undefined, ['sessions', 'update']],
+	])('is %s', (_name, error, path) => {
+		expect(isAuthFailure(error, path)).toBe(false)
 	})
 })

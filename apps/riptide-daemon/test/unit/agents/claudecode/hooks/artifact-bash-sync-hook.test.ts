@@ -82,7 +82,13 @@ describe('createArtifactBashSyncHook', () => {
 			const result = await hook(bashInput, undefined, { signal })
 
 			expect(uploads).toEqual([
-				{ fileName: 'shot.png', contentType: 'image/png', contentHash: expect.any(String), fileSizeBytes: 3 },
+				{
+					taskId,
+					fileName: 'shot.png',
+					contentType: 'image/png',
+					contentHash: expect.any(String),
+					fileSizeBytes: 3,
+				},
 			])
 			expect(upserts).toHaveLength(1)
 			expect(upserts[0]).toMatchObject({ fileName: 'notes.md', content: '# notes', operationType: 'Write' })
@@ -141,14 +147,10 @@ describe('createArtifactBashSyncHook', () => {
 
 	test('skips a file that another hook of the session uploaded', async () => {
 		await withTaskDir(async ({ taskDir, cwd }) => {
-			await writeFile(join(taskDir, 'notes.md'), '# notes')
+			const path = join(taskDir, 'notes.md')
+			await writeFile(path, '# notes')
 			const { manager, upserts } = createFolderSyncManager({ folder: taskDir })
-			await manager.upsertArtifact({
-				fileName: 'notes.md',
-				content: '# notes',
-				operationType: 'Write',
-				operationContents: {},
-			})
+			await manager.send({ name: 'notes.md', path }, { type: 'Write', contents: {} })
 
 			const result = await createHook(manager, cwd)(bashInput, undefined, { signal })
 
@@ -157,28 +159,55 @@ describe('createArtifactBashSyncHook', () => {
 		})
 	})
 
-	test('tells the agent once about a file that the cloud refuses, keeps it, and tries again', async () => {
+	test('tells the agent once about a file that the cloud refuses, keeps it, and waits for a change', async () => {
+		await withTaskDir(async ({ taskDir, cwd }) => {
+			const path = join(taskDir, 'shot.png')
+			await writeFile(path, 'screenshot')
+			const { manager, uploads, cloud } = createFolderSyncManager({ folder: taskDir })
+			cloud.refusal = refusedByApi('File size exceeds maximum of 200 MB')
+			const hook = createHook(manager, cwd)
+
+			const first = await hook(bashInput, undefined, { signal })
+			cloud.refusal = undefined
+			const second = await hook(bashInput, undefined, { signal })
+
+			expect(first).toMatchObject({
+				hookSpecificOutput: {
+					additionalContext: expect.stringMatching(
+						/- shot\.png: File size exceeds maximum of 200 MB\n.* until the file changes\./s,
+					),
+				},
+			})
+			expect(second).toEqual({ continue: true })
+			expect(await readFile(path, 'utf8')).toBe('screenshot')
+			expect(uploads).toEqual([])
+
+			await writeFile(path, 'a smaller one')
+			await hook(bashInput, undefined, { signal })
+			expect(uploads).toMatchObject([{ fileName: 'shot.png' }])
+		})
+	})
+
+	test('tries again after a network failure, and tells the agent only once', async () => {
 		await withTaskDir(async ({ taskDir, cwd }) => {
 			await writeFile(join(taskDir, 'shot.png'), 'screenshot')
 			const { manager, uploads, cloud } = createFolderSyncManager({ folder: taskDir })
-			cloud.refusal = refusedByApi('Content size (12MB) exceeds maximum of 10MB')
+			cloud.refusal = new Error('fetch failed')
 			const hook = createHook(manager, cwd)
 
 			const first = await hook(bashInput, undefined, { signal })
 			const second = await hook(bashInput, undefined, { signal })
-			const fileAfterRefusals = await readFile(join(taskDir, 'shot.png'), 'utf8')
 			cloud.refusal = undefined
 			await hook(bashInput, undefined, { signal })
 
 			expect(first).toMatchObject({
 				hookSpecificOutput: {
-					additionalContext: expect.stringContaining(
-						'- shot.png: Content size (12MB) exceeds maximum of 10MB',
+					additionalContext: expect.stringMatching(
+						/- shot\.png: fetch failed\n.* after your next shell command\./s,
 					),
 				},
 			})
 			expect(second).toEqual({ continue: true })
-			expect(fileAfterRefusals).toBe('screenshot')
 			expect(uploads).toMatchObject([{ fileName: 'shot.png' }])
 		})
 	})
@@ -194,6 +223,18 @@ describe('createArtifactBashSyncHook', () => {
 
 			expect(result).toEqual({ continue: true })
 			expect(uploads).toHaveLength(0)
+		})
+	})
+
+	test('sends files from nested folders, also from one named like the trash', async () => {
+		await withTaskDir(async ({ taskDir, cwd }) => {
+			await mkdir(join(taskDir, 'research', '.trash'), { recursive: true })
+			await writeFile(join(taskDir, 'research', '.trash', 'notes.md'), '# notes')
+			const { manager, upserts } = createFolderSyncManager({ folder: taskDir })
+
+			await createHook(manager, cwd)(bashInput, undefined, { signal })
+
+			expect(upserts).toMatchObject([{ fileName: 'research/.trash/notes.md' }])
 		})
 	})
 })

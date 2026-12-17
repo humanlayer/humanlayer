@@ -2,24 +2,18 @@
 // never destroys bytes the cloud doesn't have. decide.ts holds the rules, and the folder's record
 // holds what they need to know: what this host and the cloud last agreed on for each path.
 
+import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
-import { isTextFile } from '@humanlayer/session-sdk-artifacts'
+import { isTextFile, MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactData } from '@/collections/types'
 import logger from '@/logger'
 
 import { decideDelete, decideRow, type PathFacts } from './decide'
-import {
-	type FileOnDisk,
-	hashBytes,
-	hashFormatOf,
-	hashText,
-	moveToTrash,
-	openFile,
-	removeTrashCopies,
-	replaceFile,
-} from './files'
+import { ArtifactDownloadError, type DownloadTiming, downloadFile, removeAbandonedDownloads } from './download'
+import { type FileOnDisk, hashFormatOf, hashText, moveToTrash, openFile, removeTrashCopies, replaceFile } from './files'
 import { FolderRecord, type FolderRecordEntry } from './folder-record'
 
 export interface TaskFolderPaths {
@@ -39,6 +33,23 @@ export interface SavedFile {
 /** A file that keeps changing is one a program is writing to. After this many tries, the next row or restart tries again. */
 const MAX_ATTEMPTS = 5
 
+/** Tries for a row that just arrived. Later tries come one at a time, with each scan and session. */
+const DOWNLOAD_TRIES = 5
+
+/** The content of a row. */
+interface Content {
+	/** The bytes, or the path of a downloaded file that holds them. */
+	readonly data: Uint8Array | string
+	/** In the format of the row's hash. */
+	readonly hash: string
+}
+
+/** A file the cloud has and this host doesn't, or only in an older version. */
+interface MissingFile {
+	readonly row: ArtifactData
+	isDownloading: boolean
+}
+
 const isStoredInS3 = (row: ArtifactData) => row.storage_type === 's3'
 
 /** A text row carries its content, so its hash can't disagree with it. */
@@ -50,35 +61,82 @@ export class TaskFolder {
 	private readonly queues = new Map<string, Promise<unknown>>()
 	/** Hashes this host saved for a path, oldest first. Rows for all but the last are echoes of saves that were replaced. */
 	private readonly saves = new Map<string, string[]>()
-	/** Counts what reached each path. A download that started before the latest is out of date. */
-	private readonly arrivals = new Map<string, number>()
+	/** By path. Whatever reaches a path next takes its entry out, which also ends the download. */
+	private readonly missingFiles = new Map<string, MissingFile>()
+	/** Rows that are still being applied. */
+	private readonly arriving = new Set<Promise<void>>()
+	private lastScan: Promise<unknown> = Promise.resolve()
 
 	constructor(
 		private readonly paths: TaskFolderPaths,
-		private readonly download: (row: ArtifactData) => Promise<Uint8Array>,
+		/** Asks the API for a new signed URL. */
+		private readonly getDownloadUrl: (row: ArtifactData) => Promise<string>,
+		private readonly downloadTiming?: DownloadTiming,
 	) {
 		this.record = FolderRecord.load(paths.recordPath)
+		removeAbandonedDownloads(this.temporaryFolder).catch((error: unknown) => {
+			logger.warn({ err: error }, 'Task folder: could not remove old downloads')
+		})
 	}
 
-	/** Brings the file up to date with its row, unless the file holds something newer. */
-	async applyRow(row: ArtifactData): Promise<void> {
-		const path = row.file_name
-		const arrival = this.countArrival(path)
-		const content = isStoredInS3(row) ? undefined : Buffer.from(row.content)
-		const outcome = await this.oneAtATime(path, () => this.bringUpToDate(row, content))
-		if (outcome !== 'needs-content') return
+	/**
+	 * Brings the file up to date with its row, unless the file holds something newer. Rejects when the
+	 * content can't be downloaded: the old file stays, and the path counts as missing.
+	 */
+	applyRow(row: ArtifactData): Promise<void> {
+		const applied = this.receive(row)
+		this.arriving.add(applied)
+		const forget = () => this.arriving.delete(applied)
+		applied.then(forget, forget)
+		return applied
+	}
 
-		// Downloads don't hold the path, so an agent's save never waits for one.
-		const downloaded = await this.download(row)
-		await this.oneAtATime(path, async () => {
-			if (this.arrivals.get(path) === arrival) await this.bringUpToDate(row, downloaded)
+	private async receive(row: ArtifactData): Promise<void> {
+		const path = row.file_name
+		this.missingFiles.delete(path)
+		const content = isStoredInS3(row) ? undefined : { data: Buffer.from(row.content), hash: contentHashOf(row) }
+		const outcome = await this.oneAtATime(path, async () => {
+			const result = await this.bringUpToDate(row, content)
+			if (result === 'needs-content') this.missingFiles.set(path, { row, isDownloading: false })
+			return result
 		})
+		const missing = this.missingFiles.get(path)
+		if (outcome === 'needs-content' && missing?.row === row) await this.download(missing, DOWNLOAD_TRIES)
+	}
+
+	/**
+	 * Files in the cloud that are not on this host in their newest version. Waits up to `waitMs` for
+	 * rows that are still arriving.
+	 */
+	async missing(waitMs: number): Promise<string[]> {
+		const arrived = Promise.allSettled([...this.arriving])
+		await Promise.race([arrived, sleep(waitMs, undefined, { ref: false })])
+		return [...this.missingFiles.keys()].sort()
+	}
+
+	/** Tries once more to download each missing file, in the background. */
+	retryMissing(): void {
+		for (const file of this.missingFiles.values()) {
+			if (file.isDownloading) continue
+			this.download(file, 1).catch((error: unknown) => {
+				if (error instanceof ArtifactDownloadError) return // logged with each try
+				logger.error({ err: error, path: file.row.file_name }, 'Task folder: could not write a download')
+			})
+		}
+	}
+
+	/** Runs scans of this folder one after another, so two sessions never send the same file at once. */
+	scan<Result>(run: () => Promise<Result>): Promise<Result> {
+		this.retryMissing()
+		const scan = this.lastScan.then(run, run)
+		this.lastScan = scan
+		return scan
 	}
 
 	/** Moves the file of a deleted artifact to the trash, unless it holds an edit the cloud doesn't have. */
 	async applyDelete(row: ArtifactData): Promise<void> {
 		const path = row.file_name
-		this.countArrival(path)
+		this.missingFiles.delete(path)
 		await this.oneAtATime(path, async () => {
 			const record = await this.record
 			const facts = await this.factsAbout(row, await openFile(this.pathOf(path)), record.get(path))
@@ -111,7 +169,7 @@ export class TaskFolder {
 				record.set(path, { artifactId, hash, mtimeSize: '', bytesMissing: true })
 				await record.flush()
 			})
-			this.countArrival(path)
+			this.missingFiles.delete(path)
 			await this.recordSave(record, path, { artifactId: result.artifactId, hash }, before)
 			return result
 		})
@@ -134,7 +192,7 @@ export class TaskFolder {
 			if (entry && !entry.bytesMissing) {
 				if (entry.mtimeSize === disk.mtimeSize) return entry
 				if (await this.holds(disk, entry)) {
-					if (this.shouldBecomeText(path, entry.hash, findRow())) return undefined
+					if (this.shouldBecomeText(path, disk, entry.hash, findRow())) return undefined
 					record.set(path, { ...entry, mtimeSize: this.mtimeSizeToRecord(path, entry.hash, disk.mtimeSize) })
 					return entry
 				}
@@ -142,7 +200,7 @@ export class TaskFolder {
 			const row = findRow()
 			if (!row || row.is_deleted || (entry?.bytesMissing && entry.hash === row.content_hash)) return undefined
 			if ((await disk.hash(hashFormatOf(row.content_hash))) !== row.content_hash) return undefined
-			if (this.shouldBecomeText(path, row.content_hash, row)) return undefined
+			if (this.shouldBecomeText(path, disk, row.content_hash, row)) return undefined
 			const saved = { artifactId: row.id, hash: row.content_hash }
 			record.set(path, {
 				...saved,
@@ -157,7 +215,41 @@ export class TaskFolder {
 		await (await this.record).flush()
 	}
 
-	private async bringUpToDate(row: ArtifactData, content: Uint8Array | undefined): Promise<'done' | 'needs-content'> {
+	/** Downloads don't hold the path, so an agent's save never waits for one. */
+	private async download(file: MissingFile, tries: number): Promise<void> {
+		const { row } = file
+		const path = row.file_name
+		const isStillMissing = () => this.missingFiles.get(path) === file
+		const format = hashFormatOf(row.content_hash)
+		file.isDownloading = true
+		let downloaded: string | undefined
+		try {
+			const result = await downloadFile({
+				getUrl: () => this.getDownloadUrl(row),
+				sha256: format === 'bytes' ? row.content_hash : undefined,
+				folder: this.temporaryFolder,
+				tries,
+				isStillWanted: isStillMissing,
+				onFailedTry: (error, attempt) =>
+					logger.warn({ err: error, path, artifactId: row.id, attempt }, 'Task folder: download failed'),
+				timing: this.downloadTiming,
+			})
+			if (!result) return
+			downloaded = result.path
+			const hash =
+				format === 'bytes' ? result.sha256 : ((await (await openFile(result.path))?.hash(format)) ?? '')
+			await this.oneAtATime(path, async () => {
+				if (!isStillMissing()) return
+				await this.bringUpToDate(row, { data: result.path, hash })
+				this.missingFiles.delete(path)
+			})
+		} finally {
+			file.isDownloading = false
+			if (downloaded) await rm(downloaded, { force: true })
+		}
+	}
+
+	private async bringUpToDate(row: ArtifactData, content: Content | undefined): Promise<'done' | 'needs-content'> {
 		const path = row.file_name
 		const record = await this.record
 		for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -183,15 +275,14 @@ export class TaskFolder {
 			}
 			const written = await replaceFile({
 				path: this.pathOf(path),
-				bytes: content,
+				content: content.data,
 				expected: decision === 'write' ? disk : undefined,
-				temporaryFolder: join(dirname(this.paths.storagePath), '.incoming'),
+				temporaryFolder: this.temporaryFolder,
 			})
 			if (written === undefined) continue // the file changed in the meantime, so decide again
-			// Record what is really on disk. If S3 returned other bytes than the row names, the next replay fixes it.
-			await this.recordContent(record, row, hashBytes(content, hashFormatOf(facts.row)), written)
+			await this.recordContent(record, row, content.hash, written)
 			this.saves.delete(path) // the disk follows the cloud again, so rows in order need no protection
-			logger.info({ path, bytes: content.byteLength }, 'Task folder: wrote artifact to disk')
+			logger.info({ path }, 'Task folder: wrote artifact to disk')
 			return 'done'
 		}
 		throw new Error(`${path} kept changing while its newer version was written`)
@@ -265,14 +356,9 @@ export class TaskFolder {
 		return isTextFile(path) && hashFormatOf(hash) === 'bytes' ? '' : mtimeSize
 	}
 
-	private shouldBecomeText(path: string, hash: string, row: ArtifactData | undefined): boolean {
-		return isTextFile(path) && row !== undefined && isStoredInS3(row) && row.content_hash === hash
-	}
-
-	private countArrival(path: string): number {
-		const arrival = (this.arrivals.get(path) ?? 0) + 1
-		this.arrivals.set(path, arrival)
-		return arrival
+	private shouldBecomeText(path: string, disk: FileOnDisk, hash: string, row: ArtifactData | undefined): boolean {
+		const canBeText = isTextFile(path) && disk.size <= MAX_ARTIFACT_TEXT_BYTES
+		return canBeText && row !== undefined && isStoredInS3(row) && row.content_hash === hash
 	}
 
 	private oneAtATime<Result>(path: string, change: () => Promise<Result>): Promise<Result> {
@@ -284,6 +370,11 @@ export class TaskFolder {
 		}
 		next.then(forget, forget)
 		return next
+	}
+
+	/** On the same volume as the task's folder, and outside it. */
+	private get temporaryFolder(): string {
+		return join(dirname(this.paths.storagePath), '.incoming')
 	}
 
 	private pathOf(path: string): string {

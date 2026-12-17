@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -9,7 +10,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vit
 
 import type { TasksCollection } from '@/collections/electric/tasks'
 import { ensureArtifactSymlink, getArtifactStoragePath } from '@/lib/artifact-paths'
-import { computeSha256Hash, toArrayBuffer } from '@/lib/artifact-sync-utils'
 import { SyncService } from '@/lib/sync-service'
 import type { ORPCClient } from '@/orpc/client'
 
@@ -124,9 +124,9 @@ const cloud = {
 	text(fileName: string, content: string, change: Partial<Artifact> = {}): Artifact {
 		return this.row(fileName, { content, content_hash: hash(content), storage_type: 'postgres', ...change })
 	},
-	async binary(fileName: string, bytes: Buffer): Promise<Artifact> {
+	binary(fileName: string, bytes: Buffer): Artifact {
 		bucket.set(`/${fileName}`, bytes)
-		const contentHash = await computeSha256Hash(toArrayBuffer(bytes))
+		const contentHash = createHash('sha256').update(bytes).digest('hex')
 		return this.row(fileName, { content_hash: contentHash, storage_type: 's3', s3_key: fileName })
 	},
 	deliver(row: Artifact, type: 'insert' | 'update' | 'delete' = 'update'): void {
@@ -180,7 +180,11 @@ async function writeLocally(fileName: string, content: string | Buffer): Promise
 async function startDaemon() {
 	await service?.shutdown()
 	const tasks = { toArray: [{ id: taskId, name: 'Data safety', slug: taskSlug }] } as unknown as TasksCollection
-	service = new SyncService(orpc, 'http://sync.test', 'token', tasks, { setupArtifactPaths: ensureArtifactSymlink })
+	service = new SyncService(orpc, 'http://sync.test', 'token', tasks, {
+		setupArtifactPaths: ensureArtifactSymlink,
+		uploadBackoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
+		downloadTiming: { firstWaitMs: 1, stallMs: 1_000 },
+	})
 	const context = await service.ensureTaskSync(taskId, cwd)
 	await settle()
 	return context.createSessionManager('session')
@@ -188,19 +192,9 @@ async function startDaemon() {
 
 type Manager = Awaited<ReturnType<typeof startDaemon>>
 
-const saveText = (manager: Manager, fileName: string, content: string) =>
-	manager.upsertArtifact({ fileName, content, operationType: 'Write', operationContents: {} })
-
-async function saveBinary(manager: Manager, fileName: string, content: Buffer) {
-	const bytes = toArrayBuffer(content)
-	return manager.uploadS3Artifact({
-		fileName,
-		contentType: 'image/png',
-		contentHash: await computeSha256Hash(bytes),
-		fileSizeBytes: bytes.byteLength,
-		bytes,
-	})
-}
+/** What a hook does after an agent's tool call. */
+const save = (manager: Manager, fileName: string) =>
+	manager.send({ name: fileName, path: pathOf(fileName) }, { type: 'Write', contents: {} })
 
 /** Long enough for the disk writer to do its worst with a row. There is nothing to await when it should do nothing. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
@@ -233,7 +227,7 @@ describe('a failed upload never touches the file', () => {
 		await writeLocally(fileName, 'the only copy')
 		cloud.refuse = new Error('Payload too large')
 
-		await expect(saveText(manager, fileName, 'the only copy')).rejects.toThrow('Payload too large')
+		expect(await save(manager, fileName)).toEqual({ status: 'failed', reason: 'Payload too large' })
 		await settle()
 
 		expect(await read(fileName)).toBe('the only copy')
@@ -246,7 +240,7 @@ describe('a failed upload never touches the file', () => {
 		await writeLocally('plan.md', 'edited, never saved')
 		cloud.refuse = new Error('Payload too large')
 
-		await expect(saveText(manager, 'plan.md', 'edited, never saved')).rejects.toThrow('Payload too large')
+		expect(await save(manager, 'plan.md')).toEqual({ status: 'failed', reason: 'Payload too large' })
 		await settle()
 
 		expect(await read('plan.md')).toBe('edited, never saved')
@@ -257,11 +251,14 @@ describe('a failed upload never touches the file', () => {
 		await writeLocally('shot.png', Buffer.from('local'))
 		cloud.refuseBytes = true
 
-		await expect(saveBinary(manager, 'shot.png', Buffer.from('local'))).rejects.toThrow('403')
+		expect(await save(manager, 'shot.png')).toMatchObject({
+			status: 'failed',
+			reason: expect.stringContaining('HTTP 403 AccessDenied'),
+		})
 		cloud.deliver(cloud.committed[0]!, 'insert') // the API saved the row before the bytes failed
 		await settle()
 		cloud.refuseBytes = false
-		cloud.deliver(await cloud.binary('shot.png', Buffer.from('remote')))
+		cloud.deliver(cloud.binary('shot.png', Buffer.from('remote')))
 		await settle()
 
 		expect(await read('shot.png')).toBe('remote')
@@ -273,9 +270,9 @@ describe('an echo of an earlier save never replaces a later one', () => {
 	test('two quick image saves', async () => {
 		const manager = await startDaemon()
 		await writeLocally('shot.png', Buffer.from('first'))
-		await saveBinary(manager, 'shot.png', Buffer.from('first'))
+		await save(manager, 'shot.png')
 		await writeLocally('shot.png', Buffer.from('second'))
-		await saveBinary(manager, 'shot.png', Buffer.from('second'))
+		await save(manager, 'shot.png')
 		bucket.set('/shot.png', Buffer.from('first')) // what a download for the first row could still return
 
 		cloud.deliver(cloud.committed[0]!, 'insert')
@@ -287,9 +284,9 @@ describe('an echo of an earlier save never replaces a later one', () => {
 	test('two quick text saves', async () => {
 		const manager = await startDaemon()
 		await writeLocally('plan.md', 'first')
-		await saveText(manager, 'plan.md', 'first')
+		await save(manager, 'plan.md')
 		await writeLocally('plan.md', 'second')
-		await saveText(manager, 'plan.md', 'second')
+		await save(manager, 'plan.md')
 
 		cloud.deliver(cloud.committed[0]!, 'insert')
 		await settle()
@@ -304,9 +301,9 @@ describe('an echo of an earlier save never replaces a later one', () => {
 		electric.confirmTransaction = () => Promise.reject(new Error('timeout waiting for txid'))
 		const manager = await startDaemon()
 		await writeLocally('plan.md', 'first')
-		await saveText(manager, 'plan.md', 'first')
+		await save(manager, 'plan.md')
 		await writeLocally('plan.md', 'second')
-		await saveText(manager, 'plan.md', 'second')
+		await save(manager, 'plan.md')
 		await settle()
 
 		cloud.deliver(cloud.committed[0]!, 'insert')
@@ -333,7 +330,7 @@ describe('a restart', () => {
 
 describe('deletes', () => {
 	test('move a nested file to the trash, with its folders', async () => {
-		electric.snapshot = [await cloud.binary('uploads/b.png', Buffer.from('image'))]
+		electric.snapshot = [cloud.binary('uploads/b.png', Buffer.from('image'))]
 		await startDaemon()
 		expect(await read('uploads/b.png')).toBe('image')
 

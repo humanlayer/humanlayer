@@ -24,6 +24,7 @@ import { HostUsageLimitsLive } from '@/lib/usage-limits/host-usage-limits'
 import { PROJECT_WORKSPACE_SOURCE_PATH } from '@/lib/workspace/project-workspace-view'
 
 import { makeBasicEffectSession, makeSessionContext } from '../fixtures/effect-claude-runtime'
+import { createEmptyTaskSync, createRecordingSyncManager } from '../helpers/recording-sync-manager'
 import {
 	FIXTURE_TASK_ID,
 	FIXTURE_WORKSPACE_ID,
@@ -45,12 +46,11 @@ const projectTask = {
 	workspace_state: null,
 }
 
-const syncManager = {
-	upsertArtifact: () => Promise.reject(new Error('artifact sync was not expected')),
-	uploadS3Artifact: () => Promise.reject(new Error('binary sync was not expected')),
-	findSaved: async () => undefined,
-	getCollection: () => undefined,
-}
+const taskSync = createEmptyTaskSync(
+	createRecordingSyncManager(() => {
+		throw new Error('Artifact sync was not expected')
+	}),
+)
 
 const settings = {
 	experimentalSubagentsEnabled: false,
@@ -67,13 +67,14 @@ const openWithContext = (
 	workingDirectory: string,
 	context: ReturnType<typeof makeTaskWorkspaceContext> | null,
 	contextReads: string[],
+	artifacts: { slug: string | null; missingFiles: string[] } = { slug: null, missingFiles: [] },
 ) =>
 	Effect.gen(function* () {
 		const opened = yield* Deferred.make<OpenClaudeSdkSessionInput>()
 		const collections = {
 			sessions: { subscribeChanges: () => ({ unsubscribe: () => {} }) },
 			approvals: { subscribeChanges: () => ({ unsubscribe: () => {} }) },
-			tasks: { toArray: [projectTask] },
+			tasks: { toArray: [{ ...projectTask, slug: artifacts.slug }] },
 			workspaceSetup: { toArray: [] },
 		} as unknown as DaemonServices['collections']
 		const dependencies = Layer.mergeAll(
@@ -116,11 +117,7 @@ const openWithContext = (
 			}),
 			Layer.succeed(DaemonTaskSync, {
 				ensureTaskSync: () =>
-					Effect.succeed({
-						createSessionManager: () => syncManager,
-						getCollection: () => undefined,
-						getTaskSlug: () => null,
-					}),
+					Effect.succeed({ ...taskSync, findMissingFiles: async () => artifacts.missingFiles }),
 			}),
 			Layer.succeed(TaskDiffServiceRegistry, {
 				requestCapture: () => Effect.void,
@@ -158,7 +155,10 @@ const openWithContext = (
 			const sessions = yield* ClaudeSessions
 			yield* sessions.executeClaudeSession({
 				context: makeSessionContext(session),
-				setupArtifactPaths: () => Promise.reject(new Error('artifact paths were not expected')),
+				setupArtifactPaths: async (cwd, _taskId, slug) => {
+					if (artifacts.slug === null) throw new Error('artifact paths were not expected')
+					return { storagePath: cwd, symlinkPath: join(cwd, slug) }
+				},
 			})
 			const input = yield* Deferred.await(opened)
 			yield* sessions.stopClaudeSession({ sessionId: session.id })
@@ -208,6 +208,19 @@ describe('Claude Code project workspace context', () => {
 			expect(append).not.toContain('<workspace_setup_status>')
 			expect(append).not.toContain('task_workspace_setup_for_host')
 			expect(PROJECT_WORKSPACE_SOURCE_PATH).not.toContain('task_workspace_setup_for_host')
+		}).pipe(Effect.scoped),
+	)
+
+	it.live('names the files that did not reach this host', ({ expect }) =>
+		Effect.gen(function* () {
+			const directories = yield* makeWorkspaceDirectories
+			const options = yield* openWithContext(directories.api, contextFor(directories), [], {
+				slug: 'fix-login',
+				missingFiles: ['mocks/list.png'],
+			})
+			const prompt = options.systemPrompt
+			const append = typeof prompt === 'object' && prompt !== null && 'append' in prompt ? prompt.append : ''
+			expect(append).toContain('\n- mocks/list.png\n')
 		}).pipe(Effect.scoped),
 	)
 

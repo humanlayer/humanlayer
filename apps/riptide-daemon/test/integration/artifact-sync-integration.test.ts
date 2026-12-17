@@ -1,5 +1,5 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import { describe, expect, test, vi } from 'vitest'
 
@@ -106,6 +106,7 @@ async function withArtifactSyncTest<T>(fn: (ctx: TestContext) => Promise<T>): Pr
 		new SyncService(mockOrpc, 'http://localhost:3000', 'test-token', mockTasksCollection as any, {
 			...isolatedTaskFolders(testDir),
 			createArtifactsCollection: () => ({ collection: mockCollection }),
+			uploadBackoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
 		})
 
 	const setupHook = async (syncService = createSyncService()) => {
@@ -126,7 +127,16 @@ async function withArtifactSyncTest<T>(fn: (ctx: TestContext) => Promise<T>): Pr
 			},
 		)
 
-		return { syncService, hook }
+		// The Write tool has written the file by the time its hook runs.
+		const hookAfterWrite: typeof hook = async (input, ...rest) => {
+			const { file_path: path, content } = (input as any).tool_input
+			if (content !== undefined) {
+				await mkdir(dirname(path), { recursive: true })
+				await writeFile(path, content)
+			}
+			return hook(input, ...rest)
+		}
+		return { syncService, hook: hookAfterWrite }
 	}
 
 	try {
@@ -173,15 +183,18 @@ describe('Artifact Sync Integration', () => {
 					},
 				})
 				expect(mockArtifactsUpsert).toHaveBeenCalledTimes(1)
-				expect(mockArtifactsUpsert).toHaveBeenCalledWith({
-					taskId,
-					sessionId,
-					fileName: 'research.md',
-					content,
-					frontmatter: {},
-					operationType: 'Write',
-					operationContents: { file_path: filePath, content },
-				})
+				expect(mockArtifactsUpsert).toHaveBeenCalledWith(
+					{
+						taskId,
+						sessionId,
+						fileName: 'research.md',
+						content,
+						frontmatter: {},
+						operationType: 'Write',
+						operationContents: { file_path: filePath },
+					},
+					expect.anything(),
+				)
 			})
 		})
 
@@ -216,19 +229,22 @@ describe('Artifact Sync Integration', () => {
 					},
 				})
 				expect(mockArtifactsUpsert).toHaveBeenCalledTimes(1)
-				expect(mockArtifactsUpsert).toHaveBeenCalledWith({
-					taskId,
-					sessionId,
-					fileName: 'plan.md',
-					content: editedContent,
-					frontmatter: {},
-					operationType: 'Edit',
-					operationContents: {
-						file_path: filePath,
-						old_string: 'old text',
-						new_string: 'new text',
+				expect(mockArtifactsUpsert).toHaveBeenCalledWith(
+					{
+						taskId,
+						sessionId,
+						fileName: 'plan.md',
+						content: editedContent,
+						frontmatter: {},
+						operationType: 'Edit',
+						operationContents: {
+							file_path: filePath,
+							old_string: 'old text',
+							new_string: 'new text',
+						},
 					},
-				})
+					expect.anything(),
+				)
 			})
 		})
 
@@ -273,6 +289,7 @@ describe('Artifact Sync Integration', () => {
 						content: editedContent,
 						operationType: 'MultiEdit',
 					}),
+					expect.anything(),
 				)
 			})
 		})
@@ -432,6 +449,7 @@ describe('Artifact Sync Integration', () => {
 						content,
 						operationType: 'Write',
 					}),
+					expect.anything(),
 				)
 			})
 		})
@@ -471,6 +489,7 @@ describe('Artifact Sync Integration', () => {
 						fileName: 'index.md',
 						operationType: 'Write',
 					}),
+					expect.anything(),
 				)
 			})
 		})
@@ -509,6 +528,7 @@ describe('Artifact Sync Integration', () => {
 						fileName: 'research.md',
 						operationType: 'Write',
 					}),
+					expect.anything(),
 				)
 			})
 		})
@@ -550,6 +570,7 @@ describe('Artifact Sync Integration', () => {
 						content,
 						operationType: 'Write',
 					}),
+					expect.anything(),
 				)
 			})
 		})
@@ -594,6 +615,7 @@ describe('Artifact Sync Integration', () => {
 						content: editedContent,
 						operationType: 'Edit',
 					}),
+					expect.anything(),
 				)
 			})
 		})
@@ -602,7 +624,7 @@ describe('Artifact Sync Integration', () => {
 	describe('error handling', () => {
 		test('continues the session and tells the agent when orpc.artifacts.upsert fails', async () => {
 			await withArtifactSyncTest(async ({ testDir, rpiTasksDir, mockArtifactsUpsert, setupHook }) => {
-				mockArtifactsUpsert.mockImplementationOnce(async () => {
+				mockArtifactsUpsert.mockImplementation(async () => {
 					throw new Error('API Error: Failed to upsert artifact')
 				})
 
@@ -631,7 +653,7 @@ describe('Artifact Sync Integration', () => {
 						additionalContext: expect.stringContaining('- test.md: API Error: Failed to upsert artifact'),
 					},
 				})
-				expect(mockArtifactsUpsert).toHaveBeenCalledTimes(1)
+				expect(mockArtifactsUpsert).toHaveBeenCalledTimes(5)
 			})
 		})
 	})

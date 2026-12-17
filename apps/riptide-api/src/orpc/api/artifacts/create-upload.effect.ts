@@ -7,6 +7,7 @@ import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/e
 import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { S3 } from '../../../effects/services/s3/s3.service'
+import { hostUploadRefusal } from '../../../lib/constants'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
 import { buildS3Key } from '../../../lib/s3-key-builder'
 import { effectOrpcBaseOrganizationRequired, requiresBillingEffectMiddleware } from '../../effect-base'
@@ -18,6 +19,9 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 		const s3 = yield* S3
 		const { organizationId, userId } = context.auth
 		const { taskId, contentHash, contentType, fileSizeBytes } = input
+
+		const refusal = hostUploadRefusal(fileSizeBytes)
+		if (refusal) return yield* Effect.fail(errors.BAD_REQUEST({ data: { message: refusal } }))
 
 		const normalizedFileName = normalizeSubpath(input.fileName)
 

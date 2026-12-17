@@ -22,7 +22,8 @@ import {
 	makeFoldArtifactReadSyncHook,
 	makeFoldWorkflowRoutingHook,
 } from '@/effects/services/fold-sessions/fold-product-hooks'
-import type { ISyncManager } from '@/lib/sync-service-types'
+
+import { createRecordingSyncManager } from '../helpers/recording-sync-manager'
 
 const finishPart = (reason: typeof Response.FinishReason.Type): Response.StreamPartEncoded => ({
 	type: 'finish',
@@ -178,20 +179,7 @@ describe('task-backed Fold root and child integration', () => {
 				const codingTools = makeCodingTools({ cwd: workingDirectory }).filter((tool) =>
 					['read', 'bash'].includes(tool.name),
 				)
-				const synchronizedArtifacts: Array<{ fileName: string; content: string; operationType: string }> = []
-				const syncManager: ISyncManager = {
-					upsertArtifact: async (artifact) => {
-						synchronizedArtifacts.push({
-							fileName: artifact.fileName,
-							content: artifact.content,
-							operationType: artifact.operationType,
-						})
-						return { artifactId: 'artifact-1', designQuestionsResolved: false }
-					},
-					uploadS3Artifact: () => Promise.reject(new Error('Unexpected binary artifact upload')),
-					findSaved: async () => undefined,
-					getCollection: () => undefined,
-				}
+				const syncManager = createRecordingSyncManager()
 				const workflowRoutingHook = yield* makeFoldWorkflowRoutingHook({
 					sessionId: 'session-1',
 					workflowType: 'rpi',
@@ -256,9 +244,7 @@ describe('task-backed Fold root and child integration', () => {
 				expect(observedRequests[1]).toContain('read')
 				expect(observedRequests[1]).not.toContain('subagent')
 				expect(yield* Ref.get(productCalls)).toEqual(['plan.md'])
-				expect(synchronizedArtifacts).toEqual([
-					{ fileName: 'plan.md', content: '# Task plan', operationType: 'Read' },
-				])
+				expect(syncManager.sent).toMatchObject([{ name: 'plan.md', operation: { type: 'Read' } }])
 			}).pipe(Effect.provide(layerFoldHostServices('fold-task-root-child-test'))),
 	)
 })

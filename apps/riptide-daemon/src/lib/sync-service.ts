@@ -1,3 +1,11 @@
+import {
+	ArtifactUploader,
+	FileStorageError,
+	type TaskFile,
+	type UploadOperation,
+	type UploadResult,
+} from '@humanlayer/session-sdk-artifacts'
+
 import { createArtifactsCollection } from '@/collections/electric/artifacts'
 import type { TasksCollection } from '@/collections/electric/tasks'
 import type { ArtifactCollectionLike, ArtifactData } from '@/collections/types'
@@ -6,12 +14,12 @@ import { Sentry } from '@/instrument'
 import logger from '@/logger'
 import type { ORPCClient } from '@/orpc/client'
 
-import { ArtifactS3DownloadError } from '../agents/claudecode/errors'
 import { validateArtifactWritePath } from './artifact-path-validation'
 import { getArtifactRecordPath, getArtifactStoragePath, setupArtifactPaths } from './artifact-paths'
 import { isReservedArtifactTrashSubpath } from './artifact-trash'
+import { type DaemonArtifactHostOptions, daemonArtifactHost } from './daemon-artifact-host'
 import type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
-import { hashText } from './task-folder/files'
+import { ArtifactDownloadError, type DownloadTiming } from './task-folder/download'
 import { TaskFolder, type TaskFolderPaths } from './task-folder/task-folder'
 
 export type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
@@ -49,6 +57,9 @@ export interface SyncServiceOptions {
 	/** Where the task's files and their record live. Tests point this away from the real home folder. */
 	taskFolderPaths?: (taskId: string) => TaskFolderPaths
 	readyTimeoutMs?: number
+	/** Tests shorten the waits between tries. */
+	uploadBackoff?: DaemonArtifactHostOptions['backoff']
+	downloadTiming?: DownloadTiming
 }
 
 /**
@@ -74,82 +85,36 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
 	}
 }
 
-/** Long enough for 100 KB/s, so a stalled upload can't hold its file forever. */
-const uploadTimeoutMs = (bytes: number) => 30_000 + Math.ceil(bytes / 100)
+/** How long a new session waits for files that are on their way. */
+const MISSING_FILES_WAIT_MS = 5_000
 
-/**
- * Production implementation of ISyncManager.
- * Uploads call the daemon API directly, through the task folder, which remembers what the cloud has.
- * A failed upload rejects and leaves the file alone.
- */
+/** Asking the API for a signed URL takes a moment, so a longer wait means a lost connection. */
+const URL_TIMEOUT_MS = 30_000
+
+/** Production implementation of ISyncManager. The task folder remembers what the cloud has. */
 export class SyncManager implements ISyncManager {
-	constructor(
-		private readonly orpc: ORPCClient,
-		private readonly taskId: string,
-		private readonly sessionId: string,
-		private readonly collection: ArtifactCollectionLike | undefined,
-		private readonly folder: TaskFolder,
-	) {}
+	private readonly uploader: ArtifactUploader
 
-	async upsertArtifact(input: {
-		fileName: string
-		content: string
-		operationType: 'Write' | 'Edit' | 'MultiEdit' | 'Read'
-		operationContents: Record<string, unknown>
-		frontmatter?: Record<string, unknown>
-	}): Promise<{ artifactId: string; designQuestionsResolved?: boolean }> {
-		logger.debug({ taskId: this.taskId, sessionId: this.sessionId, fileName: input.fileName }, 'Upserting artifact')
-		return this.folder.save(input.fileName, hashText(input.content), async () => {
-			const result = await this.orpc.artifacts.upsert({
-				taskId: this.taskId,
-				sessionId: this.sessionId,
-				fileName: input.fileName,
-				content: input.content,
-				operationType: input.operationType,
-				operationContents: input.operationContents,
-				frontmatter: input.frontmatter,
-			})
-			return { artifactId: result.artifactId, designQuestionsResolved: result.designQuestionsResolved }
-		})
+	constructor(private readonly options: DaemonArtifactHostOptions) {
+		this.uploader = new ArtifactUploader(daemonArtifactHost(options))
 	}
 
-	async uploadS3Artifact(params: {
-		fileName: string
-		contentType: string
-		contentHash: string
-		fileSizeBytes: number
-		bytes: ArrayBuffer
-	}): Promise<{ artifactId: string }> {
-		const { fileName, contentType, contentHash, fileSizeBytes, bytes } = params
-		return this.folder.save(fileName, contentHash, async (rowSaved) => {
-			const { artifactId, uploadUrl } = await this.orpc.artifacts.createUpload({
-				taskId: this.taskId,
-				fileName,
-				contentType,
-				contentHash,
-				fileSizeBytes,
-			})
-			await rowSaved(artifactId)
-
-			const response = await fetch(uploadUrl, {
-				method: 'PUT',
-				body: bytes,
-				headers: { 'Content-Type': contentType },
-				signal: AbortSignal.timeout(uploadTimeoutMs(fileSizeBytes)),
-			})
-			if (!response.ok) throw new Error(`File storage refused the upload: HTTP ${response.status}`)
-			return { artifactId }
-		})
+	send(file: TaskFile, operation?: UploadOperation): Promise<UploadResult> {
+		return this.uploader.send(file, operation)
 	}
 
 	async findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined> {
-		return this.folder.findSaved(fileName, filePath, () =>
-			this.collection?.toArray.find((artifact) => artifact.file_name === fileName),
+		return this.options.folder.findSaved(fileName, filePath, () =>
+			this.options.collection?.toArray.find((artifact) => artifact.file_name === fileName),
 		)
 	}
 
+	scan<Result>(run: () => Promise<Result>): Promise<Result> {
+		return this.options.folder.scan(run)
+	}
+
 	getCollection(): ArtifactCollectionLike | undefined {
-		return this.collection
+		return this.options.collection
 	}
 }
 
@@ -165,11 +130,24 @@ export class TaskSyncContext implements ITaskSyncContext {
 		private readonly collection: ArtifactCollectionLike | undefined,
 		private readonly folder: TaskFolder,
 		private readonly tasksCollection: TasksCollection,
+		private readonly uploadBackoff?: DaemonArtifactHostOptions['backoff'],
 	) {}
 
 	createSessionManager(sessionId: string): ISyncManager {
 		logger.debug({ sessionId, taskId: this.taskId }, 'Creating SyncManager for session')
-		return new SyncManager(this.orpc, this.taskId, sessionId, this.collection, this.folder)
+		return new SyncManager({
+			orpc: this.orpc,
+			taskId: this.taskId,
+			sessionId,
+			collection: this.collection,
+			folder: this.folder,
+			backoff: this.uploadBackoff,
+		})
+	}
+
+	findMissingFiles(): Promise<string[]> {
+		this.folder.retryMissing()
+		return this.folder.missing(MISSING_FILES_WAIT_MS)
 	}
 
 	getCollection(): ArtifactCollectionLike | undefined {
@@ -194,6 +172,8 @@ export class SyncService implements ISyncService {
 	private readonly setupArtifactPaths: NonNullable<SyncServiceOptions['setupArtifactPaths']>
 	private readonly taskFolderPaths: NonNullable<SyncServiceOptions['taskFolderPaths']>
 	private readonly readyTimeoutMs: number
+	private readonly uploadBackoff: SyncServiceOptions['uploadBackoff']
+	private readonly downloadTiming: SyncServiceOptions['downloadTiming']
 
 	/** Task-scoped contexts: collection + disk writer + factory for session managers */
 	private taskRegistry = new Map<string, TaskArtifactState>()
@@ -201,6 +181,8 @@ export class SyncService implements ISyncService {
 	private pendingTaskSetup = new Map<string, Promise<TaskSyncContext>>()
 	/** Keeps references to TaskSyncContexts for shutdown */
 	private taskContexts = new Map<string, TaskSyncContext>()
+	/** Tasks whose setup failed. Their context uploads, but receives nothing. */
+	private failedTaskIds = new Set<string>()
 	/** One for each task, so a context without a collection still remembers what it uploaded. */
 	private taskFolders = new Map<string, TaskFolder>()
 
@@ -230,6 +212,8 @@ export class SyncService implements ISyncService {
 			options.taskFolderPaths ??
 			((taskId) => ({ storagePath: getArtifactStoragePath(taskId), recordPath: getArtifactRecordPath(taskId) }))
 		this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000
+		this.uploadBackoff = options.uploadBackoff
+		this.downloadTiming = options.downloadTiming
 	}
 
 	/**
@@ -242,10 +226,14 @@ export class SyncService implements ISyncService {
 	 * 2. Wait for initial sync readiness (10s timeout)
 	 * 3. Return TaskSyncContext for creating session managers
 	 */
-	async ensureTaskSync(taskId: string, cwd: string): Promise<ITaskSyncContext> {
+	async ensureTaskSync(
+		taskId: string,
+		cwd: string,
+		{ isNewSession = false }: { isNewSession?: boolean } = {},
+	): Promise<ITaskSyncContext> {
 		// Check if context already exists
 		const existing = this.taskContexts.get(taskId)
-		if (existing) return existing
+		if (existing && !(isNewSession && this.failedTaskIds.has(taskId))) return existing
 
 		// Concurrent setup in progress — wait for it
 		const pending = this.pendingTaskSetup.get(taskId)
@@ -258,6 +246,7 @@ export class SyncService implements ISyncService {
 		try {
 			const context = await setupPromise
 			this.taskContexts.set(taskId, context)
+			this.failedTaskIds.delete(taskId)
 			return context
 		} catch (error) {
 			const errMsg = error instanceof Error ? (error.stack ?? error.message) : String(error)
@@ -265,15 +254,10 @@ export class SyncService implements ISyncService {
 			Sentry.captureException(error, {
 				tags: { task_id: taskId },
 			})
-			// Return a context without a collection — upsert still works via oRPC
-			const degraded = new TaskSyncContext(
-				this.orpc,
-				taskId,
-				undefined,
-				this.folderFor(taskId),
-				this.tasksCollection,
-			)
+			// Return a context without a collection: uploads still work. The next session tries the setup again.
+			const degraded = this.createContext(taskId, undefined)
 			this.taskContexts.set(taskId, degraded)
+			this.failedTaskIds.add(taskId)
 			return degraded
 		} finally {
 			this.pendingTaskSetup.delete(taskId)
@@ -309,6 +293,7 @@ export class SyncService implements ISyncService {
 		this.taskFolders.clear()
 		this.taskRegistry.clear()
 		this.taskContexts.clear()
+		this.failedTaskIds.clear()
 		this.pendingTaskSetup.clear()
 		logger.info('SyncService shutdown complete')
 	}
@@ -324,10 +309,28 @@ export class SyncService implements ISyncService {
 	private folderFor(taskId: string): TaskFolder {
 		let folder = this.taskFolders.get(taskId)
 		if (!folder) {
-			folder = new TaskFolder(this.taskFolderPaths(taskId), (artifact) => this.download(taskId, artifact))
+			folder = new TaskFolder(
+				this.taskFolderPaths(taskId),
+				async (artifact) => {
+					const signal = AbortSignal.timeout(URL_TIMEOUT_MS)
+					return (await this.orpc.artifacts.downloadUrl({ artifactId: artifact.id }, { signal })).downloadUrl
+				},
+				this.downloadTiming,
+			)
 			this.taskFolders.set(taskId, folder)
 		}
 		return folder
+	}
+
+	private createContext(taskId: string, collection: ArtifactCollectionLike | undefined): TaskSyncContext {
+		return new TaskSyncContext(
+			this.orpc,
+			taskId,
+			collection,
+			this.folderFor(taskId),
+			this.tasksCollection,
+			this.uploadBackoff,
+		)
 	}
 
 	/**
@@ -397,7 +400,7 @@ export class SyncService implements ISyncService {
 				'Task artifacts collection ready',
 			)
 
-			return new TaskSyncContext(this.orpc, taskId, collection, folder, this.tasksCollection)
+			return this.createContext(taskId, collection)
 		} catch (error) {
 			unsubscribe?.unsubscribe()
 			await cleanup?.()
@@ -461,16 +464,6 @@ export class SyncService implements ISyncService {
 		)
 	}
 
-	private async download(taskId: string, artifact: ArtifactData): Promise<Uint8Array> {
-		logger.debug({ taskId, fileName: artifact.file_name, artifactId: artifact.id }, 'Downloading artifact from S3')
-		const { downloadUrl } = await this.orpc.artifacts.downloadUrl({ artifactId: artifact.id })
-		const response = await fetch(downloadUrl)
-		if (!response.ok) {
-			throw new ArtifactS3DownloadError(artifact.id, artifact.s3_key ?? '', response.status, response.statusText)
-		}
-		return new Uint8Array(await response.arrayBuffer())
-	}
-
 	private reportFailedChange(taskId: string, artifact: ArtifactData, error: unknown): void {
 		const details = {
 			taskId,
@@ -479,10 +472,11 @@ export class SyncService implements ISyncService {
 			storageType: artifact.storage_type,
 			s3Key: artifact.s3_key,
 		}
-		if (error instanceof ArtifactS3DownloadError) {
-			const { status, statusText } = error
-			logger.error({ ...details, status, statusText }, 'Task folder: failed to download artifact from S3')
-			Sentry.captureException(error, { tags: { task_id: taskId }, extra: { ...details, status } })
+		if (error instanceof ArtifactDownloadError) {
+			const { cause } = error
+			const answer = cause instanceof FileStorageError ? { status: cause.status, code: cause.code } : {}
+			logger.error({ ...details, ...answer, err: cause }, 'Task folder: failed to download artifact from S3')
+			Sentry.captureException(error, { tags: { task_id: taskId }, extra: { ...details, ...answer } })
 			return
 		}
 		logger.error({ ...details, err: error }, 'Task folder: failed to apply an artifact change')

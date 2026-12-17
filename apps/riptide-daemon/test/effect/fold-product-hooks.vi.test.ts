@@ -29,6 +29,7 @@ import { TaskDiffServiceRegistry } from '@/effects/services/task-diff/task-diff-
 
 import { createUniqueTempDir } from '../helpers/concurrency'
 import { createFolderSyncManager, refusedByApi } from '../helpers/folder-sync-manager'
+import { createRecordingSyncManager } from '../helpers/recording-sync-manager'
 import { UnusedGitRequirements } from '../helpers/unused-repository-requirements'
 import { makeMockDaemonApi } from '../mocks/daemon-api.mock'
 
@@ -135,12 +136,7 @@ describe('Fold product hooks', () => {
 	it.effect('preserves a preceding hook result when artifact synchronization fails', () =>
 		Effect.gen(function* () {
 			const hook = yield* makeFoldArtifactWriteSyncHook({
-				syncManager: {
-					upsertArtifact: () => Promise.reject(new Error('sync unavailable')),
-					uploadS3Artifact: () => Promise.reject(new Error('sync unavailable')),
-					findSaved: async () => undefined,
-					getCollection: () => undefined,
-				},
+				syncManager: createRecordingSyncManager(() => ({ status: 'failed', reason: 'sync unavailable' })),
 				sessionId: 'session-1',
 				workingDirectory: '/repo',
 				taskId: 'task-1',
@@ -179,21 +175,9 @@ describe('Fold product hooks', () => {
 			yield* Effect.promise(() => writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3])))
 			yield* Effect.promise(() => writeFile(join(taskDir, 'notes.md'), '# notes'))
 
-			const upserts: Array<{ fileName: string }> = []
-			const uploads: Array<{ fileName: string }> = []
+			const syncManager = createRecordingSyncManager()
 			const hook = yield* makeFoldArtifactBashSyncHook({
-				syncManager: {
-					upsertArtifact: async (input) => {
-						upserts.push(input)
-						return { artifactId: `text-${upserts.length}` }
-					},
-					uploadS3Artifact: async (input) => {
-						uploads.push(input)
-						return { artifactId: `binary-${uploads.length}` }
-					},
-					findSaved: async () => undefined,
-					getCollection: () => undefined,
-				},
+				syncManager,
 				sessionId: 'session-1',
 				workingDirectory: cwd,
 				taskId,
@@ -211,8 +195,7 @@ describe('Fold product hooks', () => {
 			})
 
 			yield* Effect.promise(() => rm(cwd, { recursive: true, force: true }))
-			expect(uploads.map((upload) => upload.fileName)).toEqual(['shot.png'])
-			expect(upserts.map((upsert) => upsert.fileName)).toEqual(['notes.md'])
+			expect(syncManager.sent.map((file) => file.name).sort()).toEqual(['notes.md', 'shot.png'])
 			expect(result).toEqual({ _tag: 'keep' })
 		}),
 	)

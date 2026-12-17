@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { afterAll, describe, expect, test, vi } from 'vitest'
@@ -372,22 +372,50 @@ describe('SyncService', () => {
 
 	test('saves through the daemon API, as the session that wrote the file', async () => {
 		await withSyncServiceTest(async ({ testDir, service, mockOrpc }) => {
+			const path = join(testDir, 'test.md')
+			const content = '---\ntype: plan\ntags:\n  nested: { deep: true }\n---\n# Test'
+			await writeFile(path, content)
 			const taskSync = await service.ensureTaskSync('task-1', testDir)
 			const manager = taskSync.createSessionManager('session-1')
-			await manager.upsertArtifact({
-				fileName: 'test.md',
-				content: '# Test',
-				operationType: 'Write',
-				operationContents: { file_path: '/test/.humanlayer/tasks/test.md', content: '# Test' },
-			})
-			expect(mockOrpc.artifacts.upsert).toHaveBeenCalledWith({
-				taskId: 'task-1',
-				fileName: 'test.md',
-				content: '# Test',
-				operationType: 'Write',
-				operationContents: { file_path: '/test/.humanlayer/tasks/test.md', content: '# Test' },
-				sessionId: 'session-1',
-			})
+
+			const result = await manager.send(
+				{ name: 'test.md', path },
+				{ type: 'Write', contents: { file_path: path, content } },
+			)
+
+			expect(result).toMatchObject({ status: 'saved', artifactId: 'mock-artifact-id' })
+			expect(mockOrpc.artifacts.upsert).toHaveBeenCalledWith(
+				{
+					taskId: 'task-1',
+					fileName: 'test.md',
+					content,
+					frontmatter: { type: 'plan', tags: { nested: { deep: true } } },
+					operationType: 'Write',
+					operationContents: { file_path: path },
+					sessionId: 'session-1',
+				},
+				expect.anything(),
+			)
+		})
+	})
+
+	test.each([
+		[402, 'BILLING_REQUIRED', 'Over the plan limit'],
+		[403, 'FORBIDDEN', 'Edit permission required'],
+	])('a refusal with HTTP %i is about one file, and the next one saves', async (status, code, message) => {
+		await withSyncServiceTest(async ({ testDir, service, mockOrpc }) => {
+			const files = ['one.md', 'two.md'].map((name) => ({ name, path: join(testDir, name) }))
+			for (const file of files) await writeFile(file.path, file.name)
+			const refusal = Object.assign(new Error(code), { status, code, data: { message } })
+			vi.mocked(mockOrpc.artifacts.upsert).mockRejectedValueOnce(refusal)
+			const manager = (await service.ensureTaskSync('task-1', testDir)).createSessionManager('session-1')
+
+			const results = []
+			for (const file of [...files, files[0]!]) results.push(await manager.send(file))
+
+			const refused = { status: 'refused', reason: message }
+			expect(results).toMatchObject([refused, { status: 'saved' }, refused])
+			expect(mockOrpc.artifacts.upsert).toHaveBeenCalledTimes(2)
 		})
 	})
 
@@ -408,13 +436,9 @@ describe('SyncService', () => {
 		)
 		try {
 			const taskSync = await service.ensureTaskSync('task-1', testDir)
-			const manager = taskSync.createSessionManager('session-1')
-			await manager.upsertArtifact({
-				fileName: 'test.md',
-				content: '# Test',
-				operationType: 'Write',
-				operationContents: {},
-			})
+			const path = join(testDir, 'test.md')
+			await writeFile(path, '# Test')
+			await taskSync.createSessionManager('session-1').send({ name: 'test.md', path })
 			expect((service as any).orpc.artifacts.upsert).toHaveBeenCalled()
 		} finally {
 			await service.shutdown()
@@ -442,6 +466,43 @@ describe('SyncService', () => {
 			const taskSync = await service.ensureTaskSync('task-1', testDir)
 			expect(taskSync.getCollection()).toBeUndefined()
 			expect(taskSync.createSessionManager('session-1').getCollection()).toBeUndefined()
+		} finally {
+			await service.shutdown()
+			await rm(testDir, { recursive: true, force: true })
+			releaseTempDir(testDir)
+		}
+	})
+
+	test('tries a failed setup again for the next session, and not for every change of a running one', async () => {
+		const testDir = allocateTempDir('sync-service-retry')
+		await mkdir(join(testDir, '.humanlayer', 'tasks'), { recursive: true })
+		const collection = {
+			toArray: [],
+			toArrayWhenReady: async () => [],
+			subscribeChanges: () => ({ unsubscribe: () => {} }),
+		}
+		const createArtifactsCollection = vi.fn(() => ({ collection }))
+		createArtifactsCollection.mockImplementationOnce(() => {
+			throw new Error('Network error')
+		})
+		const service = new SyncService(
+			createMockOrpc(),
+			'http://localhost:3000',
+			'test-token',
+			{ toArray: [] } as any,
+			{ ...isolatedTaskFolders(testDir), createArtifactsCollection },
+		)
+		try {
+			const first = await service.ensureTaskSync('task-1', testDir, { isNewSession: true })
+			const whileRunning = await service.ensureTaskSync('task-1', testDir)
+			const next = await service.ensureTaskSync('task-1', testDir, { isNewSession: true })
+			const last = await service.ensureTaskSync('task-1', testDir, { isNewSession: true })
+
+			expect(first.getCollection()).toBeUndefined()
+			expect(whileRunning).toBe(first)
+			expect(next.getCollection()).toBe(collection)
+			expect(last).toBe(next)
+			expect(createArtifactsCollection).toHaveBeenCalledTimes(2)
 		} finally {
 			await service.shutdown()
 			await rm(testDir, { recursive: true, force: true })

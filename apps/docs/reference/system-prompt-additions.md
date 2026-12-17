@@ -87,6 +87,15 @@ Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TA
 </artifacts_directory_information>
 ````
 
+If some of the task's files could not be downloaded to the host, the block ends with their names, up to 50:
+
+```text
+These files belong to the task, but their newest version hasn't reached this host:
+- $FILE_NAME
+HumanLayer keeps trying, and tries again after each shell command, so look for a file again before you need it.
+If it still isn't there, or looks out of date, tell the user. Don't guess what it says, and don't write a new file in its place.
+```
+
 ## If a Fold session starts
 
 When Settings > Experiments > Use Fold Coding Agent is on, new Codex and xAI sessions run with Fold. A Fold session gets this text first, before the text for every session.

@@ -11,6 +11,7 @@ import type { ORPCClient } from '@/orpc/client'
 import { forkSessionRun, initializeSubscriptions, launchWorkspaceSession } from '@/subscriptions'
 
 import { createMockDaemonServices } from '../helpers/create-mock-daemon-services'
+import { createEmptyTaskSync } from '../helpers/recording-sync-manager'
 import { makeSessionChange } from '../helpers/session-fixtures'
 
 type MockSession = {
@@ -80,16 +81,7 @@ function createServices() {
 	const tasksHarness = createSubscribeHarness<any>()
 	const approvalsHarness = createSubscribeHarness<any>()
 	const workspaceSetupHarness = createSubscribeHarness<any>()
-	const ensureTaskSync = vi.fn(async () => ({
-		createSessionManager: () => ({
-			upsertArtifact: async () => ({ artifactId: 'artifact-1' }),
-			uploadS3Artifact: async () => ({ artifactId: 'artifact-1' }),
-			findSaved: async () => undefined,
-			getCollection: () => undefined,
-		}),
-		getCollection: () => undefined,
-		getTaskSlug: () => null,
-	}))
+	const ensureTaskSync = vi.fn(async () => createEmptyTaskSync())
 	const getDebugState = vi.fn(() => ({
 		activeTaskIds: [] as string[],
 		registeredTaskIds: [] as string[],

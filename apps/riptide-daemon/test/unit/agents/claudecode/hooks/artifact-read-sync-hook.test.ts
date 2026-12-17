@@ -11,6 +11,7 @@ import type { ISyncManager } from '@/lib/sync-service'
 import { createArtifactReadSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-read-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
 import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
+import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
 const sessionId = 'test-session-id'
@@ -18,20 +19,6 @@ const taskId = 'task-uuid'
 const taskSlug = 'test-task'
 
 const sha256 = (content: string) => createHash('sha256').update(content).digest('hex')
-
-function createMockSyncManager(): ISyncManager & { calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> } {
-	const calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> = []
-	return {
-		calls,
-		upsertArtifact: async (input) => {
-			calls.push(input)
-			return { artifactId: 'mock-artifact-id' }
-		},
-		uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-		findSaved: async () => undefined,
-		getCollection: () => undefined,
-	}
-}
 
 function createHookInput(overrides: Partial<HookInput> = {}): HookInput {
 	return {
@@ -70,7 +57,7 @@ describe('createArtifactReadSyncHook', () => {
 	describe('event filtering', () => {
 		test('skips non-PostToolUse events', async () => {
 			await withArtifactReadHookTest(async ({ createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const hook = createHook(manager)
 
 				const result = await hook(createHookInput({ hook_event_name: 'PreToolUse' as any }), undefined, {
@@ -78,7 +65,7 @@ describe('createArtifactReadSyncHook', () => {
 				})
 
 				expect(result).toEqual({ continue: true })
-				expect(manager.calls).toHaveLength(0)
+				expect(manager.sent).toHaveLength(0)
 			})
 		})
 	})
@@ -86,7 +73,7 @@ describe('createArtifactReadSyncHook', () => {
 	describe('path filtering', () => {
 		test('skips when file_path is missing', async () => {
 			await withArtifactReadHookTest(async ({ createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const hook = createHook(manager)
 
 				const result = await hook(createHookInput({ tool_input: {} }), undefined, {
@@ -94,13 +81,13 @@ describe('createArtifactReadSyncHook', () => {
 				})
 
 				expect(result).toEqual({ continue: true })
-				expect(manager.calls).toHaveLength(0)
+				expect(manager.sent).toHaveLength(0)
 			})
 		})
 
 		test('skips paths not in rpi/ directory', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const hook = createHook(manager)
 
 				const result = await hook(
@@ -110,13 +97,13 @@ describe('createArtifactReadSyncHook', () => {
 				)
 
 				expect(result).toEqual({ continue: true })
-				expect(manager.calls).toHaveLength(0)
+				expect(manager.sent).toHaveLength(0)
 			})
 		})
 
 		test('reports and skips a read from the task trash root', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const trashDir = join(testDir, 'rpi', 'tasks', taskSlug, '.trash')
 				const filePath = join(trashDir, 'plan.md')
 				await mkdir(trashDir, { recursive: true })
@@ -135,7 +122,7 @@ describe('createArtifactReadSyncHook', () => {
 						additionalContext: expect.any(String),
 					},
 				})
-				expect(manager.calls).toHaveLength(0)
+				expect(manager.sent).toHaveLength(0)
 			})
 		})
 	})
@@ -164,33 +151,9 @@ describe('createArtifactReadSyncHook', () => {
 			})
 		})
 
-		test.each([
-			['first.json', '{\n  "first": true\n}\n'],
-			['first.jsonl', '{"first":1}\n{"second":2}\n'],
-		])('syncs a first read of %s through text upsert', async (fileName, content) => {
+		test('sends a file that the cloud does not have', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
-				let uploadCalls = 0
-				manager.uploadS3Artifact = async () => {
-					uploadCalls += 1
-					return { artifactId: 'mock-s3-artifact-id' }
-				}
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, fileName)
-				await writeFile(filePath, content)
-
-				await createHook(manager)(createHookInput({ tool_input: { file_path: filePath } }), undefined, {
-					signal: new AbortController().signal,
-				})
-
-				expect(uploadCalls).toBe(0)
-				expect(manager.calls).toHaveLength(1)
-				expect(manager.calls[0]).toMatchObject({ fileName, content, operationType: 'Read' })
-			})
-		})
-
-		test('upserts when file is not in collection (first-time read)', async () => {
-			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'research.md')
 				await writeFile(filePath, '# Research Content')
 				const hook = createHook(manager)
@@ -210,20 +173,19 @@ describe('createArtifactReadSyncHook', () => {
 						additionalContext: expect.any(String),
 					},
 				})
-				expect(manager.calls).toHaveLength(1)
-				expect(manager.calls[0]).toEqual({
-					fileName: 'research.md',
-					content: '# Research Content',
-					frontmatter: {},
-					operationType: 'Read',
-					operationContents: { file_path: filePath },
-				})
+				expect(manager.sent).toEqual([
+					{
+						name: 'research.md',
+						path: filePath,
+						operation: { type: 'Read', contents: { file_path: filePath } },
+					},
+				])
 			})
 		})
 
 		test('preserves nested subpath on read sync', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const nestedDir = join(testDir, 'rpi', 'tasks', taskSlug, 'research')
 				await mkdir(nestedDir, { recursive: true })
 				const filePath = join(nestedDir, 'plan.md')
@@ -234,23 +196,14 @@ describe('createArtifactReadSyncHook', () => {
 					signal: new AbortController().signal,
 				})
 
-				expect(manager.calls).toHaveLength(1)
-				expect(manager.calls[0]?.fileName).toBe('research/plan.md')
+				expect(manager.sent).toHaveLength(1)
+				expect(manager.sent[0]?.name).toBe('research/plan.md')
 			})
 		})
 
 		test('uploads nested binary artifact read via relative humanlayer task path', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const s3Calls: Array<Parameters<ISyncManager['uploadS3Artifact']>[0]> = []
-				const manager: ISyncManager = {
-					upsertArtifact: async () => ({ artifactId: 'mock-artifact-id' }),
-					uploadS3Artifact: async (input) => {
-						s3Calls.push(input)
-						return { artifactId: 'mock-s3-artifact-id' }
-					},
-					findSaved: async () => undefined,
-					getCollection: () => undefined,
-				}
+				const { manager, uploads } = createFolderSyncManager({ folder: join(testDir, 'unused') })
 				const nestedDir = join(testDir, '.humanlayer', 'tasks', taskSlug, 'images')
 				await mkdir(nestedDir, { recursive: true })
 				await writeFile(join(nestedDir, 'chart.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47]))
@@ -271,9 +224,7 @@ describe('createArtifactReadSyncHook', () => {
 						additionalContext: expect.any(String),
 					},
 				})
-				expect(s3Calls).toHaveLength(1)
-				expect(s3Calls[0]?.fileName).toBe('images/chart.png')
-				expect(s3Calls[0]?.contentType).toBe('image/png')
+				expect(uploads).toMatchObject([{ fileName: 'images/chart.png', contentType: 'image/png' }])
 			})
 		})
 	})
@@ -348,19 +299,13 @@ describe('createArtifactReadSyncHook', () => {
 					folder,
 					rows: [{ file_name: 'design.md', content_hash: hash('a newer version') }],
 				})
-				await writeFile(join(folder, 'design.md'), content)
-				await manager.upsertArtifact({
-					fileName: 'design.md',
-					content,
-					operationType: 'Write',
-					operationContents: {},
-				})
+				const path = join(folder, 'design.md')
+				await writeFile(path, content)
+				await manager.send({ name: 'design.md', path }, { type: 'Write', contents: {} })
 
-				await createHook(manager)(
-					createHookInput({ tool_input: { file_path: join(folder, 'design.md') } }),
-					undefined,
-					{ signal: new AbortController().signal },
-				)
+				await createHook(manager)(createHookInput({ tool_input: { file_path: path } }), undefined, {
+					signal: new AbortController().signal,
+				})
 
 				expect(upserts).toHaveLength(1)
 			})
@@ -394,7 +339,7 @@ describe('createArtifactReadSyncHook', () => {
 
 		test('returns continue: true when file does not exist on disk', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
+				const { manager, upserts } = createFolderSyncManager({ folder: testDir })
 				const hook = createHook(manager)
 
 				const result = await hook(
@@ -406,7 +351,7 @@ describe('createArtifactReadSyncHook', () => {
 				)
 
 				expect(result).toEqual({ continue: true })
-				expect(manager.calls).toHaveLength(0)
+				expect(upserts).toHaveLength(0)
 			})
 		})
 	})
@@ -414,7 +359,7 @@ describe('createArtifactReadSyncHook', () => {
 	describe('abort signal', () => {
 		test('skips when signal is aborted', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager = createMockSyncManager()
+				const manager = createRecordingSyncManager()
 				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'test.md')
 				await writeFile(filePath, '# Content')
 				const hook = createHook(manager)
@@ -426,30 +371,7 @@ describe('createArtifactReadSyncHook', () => {
 				})
 
 				expect(result).toEqual({ continue: true })
-				expect(manager.calls).toHaveLength(0)
-			})
-		})
-	})
-
-	describe('frontmatter parsing', () => {
-		test('parses YAML frontmatter from disk content and passes to upsertArtifact', async () => {
-			await withArtifactReadHookTest(async ({ testDir }) => {
-				const manager = createMockSyncManager()
-				const hook = createArtifactReadSyncHook(manager, sessionId, testDir, taskId, taskSlug)
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'plan.md')
-				await writeFile(filePath, '---\ntype: plan\nstatus: draft\n---\n# Plan')
-
-				await hook(
-					createHookInput({
-						tool_input: { file_path: filePath },
-						tool_name: 'Read',
-					}),
-					undefined,
-					{ signal: new AbortController().signal },
-				)
-
-				expect(manager.calls).toHaveLength(1)
-				expect(manager.calls[0]!.frontmatter).toEqual({ type: 'plan', status: 'draft' })
+				expect(manager.sent).toHaveLength(0)
 			})
 		})
 	})

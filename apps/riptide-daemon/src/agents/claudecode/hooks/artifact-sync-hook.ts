@@ -10,8 +10,8 @@ import {
 	isFileMissing,
 	isTextFile,
 	syncFileAtPath,
+	toUploadFailure,
 	uploadFailedNote,
-	uploadFailureReason,
 } from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
 import type { ISyncManager } from '@/lib/sync-service'
@@ -35,17 +35,10 @@ function getToolName(input: HookInput): string | undefined {
 	return (input as { tool_name?: string }).tool_name
 }
 
-/**
- * Extracts content from Write tool input.
- */
-function getWriteContent(toolInput: unknown): string | undefined {
-	if (typeof toolInput === 'object' && toolInput !== null) {
-		const input = toolInput as { content?: unknown }
-		if (typeof input.content === 'string') {
-			return input.content
-		}
-	}
-	return undefined
+/** Whether a Write tool's input has the file's content, so the tool wrote something. */
+function hasWriteContent(toolInput: unknown): boolean {
+	const { content } = (toolInput ?? {}) as { content?: unknown }
+	return typeof content === 'string' && content !== ''
 }
 
 /**
@@ -137,8 +130,7 @@ export function createArtifactSyncHook(
 				operationType = 'Edit'
 			}
 
-			const writeContent = operationType === 'Write' ? getWriteContent(input.tool_input) : undefined
-			if (operationType === 'Write' && isTextFile(fileName) && !writeContent) {
+			if (operationType === 'Write' && isTextFile(fileName) && !hasWriteContent(input.tool_input)) {
 				logger.warn({ sessionId, filePath }, 'Write tool missing content in tool_input')
 				return { continue: true }
 			}
@@ -149,7 +141,6 @@ export function createArtifactSyncHook(
 				syncManager,
 				sessionId,
 				subpathPrefixes,
-				writeContent,
 				input.tool_input as Record<string, unknown>,
 			)
 			const cloudUrl = getArtifactCloudUrlFn(artifactId)
@@ -261,7 +252,7 @@ export function createArtifactSyncHook(
 				continue: true,
 				hookSpecificOutput: {
 					hookEventName: 'PostToolUse',
-					additionalContext: uploadFailedNote([{ fileName, reason: uploadFailureReason(error) }]),
+					additionalContext: uploadFailedNote([toUploadFailure(fileName, error)]),
 				},
 			}
 		}

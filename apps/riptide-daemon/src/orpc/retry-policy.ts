@@ -1,3 +1,4 @@
+import { isDefinedError } from '@orpc/client'
 import * as Option from 'effect/Option'
 import * as Schema from 'effect/Schema'
 
@@ -26,6 +27,17 @@ function statusFromUnknown(value: unknown): number | undefined {
 
 export function getHttpStatus(error: unknown): number | undefined {
 	return statusFromUnknown(error)
+}
+
+/**
+ * Whether the API refused the daemon itself, which ends it. A 403 for an artifact is about that one
+ * file or task, unless its code says that the token was refused.
+ */
+export function isAuthFailure(error: unknown, path: readonly string[]): boolean {
+	if (!(error instanceof Error) || !isDefinedError(error)) return false
+	const { status, code } = error as { status?: number; code?: string }
+	if (status === 403 && path[0] === 'artifacts') return code === 'UNAUTHORIZED'
+	return status === 401 || status === 403
 }
 
 export function shouldRetryORPCRequest(error: unknown): boolean {

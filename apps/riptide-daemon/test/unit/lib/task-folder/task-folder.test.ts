@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
+import { MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import type { ArtifactData } from '@/collections/types'
@@ -14,9 +15,9 @@ const sha256 = (content: string) => createHash('sha256').update(content).digest(
 
 let root: string
 let folder: TaskFolder
-/** S3 objects by artifact ID. A test can replace `download` to decide when one arrives. */
+/** S3 objects by artifact ID. A test can replace `getUrl` to decide when one arrives. */
 const bucket = new Map<string, string>()
-let download: (row: ArtifactData) => Promise<Uint8Array>
+let getUrl: (row: ArtifactData) => Promise<string>
 
 const storagePath = () => join(root, 'artifacts', 'task')
 const recordPath = () => join(root, 'artifact-records', 'task.json')
@@ -24,7 +25,7 @@ const pathOf = (name: string) => join(storagePath(), name)
 const read = (name: string) => readFile(pathOf(name), 'utf8')
 
 const openTaskFolder = () =>
-	new TaskFolder({ storagePath: storagePath(), recordPath: recordPath() }, (row) => download(row))
+	new TaskFolder({ storagePath: storagePath(), recordPath: recordPath() }, (row) => getUrl(row))
 
 /** What a daemon restart does: the record is all that is left. */
 async function restart(): Promise<void> {
@@ -62,13 +63,15 @@ async function writeAndSave(name: string, content: string): Promise<void> {
 	await save(name, content)
 }
 
+const urlOf = (content: string) => `data:application/octet-stream,${encodeURIComponent(content)}`
+
 const refused = async () => Promise.reject(new Error('refused'))
 
 beforeEach(async () => {
 	root = await createUniqueTempDir('task-folder-test')
 	await mkdir(storagePath(), { recursive: true })
 	bucket.clear()
-	download = async (row) => Buffer.from(bucket.get(row.id) ?? '')
+	getUrl = async (row) => urlOf(bucket.get(row.id) ?? '')
 	folder = openTaskFolder()
 })
 
@@ -197,10 +200,10 @@ describe('a row from another host', () => {
 	})
 
 	test('is dropped when its download ends after a newer save', async () => {
-		let arrive = (_bytes: Uint8Array) => {}
+		let arrive = (_url: string) => {}
 		let started = () => {}
 		const downloading = new Promise<void>((resolve) => (started = resolve))
-		download = () => {
+		getUrl = () => {
 			started()
 			return new Promise((resolve) => (arrive = resolve))
 		}
@@ -208,7 +211,7 @@ describe('a row from another host', () => {
 		await downloading
 		await write('shot.png', 'mine')
 		await folder.save('shot.png', sha256('mine'), async () => ({ artifactId: 'artifact-shot.png' }))
-		arrive(Buffer.from('theirs'))
+		arrive(urlOf('theirs'))
 		await row
 
 		expect(await read('shot.png')).toBe('mine')
@@ -330,6 +333,30 @@ describe('finding a file’s saved copy', () => {
 		await folder.applyRow(row)
 		expect(await folder.findSaved('data.json', pathOf('data.json'), () => row)).toBeUndefined()
 	})
+
+	test('finds a .json file that is too large to become text', async () => {
+		const row = s3Row('data.json', ' '.repeat(MAX_ARTIFACT_TEXT_BYTES + 1))
+		await write('data.json', bucket.get(row.id) ?? '')
+		expect(await folder.findSaved('data.json', pathOf('data.json'), () => row)).toMatchObject({
+			artifactId: row.id,
+		})
+	})
+})
+
+test('scans run one at a time, also after one that failed', async () => {
+	const events: string[] = []
+	const scan = (name: string) =>
+		folder.scan(async () => {
+			events.push(`${name} starts`)
+			await Promise.resolve()
+			events.push(`${name} ends`)
+			if (name === 'first') throw new Error('failed')
+		})
+
+	const results = await Promise.allSettled([scan('first'), scan('second')])
+
+	expect(results.map((result) => result.status)).toEqual(['rejected', 'fulfilled'])
+	expect(events).toEqual(['first starts', 'first ends', 'second starts', 'second ends'])
 })
 
 describe('moving a plain folder into the task folder', () => {

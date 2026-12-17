@@ -34,8 +34,8 @@ import {
 	syncFileAtPath,
 	syncFileOnRead,
 	syncShellCreatedArtifacts,
+	toUploadFailure,
 	type UploadFailure,
-	uploadFailureReason,
 } from '@/lib/artifact-sync-utils'
 import { formatArtifactTrashSkipMessage } from '@/lib/artifact-trash'
 import type { ISyncManager } from '@/lib/sync-service'
@@ -170,9 +170,7 @@ function uploadFailedResult(
 ): DoneResult {
 	// Text can't be added to an image. The next shell command tries the upload again, and reports it.
 	if (!fileName || isMultimodalOutput(ctx.output)) return ctx.done()
-	return ctx.done(
-		formatUploadFailedMessage(toolOutputToString(ctx.output), [{ fileName, reason: uploadFailureReason(error) }]),
-	)
+	return ctx.done(formatUploadFailedMessage(toolOutputToString(ctx.output), [toUploadFailure(fileName, error)]))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -269,15 +267,9 @@ export function createCodelayerArtifactSyncHook(
 		logger.info({ sessionId, filePath, toolName, operationType }, 'Artifact sync triggered')
 
 		try {
-			// For Write, get content from input; for Edit, read from disk
-			let providedContent: string | undefined
-			if (isWriteTool(toolName)) {
-				const inputContent = (ctx.input as { content?: unknown }).content
-				if (typeof inputContent !== 'string') {
-					logger.warn({ sessionId, filePath }, 'Write tool missing content')
-					return ctx.done()
-				}
-				providedContent = inputContent
+			if (isWriteTool(toolName) && typeof (ctx.input as { content?: unknown }).content !== 'string') {
+				logger.warn({ sessionId, filePath }, 'Write tool missing content')
+				return ctx.done()
 			}
 
 			const result = await syncFileAtPath(
@@ -286,7 +278,6 @@ export function createCodelayerArtifactSyncHook(
 				syncManager,
 				sessionId,
 				artifactSubpathPrefixes,
-				providedContent,
 			)
 
 			await attachToTicketTracker(result, taskId, ticketId, ticketProvider, services)
@@ -364,7 +355,7 @@ async function handleApplyPatch(
 					logger.warn({ err, filePath, sessionId }, 'Failed to sync artifact file after apply_patch')
 					Sentry.captureException(err, { tags: { session_id: sessionId }, extra: { filePath } })
 					const fileName = extractArtifactSubpath(filePath, artifactSubpathPrefixes)
-					if (fileName) failed.push({ fileName, reason: uploadFailureReason(err) })
+					if (fileName) failed.push(toUploadFailure(fileName, err))
 					return null
 				}
 			}),

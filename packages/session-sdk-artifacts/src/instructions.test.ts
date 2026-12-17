@@ -19,6 +19,17 @@ describe('artifactInstructions', () => {
 		expect(text).toContain(`\`\`\`task-artifact\n${folder}/mocks/page.html\n\`\`\``)
 		expect(text).toContain(`![alt](${folder}/screenshots/image.png)`)
 	})
+
+	it('names the files that are not on this host, up to a limit', () => {
+		expect(artifactInstructions(folder)).not.toContain("hasn't reached this host")
+		expect(artifactInstructions(folder, ['plan.md', 'mocks/a.png'])).toContain('\n- plan.md\n- mocks/a.png\n')
+
+		const many = artifactInstructions(
+			folder,
+			Array.from({ length: 52 }, (_, index) => `shot-${index}.png`),
+		)
+		expect(many).toContain('\n- shot-49.png\n- and 2 more\n')
+	})
 })
 
 describe('artifactsHint', () => {

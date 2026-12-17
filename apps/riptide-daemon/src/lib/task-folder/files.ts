@@ -1,10 +1,9 @@
 // File operations that can't lose content. Everything that changes a task folder goes through these.
 
-import { createHash } from 'node:crypto'
 import { chmod, copyFile, lstat, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse, relative, sep } from 'node:path'
 
-import { ohash } from '@humanlayer/session-sdk-artifacts'
+import { ohash, sha256File } from '@humanlayer/session-sdk-artifacts'
 
 import { ARTIFACT_TRASH_DIRECTORY } from '@/lib/artifact-trash'
 
@@ -16,15 +15,10 @@ export const hashFormatOf = (hash: string): HashFormat => (/^[0-9a-f]{64}$/.test
 /** The server's content_hash for a text artifact. */
 export const hashText = ohash
 
-export function hashBytes(bytes: Uint8Array, format: HashFormat): string {
-	return format === 'bytes'
-		? createHash('sha256').update(bytes).digest('hex')
-		: hashText(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8'))
-}
-
 export interface FileOnDisk {
 	/** Taken before any read, so it can only be older than the content that was hashed. */
 	readonly mtimeSize: string
+	readonly size: number
 	readonly mode: number
 	hash(format: HashFormat): Promise<string>
 }
@@ -38,13 +32,17 @@ export async function openFile(path: string): Promise<FileOnDisk | undefined> {
 		throw error
 	})
 	if (!stats?.isFile()) return undefined
-	let bytes: Promise<Buffer> | undefined
+	const hashes = new Map<HashFormat, Promise<string>>()
 	return {
 		mtimeSize: `${stats.mtimeMs}:${stats.size}`,
+		size: stats.size,
 		mode: stats.mode,
-		async hash(format) {
-			bytes ??= readFile(path)
-			return hashBytes(await bytes, format)
+		hash(format) {
+			const known = hashes.get(format)
+			if (known) return known
+			const hash = format === 'bytes' ? sha256File(path) : readFile(path, 'utf8').then(hashText)
+			hashes.set(format, hash)
+			return hash
 		},
 	}
 }
@@ -67,23 +65,26 @@ async function moveFile(source: string, target: string): Promise<void> {
  */
 export async function replaceFile(input: {
 	readonly path: string
-	readonly bytes: Uint8Array
+	/** The bytes, or the path of a complete file that holds them. That file stays if nothing is replaced. */
+	readonly content: Uint8Array | string
 	readonly expected: FileOnDisk | undefined
 	/** On the same volume as the path, and outside the folder that scans upload from. */
 	readonly temporaryFolder: string
 }): Promise<string | undefined> {
-	const { path, bytes, expected, temporaryFolder } = input
-	await mkdir(temporaryFolder, { recursive: true })
-	const temporary = join(temporaryFolder, crypto.randomUUID())
+	const { path, content, expected, temporaryFolder } = input
+	const temporary = typeof content === 'string' ? content : join(temporaryFolder, crypto.randomUUID())
 	try {
-		await writeFile(temporary, bytes)
+		if (typeof content !== 'string') {
+			await mkdir(temporaryFolder, { recursive: true })
+			await writeFile(temporary, content)
+		}
 		if (expected) await chmod(temporary, expected.mode & 0o777)
 		const written = await openFile(temporary)
 		if ((await openFile(path))?.mtimeSize !== expected?.mtimeSize) return undefined
 		await moveFile(temporary, path)
 		return written?.mtimeSize ?? ''
 	} finally {
-		await rm(temporary, { force: true })
+		if (temporary !== content) await rm(temporary, { force: true })
 	}
 }
 

@@ -207,8 +207,10 @@ export async function executeCodelayer(
 	let worktreeTiming: WorktreeTiming | null = null
 	let workspaceView: WorkspaceView | null = null
 	let workspaceSetupProgress: string | null = null
+	let missingFiles: string[] = []
 	if (session.task_id) {
-		const taskSync = await services.syncService.ensureTaskSync(session.task_id, cwd)
+		const taskSync = await services.syncService.ensureTaskSync(session.task_id, cwd, { isNewSession: true })
+		missingFiles = await taskSync.findMissingFiles()
 		artifactSync = { manager: taskSync.createSessionManager(session.id), taskId: session.task_id }
 
 		// Resolve task metadata from the tasks collection
@@ -266,7 +268,9 @@ export async function executeCodelayer(
 	// Add artifact path info if task exists
 	if (taskSlug) {
 		const artifactPath = getArtifactSymlinkPath(cwd, taskSlug)
-		systemPromptAdditions.push(`<${HINT_SECTION}>\n${artifactInstructions(artifactPath)}\n</${HINT_SECTION}>`)
+		systemPromptAdditions.push(
+			`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles)}\n</${HINT_SECTION}>`,
+		)
 	}
 
 	if (contextShardsBlock) {

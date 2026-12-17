@@ -1,33 +1,25 @@
 // Task files. `<cwd>/.humanlayer/tasks/<slug>` links to the task's folder in the riptide home, and
-// files under it go to the cloud the way riptide-daemon sends them: text through artifacts/upsert,
-// anything else through artifacts/createUpload and a PUT to the signed URL. There is no watcher:
-// the host reports written paths and asks for scans (after a shell command, at bind, at the end),
-// and each scan compares the folder with the ledger the host keeps. Nothing is ever deleted.
+// files under it go to the cloud through ArtifactUploader. There is no watcher: the host reports
+// written paths and asks for scans (after a shell command, at bind, at the end), and each scan
+// compares the folder with the ledger the host keeps. Nothing is ever deleted.
 
-import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, readlink, realpath, symlink, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import {
 	type Backoff,
 	type Channel,
-	classifyRpcError,
 	type DaemonPath,
 	type DaemonRequest,
 	type DaemonResponse,
 	errorMessage,
-	isRetry,
-	Outbox,
-	type QueueItem,
-	sha256Hex,
 	sleepUnref,
-	timeout,
 } from '@humanlayer/session-sdk-base'
 import { git } from '@humanlayer/session-sdk-sessions'
 
-import { frontmatter } from './frontmatter.ts'
 import { artifactInstructions } from './instructions.ts'
-import { getMimeType, isSyncableSubpath, isTextFile, MAX_ARTIFACT_TEXT_BYTES } from './rules.ts'
+import { isSyncableSubpath } from './rules.ts'
+import { ArtifactUploader, type UploaderHost } from './uploader.ts'
 
 /** hash: what the cloud stores for the file. mtimeSize: `${mtimeMs}:${size}` when it was read. */
 export interface LedgerEntry {
@@ -65,17 +57,8 @@ export interface ArtifactHost {
 	recordLink?(path: string, taskId: string): Promise<void>
 }
 
-/** Content hash for artifact dedup: base64url(sha256("'" + s + "'")), ohash-style. */
-export function ohash(s: string): string {
-	const wrapped = `'${s.replaceAll('\0', '')}'`
-	return createHash('sha256').update(wrapped, 'utf8').digest('base64url')
-}
-
 /** The system prompt section, named after HumanLayer's own block. */
 export const HINT_SECTION = 'artifacts_directory_information'
-
-/** Tries per file on a 5xx or a network error; after that the file waits for the next scan. */
-const TRIES = 5
 
 /** The slug as one safe path segment. An attach by uuid has none: no folder and no hint. */
 export function safeSlug(slug: string | undefined): string | undefined {
@@ -175,59 +158,25 @@ async function listFolder(folder: string): Promise<string[]> {
 		.filter(isSyncableSubpath)
 }
 
-interface FileItem extends QueueItem {
-	name: string
-	/** `mtime:size` of the bytes the last try read. */
-	read?: string
-}
-
-/** The file lane: its own outbox beside the event outbox, one file at a time. */
+/** The file lane: its own queue beside the event outbox, one file at a time. */
 export class ArtifactSync {
 	private readonly host: ArtifactHost
 	private readonly folder: string
-	private readonly outbox: Outbox<FileItem>
+	private readonly uploader: ArtifactUploader
 	/** Resolves to the roots a touched path may sit under, or undefined if there is no folder. */
 	private readonly ready: Promise<string[] | undefined>
+	/** Files in the uploader's queue. Another touch adds nothing, because the uploader reads the file when its turn comes. */
 	private readonly queued = new Set<string>()
-	/** Files the server refused (or can't take), by the `mtime:size` refused. A change retries them. */
-	private readonly refused = new Map<string, string>()
-	private seq = 0
-	private closed = false
 
 	/** Links the task folder and scans it. `folder` is taskFolder(cwd, slug). */
 	constructor(host: ArtifactHost, folder: string) {
 		this.host = host
-		const log = host.log
 		this.folder = folder
-		this.outbox = new Outbox<FileItem>({
-			// A name stays in `queued` until its file leaves the queue (sent here, or skipped), so a
-			// touch while it waits for a retry adds nothing. The stat after a send catches changes.
-			send: async (item) => {
-				const changed = await this.send(item)
-				this.queued.delete(item.name)
-				if (changed) this.push(item.name)
-			},
-			// Errors the event outbox retries forever get TRIES here; the next scan tries again.
-			classify: (err, plane) => {
-				const action = classifyRpcError(err, plane)
-				return isRetry(action) ? { kind: 'retry-limited', maxAttempts: TRIES - 1 } : action
-			},
-			// A 403 here means no edit rights on the task: stop this lane, not the mirror.
-			onStopBinding: (reason) =>
-				host.warn(`artifacts:${reason}`, `HumanLayer: task files stopped syncing: ${reason}`),
-			onSkip: (item, err) => {
-				this.queued.delete(item.name)
-				if (!isRetry(classifyRpcError(err, 'daemon')) && item.read) this.refused.set(item.name, item.read)
-				log(`task file ${item.name} not synced: ${errorMessage(err)}`)
-			},
-			onDrop: (item) => this.queued.delete(item.name),
-			log,
-			...host.backoff,
-		})
+		this.uploader = new ArtifactUploader(uploadsWithLedger(host))
 		this.ready = openFolder(host, folder).then(
 			(real) => (real ? [folder, real] : undefined),
 			(err) => {
-				log(`task folder ${folder}: ${errorMessage(err)}`)
+				host.log(`task folder ${folder}: ${errorMessage(err)}`)
 				return undefined
 			},
 		)
@@ -235,7 +184,7 @@ export class ArtifactSync {
 	}
 
 	touched(t: { path?: string }): void {
-		if (this.closed || this.outbox.isStopped) return
+		if (this.uploader.isStopped) return
 		const run = t.path ? this.syncPath(t.path) : this.scan()
 		run.catch((err) => this.host.log(`task files: ${errorMessage(err)}`))
 	}
@@ -243,26 +192,29 @@ export class ArtifactSync {
 	/** The scan, then the queue, within ms in all. Never rejects. */
 	async flush(ms: number): Promise<void> {
 		const end = Date.now() + ms
-		const run = this.scan().then(() => this.outbox.drain(Math.max(0, end - Date.now())))
+		const run = this.scan().then(() => this.uploader.drain(Math.max(0, end - Date.now())))
 		await Promise.race([run.catch(() => undefined), sleepUnref(ms)])
 	}
 
 	close(): void {
-		this.closed = true
-		this.outbox.close()
+		this.uploader.close()
 	}
 
 	private async syncPath(path: string): Promise<void> {
 		const roots = await this.ready
 		const name = roots && (await subpathOf(path, roots))
 		if (!name) return
-		if (isSyncableSubpath(name)) this.push(name)
-		else this.host.log(`task file ${name} skipped: .trash, or a name the server refuses`)
+		if (!isSyncableSubpath(name)) {
+			this.host.log(`task file ${name} skipped: .trash, or a name the server refuses`)
+			return
+		}
+		// Links aren't followed, as in a scan.
+		if ((await lstat(this.pathOf(name)).catch(() => undefined))?.isFile()) this.push(name)
 	}
 
 	/** Queues each file whose `mtime:size` the ledger doesn't have. Never rejects. */
 	private async scan(): Promise<void> {
-		if (!(await this.ready) || this.closed) return
+		if (!(await this.ready) || this.uploader.isStopped) return
 		const names = await listFolder(this.folder).catch((err) => {
 			this.host.log(`task folder scan: ${errorMessage(err)}`)
 			return []
@@ -272,91 +224,55 @@ export class ArtifactSync {
 		names.forEach((name, i) => {
 			const st = stats[i]
 			const now = st && `${st.mtimeMs}:${st.size}`
-			if (now && ledger[name]?.mtimeSize !== now && this.refused.get(name) !== now) this.push(name)
+			if (now && ledger[name]?.mtimeSize !== now && !this.uploader.isRefused(name, now)) this.push(name)
 		})
 	}
 
 	private push(name: string): void {
-		if (this.closed || this.queued.has(name)) return
+		if (this.uploader.isStopped || this.queued.has(name)) return
 		this.queued.add(name)
-		this.outbox.push({ id: String(++this.seq), plane: 'daemon', sizeBytes: name.length, name })
+		void this.uploader.send({ name, path: this.pathOf(name) }).then((result) => {
+			this.queued.delete(name)
+			if ('isStale' in result && result.isStale) this.push(name)
+		})
 	}
 
 	private pathOf(name: string): string {
 		return join(this.folder, ...name.split('/'))
 	}
+}
 
-	/**
-	 * One try. Reads the file now, so a retry sends the latest bytes, and skips the call when the
-	 * ledger has its hash. Returns whether the file changed while it was being sent.
-	 */
-	private async send(item: FileItem): Promise<boolean> {
-		const path = this.pathOf(item.name)
-		const st = await lstat(path).catch(() => undefined)
-		if (!st?.isFile()) return false // gone, or not a regular file (no deletes)
-		const read = `${st.mtimeMs}:${st.size}`
-		item.read = read
-		const bytes = await readFile(path)
-		const text = isTextFile(item.name)
-		const hash = text ? ohash(bytes.toString('utf8')) : sha256Hex(bytes)
-		const ledger = this.host.ledger()
-		const last = ledger[item.name]
-		if (hash !== last?.hash) {
-			if (text ? bytes.length > MAX_ARTIFACT_TEXT_BYTES : bytes.length === 0) {
-				this.refused.set(item.name, read)
-				this.host.log(`task file ${item.name} not synced: ${text ? 'over 10 MiB' : 'empty'}`)
-				return false
-			}
-			if (text) await this.upsert(item.name, path, bytes.toString('utf8'), last ? 'Edit' : 'Write')
-			else await this.upload(item.name, bytes, hash)
-			this.host.note(item.name)
-		}
-		ledger[item.name] = { hash, mtimeSize: read }
-		this.host.save()
-		const after = await lstat(path).catch(() => undefined)
-		return after !== undefined && `${after.mtimeMs}:${after.size}` !== read
+/** Uploads through the host's daemon calls, with its ledger as the memory of what the cloud has. */
+function uploadsWithLedger(host: ArtifactHost): UploaderHost {
+	const remember = (name: string, entry: LedgerEntry) => {
+		host.ledger()[name] = entry
+		host.save()
 	}
-
-	private async upsert(name: string, path: string, content: string, operationType: 'Write' | 'Edit'): Promise<void> {
-		await this.host.daemonCall(
-			this.host.channel,
-			'artifacts/upsert',
-			{
-				taskId: this.host.taskId,
-				fileName: name,
-				content,
-				sessionId: this.host.sessionId,
-				operationType,
-				operationContents: { path, file_path: path }, // never the file body: the whole request caps at 10 MiB
-				frontmatter: frontmatter(content),
-			},
-			this.host.signal,
-		)
-	}
-
-	/** createUpload, then the bytes to the signed URL, with the Content-Type it was signed for. */
-	private async upload(name: string, bytes: Buffer, hash: string): Promise<void> {
-		const contentType = getMimeType(name)
-		const { uploadUrl } = await this.host.daemonCall(
-			this.host.channel,
-			'artifacts/createUpload',
-			{
-				taskId: this.host.taskId,
-				fileName: name,
-				contentType,
-				contentHash: hash,
-				fileSizeBytes: bytes.length,
-			},
-			this.host.signal,
-		)
-		const res = await fetch(uploadUrl, {
-			method: 'PUT',
-			headers: new Headers({ 'content-type': contentType }),
-			body: bytes,
-			signal: timeout(30_000 + Math.ceil(bytes.length / 100), this.host.signal), // 100 KB/s at worst
-		})
-		await res.arrayBuffer().catch(() => undefined)
-		// A plain Error, so the lane retries it as it would a network failure.
-		if (!res.ok) throw new Error(`upload of ${name}: HTTP ${res.status}`)
+	return {
+		taskId: host.taskId,
+		sessionId: host.sessionId,
+		signal: host.signal,
+		backoff: host.backoff,
+		log: host.log,
+		upsert: (body) => host.daemonCall(host.channel, 'artifacts/upsert', body, host.signal),
+		createUpload: (body) => host.daemonCall(host.channel, 'artifacts/createUpload', body, host.signal),
+		operationFor: ({ name, path }) => ({
+			type: host.ledger()[name] ? 'Edit' : 'Write',
+			contents: { path, file_path: path },
+		}),
+		findSaved: async ({ name }, version) => {
+			const hash = await version.hash()
+			if (host.ledger()[name]?.hash !== hash) return undefined
+			remember(name, { hash, mtimeSize: version.mtimeSize })
+			return {}
+		},
+		save: async ({ name }, version, upload) => {
+			const saved = await upload(async () => undefined)
+			host.note(name)
+			remember(name, { ...version })
+			return saved
+		},
+		// A 403 here means no edit rights on the task: stop this lane, not the mirror.
+		onStop: (reason) => host.warn(`artifacts:${reason}`, `HumanLayer: task files stopped syncing: ${reason}`),
 	}
 }

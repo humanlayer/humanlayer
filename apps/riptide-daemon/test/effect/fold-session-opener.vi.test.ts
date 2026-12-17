@@ -19,6 +19,7 @@ import { ConfiguredRepoContext } from '@/lib/configured-repos/service'
 import { PROJECT_WORKSPACE_SOURCE_PATH } from '@/lib/workspace/project-workspace-view'
 
 import { createMockDaemonServices } from '../helpers/create-mock-daemon-services'
+import { createEmptyTaskSync, createRecordingSyncManager } from '../helpers/recording-sync-manager'
 import { createTestSession } from '../helpers/session-fixtures'
 import {
 	FIXTURE_HOST_ID,
@@ -100,14 +101,11 @@ describe('FoldSessionOpener', () => {
 						value: (sessionId: string) => (sessionId === session.id ? session : undefined),
 					})
 					const syncCalls = yield* Ref.make<ReadonlyArray<{ taskId: string; workingDirectory: string }>>([])
-					const manager = {
-						upsertArtifact: () =>
-							Promise.reject(new Error('Artifact sync was not expected during composition')),
-						uploadS3Artifact: () =>
-							Promise.reject(new Error('Binary sync was not expected during composition')),
-						findSaved: async () => undefined,
-						getCollection: () => undefined,
-					}
+					const taskSync = createEmptyTaskSync(
+						createRecordingSyncManager(() => {
+							throw new Error('Artifact sync was not expected')
+						}),
+					)
 					const dependencies = Layer.mergeAll(
 						GitRunnerConfigurationLive,
 						NodeServices.layer,
@@ -129,13 +127,7 @@ describe('FoldSessionOpener', () => {
 						}),
 						Layer.succeed(DaemonTaskSync, {
 							ensureTaskSync: (input) =>
-								Ref.update(syncCalls, (calls) => [...calls, input]).pipe(
-									Effect.as({
-										createSessionManager: () => manager,
-										getCollection: () => undefined,
-										getTaskSlug: () => null,
-									}),
-								),
+								Ref.update(syncCalls, (calls) => [...calls, input]).pipe(Effect.as(taskSync)),
 						}),
 						Layer.succeed(ConfiguredRepoContext, {
 							loadForWorkspace: () =>
@@ -220,12 +212,11 @@ describe('FoldSessionOpener', () => {
 					const discovery = yield* Ref.make<
 						ReadonlyArray<{ workspaceDirectories?: string[]; workspaceSourcePath?: string }>
 					>([])
-					const manager = {
-						upsertArtifact: () => Promise.reject(new Error('Artifact sync was not expected')),
-						uploadS3Artifact: () => Promise.reject(new Error('Binary sync was not expected')),
-						findSaved: async () => undefined,
-						getCollection: () => undefined,
-					}
+					const taskSync = createEmptyTaskSync(
+						createRecordingSyncManager(() => {
+							throw new Error('Artifact sync was not expected')
+						}),
+					)
 					const dependencies = Layer.mergeAll(
 						GitRunnerConfigurationLive,
 						NodeServices.layer,
@@ -246,12 +237,7 @@ describe('FoldSessionOpener', () => {
 								}),
 						}),
 						Layer.succeed(DaemonTaskSync, {
-							ensureTaskSync: () =>
-								Effect.succeed({
-									createSessionManager: () => manager,
-									getCollection: () => undefined,
-									getTaskSlug: () => null,
-								}),
+							ensureTaskSync: () => Effect.succeed(taskSync),
 						}),
 						Layer.succeed(ConfiguredRepoContext, {
 							loadForWorkspace: (args) =>

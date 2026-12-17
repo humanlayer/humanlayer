@@ -8,8 +8,8 @@ import {
 	buildDesignResolvedTemplateContext,
 	isFileMissing,
 	syncFileOnRead,
+	toUploadFailure,
 	uploadFailedNote,
-	uploadFailureReason,
 } from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
 import type { ISyncManager } from '@/lib/sync-service'
@@ -121,7 +121,7 @@ export function createArtifactReadSyncHook(
 				continue: true,
 				hookSpecificOutput: {
 					hookEventName: 'PostToolUse',
-					additionalContext: uploadFailedNote([{ fileName, reason: uploadFailureReason(error) }]),
+					additionalContext: uploadFailedNote([toUploadFailure(fileName, error)]),
 				},
 			}
 		}

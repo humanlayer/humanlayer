@@ -1,6 +1,6 @@
-import { appendFile, lstat, mkdir, readlink, rm, symlink, unlink } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, readlink, realpath, rm, symlink, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 import { checkArtifactsGitignored } from '@/effects/check-artifacts-gitignored'
 import type { DaemonRuntime } from '@/effects/runtime'
@@ -31,6 +31,9 @@ export function getArtifactSymlinkPath(cwd: string, taskSlug: string): string {
 	return join(cwd, '.humanlayer', 'tasks', taskSlug)
 }
 
+/** Windows adds a backslash to the end of a junction's target. */
+const isSamePath = (one: string, other: string) => resolve(one) === resolve(other)
+
 /**
  * Ensure the symlink from in-repo path to UUID storage.
  * Creates storage directory, parent directories, and symlink if needed.
@@ -56,13 +59,17 @@ export async function ensureArtifactSymlink(
 		if (stats.isSymbolicLink()) {
 			// Symlink exists — check if it points to the correct storage
 			const existingTarget = await readlink(symlinkPath)
-			if (existingTarget === storagePath) {
+			if (isSamePath(existingTarget, storagePath)) {
 				logger.debug({ taskId, taskSlug, symlinkPath }, 'Symlink already exists and is correct')
 				return { storagePath, symlinkPath }
 			}
 			// Symlink points elsewhere — remove and recreate
 			logger.info({ taskId, taskSlug, existingTarget, storagePath }, 'Updating symlink target')
 			await unlink(symlinkPath)
+		} else if ((await realpath(symlinkPath)) === (await realpath(storagePath))) {
+			// Some file systems report a link as a plain folder. Removing that "folder" would remove the storage.
+			logger.debug({ taskId, taskSlug, symlinkPath }, 'Path already leads to the artifact storage')
+			return { storagePath, symlinkPath }
 		} else if (stats.isDirectory()) {
 			// Plain directory exists (created by tauri before this fix) — migrate contents to UUID storage
 			logger.info({ taskId, taskSlug, symlinkPath, storagePath }, 'Migrating plain directory to symlink')
@@ -82,13 +89,14 @@ export async function ensureArtifactSymlink(
 
 	// Create symlink
 	try {
-		await symlink(storagePath, symlinkPath)
+		// On Windows this makes a junction, which needs no admin rights. Other systems ignore the type.
+		await symlink(storagePath, symlinkPath, 'junction')
 		logger.info({ taskId, taskSlug, symlinkPath, storagePath }, 'Created artifact symlink')
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
 			// Another concurrent caller created the symlink — verify it's correct
 			const existingTarget = await readlink(symlinkPath)
-			if (existingTarget === storagePath) {
+			if (isSamePath(existingTarget, storagePath)) {
 				logger.debug({ taskId, taskSlug }, 'Symlink created by concurrent caller, target is correct')
 			} else {
 				throw new Error(`Concurrent symlink creation conflict: expected ${storagePath}, got ${existingTarget}`)

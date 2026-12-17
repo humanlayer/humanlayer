@@ -36,8 +36,9 @@ import {
 	syncFileOnRead,
 	syncShellCreatedArtifacts,
 	type SyncResult,
+	toUploadFailure,
+	type UploadFailure,
 	type UploadFailureNotices,
-	uploadFailureReason,
 } from '@/lib/artifact-sync-utils'
 import { recordAttributedAgentActivity } from '@/lib/git/commit-attribution'
 import type { ISyncManager } from '@/lib/sync-service-types'
@@ -199,6 +200,7 @@ class ArtifactUploadError extends Data.TaggedError('ArtifactUploadError')<{
 	readonly fileName: string
 	/** For the agent to read. */
 	readonly reason: string
+	readonly willRetry: boolean
 	readonly cause: unknown
 }> {}
 
@@ -212,7 +214,7 @@ const uploadArtifact = Effect.fn('fold.artifacts.upload')(function* (input: {
 		catch: (cause) =>
 			isFileMissing(cause)
 				? new ArtifactFileMissingError({ fileName: input.fileName })
-				: new ArtifactUploadError({ fileName: input.fileName, reason: uploadFailureReason(cause), cause }),
+				: new ArtifactUploadError({ ...toUploadFailure(input.fileName, cause), cause }),
 	}).pipe(
 		Effect.tapErrorTag('ArtifactUploadError', ({ cause }) =>
 			Effect.logError('Fold artifact upload failed', cause).pipe(
@@ -231,10 +233,7 @@ const uploadArtifact = Effect.fn('fold.artifacts.upload')(function* (input: {
 })
 
 /** The tool's own result, with a note that some files didn't reach the cloud. */
-const reportFailedUploads = (
-	hookInput: PostToolUseHookInput,
-	failures: ReadonlyArray<{ readonly fileName: string; readonly reason: string }>,
-) =>
+const reportFailedUploads = (hookInput: PostToolUseHookInput, failures: ReadonlyArray<UploadFailure>) =>
 	appendContextToToolResult({
 		toolName: hookInput.toolName,
 		result: hookInput.result,
@@ -306,15 +305,7 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	return yield* uploadArtifact({
 		fileName,
 		sessionId: input.sessionId,
-		upload: () =>
-			syncFileAtPath(
-				resolvedPath,
-				operation,
-				input.syncManager,
-				input.sessionId,
-				prefixes,
-				isWriteTool(input.hookInput.toolName) ? fileInput.content : undefined,
-			),
+		upload: () => syncFileAtPath(resolvedPath, operation, input.syncManager, input.sessionId, prefixes),
 	}).pipe(
 		Effect.tap((result) =>
 			attachSynchronizedArtifactToTicket({

@@ -1,6 +1,3 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-
 import { describe, expect, test } from 'vitest'
 
 import {
@@ -11,9 +8,7 @@ import {
 	isReadTool,
 	isTextFile,
 	isWriteTool,
-	scanTaskArtifactDirectory,
 } from '../../../src/lib/artifact-sync-utils'
-import { createUniqueTempDir } from '../../helpers/concurrency'
 
 describe('artifact file classification', () => {
 	test.each([
@@ -144,28 +139,5 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 		}
 
 		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([])
-	})
-})
-
-describe('scanTaskArtifactDirectory', () => {
-	test('skips the task trash root but keeps nested user-owned trash directories', async () => {
-		const cwd = await createUniqueTempDir('artifact-scan-trash-test')
-		const taskSlug = 'scan-task'
-		const taskDir = join(cwd, '.humanlayer', 'tasks', taskSlug)
-		try {
-			await mkdir(join(taskDir, '.trash'), { recursive: true })
-			await mkdir(join(taskDir, 'research', '.trash'), { recursive: true })
-			await writeFile(join(taskDir, 'plan.md'), '# Plan')
-			await writeFile(join(taskDir, '.trash', 'deleted.md'), '# Deleted')
-			await writeFile(join(taskDir, 'research', '.trash', 'notes.md'), '# Notes')
-
-			const paths = await scanTaskArtifactDirectory(cwd, taskSlug)
-
-			expect(paths.sort()).toEqual(
-				[join(taskDir, 'plan.md'), join(taskDir, 'research', '.trash', 'notes.md')].sort(),
-			)
-		} finally {
-			await rm(cwd, { recursive: true, force: true })
-		}
 	})
 })
