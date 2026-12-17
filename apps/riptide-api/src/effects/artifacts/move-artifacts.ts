@@ -18,6 +18,8 @@ interface Move {
 	from: string
 	/** Already normalized. */
 	to: string
+	/** Where earlier calls of this host may have put the artifact. */
+	maybeAt?: readonly string[]
 }
 
 interface FolderChanges {
@@ -26,7 +28,7 @@ interface FolderChanges {
 	organizationId: string
 	moves: readonly Move[]
 	/** The hash is of the content that the host's file had. */
-	deletes: readonly { artifactId: string; path: string; contentHash: string }[]
+	deletes: readonly { artifactId: string; path: string; contentHash: string; maybeAt?: readonly string[] }[]
 }
 
 /** Hosts skip everything in the trash folder, so none of them sees an artifact that is between two names. */
@@ -34,8 +36,8 @@ const temporaryName = () => `.trash/moving-${randomUUID()}`
 
 /**
  * Moves and deletes artifacts to match what happened in a host's task folder. The host may be out of
- * date, so an entry counts only while its artifact is still at the path the host saw it at, and a
- * delete only while the artifact still has the content the host saw. A move takes newer content along.
+ * date, so an entry counts only while its artifact is still at the path the host saw it at, or where the
+ * host asked to move it without hearing the answer. A delete counts only while the artifact still has the content the host saw. A move takes newer content along.
  *
  * A moved artifact keeps its ID, and so its comments, versions and public link. If another artifact
  * already has the name, that one gets the content as a new version and the moved one goes to the trash.
@@ -59,16 +61,16 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 	for (const { row, onto } of plan.replacements) {
 		yield* saveArtifact(tx, { task, path: onto.file_name, author: request.userId, content: contentOf(row) })
 	}
-	const trashed = [...plan.deleted, ...plan.replacements.map(({ row }) => row)].map((row) => row.id)
+	const trashed = [...plan.deleted, ...plan.replacements].map(({ row }) => row.id)
 	const batch = trashed.length > 0 ? yield* deleteArtifacts(tx, { ...request, artifactIds: trashed }) : undefined
 	yield* renameArtifacts(tx, plan.renames)
 
 	return {
 		moved: [
 			...plan.replacements.map(({ onto }) => ({ artifactId: onto.id, path: onto.file_name })),
-			...plan.renames.map(({ row, to }) => ({ artifactId: row.id, path: to })),
+			...[...plan.renames, ...plan.alreadyMoved].map(({ row, to }) => ({ artifactId: row.id, path: to })),
 		],
-		deleted: plan.deleted.map((row) => ({ artifactId: row.id, path: row.file_name })),
+		deleted: plan.deleted.map(({ row, path }) => ({ artifactId: row.id, path })),
 		batchId: batch?.batchId,
 		transactionId: yield* getTransactionId(tx),
 	}
@@ -83,30 +85,42 @@ function planChanges(
 	rows: readonly Artifact[],
 	moves: FolderChanges['moves'],
 	deletes: FolderChanges['deletes'],
-): { replacements: { row: Artifact; onto: Artifact }[]; renames: Rename[]; deleted: Artifact[] } {
+): {
+	replacements: { row: Artifact; onto: Artifact }[]
+	renames: Rename[]
+	/** A call whose answer was lost did these, or another host did. */
+	alreadyMoved: Rename[]
+	/** With the path that the host knows. */
+	deleted: { row: Artifact; path: string }[]
+} {
 	const byId = new Map(rows.map((row) => [row.id, row]))
 	const byPath = new Map(rows.map((row) => [row.file_name, row]))
-	const liveAt = (artifactId: string, path: string) => {
+	const liveAt = (artifactId: string, paths: readonly string[]) => {
 		const row = byId.get(artifactId)
-		return row && !row.is_deleted && row.file_name === path ? row : undefined
+		return row && !row.is_deleted && paths.includes(row.file_name) ? row : undefined
 	}
 
 	const leaving = new Set<string>()
 	const targets = new Set<string>()
 	const accepted: Rename[] = []
-	for (const { artifactId, from, to } of moves) {
-		const row = liveAt(artifactId, from)
+	const alreadyMoved: Rename[] = []
+	for (const { artifactId, from, to, maybeAt = [] } of moves) {
+		const row = liveAt(artifactId, [from, ...maybeAt])
 		if (!row || from === to || leaving.has(artifactId) || targets.has(to)) continue
-		leaving.add(artifactId)
 		targets.add(to)
+		if (row.file_name === to) {
+			alreadyMoved.push({ row, to })
+			continue
+		}
+		leaving.add(artifactId)
 		accepted.push({ row, to })
 	}
-	const deleted: Artifact[] = []
-	for (const { artifactId, path, contentHash } of deletes) {
-		const row = liveAt(artifactId, path)
+	const deleted: { row: Artifact; path: string }[] = []
+	for (const { artifactId, path, contentHash, maybeAt = [] } of deletes) {
+		const row = liveAt(artifactId, [path, ...maybeAt])
 		if (!row || leaving.has(artifactId) || contentHashOf(row) !== contentHash) continue
 		leaving.add(artifactId)
-		deleted.push(row)
+		deleted.push({ row, path })
 	}
 
 	const replacements: { row: Artifact; onto: Artifact }[] = []
@@ -126,7 +140,7 @@ function planChanges(
 		taken.add(free)
 		renames.unshift({ row: inTrash, to: free })
 	}
-	return { replacements, renames, deleted }
+	return { replacements, renames, alreadyMoved, deleted }
 }
 
 /** `shots/a.png` becomes `shots/a (2).png`. */

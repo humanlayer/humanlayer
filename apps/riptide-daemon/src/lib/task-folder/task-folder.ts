@@ -55,9 +55,15 @@ export interface ScanContext {
 	readonly listRows: () => readonly ArtifactData[]
 }
 
-interface CloudChanges extends Pick<FolderDiff, 'moves'> {
+/** Where the artifact is in the cloud if a move whose answer was lost happened after all. */
+interface LostMoves {
+	readonly maybeAt?: string[]
+}
+
+interface CloudChanges {
+	readonly moves: readonly (Move & LostMoves)[]
 	/** The server skips one whose artifact has other content by now, which this host may not know about. */
-	readonly deletes: readonly (FolderDiff['deletes'][number] & { readonly contentHash: string })[]
+	readonly deletes: readonly (FolderDiff['deletes'][number] & LostMoves & { readonly contentHash: string })[]
 }
 
 interface AppliedMove extends Move {
@@ -453,7 +459,9 @@ export class TaskFolder {
 			const hasChanges = moves.length > 0 || deletes.length > 0
 			if (hasChanges) await this.recordUnconfirmed(record, { moves, deletes })
 			this.nameMoves(moves) // if the call fails, the agent can edit a moved file before the next one
-			const answer = hasChanges ? await context.send({ moves, deletes }) : { moved: [], deleted: [] }
+			const answer = hasChanges
+				? await context.send(this.withLostMoves(record, { moves, deletes }))
+				: { moved: [], deleted: [] }
 			const moved = this.recordMoves(record, moves, answer.moved)
 			for (const { artifactId, path } of deletes) this.takenAway.set(path, artifactId)
 			// A file that is gone but wasn't deleted in the cloud comes back with its next row.
@@ -462,6 +470,14 @@ export class TaskFolder {
 			for (const path of deleted) this.deletedBefore.add(path)
 			return { moved, deleted, postponed: [] }
 		})
+	}
+
+	private withLostMoves(record: FolderRecord, { moves, deletes }: CloudChanges): CloudChanges {
+		const maybeAt = (path: string) => record.get(path)?.unconfirmed
+		return {
+			moves: moves.map((move) => ({ ...move, maybeAt: maybeAt(move.from) })),
+			deletes: deletes.map((deleted) => ({ ...deleted, maybeAt: maybeAt(deleted.path) })),
+		}
 	}
 
 	/** Done before the call, so it counts too if the daemon stops before the answer. An answer removes it again. */

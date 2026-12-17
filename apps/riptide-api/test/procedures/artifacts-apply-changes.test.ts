@@ -100,9 +100,9 @@ describe('moves and deletes from a task folder', () => {
 	}
 
 	interface Changes {
-		moves?: { artifactId: string; from: string; to: string }[]
+		moves?: { artifactId: string; from: string; to: string; maybeAt?: string[] }[]
 		/** By default the host has the newest content. */
-		deletes?: { artifactId: string; path: string; contentHash?: string }[]
+		deletes?: { artifactId: string; path: string; contentHash?: string; maybeAt?: string[] }[]
 	}
 	const apply = async ({ moves = [], deletes = [] }: Changes, userId = owner, inTask = taskId) => {
 		const withHashes = deletes.map(async (entry) => ({ contentHash: await hashOf(entry.artifactId), ...entry }))
@@ -326,6 +326,36 @@ describe('moves and deletes from a task folder', () => {
 
 		expect(result).toMatchObject({ moved: [{ artifactId: kept, path: 'docs/kept.md' }], batchId: undefined })
 		expect(await liveFiles()).toEqual({ 'now-here.md': moved, 'docs/kept.md': kept })
+	})
+
+	test('finds an artifact where a call whose answer was lost has put it', async () => {
+		const ids = [await saveText('a.md', 'a'), await saveText('b.md', 'b'), await saveText('c.md', 'c')] as const
+		const [a, b, c] = ids
+		await apply({
+			moves: [
+				{ artifactId: a, from: 'a.md', to: 'docs/a.md' },
+				{ artifactId: b, from: 'b.md', to: 'docs/b.md' },
+				{ artifactId: c, from: 'c.md', to: 'docs/c.md' },
+			],
+		})
+
+		const { moved, deleted } = await apply({
+			moves: [
+				{ artifactId: a, from: 'a.md', to: 'docs/a.md', maybeAt: ['docs/a.md'] },
+				{ artifactId: b, from: 'b.md', to: 'deep/b.md', maybeAt: ['docs/b.md', 'deep/b.md'] },
+			],
+			deletes: [{ artifactId: c, path: 'c.md', maybeAt: ['docs/c.md'] }],
+		})
+		expect(moved).toHaveLength(2)
+		expect(moved).toEqual(
+			expect.arrayContaining([
+				{ artifactId: a, path: 'docs/a.md' },
+				{ artifactId: b, path: 'deep/b.md' },
+			]),
+		)
+		expect(deleted).toEqual([{ artifactId: c, path: 'c.md' }])
+		expect(await liveFiles()).toEqual({ 'docs/a.md': a, 'deep/b.md': b })
+		expect((await readRow(a)).former_names).toEqual(['a.md'])
 	})
 
 	test('changes nothing at all when one part fails, or without edit permission', async () => {

@@ -146,9 +146,9 @@ export class ArtifactCloud {
 	}
 
 	private change({ moves, deletes }: ApplyChangesInput) {
-		const isAt = (artifactId: string, path: string) => {
+		const isAt = (artifactId: string, paths: readonly string[]) => {
 			const row = this.rows.get(artifactId)
-			return row?.file_name === path && !row.is_deleted
+			return row !== undefined && paths.includes(row.file_name) && !row.is_deleted
 		}
 		const changed: Row[] = []
 		const update = (artifactId: string, change: Partial<Row>) => {
@@ -157,17 +157,19 @@ export class ArtifactCloud {
 			this.rows.set(artifactId, { ...row, ...change })
 			changed.push({ ...row, ...change })
 		}
-		const valid = moves.filter((move) => isAt(move.artifactId, move.from))
+		const valid = moves.filter((move) => isAt(move.artifactId, [move.from, ...(move.maybeAt ?? [])]))
 		const moving = new Set(valid.map((move) => move.artifactId))
 		const holders = new Map(valid.map((move) => [move.to, this.at(move.to)]))
 		const deleted = deletes
 			.filter(
-				({ artifactId, path, contentHash }) =>
-					isAt(artifactId, path) && this.rows.get(artifactId)?.content_hash === contentHash,
+				({ artifactId, path, contentHash, maybeAt = [] }) =>
+					isAt(artifactId, [path, ...maybeAt]) && this.rows.get(artifactId)?.content_hash === contentHash,
 			)
 			.map(({ artifactId, path }) => ({ artifactId, path }))
 		for (const { artifactId } of deleted) update(artifactId, { is_deleted: true })
-		const moved = valid.map(({ artifactId, from, to }) => {
+		const moved = valid.map(({ artifactId, to }) => {
+			const from = this.rows.get(artifactId)?.file_name ?? ''
+			if (from === to) return { artifactId, path: to }
 			const holder = holders.get(to)
 			const { content = '', content_hash = '', former_names } = this.rows.get(artifactId) ?? {}
 			if (holder && !holder.is_deleted && !moving.has(holder.id)) {

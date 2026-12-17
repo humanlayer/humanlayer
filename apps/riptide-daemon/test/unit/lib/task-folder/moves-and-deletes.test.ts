@@ -234,7 +234,8 @@ describe('nothing is deleted', () => {
 
 	test('when a file comes back within the scan, as when a program writes it again', async () => {
 		const scanning = host.agent('rm plan.md')
-		await new Promise((resolve) => setTimeout(resolve, 200))
+		await vi.waitFor(async () => expect(await host.exists('plan.md')).toBe(false))
+		await sleep(100)
 		await writeFile(join(host.path, 'plan.md'), 'the plan')
 		await scanning
 		expect(cloud.files).toEqual(unchanged)
@@ -418,11 +419,29 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
 		['deletes the file', 'rm docs.md', {}],
 	])('a move after which the agent %s stays the same artifact', async (_, command, files) => {
+		const expected = { 'notes.md': 'artifact-2: some notes', ...files }
 		await host.agent('mv plan.md docs.md')
 		await host.agent(command)
 		await applyLate()
 		await host.scan()
-		expect(cloud.files).toEqual({ 'notes.md': 'artifact-2: some notes', ...files })
+		expect(cloud.files).toEqual(expected)
+		expect(Object.keys(await host.files())).toEqual(Object.keys(expected).sort())
+	})
+
+	test.each([
+		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
+		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
+		['deletes the file', 'rm docs.md', {}],
+	])('also when the late move arrives just before the next one, and the agent %s', async (_, command, files) => {
+		await host.agent('mv plan.md docs.md')
+		cloud.isHanging = false
+		cloud.beforeChanges = async () => cloud.applyLate()
+		await host.agent(command)
+		await host.settle()
+
+		const expected = { 'notes.md': 'artifact-2: some notes', ...files }
+		expect(cloud.files).toEqual(expected)
+		expect(Object.keys(await host.files())).toEqual(Object.keys(expected).sort())
 	})
 
 	test('a move onto a taken name that the agent has undone loses neither file', async () => {
