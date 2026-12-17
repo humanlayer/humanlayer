@@ -1,16 +1,12 @@
 import { checkIfDesignDocHasOpenQuestions } from '@humanlayer/ai/design-doc-open-questions'
-import { artifactOperationsLog } from '@humanlayer/db/tables/artifact-operations-log'
-import { artifactVersions } from '@humanlayer/db/tables/artifact-versions'
-import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
-import { hash } from 'ohash'
 
-import { getTxId } from '../../../db/get-tx-id'
-import { getTaskWithEffectivePermissions } from '../../../db/task-auth'
-import { outOfTrash } from '../../../effects/artifacts/trash'
+import { saveArtifact } from '../../../effects/artifacts/save-artifact'
 import { OnboardingService } from '../../../effects/services/onboarding/onboarding.service'
+import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
+import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { SlackService } from '../../../effects/services/slack/slack.service'
 import { Sentry } from '../../../instrument'
 import { MAX_TEXT_CONTENT_BYTES } from '../../../lib/constants'
@@ -43,124 +39,45 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 			})
 		}
 
-		// Compute content hash server-side using ohash
-		const contentHash = hash(content)
-
 		try {
-			const txResult = await db.transaction(async (tx) => {
-				// 1. Lookup task and verify access via ownership OR ACL with effective permissions
-				const task = await getTaskWithEffectivePermissions(tx, taskId, userId, organizationId, {
-					lockForUpdate: true,
-				})
-
-				if (!task) {
-					throw errors.NOT_FOUND()
-				}
-
-				// 2. Require edit permission to upsert artifacts
-				if (task.effectivePermission !== 'edit') {
-					throw errors.FORBIDDEN({ message: 'Edit permission required to create or update artifacts' })
-				}
-
-				const taskSlug = task.slug
-				const resourceOwnerUserId = task.resource_owner_user_id ?? userId
-
-				// 3. Check if artifact exists
-				const [existingArtifact] = await tx
-					.select()
-					.from(artifacts)
-					.where(and(eq(artifacts.task_id, taskId), eq(artifacts.file_name, fileName)))
-					.limit(1)
-
-				let artifactId: string
-				let created = false
-				let versionNumber: number | undefined
-
-				if (existingArtifact) {
-					// UPDATE existing artifact
-					artifactId = existingArtifact.id
-
-					// Only create version if content changed
-					if (existingArtifact.content_hash !== contentHash) {
-						// Get next version number
-						const [maxVersion] = await tx
-							.select({ max: sql<number>`MAX(version_number)` })
-							.from(artifactVersions)
-							.where(eq(artifactVersions.artifact_id, artifactId))
-
-						versionNumber = (maxVersion?.max ?? 0) + 1
-
-						// Create version with previous content
-						await tx.insert(artifactVersions).values({
-							artifact_id: artifactId,
-							task_id: taskId,
-							task_slug: taskSlug,
-							resource_owner_user_id: resourceOwnerUserId,
-							organization_id: organizationId,
-							content: existingArtifact.content ?? '',
-							content_hash: existingArtifact.content_hash ?? '',
-							created_by: userId,
-							version_number: versionNumber,
-						})
-					}
-
-					// Update artifact
-					await tx
-						.update(artifacts)
-						.set({
-							content,
-							content_hash: contentHash,
-							task_slug: taskSlug,
-							frontmatter: frontmatter ?? {},
-							last_updated_at: BigInt(Date.now()),
-							...outOfTrash,
-							// Reset S3 fields — text upsert always means postgres storage
-							storage_type: 'postgres',
-							s3_key: null,
-							content_type: null,
-							file_size_bytes: null,
-						})
-						.where(eq(artifacts.id, artifactId))
-				} else {
-					// CREATE new artifact (use client-provided ID if given)
-					const newArtifactValues: typeof artifacts.$inferInsert = {
-						task_id: taskId,
-						task_slug: taskSlug,
-						file_name: fileName,
-						content,
-						content_hash: contentHash,
-						frontmatter: frontmatter ?? {},
-						resource_owner_user_id: resourceOwnerUserId,
-						organization_id: organizationId,
-						created_by: userId,
-					}
-					if (clientId) newArtifactValues.id = clientId
-					const [newArtifact] = await tx.insert(artifacts).values(newArtifactValues).returning()
-
-					if (!newArtifact) throw new Error('insert returned no row')
-					artifactId = newArtifact.id
-					created = true
-				}
-
-				// Log operation if operationType and operationContents provided
-				if (operationType && operationContents) {
-					await tx.insert(artifactOperationsLog).values({
-						artifact_id: artifactId,
-						session_id: sessionId ?? null,
-						task_id: taskId,
-						task_slug: taskSlug,
-						resource_owner_user_id: resourceOwnerUserId,
-						organization_id: organizationId,
-						created_by: userId,
-						operation_type: operationType,
-						operation_contents: operationContents,
-						version_created: versionNumber !== undefined,
-					})
-				}
-
-				const txid = await getTxId(tx)
-				return { artifactId, txid, created, versionNumber, resourceOwnerUserId, taskSlug }
-			})
+			const txResult = await services.effectRuntime.runPromise(
+				Effect.gen(function* () {
+					const postgres = yield* PostgresDb
+					return yield* postgres.transaction((tx) =>
+						Effect.gen(function* () {
+							const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
+							const saved = yield* saveArtifact(tx, {
+								task,
+								path: fileName,
+								author: userId,
+								content: { text: content, frontmatter: frontmatter ?? {} },
+								newId: clientId,
+								operation:
+									operationType && operationContents
+										? { type: operationType, contents: operationContents, sessionId }
+										: undefined,
+								keepsHistory: true,
+							})
+							return {
+								artifactId: saved.artifactId,
+								txid: yield* getTransactionId(tx),
+								created: saved.outcome === 'created',
+								versionNumber: saved.versionNumber,
+								resourceOwnerUserId: task.resource_owner_user_id ?? userId,
+								taskSlug: task.slug,
+							}
+						}),
+					)
+				}).pipe(
+					Effect.catchTags({
+						TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
+						TaskPermissionDeniedError: () =>
+							Effect.fail(
+								errors.FORBIDDEN({ message: 'Edit permission required to create or update artifacts' }),
+							),
+					}),
+				),
+			)
 
 			const output = {
 				artifactId: txResult.artifactId,

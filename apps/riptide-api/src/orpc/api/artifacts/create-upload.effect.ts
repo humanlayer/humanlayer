@@ -1,8 +1,6 @@
-import { artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { insertS3Artifact, updateArtifactForS3Storage } from '../../../effects/services/postgres/artifact.operations'
+import { saveArtifact } from '../../../effects/artifacts/save-artifact'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
@@ -25,44 +23,20 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 
 		const normalizedFileName = normalizeSubpath(input.fileName)
 
-		const { artifactId, transactionId, s3Key } = yield* postgres
+		const { artifactId, transactionId } = yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
 					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
-					const s3Key = buildS3Key(organizationId, taskId, normalizedFileName)
-
-					const [existingArtifact] = yield* tx.query(
-						tx.client
-							.select({ id: artifacts.id })
-							.from(artifacts)
-							.where(and(eq(artifacts.task_id, taskId), eq(artifacts.file_name, normalizedFileName)))
-							.limit(1),
-					)
-
-					const artifactId = yield* existingArtifact
-						? updateArtifactForS3Storage(tx, {
-								artifactId: existingArtifact.id,
-								s3Key,
-								contentHash,
-								contentType,
-								fileSizeBytes,
-								taskSlug: task.slug,
-							})
-						: insertS3Artifact(tx, {
-								taskId,
-								taskSlug: task.slug,
-								fileName: normalizedFileName,
-								s3Key,
-								contentHash,
-								contentType,
-								fileSizeBytes,
-								resourceOwnerUserId: task.resource_owner_user_id ?? userId,
-								organizationId,
-								createdByUserId: userId,
-							})
+					const { artifactId } = yield* saveArtifact(tx, {
+						task,
+						path: normalizedFileName,
+						author: userId,
+						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
+						keepsHistory: false,
+					})
 
 					const transactionId = yield* getTransactionId(tx)
-					return { artifactId, transactionId, s3Key }
+					return { artifactId, transactionId }
 				}),
 			)
 			.pipe(
@@ -76,7 +50,7 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 			)
 
 		const uploadUrl = yield* s3
-			.getPresignedUploadUrl(s3Key, contentType)
+			.getPresignedUploadUrl(buildS3Key(organizationId, taskId, normalizedFileName), contentType)
 			.pipe(
 				Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create upload URL' } })),
 			)

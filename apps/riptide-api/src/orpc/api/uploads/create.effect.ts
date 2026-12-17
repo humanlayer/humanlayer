@@ -1,14 +1,11 @@
-import { artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { insertS3Artifact, updateArtifactForS3Storage } from '../../../effects/services/postgres/artifact.operations'
+import { saveArtifact } from '../../../effects/artifacts/save-artifact'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { Sentry } from '../../../instrument'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
-import { buildS3Key } from '../../../lib/s3-key-builder'
 import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
 
 const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
@@ -34,37 +31,13 @@ export const createUploadProcedure = effectOrpcBaseOrganizationRequired.uploads.
 		.transaction((tx) =>
 			Effect.gen(function* () {
 				const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
-				const s3Key = buildS3Key(organizationId, taskId, normalizedFileName)
-
-				const [existingArtifact] = yield* tx.query(
-					tx.client
-						.select({ id: artifacts.id })
-						.from(artifacts)
-						.where(and(eq(artifacts.task_id, taskId), eq(artifacts.file_name, normalizedFileName)))
-						.limit(1),
-				)
-
-				const artifactId = yield* existingArtifact
-					? updateArtifactForS3Storage(tx, {
-							artifactId: existingArtifact.id,
-							s3Key,
-							contentHash,
-							contentType,
-							fileSizeBytes,
-							taskSlug: task.slug,
-						})
-					: insertS3Artifact(tx, {
-							taskId,
-							taskSlug: task.slug,
-							fileName: normalizedFileName,
-							s3Key,
-							contentHash,
-							contentType,
-							fileSizeBytes,
-							resourceOwnerUserId: task.resource_owner_user_id ?? userId,
-							organizationId,
-							createdByUserId: userId,
-						})
+				const { artifactId } = yield* saveArtifact(tx, {
+					task,
+					path: normalizedFileName,
+					author: userId,
+					content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
+					keepsHistory: false,
+				})
 
 				const transactionId = yield* getTransactionId(tx)
 				return { artifactId, transactionId }
