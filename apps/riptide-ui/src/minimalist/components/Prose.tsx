@@ -1,3 +1,4 @@
+import { findAnchoredHeading } from '@humanlayer/ui/lib/heading-anchor'
 import { eq, queryOnce } from '@tanstack/react-db'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -84,7 +85,12 @@ function ProseLink({ href, children }: { href?: string; children?: ReactNode }) 
 	const { artifactsMetadataCollection } = useSync()
 	const target = href ? linkTarget(href, ORIGINS) : ({ kind: 'none' } as const)
 	if (target.kind === 'none') return <span title={href}>{children}</span>
-	if (target.kind === 'anchor') return <a href={target.href}>{children}</a>
+	if (target.kind === 'anchor')
+		return (
+			<a href={target.href} onClick={scrollToHeading}>
+				{children}
+			</a>
+		)
 	if (target.kind === 'external')
 		return (
 			<a href={target.href} target="_blank" rel="noreferrer">
@@ -119,6 +125,18 @@ function ProseLink({ href, children }: { href?: string; children?: ReactNode }) 
 			{children}
 		</a>
 	)
+}
+
+/**
+ * An anchor like `#heading-two` scrolls to the heading GitHub would give that anchor, since headings here have
+ * no ids. Any other anchor, like a footnote's, is left to the browser.
+ */
+function scrollToHeading(event: MouseEvent<HTMLAnchorElement>) {
+	const prose = event.currentTarget.closest('.prose')
+	const heading = prose && findAnchoredHeading(prose, event.currentTarget.getAttribute('href') ?? '')
+	if (!heading) return
+	event.preventDefault()
+	heading.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
 
 /** A path that leads nowhere in a browser, or one into a task's folder, which looks like a page of this app. */

@@ -37,8 +37,7 @@ const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
  */
 export function documentPath(path: string, document: TaskDocument): DocumentPath {
 	const trimmed = path.trim()
-	if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || URL_SCHEME.test(trimmed))
-		return { kind: 'url' }
+	if (isBrowserAddress(trimmed)) return { kind: 'url' }
 
 	const named = parseTaskArtifactPath(trimmed)
 	if (named) {
@@ -61,6 +60,12 @@ export function documentPath(path: string, document: TaskDocument): DocumentPath
 	}
 }
 
+/** Whether the browser opens `path` by itself: a web address, an anchor on the page, a data URL. */
+export function isBrowserAddress(path: string): boolean {
+	const trimmed = path.trim()
+	return !trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || URL_SCHEME.test(trimmed)
+}
+
 export interface DocumentFileSources<T extends FindableArtifact> {
 	/** The artifacts of the document's task. */
 	own: readonly T[]
@@ -74,8 +79,9 @@ export interface DocumentFileSources<T extends FindableArtifact> {
 }
 
 /** Why a document shows a note in place of an image, for the note's tooltip. */
-export function unshownImageNote(reason: 'host' | 'missing' | 'error', path: string): string {
+export function unshownImageNote(reason: 'host' | 'missing' | 'error' | 'unshared', path: string): string {
 	if (reason === 'host') return `${path} is on the host. Only images in the task's artifacts can be shown here.`
+	if (reason === 'unshared') return `${path} isn't shared. Only this artifact is.`
 	if (reason === 'missing') return `Could not find ${path} in the task's artifacts.`
 	return `Could not load ${path}. Reload the page to try again.`
 }

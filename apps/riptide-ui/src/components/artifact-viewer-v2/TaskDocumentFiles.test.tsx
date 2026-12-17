@@ -1,3 +1,4 @@
+import { MarkdownViewerV2, useMarkdownViewerV2Editor } from '@humanlayer/ui/artifact-viewer-v2'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,7 +7,7 @@ import type { SyncContextValue } from '@/components/providers/SyncProvider'
 import { SessionDetailContext } from '@/components/session-detail/session-detail-context'
 import { documentPath, findDocumentFile, type TaskDocument } from '@/lib/document-files'
 
-import { TaskDocumentFileLinks, TaskDocumentImage } from './TaskDocumentFiles'
+import { TaskDocumentFileLinks, TaskDocumentImage, useTaskDocumentImageRenderer } from './TaskDocumentFiles'
 
 const TASK = 'aaaaaaaa-0000-4000-8000-000000000001'
 const SOURCE = 'bbbbbbbb-0000-4000-8000-000000000002'
@@ -118,6 +119,26 @@ describe('TaskDocumentFileLinks', () => {
 		expect(navigate).not.toHaveBeenCalled()
 	})
 
+	it('opens a file that a rendered document links to as folder/file', async () => {
+		function Document() {
+			const editor = useMarkdownViewerV2Editor({ content: 'See [the mockup](mocks/page.html).\n' })
+			return <MarkdownViewerV2 editor={editor} />
+		}
+		render(
+			<SyncContext value={sync}>
+				<TaskDocumentFileLinks documentId="plan">
+					<Document />
+				</TaskDocumentFileLinks>
+			</SyncContext>,
+		)
+		fireEvent.click(await screen.findByRole('link', { name: 'the mockup' }))
+		expect(navigate).toHaveBeenCalledWith({
+			to: '/tasks/$taskId',
+			params: { taskId: TASK },
+			search: { artifactId: 'mock' },
+		})
+	})
+
 	it('does nothing without the app data, as on a public share link', () => {
 		render(
 			<TaskDocumentFileLinks documentId="plan">
@@ -140,3 +161,23 @@ function clickLeftToBrowser(link: HTMLElement): boolean {
 	window.removeEventListener('click', stop)
 	return leftToBrowser
 }
+
+describe('images on a public share link', () => {
+	function SharedImage({ src }: { src: string }) {
+		const Image = useTaskDocumentImageRenderer('plan')
+		return Image ? <Image src={src} alt="" /> : null
+	}
+
+	it('says a file of the task is not shared instead of loading a path that leads nowhere', () => {
+		const { container } = render(<SharedImage src="screenshots/a.png" />)
+		const chip = screen.getByTestId('unshown-image-chip')
+		expect(chip).toHaveTextContent('a.png')
+		expect(chip).toHaveAttribute('title', "screenshots/a.png isn't shared. Only this artifact is.")
+		expect(container.querySelector('img')).toBeNull()
+	})
+
+	it('loads a web address as written', () => {
+		const { container } = render(<SharedImage src="https://example.com/x.png" />)
+		expect(container.querySelector('img')).toHaveAttribute('src', 'https://example.com/x.png')
+	})
+})

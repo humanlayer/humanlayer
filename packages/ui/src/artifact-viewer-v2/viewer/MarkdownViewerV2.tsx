@@ -1,5 +1,6 @@
 import { EditorContent, type Editor } from '@tiptap/react'
 
+import { findAnchoredHeading } from '../../lib/heading-anchor'
 import { cn } from '../../lib/utils'
 import { ArtifactFocusHotkeyLegend } from './ArtifactFocusHotkeyLegend'
 
@@ -44,6 +45,16 @@ export function MarkdownViewerV2({
 	return (
 		<div
 			className={cn('tiptap-comment-wrapper', 'tiptap-no-gutter', 'artifact-viewer-v2-markdown', className)}
+			onClickCapture={(event) => {
+				// A link to `#a-heading` scrolls to that heading. Links open in a new tab, which here would be
+				// a copy of the page, and the comment layer under the link would start a comment on the block.
+				const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('.ProseMirror a[href^="#"]')
+				if (!link) return
+				event.preventDefault()
+				event.stopPropagation()
+				const heading = findAnchoredHeading(event.currentTarget, link.getAttribute('href') ?? '')
+				heading?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+			}}
 			onClick={(event) => {
 				const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.artifact-viewer-v2-heading-disclosure')
 				if (button?.dataset.headingId) onFoldToggle?.(button.dataset.headingId)

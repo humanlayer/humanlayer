@@ -27,6 +27,15 @@ import { buildSelectionIntent, type SelectionResult } from './selection'
 
 const lowlight = createLowlight(all)
 
+/**
+ * TipTap's own check refuses a path like `mocks/a.html` and drops its address, though it lets `./mocks/a.html`
+ * through. A document's links are mostly such paths to other files of its task, so any address without a
+ * scheme is allowed too. Spaces and control characters, which a browser skips, can't hide one.
+ */
+function isAllowedLink(url: string, { defaultValidate }: { defaultValidate: (url: string) => boolean }): boolean {
+	return defaultValidate(url) || !/^[a-z][a-z\d+.-]*:/i.test(url.replace(/[\s\p{Cc}]/gu, ''))
+}
+
 export interface UseMarkdownViewerV2EditorOptions {
 	content: string
 	customLanguageRenderers?: CustomLanguageRenderers
@@ -77,7 +86,7 @@ onSelectionResult?: SelectionResultHandler): Editor | null {
 
 	return useEditor({
 		extensions: [
-			StarterKit.configure({ codeBlock: false }),
+			StarterKit.configure({ codeBlock: false, link: { isAllowedUri: isAllowedLink } }),
 			Code,
 			Markdown,
 			Typography,

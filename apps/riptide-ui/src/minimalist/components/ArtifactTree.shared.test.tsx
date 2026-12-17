@@ -142,12 +142,15 @@ describe('stopping a share', () => {
 
 		act(() => undo?.run())
 		await waitFor(() => expect(row()).toBeInTheDocument())
-		expect(api.folders.share).toHaveBeenCalledWith({
-			sourceTaskId: 'design',
-			sourcePath: 'tokens',
-			taskId: 'checkout',
-			name: 'design-tokens',
-		})
+		expect(api.folders.share).toHaveBeenCalledWith(
+			{
+				sourceTaskId: 'design',
+				sourcePath: 'tokens',
+				taskId: 'checkout',
+				name: 'design-tokens',
+			},
+			{ context: { silent: true } },
+		)
 	})
 
 	it('brings the folder back and says so when it fails', async () => {

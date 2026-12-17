@@ -8,17 +8,18 @@ import { SyncContext } from '@/components/providers/SyncContext'
 import { SessionDetailContext } from '@/components/session-detail/session-detail-context'
 import { ArtifactImagePreview } from '@/components/TaskArtifactInline'
 import { useTaskDocumentFiles, useTaskDocumentImage } from '@/hooks/useTaskDocumentFiles'
-import { unshownImageNote } from '@/lib/document-files'
+import { isBrowserAddress, unshownImageNote } from '@/lib/document-files'
 import { getArtifactDisplayName } from '@/lib/task-artifact-path'
 
 /**
  * How the viewer draws the images of the document `documentId`. A page without the app's data, like a
- * public share link, has nothing to look files up in, so its images load their paths as written.
+ * public share link, shares only the document, so it loads web addresses and names the task's files.
  */
 export function useTaskDocumentImageRenderer(documentId: string | undefined): ArtifactImageRenderer | undefined {
 	const sync = use(SyncContext)
 	return useMemo(() => {
-		if (!sync || !documentId) return undefined
+		if (!documentId) return undefined
+		if (!sync) return SharedDocumentImage
 		return function DocumentImage(props: ArtifactImageProps) {
 			return <TaskDocumentImage documentId={documentId} {...props} />
 		}
@@ -32,6 +33,17 @@ export function TaskDocumentImage({ documentId, src, alt, title }: ArtifactImage
 	if (image.url) return <ArtifactImagePreview url={image.url} alt={alt || getArtifactDisplayName(src)} />
 	if (image.isLoading) return <span className="inline-block min-h-24" />
 	const note = unshownImageNote(image.kind === 'host' ? 'host' : image.isError ? 'error' : 'missing', src)
+	return <UnshownImage note={note} name={alt || getArtifactDisplayName(src)} />
+}
+
+/** An image of a document on a public share link. Other files of the task are not shared, so not loaded. */
+function SharedDocumentImage({ src, alt, title }: ArtifactImageProps) {
+	if (isBrowserAddress(src)) return <img src={src} alt={alt} title={title} className="max-w-full" />
+	return <UnshownImage note={unshownImageNote('unshared', src)} name={alt || getArtifactDisplayName(src)} />
+}
+
+/** The short note in place of an image that can't be shown: its name, and why in the tooltip. */
+function UnshownImage({ note, name }: { note: string; name: string }) {
 	return (
 		<span
 			className={cn(
@@ -44,7 +56,7 @@ export function TaskDocumentImage({ documentId, src, alt, title }: ArtifactImage
 			data-testid="unshown-image-chip"
 		>
 			<ImageOff className="h-3.5 w-3.5 shrink-0" />
-			<span className="truncate">{alt || getArtifactDisplayName(src)}</span>
+			<span className="truncate">{name}</span>
 		</span>
 	)
 }

@@ -16,8 +16,9 @@ export function useStopSharing() {
 	const { confirmTx } = useSyncInternal()
 	const { showToast } = useUi()
 
+	// Silent, because the toast below says what went wrong and what to do, and the server's own message would replace it.
 	const shareAgain = ({ name, taskId, sourceTaskId, sourcePath }: SharedFolder) =>
-		void api.folders.share({ sourceTaskId, sourcePath, taskId, name }).catch(() => {
+		void api.folders.share({ sourceTaskId, sourcePath, taskId, name }, { context: { silent: true } }).catch(() => {
 			const fileNames = artifactsMetadataCollection.toArray
 				.filter((artifact) => artifact.task_id === taskId && !artifact.is_deleted)
 				.map((artifact) => artifact.file_name)

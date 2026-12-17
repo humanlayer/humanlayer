@@ -108,6 +108,16 @@ describe('a link in a document', () => {
 		expect(screen.getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank')
 		expect(screen.getByRole('link', { name: 'below' })).toHaveAttribute('href', '#results')
 	})
+
+	it('scrolls an anchor to the heading with that GitHub slug', () => {
+		render(<Prose text={'[jump](#heading-two)\n\n# Heading one\n\n## Heading two\n'} documentId="plan" />)
+		const heading = screen.getByRole('heading', { name: 'Heading two' })
+		heading.scrollIntoView = vi.fn()
+		const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+		fireEvent(screen.getByRole('link', { name: 'jump' }), click)
+		expect(heading.scrollIntoView).toHaveBeenCalled()
+		expect(click.defaultPrevented).toBe(true)
+	})
 })
 
 describe('a message', () => {
