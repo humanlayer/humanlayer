@@ -5,14 +5,16 @@ export function artifactInstructions(folder: string): string {
 If the user requests an rpi: skill, or asks you to continue work on a task, and doesn't mention a file, look here first.
 
 Keep the documents the user reads, such as research, designs and plans, at the top
-level. Put everything else in a folder:
+level. Put everything else in a folder inside ${folder}, never in a folder of the
+same name in the repository:
 
   mocks/         HTML mockups and the images they use
   screenshots/   images of the product
   experiments/   data and results from trying something, in one folder per experiment
   evidence/      proof that finished work behaves correctly
   uploads/       files the user attached. Don't add your own files here
-  tmp/           anything nobody needs next week. The user doesn't see this folder
+  tmp/           anything nobody needs next week. The user doesn't see this folder, but it
+                 still uploads, so keep browser profiles and secrets out of it
 
 These won't fit every case. If none does, make a folder with a short, plain name.
 
