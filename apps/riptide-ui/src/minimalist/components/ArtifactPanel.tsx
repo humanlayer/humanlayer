@@ -188,6 +188,8 @@ function ImageView({ artifact, children }: { artifact: TaskArtifact; children?: 
 					<div className="empty pad">Could not load this image. Reload the page to try again.</div>
 				) : null}
 				{url ? <img src={url} alt={name} /> : null}
+				{/* The name can have held text before it held an image. */}
+				{viewingOld && history.old && !url ? <pre>{history.old.content}</pre> : null}
 			</div>
 		</>
 	)

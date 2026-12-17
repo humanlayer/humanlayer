@@ -85,6 +85,14 @@ describe('an image', () => {
 		expect(screen.getByRole('img').getAttribute('src')).toBe('https://files.test/latest')
 	})
 
+	it('shows an earlier version that is text', async () => {
+		cloud.version = async () => ({ ...first, storageType: 'postgres', content: 'not an image yet' })
+		show('shot.png')
+		await openFirstVersion()
+		expect(await screen.findByText('not an image yet')).toBeInTheDocument()
+		expect(screen.queryByRole('img')).toBeNull()
+	})
+
 	it('has no version menu until something is saved over it', async () => {
 		cloud.archived = []
 		const { saveOver } = show('shot.png')
