@@ -44,8 +44,8 @@ describe('artifactInstructions', () => {
 			{ name: 'shots', source: 'screenshots/ in the task 42', isEmpty: true },
 		])
 		expect(text).toContain('read-only here')
-		expect(text).toContain('\n- design/ comes from tokens/ in the task "Design system"\n')
-		expect(text).toContain('\n- shots/ comes from screenshots/ in the task 42. It has no files here: ')
+		expect(text).toContain(`\n- ${folder}/design/ comes from tokens/ in the task "Design system"\n`)
+		expect(text).toContain(`\n- ${folder}/shots/ comes from screenshots/ in the task 42. It has no files here: `)
 	})
 })
 

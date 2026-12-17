@@ -23,7 +23,8 @@ export interface CompleteCollection<Row> {
 	readonly toArray: readonly Row[]
 	/** Calls back at once if the collection is ready. An error that is followed by a good answer doesn't count. */
 	onFirstReady(callback: () => void): unknown
-	subscribeChanges(callback: () => void): { unsubscribe: () => void }
+	/** Without the option, the library drops every delete of a row that was there before the subscription. */
+	subscribeChanges(callback: () => void, options: { includeInitialState: false }): { unsubscribe: () => void }
 	cleanup(): Promise<void>
 }
 
@@ -39,7 +40,9 @@ function follow<Row>(collection: CompleteCollection<Row>, apply: (rows: readonly
 	const ready = new Promise<void>((resolve) => {
 		collection.onFirstReady(() => {
 			if (isStopped) return
-			subscription = collection.subscribeChanges(() => apply(collection.toArray))
+			subscription = collection.subscribeChanges(() => apply(collection.toArray), {
+				includeInitialState: false,
+			})
 			apply(collection.toArray)
 			resolve()
 		})

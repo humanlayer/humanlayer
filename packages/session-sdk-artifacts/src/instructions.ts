@@ -23,7 +23,7 @@ export function artifactInstructions(
 ): string {
 	const reorganize = movesFollowFiles ? '\nUse mv and rm to reorganize. Comments and links follow a moved file.' : ''
 	const missing = missingFiles.length > 0 ? `\n\n${missingFilesNote(missingFiles)}` : ''
-	const shared = sharedFolders.length > 0 ? `\n\n${sharedFoldersNote(sharedFolders)}` : ''
+	const shared = sharedFolders.length > 0 ? `\n\n${sharedFoldersNote(folder, sharedFolders)}` : ''
 	return `Your task's artifacts are in ${folder}.
 
 If the user requests an rpi: skill, or asks you to continue work on a task, and doesn't mention a file, look here first.
@@ -54,12 +54,12 @@ Note: Do not use task-artifact fenced blocks for Markdown artifacts. To referenc
 Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${folder}/screenshots/image.png). Images elsewhere, like /tmp, won't display.${shared}${missing}`
 }
 
-function sharedFoldersNote(folders: readonly SharedFolderInstructions[]): string {
-	const lines = folders.map(({ name, source, isEmpty }) => {
+function sharedFoldersNote(folder: string, sharedFolders: readonly SharedFolderInstructions[]): string {
+	const lines = sharedFolders.map(({ name, source, isEmpty }) => {
 		const empty = isEmpty
 			? '. It has no files here: either the source folder is empty, or your user cannot open that task'
 			: ''
-		return `- ${name}/ comes from ${source}${empty}`
+		return `- ${folder}/${name}/ comes from ${source}${empty}`
 	})
 	return `Other tasks share these folders with your task. They are read-only here, and follow their source:
 ${lines.join('\n')}

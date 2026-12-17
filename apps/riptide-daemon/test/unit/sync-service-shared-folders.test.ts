@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { createCollection } from '@tanstack/db'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import type { TasksCollection } from '@/collections/electric/tasks'
@@ -13,30 +14,47 @@ import type { ORPCClient } from '@/orpc/client'
 import { createUniqueTempDir } from '../helpers/concurrency'
 import { isolatedTaskFolders } from '../helpers/isolated-task-folders'
 
-/** An Electric collection that a test fills. It has no rows to show before it is ready. */
-class FakeCollection<Row> implements CompleteCollection<Row> {
-	toArray: readonly Row[] = []
-	isClosed = false
-	private isReady = false
-	private readonly waiting: Array<() => void> = []
-	private readonly subscribers = new Set<() => void>()
+/**
+ * A collection that a test fills, as Electric would. It is a real one, because the library decides which
+ * changes a subscriber hears about. It has no rows to show before it is ready.
+ */
+class FilledCollection<Row extends { id: string }> implements CompleteCollection<Row> {
+	private fill: (rows: readonly Row[]) => void = () => {}
+	private readonly collection = createCollection<Row, string>({
+		getKey: (row) => row.id,
+		startSync: true,
+		sync: {
+			sync: ({ begin, write, commit, markReady, collection }) => {
+				this.fill = (rows) => {
+					const kept = new Set(rows.map((row) => row.id))
+					begin()
+					for (const [key, value] of collection.entries())
+						if (!kept.has(key)) write({ type: 'delete', value })
+					for (const value of rows) write({ type: collection.has(value.id) ? 'update' : 'insert', value })
+					commit()
+					markReady()
+				}
+			},
+		},
+	})
 
+	get toArray(): readonly Row[] {
+		return this.collection.toArray
+	}
+	get isClosed(): boolean {
+		return this.collection.status === 'cleaned-up'
+	}
 	set(rows: readonly Row[]): void {
-		this.toArray = rows
-		this.isReady = true
-		for (const callback of this.waiting.splice(0)) callback()
-		for (const callback of this.subscribers) callback()
+		this.fill(rows)
 	}
 	onFirstReady(callback: () => void): void {
-		if (this.isReady) callback()
-		else this.waiting.push(callback)
+		this.collection.onFirstReady(callback)
 	}
-	subscribeChanges(callback: () => void) {
-		this.subscribers.add(callback)
-		return { unsubscribe: () => this.subscribers.delete(callback) }
+	subscribeChanges(callback: () => void, options: { includeInitialState: false }) {
+		return this.collection.subscribeChanges(callback, options)
 	}
-	async cleanup(): Promise<void> {
-		this.isClosed = true
+	cleanup(): Promise<void> {
+		return this.collection.cleanup()
 	}
 }
 
@@ -64,8 +82,8 @@ const share: SharedFolderRow = { id: 'share', name: 'design', source_task_id: 's
 
 let root: string
 let service: SyncService
-let shares: FakeCollection<SharedFolderRow>
-let files: FakeCollection<ArtifactData>
+let shares: FilledCollection<SharedFolderRow>
+let files: FilledCollection<ArtifactData>
 let opened: string[]
 let canShare: boolean
 
@@ -80,7 +98,7 @@ const start = (options: SyncServiceOptions = {}) => {
 		}),
 		openSharedFolders: (taskId) => {
 			opened.push(taskId)
-			return taskId === 'task' ? shares : new FakeCollection()
+			return taskId === 'task' ? shares : new FilledCollection()
 		},
 		openSharedFiles: (taskId, path) => {
 			opened.push(`${taskId}/${path}`)
@@ -97,8 +115,8 @@ const read = (taskId: string, name: string) => readFile(pathIn(taskId, name), 'u
 
 beforeEach(async () => {
 	root = await createUniqueTempDir('sync-shared-folders-test')
-	shares = new FakeCollection()
-	files = new FakeCollection()
+	shares = new FilledCollection()
+	files = new FilledCollection()
 	opened = []
 	canShare = true
 	service = start()
@@ -142,8 +160,8 @@ describe('shared folders of a task', () => {
 		await openTask()
 		await service.shutdown()
 
-		shares = new FakeCollection()
-		files = new FakeCollection()
+		shares = new FilledCollection()
+		files = new FilledCollection()
 		service = start()
 		const task = await openTask()
 		expect(await task.createSessionManager('session').restoreSharedFolders()).toMatchObject({ undone: [] })
@@ -166,6 +184,20 @@ describe('shared folders of a task', () => {
 		expect(await read('task', 'design/colors.txt')).toBeUndefined()
 		expect(files.isClosed).toBe(true)
 		expect(task.getSharedFolders()).toEqual([])
+	})
+
+	test('lose the files that leave the source folder, or that this user may not read any more', async () => {
+		shares.set([share])
+		files.set([artifact('tokens/colors.txt', 'blue'), artifact('tokens/sizes.txt', 'big')])
+		await openTask()
+		await expect.poll(() => read('task', 'design/sizes.txt')).toBe('big')
+
+		files.set([artifact('tokens/colors.txt', 'blue')])
+		await expect.poll(() => read('task', 'design/sizes.txt')).toBeUndefined()
+		expect(await read('task', 'design/colors.txt')).toBe('blue')
+
+		files.set([])
+		await expect.poll(() => read('task', 'design/colors.txt')).toBeUndefined()
 	})
 
 	test('do not stop a task from starting when they cannot be followed', async () => {

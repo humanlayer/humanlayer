@@ -94,7 +94,7 @@ If other tasks share folders with the task, the block also lists them:
 
 ```text
 Other tasks share these folders with your task. They are read-only here, and follow their source:
-- $FOLDER_NAME/ comes from $SOURCE_PATH/ in the task "$SOURCE_TASK_NAME" ($SOURCE_TASK_ID)
+- $TASK_DIR/$FOLDER_NAME/ comes from $SOURCE_PATH/ in the task "$SOURCE_TASK_NAME" ($SOURCE_TASK_ID)
 To change a file, change it in the task it comes from. To make your own version, copy it to another folder.
 ```
 
