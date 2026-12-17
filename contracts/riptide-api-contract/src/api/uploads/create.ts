@@ -9,6 +9,10 @@ export const CreateUploadInputSchema = z.object({
 	contentType: z.string().min(1).describe('MIME type of the file'),
 	contentHash: z.string().min(1).describe('SHA-256 hash of the file bytes, hex-encoded'),
 	fileSizeBytes: z.number().int().positive().describe('File size in bytes'),
+	storedBy: z
+		.literal('contentHash')
+		.optional()
+		.describe('What getPresignedUrl returned. Without it, the file is stored by its name'),
 })
 
 export const CreateUploadOutputSchema = z.object({

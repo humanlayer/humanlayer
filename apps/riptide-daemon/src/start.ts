@@ -167,7 +167,11 @@ async function startDaemonInitialized(
 				return yield* daemonCollections.current
 			}),
 		)
-		syncServiceTarget = new SyncService(orpc, syncOrigin, identity.token, collections.tasks, { daemonRuntime })
+		let serverCapabilities: readonly string[] = []
+		syncServiceTarget = new SyncService(orpc, syncOrigin, identity.token, collections.tasks, {
+			daemonRuntime,
+			serverCan: (capability) => serverCapabilities.includes(capability),
+		})
 		logger.debug('Collections initialized')
 		daemonRuntime.runFork(
 			Effect.gen(function* () {
@@ -238,6 +242,9 @@ async function startDaemonInitialized(
 			selfUpdateCapability === null ? undefined : requestedSelfUpdateVersions,
 			{
 				current: () => Option.getOrUndefined(daemonRuntime.runSync(modelCatalogSource.snapshot)),
+			},
+			(names) => {
+				serverCapabilities = names
 			},
 		)
 		stopHeartbeat = heartbeat.stop

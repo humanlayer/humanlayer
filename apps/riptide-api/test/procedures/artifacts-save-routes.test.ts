@@ -14,10 +14,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { createUploadApiArtifactProcedure } from '../../src/orpc/api/artifacts/create-upload.effect'
 import { upsertApiArtifactProcedure } from '../../src/orpc/api/artifacts/upsert.effect'
+import { getArtifactVersionProcedure } from '../../src/orpc/api/artifacts/versions-get.effect'
+import { listArtifactVersionsProcedure } from '../../src/orpc/api/artifacts/versions-list.effect'
 import { createUploadProcedure } from '../../src/orpc/api/uploads/create.effect'
 import { getPresignedUrlProcedure } from '../../src/orpc/api/uploads/get-presigned-url.effect'
 import { upsertTextArtifactProcedure } from '../../src/orpc/api/uploads/upsert-text.effect'
+import { getPresignedUrlV2Procedure } from '../../src/orpc/api/uploads/v2/get-presigned-url.effect'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
+import { daemonRequestUploadProcedure } from '../../src/orpc/daemon/artifacts/request-upload.effect'
+import { daemonSaveUploadProcedure } from '../../src/orpc/daemon/artifacts/save-upload.effect'
 import { upsertArtifactProcedure } from '../../src/orpc/daemon/artifacts/upsert'
 import { createInMemoryObjectStore } from '../fixtures/object-store'
 import { createMockApiAuth, createMockApiContext, createMockDaemonAuth, createMockDaemonContext } from '../mocks'
@@ -29,7 +34,7 @@ await requireExternalTestServices()
 
 const sha256 = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
 
-// Six routes save an artifact. Each test says what every one of them does.
+// Each test says what every route that saves an artifact does.
 describe('saving an artifact', () => {
 	const owner = 'user_owner'
 	const editor = 'user_editor'
@@ -132,13 +137,11 @@ describe('saving an artifact', () => {
 		contentHash,
 		fileSizeBytes: Buffer.byteLength(bytes),
 	})
-	const saveBlob = {
-		'daemon artifacts.createUpload': async (
-			fileName: string,
-			bytes: string,
-			userId = editor,
-			contentHash?: string,
-		): Promise<Saved> => {
+	type SaveBlob = (fileName: string, bytes: string, userId?: string, contentHash?: string) => Promise<Saved>
+
+	/** The URL can't check the bytes, so each of these saves has a key of its own. */
+	const saveBlobInOneStep: Record<'daemon artifacts.createUpload' | 'api artifacts.createUpload', SaveBlob> = {
+		'daemon artifacts.createUpload': async (fileName, bytes, userId = editor, contentHash) => {
 			const { uploadUrl, ...saved } = await call(
 				daemonCreateUploadProcedure,
 				describeBlob(fileName, bytes, contentHash),
@@ -147,12 +150,7 @@ describe('saving an artifact', () => {
 			store.put(uploadUrl, bytes)
 			return saved
 		},
-		'api artifacts.createUpload': async (
-			fileName: string,
-			bytes: string,
-			userId = editor,
-			contentHash?: string,
-		): Promise<Saved> => {
+		'api artifacts.createUpload': async (fileName, bytes, userId = editor, contentHash) => {
 			const { uploadUrl, ...saved } = await call(
 				bindProcedureToRuntime(createUploadApiArtifactProcedure, effectRuntime),
 				describeBlob(fileName, bytes, contentHash),
@@ -161,27 +159,53 @@ describe('saving an artifact', () => {
 			store.put(uploadUrl, bytes)
 			return saved
 		},
-		'api uploads.create': async (
-			fileName: string,
-			bytes: string,
-			userId = editor,
-			contentHash?: string,
-		): Promise<Saved> => {
+	}
+	/** These store the bytes under their hash, and then save the row. */
+	const saveCheckedBlob: Record<'daemon artifacts.saveUpload' | 'api uploads.create', SaveBlob> = {
+		'daemon artifacts.saveUpload': async (fileName, bytes, userId = editor, contentHash) => {
 			const file = describeBlob(fileName, bytes, contentHash)
-			const { uploadUrl } = await call(
+			const { uploadUrl, headers } = await call(
+				bindProcedureToRuntime(daemonRequestUploadProcedure, effectRuntime),
+				file,
+				daemonContext(userId),
+			)
+			store.put(uploadUrl, bytes, headers)
+			return call(bindProcedureToRuntime(daemonSaveUploadProcedure, effectRuntime), file, daemonContext(userId))
+		},
+		'api uploads.create': async (fileName, bytes, userId = editor, contentHash) => {
+			const file = describeBlob(fileName, bytes, contentHash)
+			const { uploadUrl, headers, storedBy } = await call(
 				bindProcedureToRuntime(getPresignedUrlProcedure, effectRuntime),
-				{ taskId, fileName, contentType: file.contentType },
+				{ taskId, fileName, contentType: file.contentType, contentHash: file.contentHash },
 				apiContext(userId),
 			)
-			store.put(uploadUrl, bytes)
-			return call(bindProcedureToRuntime(createUploadProcedure, effectRuntime), file, apiContext(userId))
+			store.put(uploadUrl, bytes, headers)
+			return call(
+				bindProcedureToRuntime(createUploadProcedure, effectRuntime),
+				{ ...file, storedBy },
+				apiContext(userId),
+			)
 		},
 	}
+	/** An app that doesn't send the hash with its first call replaces the bytes before it saves. */
+	const saveBlobFromOldApp: SaveBlob = async (fileName, bytes, userId = editor, contentHash) => {
+		const file = describeBlob(fileName, bytes, contentHash)
+		const { uploadUrl } = await call(
+			bindProcedureToRuntime(getPresignedUrlProcedure, effectRuntime),
+			{ taskId, fileName, contentType: file.contentType },
+			apiContext(userId),
+		)
+		store.put(uploadUrl, bytes)
+		return call(bindProcedureToRuntime(createUploadProcedure, effectRuntime), file, apiContext(userId))
+	}
+	const saveBlob = { ...saveBlobInOneStep, ...saveCheckedBlob }
 
 	type TextRoute = keyof typeof saveText
 	type BlobRoute = keyof typeof saveBlob
 	const textRoutes = Object.keys(saveText) as TextRoute[]
 	const blobRoutes = Object.keys(saveBlob) as BlobRoute[]
+	const oneStepRoutes = Object.keys(saveBlobInOneStep) as Array<keyof typeof saveBlobInOneStep>
+	const checkedRoutes = Object.keys(saveCheckedBlob) as Array<keyof typeof saveCheckedBlob>
 
 	const readRow = async (artifactId: string) => {
 		const [row] = await db.select().from(artifacts).where(eq(artifacts.id, artifactId))
@@ -195,6 +219,9 @@ describe('saving an artifact', () => {
 			.where(eq(artifactVersions.artifact_id, artifactId))
 			.orderBy(asc(artifactVersions.version_number))
 
+	const nameKey = (fileName: string) => `${organizationId}/${taskId}/${fileName}`
+	const blobKey = (bytes: string) => `${organizationId}/${taskId}/blobs/${sha256(bytes)}`
+
 	/** An agent's document has no type or size. A text file that a user attached has both. */
 	const textStorage = (route: TextRoute, content: string) => ({
 		storage_type: 'postgres',
@@ -204,9 +231,9 @@ describe('saving an artifact', () => {
 		content_type: route === 'api uploads.upsertText' ? 'text/plain' : null,
 		file_size_bytes: route === 'api uploads.upsertText' ? BigInt(Buffer.byteLength(content)) : null,
 	})
-	const blobStorage = (fileName: string, bytes: string) => ({
+	const blobStorage = (bytes: string, s3Key: unknown = expect.stringContaining(blobKey(bytes))) => ({
 		storage_type: 's3',
-		s3_key: `${organizationId}/${taskId}/${fileName}`,
+		s3_key: s3Key,
 		content: '',
 		content_hash: sha256(bytes),
 		content_type: 'image/png',
@@ -220,8 +247,27 @@ describe('saving an artifact', () => {
 			organization_id: organizationId,
 			resource_owner_user_id: owner,
 			created_by: editor,
-			is_deleted: false,
 		}
+	}
+	/** The bytes that the artifact and each of its versions have, oldest first. */
+	const readHistory = async (artifactId: string) => {
+		const states = [...(await readVersions(artifactId)), await readRow(artifactId)]
+		return states.map(({ s3_key, content }) => (s3_key ? store.objects.get(s3_key) : content))
+	}
+	/** An image as every route stored it before images had history. */
+	const insertLegacyImage = async (fileName: string, bytes: string) => {
+		store.objects.set(nameKey(fileName), bytes)
+		const [row] = await db
+			.insert(artifacts)
+			.values({
+				...(await ownership()),
+				...blobStorage(bytes),
+				s3_key: nameKey(fileName),
+				file_name: fileName,
+			})
+			.returning()
+		if (!row) throw new Error('Unable to insert artifact for setup')
+		return row.id
 	}
 
 	describe.each(textRoutes)('as text with %s', (route) => {
@@ -241,11 +287,12 @@ describe('saving an artifact', () => {
 				...textStorage(route, 'é first'),
 				file_name: 'docs/plan.md',
 				frontmatter: isUpsert ? { type: 'plan' } : {},
+				is_deleted: false,
 			})
 			expect(await readVersions(saved.artifactId)).toEqual([])
 		})
 
-		test('updates it', async () => {
+		test('updates it, and adds a version', async () => {
 			const first = await save({ fileName: 'plan.md', content: 'first' }, owner)
 			const before = await readRow(first.artifactId)
 			const second = await save({ fileName: 'plan.md', content: 'second' })
@@ -255,21 +302,9 @@ describe('saving an artifact', () => {
 			const row = await readRow(first.artifactId)
 			expect(row).toMatchObject({ ...textStorage(route, 'second'), created_by: owner })
 			expect(row.last_updated_at).toBeGreaterThanOrEqual(before.last_updated_at)
-			const versions = await readVersions(first.artifactId)
-			expect(versions).toHaveLength(isUpsert ? 1 : 0)
-			if (isUpsert) {
-				const { task_id, task_slug, organization_id, resource_owner_user_id } = await ownership()
-				expect(versions[0]).toMatchObject({
-					task_id,
-					task_slug,
-					organization_id,
-					resource_owner_user_id,
-					created_by: editor,
-					version_number: 1,
-					content: 'first',
-					content_hash: ohash('first'),
-				})
-			}
+			expect(await readVersions(first.artifactId)).toMatchObject([
+				{ ...(await ownership()), ...textStorage(route, 'first'), version_number: 1, file_name: 'plan.md' },
+			])
 		})
 
 		test('adds no version for the same content', async () => {
@@ -281,16 +316,14 @@ describe('saving an artifact', () => {
 			expect(await readVersions(first.artifactId)).toEqual([])
 		})
 
-		test('replaces an image', async () => {
-			const image = await saveBlob['daemon artifacts.createUpload']('data.json', 'image')
+		test.each(blobRoutes)('replaces an image from %s, and keeps its bytes', async (blobRoute) => {
+			const image = await saveBlob[blobRoute]('data.json', 'image')
 			const text = await save({ fileName: 'data.json', content: '{}' })
 
 			expect(text.artifactId).toBe(image.artifactId)
 			expect(await readRow(image.artifactId)).toMatchObject(textStorage(route, '{}'))
-			const versions = await readVersions(image.artifactId)
-			expect(versions.map((version) => [version.content, version.content_hash])).toEqual(
-				isUpsert ? [['', sha256('image')]] : [],
-			)
+			expect(await readVersions(image.artifactId)).toMatchObject([blobStorage('image')])
+			expect(await readHistory(image.artifactId)).toEqual(['image', '{}'])
 		})
 
 		test('keeps or replaces the frontmatter', async () => {
@@ -315,7 +348,7 @@ describe('saving an artifact', () => {
 				.from(artifactOperationsLog)
 				.where(eq(artifactOperationsLog.artifact_id, artifactId))
 				.orderBy(asc(artifactOperationsLog.created_at), asc(artifactOperationsLog.version_created))
-			const { is_deleted: _, ...columns } = await ownership()
+			const columns = await ownership()
 			expect(rows).toMatchObject([
 				{ ...columns, operation_type: 'Write', version_created: false },
 				{ ...columns, operation_contents: { file_path: '/plan.md' }, version_created: true },
@@ -333,27 +366,45 @@ describe('saving an artifact', () => {
 				artifactId: expect.any(String),
 				transactionId: expect.stringMatching(/^\d+$/),
 			})
-			const row = await readRow(saved.artifactId)
-			expect(row).toMatchObject({
+			expect(await readRow(saved.artifactId)).toMatchObject({
 				...(await ownership()),
-				...blobStorage('shots/a.png', 'first'),
+				...blobStorage('first'),
 				file_name: 'shots/a.png',
 				frontmatter: {},
+				is_deleted: false,
 			})
-			expect(store.objects.get(row.s3_key ?? '')).toBe('first')
+			expect(await readHistory(saved.artifactId)).toEqual(['first'])
 		})
 
-		test('overwrites the bytes in place', async () => {
+		test('overwrites it, and keeps the old bytes in a version', async () => {
 			const first = await save('a.png', 'first', owner)
 			const second = await save('a.png', 'second')
+			await save('a.png', 'third')
 
 			expect(second.artifactId).toBe(first.artifactId)
-			expect(await readRow(first.artifactId)).toMatchObject({
-				...blobStorage('a.png', 'second'),
-				created_by: owner,
-			})
-			expect(await readVersions(first.artifactId)).toEqual([])
-			expect([...store.objects.values()]).toEqual(['second'])
+			expect(await readRow(first.artifactId)).toMatchObject({ ...blobStorage('third'), created_by: owner })
+			expect(await readVersions(first.artifactId)).toMatchObject([
+				{ ...(await ownership()), ...blobStorage('first'), version_number: 1, file_name: 'a.png' },
+				{ ...blobStorage('second'), version_number: 2 },
+			])
+			expect(await readHistory(first.artifactId)).toEqual(['first', 'second', 'third'])
+		})
+
+		test('can go back to content from before', async () => {
+			const { artifactId } = await save('a.png', 'first')
+			await save('a.png', 'second')
+			await save('a.png', 'first')
+
+			expect(await readHistory(artifactId)).toEqual(['first', 'second', 'first'])
+		})
+
+		test('adds no version for the same content, and keeps its key', async () => {
+			const { artifactId } = await save('a.png', 'same')
+			const before = await readRow(artifactId)
+			await save('a.png', 'same')
+
+			expect((await readRow(artifactId)).s3_key).toBe(before.s3_key)
+			expect(await readHistory(artifactId)).toEqual(['same'])
 		})
 
 		test('replaces text, and keeps its frontmatter', async () => {
@@ -366,18 +417,163 @@ describe('saving an artifact', () => {
 
 			expect(blob.artifactId).toBe(text.artifactId)
 			expect(await readRow(text.artifactId)).toMatchObject({
-				...blobStorage('data.json', 'bytes'),
+				...blobStorage('bytes'),
 				frontmatter: { type: 'plan' },
 			})
-			expect(await readVersions(text.artifactId)).toEqual([])
+			expect(await readHistory(text.artifactId)).toEqual(['{}', 'bytes'])
 		})
 
-		test('takes any hash', async () => {
-			const { artifactId } = await save('a.png', 'bytes', editor, 'not-a-sha')
+		test('keeps the bytes of an image from before images had history', async () => {
+			const artifactId = await insertLegacyImage('a.png', 'legacy')
+			await save('a.png', 'new')
+
+			expect(await readVersions(artifactId)).toMatchObject([blobStorage('legacy', nameKey('a.png'))])
+			expect(await readHistory(artifactId)).toEqual(['legacy', 'new'])
+		})
+
+		test('shows an earlier image to someone who can read the task', async () => {
+			const { artifactId } = await save('a.png', 'first')
+			await save('a.png', 'second')
+
+			const { archived } = await call(
+				bindProcedureToRuntime(listArtifactVersionsProcedure, effectRuntime),
+				{ artifactId },
+				apiContext(reader),
+			)
+			expect(archived).toMatchObject([{ versionNumber: 1, storageType: 's3', contentHash: sha256('first') }])
+			const version = await call(
+				bindProcedureToRuntime(getArtifactVersionProcedure, effectRuntime),
+				{ artifactId, versionId: archived[0]?.id ?? '' },
+				apiContext(reader),
+			)
+			expect(version).toMatchObject({ content: '', storageType: 's3' })
+			expect(store.get(version.downloadUrl ?? '')).toBe('first')
+			expect(new URL(version.downloadUrl ?? '').searchParams.get('contentType')).toBe('image/png')
+			expect(JSON.stringify(Object.keys(version))).not.toContain('s3')
+		})
+	})
+
+	describe.each(oneStepRoutes)('with a URL from %s, which takes any bytes', (route) => {
+		const save = saveBlob[route]
+
+		test('keeps a name-based key for a bad hash, until that would erase something', async () => {
+			const { artifactId } = await save('a.png', 'first', editor, 'not-a-sha')
 			expect(await readRow(artifactId)).toMatchObject({
-				...blobStorage('a.png', 'bytes'),
+				...blobStorage('first', nameKey('a.png')),
 				content_hash: 'not-a-sha',
 			})
+
+			await save('a.png', 'second', editor, sha256('second').toUpperCase())
+			await save('a.png', 'third', editor, '../../other')
+			expect(await readHistory(artifactId)).toEqual(['first', 'second', 'third'])
+			for (const key of store.objects.keys())
+				expect(key).toMatch(new RegExp(`^${nameKey('(a.png|blobs/[^/]+)$')}`))
+		})
+
+		test('repairs an upload that never arrived', async () => {
+			const { artifactId } = await save('a.png', 'bytes')
+			store.objects.clear()
+			await save('a.png', 'bytes')
+			expect(await readHistory(artifactId)).toEqual(['bytes'])
+		})
+
+		test.each(checkedRoutes)('never replaces bytes that %s stored under the same hash', async (checkedRoute) => {
+			const { artifactId } = await saveBlob[checkedRoute]('a.png', 'real')
+			await save('a.png', 'fake', editor, sha256('real'))
+			await save('b.png', 'fake', editor, sha256('real'))
+			await save(`blobs/${sha256('real')}`, 'fake', editor, 'not-a-sha')
+
+			expect(await readRow(artifactId)).toMatchObject(blobStorage('real', blobKey('real')))
+			expect(store.objects.get(blobKey('real'))).toBe('real')
+		})
+	})
+
+	describe.each(checkedRoutes)('with %s, which stores bytes under their hash', (route) => {
+		const save = saveBlob[route]
+
+		test('uses one key for the same bytes in two files', async () => {
+			const first = await save('a.png', 'same')
+			const second = await save('b.png', 'same')
+
+			expect((await readRow(first.artifactId)).s3_key).toBe(blobKey('same'))
+			expect((await readRow(second.artifactId)).s3_key).toBe(blobKey('same'))
+		})
+
+		test('takes over content that an older host stored, without a version', async () => {
+			const { artifactId } = await saveBlob['daemon artifacts.createUpload']('a.png', 'same')
+			await save('a.png', 'same')
+
+			expect((await readRow(artifactId)).s3_key).toBe(blobKey('same'))
+			expect(await readHistory(artifactId)).toEqual(['same'])
+		})
+
+		test('saves nothing when the bytes have another hash', async () => {
+			await expect(save('a.png', 'fake', editor, sha256('real'))).rejects.toThrow('XAmzContentChecksumMismatch')
+			expect(store.objects.size).toBe(0)
+			expect(await db.select().from(artifacts).where(eq(artifacts.task_id, taskId))).toEqual([])
+		})
+	})
+
+	test('the checked routes take no other hash for a storage key', async () => {
+		const file = describeBlob('a.png', 'bytes', sha256('bytes').toUpperCase())
+		const daemon = daemonContext(editor)
+		await expect(
+			call(bindProcedureToRuntime(daemonRequestUploadProcedure, effectRuntime), file, daemon),
+		).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+		await expect(
+			call(bindProcedureToRuntime(daemonSaveUploadProcedure, effectRuntime), file, daemon),
+		).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+		await expect(
+			call(
+				bindProcedureToRuntime(createUploadProcedure, effectRuntime),
+				{ ...file, storedBy: 'contentHash' },
+				apiContext(editor),
+			),
+		).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+
+		// The app sends whatever hash it has, and the file is stored by its name.
+		const { artifactId } = await saveBlob['api uploads.create']('a.png', 'bytes', editor, 'not-a-sha')
+		expect((await readRow(artifactId)).s3_key).toBe(nameKey('a.png'))
+	})
+
+	describe('from an app that does not send the hash first', () => {
+		test('stores the file by its name, and replaces the bytes in place', async () => {
+			const { artifactId } = await saveBlobFromOldApp('a.png', 'first')
+			await saveBlobFromOldApp('a.png', 'second')
+
+			expect(await readRow(artifactId)).toMatchObject(blobStorage('second', nameKey('a.png')))
+			// A version would show the new bytes as the old ones.
+			expect(await readHistory(artifactId)).toEqual(['second'])
+		})
+
+		test.each(blobRoutes)('keeps the bytes that %s stored', async (route) => {
+			const { artifactId } = await saveBlob[route]('a.png', 'first')
+			await saveBlobFromOldApp('a.png', 'second')
+			expect(await readHistory(artifactId)).toEqual(['first', 'second'])
+		})
+
+		test.each(blobRoutes)('is refused when %s made a version of the bytes there', async (route) => {
+			const { artifactId } = await saveBlobFromOldApp('a.png', 'first')
+			await saveBlob[route]('a.png', 'second')
+
+			const refusal = { code: 'BAD_REQUEST', data: { message: expect.stringContaining('earlier version') } }
+			await expect(saveBlobFromOldApp('a.png', 'third')).rejects.toMatchObject(refusal)
+			await expect(
+				call(
+					bindProcedureToRuntime(getPresignedUrlV2Procedure, effectRuntime),
+					{ taskId, fileName: 'a.png', contentType: 'image/png' },
+					apiContext(editor),
+				),
+			).rejects.toMatchObject(refusal)
+			expect(await readHistory(artifactId)).toEqual(['first', 'second'])
+		})
+
+		test('cannot name a file after the key of a blob', async () => {
+			await saveBlob['daemon artifacts.saveUpload']('a.png', 'real')
+			await expect(saveBlobFromOldApp(`blobs/${sha256('real')}`, 'fake')).rejects.toMatchObject({
+				code: 'BAD_REQUEST',
+			})
+			expect(store.objects.get(blobKey('real'))).toBe('real')
 		})
 	})
 

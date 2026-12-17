@@ -56,7 +56,6 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 									operationType && operationContents
 										? { type: operationType, contents: operationContents, sessionId }
 										: undefined,
-								keepsHistory: true,
 							})
 							return {
 								artifactId: saved.artifactId,

@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vit
 
 import type { TasksCollection } from '@/collections/electric/tasks'
 import { ensureArtifactSymlink, getArtifactStoragePath } from '@/lib/artifact-paths'
-import { SyncService } from '@/lib/sync-service'
+import { SyncService, type SyncServiceOptions } from '@/lib/sync-service'
 import type { ORPCClient } from '@/orpc/client'
 
 // The whole sync path runs for real: SyncService, the daemon's artifact collection, TanStack DB and
@@ -156,6 +156,14 @@ const orpc = {
 			})
 			return { artifactId: row.id, uploadUrl: `${bucketOrigin}/${input.fileName}`, transactionId: '1' }
 		},
+		requestUpload: async ({ fileName }: { fileName: string }) => ({
+			uploadUrl: bucketOrigin + '/' + fileName,
+			headers: {},
+		}),
+		saveUpload: async ({ fileName, contentHash }: { fileName: string; contentHash: string }) => {
+			const change = { content: '', content_hash: contentHash, storage_type: 's3', s3_key: fileName }
+			return { artifactId: cloud.row(fileName, change).id, transactionId: '1' }
+		},
 		downloadUrl: async ({ artifactId }: { artifactId: string }) => {
 			const row = cloud.committed.findLast((candidate) => candidate.id === artifactId)
 			return { downloadUrl: `${bucketOrigin}/${row?.file_name}` }
@@ -177,13 +185,14 @@ async function writeLocally(fileName: string, content: string | Buffer): Promise
 }
 
 /** Starts the daemon's side of the task. Calling it again is a daemon restart. */
-async function startDaemon() {
+async function startDaemon({ serverCan }: Pick<SyncServiceOptions, 'serverCan'> = {}) {
 	await service?.shutdown()
 	const tasks = { toArray: [{ id: taskId, name: 'Data safety', slug: taskSlug }] } as unknown as TasksCollection
 	service = new SyncService(orpc, 'http://sync.test', 'token', tasks, {
 		setupArtifactPaths: ensureArtifactSymlink,
 		uploadBackoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
 		downloadTiming: { firstWaitMs: 1, stallMs: 1_000 },
+		serverCan,
 	})
 	const context = await service.ensureTaskSync(taskId, cwd)
 	await settle()
@@ -244,6 +253,22 @@ describe('a failed upload never touches the file', () => {
 		await settle()
 
 		expect(await read('plan.md')).toBe('edited, never saved')
+	})
+
+	test('an image never gets a row without its bytes, when the server saves after the upload', async () => {
+		const manager = await startDaemon({ serverCan: (capability) => capability === 'saveAfterUpload' })
+		await writeLocally('shot.png', Buffer.from('local'))
+		cloud.refuseBytes = true
+		expect(await save(manager, 'shot.png')).toMatchObject({ status: 'failed' })
+		expect(cloud.committed).toEqual([])
+
+		cloud.refuseBytes = false
+		expect(await save(manager, 'shot.png')).toMatchObject({ status: 'saved' })
+		expect(cloud.committed).toHaveLength(1)
+		expect(bucket.get('/shot.png')?.toString()).toBe('local')
+		expect(await manager.findSaved('shot.png', pathOf('shot.png'))).toMatchObject({
+			artifactId: cloud.committed[0]?.id,
+		})
 	})
 
 	test('an image whose bytes S3 refused is reported, and survives a later change in the cloud', async () => {

@@ -6,6 +6,7 @@ import { getTransactionId, requireTaskEditPermission } from '../../../effects/se
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { Sentry } from '../../../instrument'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
+import { buildBlobKey, buildS3Key } from '../../../lib/s3-key-builder'
 import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
 
 const MAX_UPLOAD_SIZE_BYTES = 50 * 1024 * 1024 // 50 MB
@@ -17,7 +18,7 @@ export const createUploadProcedure = effectOrpcBaseOrganizationRequired.uploads.
 }) {
 	const postgres = yield* PostgresDb
 	const { userId, organizationId } = context.auth
-	const { taskId, contentType, contentHash, fileSizeBytes } = input
+	const { taskId, contentType, contentHash, fileSizeBytes, storedBy } = input
 
 	const normalizedFileName = normalizeSubpath(input.fileName)
 
@@ -25,6 +26,14 @@ export const createUploadProcedure = effectOrpcBaseOrganizationRequired.uploads.
 		throw errors.BAD_REQUEST({
 			data: { message: `File size exceeds maximum of ${MAX_UPLOAD_SIZE_BYTES / 1024 / 1024} MB` },
 		})
+	}
+
+	const uploadedTo =
+		storedBy === 'contentHash'
+			? buildBlobKey(organizationId, taskId, contentHash)
+			: buildS3Key(organizationId, taskId, normalizedFileName)
+	if (!uploadedTo) {
+		return yield* Effect.fail(errors.BAD_REQUEST({ data: { message: 'contentHash is not a SHA-256 hash' } }))
 	}
 
 	const { artifactId, transactionId } = yield* postgres
@@ -35,8 +44,7 @@ export const createUploadProcedure = effectOrpcBaseOrganizationRequired.uploads.
 					task,
 					path: normalizedFileName,
 					author: userId,
-					content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
-					keepsHistory: false,
+					content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes, uploadedTo } },
 				})
 
 				const transactionId = yield* getTransactionId(tx)

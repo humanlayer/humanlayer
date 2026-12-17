@@ -31,6 +31,8 @@ import type { Services } from '../../src/orpc/base'
 import { researchProcedure } from '../../src/orpc/daemon/agents/research'
 import { createApprovalProcedure } from '../../src/orpc/daemon/approvals/create'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
+import { daemonRequestUploadProcedure } from '../../src/orpc/daemon/artifacts/request-upload.effect'
+import { daemonSaveUploadProcedure } from '../../src/orpc/daemon/artifacts/save-upload.effect'
 import { upsertArtifactProcedure } from '../../src/orpc/daemon/artifacts/upsert'
 import { getCodelayerStateEffectProcedure as getCodelayerStateProcedure } from '../../src/orpc/daemon/codelayer-state/get.effect'
 import { upsertCodelayerStateEffectProcedure as liveUpsertCodelayerStateProcedure } from '../../src/orpc/daemon/codelayer-state/upsert.effect'
@@ -485,6 +487,38 @@ describe('billing enforcement route coverage', async () => {
 						fileName: 'test.png',
 						contentType: 'image/png',
 						contentHash: 'abc123',
+						fileSizeBytes: 1024,
+					},
+					blockedDaemonContext(),
+				),
+			)
+		})
+
+		test('daemon.artifacts.requestUpload', async () => {
+			await expectBillingRequired(() =>
+				call(
+					daemonRequestUploadProcedure,
+					{
+						taskId: uuidv7(),
+						fileName: 'test.png',
+						contentType: 'image/png',
+						contentHash: 'a'.repeat(64),
+						fileSizeBytes: 1024,
+					},
+					blockedDaemonContext(),
+				),
+			)
+		})
+
+		test('daemon.artifacts.saveUpload', async () => {
+			await expectBillingRequired(() =>
+				call(
+					daemonSaveUploadProcedure,
+					{
+						taskId: uuidv7(),
+						fileName: 'test.png',
+						contentType: 'image/png',
+						contentHash: 'a'.repeat(64),
 						fileSizeBytes: 1024,
 					},
 					blockedDaemonContext(),

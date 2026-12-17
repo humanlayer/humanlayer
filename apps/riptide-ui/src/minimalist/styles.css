@@ -1929,6 +1929,10 @@
 		flex: 1;
 		min-height: 0;
 	}
+	.html-artifact > .doc-meta,
+	.html-artifact > .doc-note {
+		margin: 10px 16px;
+	}
 	.html-artifact iframe {
 		flex: 1;
 		width: 100%;

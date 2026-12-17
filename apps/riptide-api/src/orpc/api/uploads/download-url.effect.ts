@@ -2,10 +2,10 @@ import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import { presignBlobDownload } from '../../../effects/artifacts/blob-storage'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { requireTaskReadPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
-import { S3 } from '../../../effects/services/s3/s3.service'
 import { Sentry } from '../../../instrument'
 import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
 
@@ -15,7 +15,6 @@ export const getDownloadUrlProcedure = effectOrpcBaseOrganizationRequired.upload
 	errors,
 }) {
 	const postgres = yield* PostgresDb
-	const s3 = yield* S3
 
 	const { artifactId } = input
 	const { organizationId, userId } = context.auth
@@ -69,9 +68,9 @@ export const getDownloadUrlProcedure = effectOrpcBaseOrganizationRequired.upload
 		return yield* Effect.fail(errors.INTERNAL_SERVER_ERROR())
 	}
 
-	const downloadUrl = yield* s3
-		.getPresignedDownloadUrl(s3Key)
-		.pipe(Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create download URL' } })))
+	const downloadUrl = yield* presignBlobDownload(s3Key, artifactRecord.content_type).pipe(
+		Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create download URL' } })),
+	)
 
 	return { downloadUrl }
 })

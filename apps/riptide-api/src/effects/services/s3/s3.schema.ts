@@ -13,11 +13,15 @@ export const PresignedUploadInput = Schema.Struct({
 	key: S3ObjectKey,
 	contentType: Schema.NonEmptyString,
 	expiresInMinutes: Schema.optionalKey(Schema.Number),
+	/** In hex. Storage then takes only these bytes, and the PUT must send `checksumHeaders(sha256)`. */
+	sha256: Schema.optionalKey(Schema.String),
 })
 export interface PresignedUploadInput extends Schema.Schema.Type<typeof PresignedUploadInput> {}
 
 export const PresignedDownloadInput = Schema.Struct({
 	key: S3ObjectKey,
 	expiresInMinutes: Schema.optionalKey(Schema.Number),
+	/** The type to answer with, instead of the one the bytes were uploaded with. */
+	contentType: Schema.optionalKey(Schema.String),
 })
 export interface PresignedDownloadInput extends Schema.Schema.Type<typeof PresignedDownloadInput> {}

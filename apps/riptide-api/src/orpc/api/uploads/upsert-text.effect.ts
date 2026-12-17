@@ -42,7 +42,6 @@ export const upsertTextArtifactProcedure = effectOrpcBaseOrganizationRequired.up
 					path: fileName,
 					author: userId,
 					content: { text: content, type: 'text/plain' },
-					keepsHistory: false,
 				})
 				return {
 					artifactId: saved.artifactId,

@@ -2,10 +2,10 @@ import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import { presignBlobDownload } from '../../../effects/artifacts/blob-storage'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { requireTaskReadPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
-import { S3 } from '../../../effects/services/s3/s3.service'
 import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
 
 export const getArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts.get.effect(function* ({
@@ -14,7 +14,6 @@ export const getArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts
 	errors,
 }) {
 	const postgres = yield* PostgresDb
-	const s3 = yield* S3
 	const { userId, organizationId } = context.auth
 	const { taskId, fileName } = input
 
@@ -30,6 +29,7 @@ export const getArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts
 							contentHash: artifacts.content_hash,
 							storageType: artifacts.storage_type,
 							s3Key: artifacts.s3_key,
+							contentType: artifacts.content_type,
 						})
 						.from(artifacts)
 						.where(
@@ -61,13 +61,9 @@ export const getArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts
 		if (!artifactRecord.s3Key) {
 			return yield* Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } }))
 		}
-		const downloadUrl = yield* s3
-			.getPresignedDownloadUrl(artifactRecord.s3Key)
-			.pipe(
-				Effect.mapError(() =>
-					errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create download URL' } }),
-				),
-			)
+		const downloadUrl = yield* presignBlobDownload(artifactRecord.s3Key, artifactRecord.contentType).pipe(
+			Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create download URL' } })),
+		)
 		return { storageType: 's3' as const, contentHash: artifactRecord.contentHash, downloadUrl }
 	}
 

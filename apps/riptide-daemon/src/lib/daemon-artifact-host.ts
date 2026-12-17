@@ -1,7 +1,8 @@
 // Connects ArtifactUploader to the daemon: its API client, and the task folder that remembers what
 // the cloud has.
 
-import { FileStorageError, type UploaderHost } from '@humanlayer/session-sdk-artifacts'
+import type { ServerCapability } from '@humanlayer/riptide-api-contract/daemon/heartbeat'
+import { FileStorageError, type SaveAfterUploadCalls, type UploaderHost } from '@humanlayer/session-sdk-artifacts'
 import matter from 'gray-matter'
 
 import type { ArtifactCollectionLike } from '@/collections/types'
@@ -18,11 +19,17 @@ export interface DaemonArtifactHostOptions {
 	readonly collection: ArtifactCollectionLike | undefined
 	readonly folder: TaskFolder
 	readonly backoff?: UploaderHost['backoff']
+	/** What the server's last heartbeat reply says it can do. */
+	readonly serverCan?: (capability: ServerCapability) => boolean
 }
 
 export function daemonArtifactHost(options: DaemonArtifactHostOptions): UploaderHost {
-	const { orpc, taskId, sessionId, collection, folder, backoff } = options
+	const { orpc, taskId, sessionId, collection, folder, backoff, serverCan } = options
 	const findRow = (fileName: string) => collection?.toArray.find((artifact) => artifact.file_name === fileName)
+	const saveAfterUpload: SaveAfterUploadCalls = {
+		requestUpload: (body) => orpc.artifacts.requestUpload(body, { signal: callTimeout(0) }),
+		saveUpload: (body) => orpc.artifacts.saveUpload(body, { signal: callTimeout(0) }),
+	}
 	return {
 		taskId,
 		sessionId,
@@ -31,6 +38,7 @@ export function daemonArtifactHost(options: DaemonArtifactHostOptions): Uploader
 		log: (line) => logger.debug({ taskId, sessionId }, line),
 		upsert: (body) => orpc.artifacts.upsert(body, { signal: callTimeout(body.content.length) }),
 		createUpload: (body) => orpc.artifacts.createUpload(body, { signal: callTimeout(0) }),
+		saveAfterUpload: () => (serverCan?.('saveAfterUpload') ? saveAfterUpload : undefined),
 		operationFor: ({ name, path }) => ({ type: findRow(name) ? 'Edit' : 'Write', contents: { file_path: path } }),
 		findSaved: ({ name, path }) => folder.findSaved(name, path, () => findRow(name)),
 		save: ({ name }, { hash }, upload) => folder.save(name, hash, upload),

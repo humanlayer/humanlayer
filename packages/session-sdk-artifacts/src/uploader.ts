@@ -1,6 +1,6 @@
 // Sends task files to the cloud, one result per file: text through artifacts/upsert, anything else
-// through artifacts/createUpload and a PUT to the signed URL. A host says how it calls the API, what
-// the cloud already has, and which errors end a file's upload.
+// through a PUT to a signed URL. A host says how it calls the API, what the cloud already has, and
+// which errors end a file's upload.
 
 import { readFile, stat } from 'node:fs/promises'
 
@@ -65,6 +65,14 @@ export interface FileVersion {
 	readonly mtimeSize: string
 }
 
+type UploadRequest = DaemonRequest<'artifacts/requestUpload'>
+
+/** The calls for a server that saves a file after its bytes are stored, so a row never lacks them. */
+export interface SaveAfterUploadCalls {
+	requestUpload(body: UploadRequest): Promise<DaemonResponse<'artifacts/requestUpload'>>
+	saveUpload(body: UploadRequest): Promise<DaemonResponse<'artifacts/saveUpload'>>
+}
+
 export interface UploaderHost {
 	readonly taskId: string
 	readonly sessionId: string
@@ -76,6 +84,8 @@ export interface UploaderHost {
 	readonly log: (line: string) => void
 	upsert(body: DaemonRequest<'artifacts/upsert'>): Promise<DaemonResponse<'artifacts/upsert'>>
 	createUpload(body: DaemonRequest<'artifacts/createUpload'>): Promise<DaemonResponse<'artifacts/createUpload'>>
+	/** Read for each file. Undefined unless the server's heartbeat lists `saveAfterUpload`. */
+	saveAfterUpload?(): SaveAfterUploadCalls | undefined
 	/** What to log for a file that no tool call names. */
 	operationFor(file: TaskFile): UploadOperation
 	/** Whether the cloud has this content already. `hash` reads the file. */
@@ -277,7 +287,6 @@ export class ArtifactUploader {
 		return { artifactId, designQuestionsResolved }
 	}
 
-	/** The bytes are read after the server accepts their size, so a huge file never fills the memory. */
 	private async uploadBytes(
 		file: TaskFile,
 		contentHash: string,
@@ -285,27 +294,45 @@ export class ArtifactUploader {
 		rowSaved: (artifactId: string) => Promise<void>,
 	): Promise<SavedUpload> {
 		const contentType = getMimeType(file.name)
-		const { artifactId, uploadUrl } = await this.host.createUpload({
-			taskId: this.host.taskId,
-			fileName: file.name,
-			contentType,
-			contentHash,
-			fileSizeBytes,
-		})
+		const body = { taskId: this.host.taskId, fileName: file.name, contentType, contentHash, fileSizeBytes }
+		const calls = this.host.saveAfterUpload?.()
+		const signed = await calls?.requestUpload(body).catch(rethrowUnlessRouteIsMissing)
+		if (calls && signed) {
+			await this.putBytes(file, body, signed.uploadUrl, signed.headers)
+			const saved = await calls.saveUpload(body).catch(rethrowUnlessRouteIsMissing)
+			if (saved) return { artifactId: saved.artifactId }
+		}
+
+		const { artifactId, uploadUrl } = await this.host.createUpload(body)
 		await rowSaved(artifactId)
+		await this.putBytes(file, body, uploadUrl)
+		return { artifactId }
+	}
+
+	/** Reads the bytes only now that the server accepts their size, so a huge file never fills the memory. */
+	private async putBytes(
+		file: TaskFile,
+		{ contentHash, contentType }: UploadRequest,
+		uploadUrl: string,
+		headers?: Record<string, string>,
+	): Promise<void> {
 		const bytes = await readFile(file.path)
 		if (sha256Hex(bytes) !== contentHash) throw new Error('the file changed while it was being sent')
 		const response = await fetch(uploadUrl, {
 			method: 'PUT',
-			headers: new Headers({ 'content-type': contentType }), // the URL is signed for this type
+			headers: new Headers({ 'content-type': contentType, ...headers }), // the URL is signed for these
 			body: bytes,
 			signal: timeout(30_000 + Math.ceil(bytes.length / 100), this.host.signal), // 100 KB/s at worst
 		})
 		// Not an RpcError, so the queue tries again with a new URL, as after a network failure.
 		if (!response.ok) throw await FileStorageError.from('upload', response)
 		await response.arrayBuffer().catch(() => undefined)
-		return { artifactId }
 	}
+}
+
+/** During a deploy, a server from before a route can answer. A task that is gone is a 404 from every route. */
+function rethrowUnlessRouteIsMissing(error: unknown): undefined {
+	if ((error as { status?: unknown } | null)?.status !== 404) throw error
 }
 
 async function statFile(path: string): Promise<{ mtimeSize: string; size: number } | undefined> {

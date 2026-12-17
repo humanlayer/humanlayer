@@ -5,7 +5,6 @@ import { getTransactionId, requireTaskEditPermission } from '../../../effects/se
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { hostUploadRefusal } from '../../../lib/constants'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
-import { buildS3Key } from '../../../lib/s3-key-builder'
 import logger from '../../../logger'
 import { daemonBase, requiresDaemonBillingMiddleware } from '../../base'
 
@@ -20,7 +19,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 		const refusal = hostUploadRefusal(fileSizeBytes)
 		if (refusal) throw errors.BAD_REQUEST({ data: { message: refusal } })
 
-		const { artifactId, transactionId } = await effectRuntime.runPromise(
+		const { artifactId, uploadKey, transactionId } = await effectRuntime.runPromise(
 			Effect.gen(function* () {
 				const postgres = yield* PostgresDb
 				return yield* postgres.transaction((tx) =>
@@ -31,9 +30,10 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 							path: fileName,
 							author: userId,
 							content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
-							keepsHistory: false,
 						})
-						return { artifactId: saved.artifactId, transactionId: yield* getTransactionId(tx) }
+						const { artifactId, uploadKey } = saved
+						if (!uploadKey) return yield* Effect.die(new Error('A save without bytes has no upload key'))
+						return { artifactId, uploadKey, transactionId: yield* getTransactionId(tx) }
 					}),
 				)
 			}).pipe(
@@ -45,7 +45,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 			),
 		)
 
-		const uploadUrl = await s3.getPresignedUploadUrl(buildS3Key(organizationId, taskId, fileName), contentType)
+		const uploadUrl = await s3.getPresignedUploadUrl(uploadKey, contentType)
 
 		logger.info({ taskId, fileName, artifactId, contentType }, 'Daemon upload created')
 

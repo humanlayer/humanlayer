@@ -47,7 +47,6 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 							operationType && operationContents
 								? { type: operationType, contents: operationContents, sessionId }
 								: undefined,
-						keepsHistory: true,
 					})
 
 					const transactionId = yield* getTransactionId(tx)

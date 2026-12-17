@@ -5,8 +5,8 @@ import { and, eq, max } from 'drizzle-orm'
 import { Clock, Effect } from 'effect'
 import { hash as hashText } from 'ohash'
 
-import { buildS3Key } from '../../lib/s3-key-builder'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
+import { chooseBlobKeys } from './blob-storage'
 import { outOfTrash } from './trash'
 
 interface TextContent {
@@ -21,6 +21,8 @@ interface BlobContent {
 	hash: string
 	type: string
 	size: number
+	/** The key that has the bytes. Without it, the save picks one and returns it as `uploadKey`. */
+	uploadedTo?: string
 }
 
 export interface SaveArtifactInput {
@@ -35,8 +37,6 @@ export interface SaveArtifactInput {
 	newId?: string
 	/** The tool call behind the save. */
 	operation?: { type: ArtifactOperationType; contents: Record<string, unknown>; sessionId: string | undefined }
-	/** Keeps the content that this save replaces. */
-	keepsHistory: boolean
 }
 
 export interface SavedArtifact {
@@ -44,14 +44,17 @@ export interface SavedArtifact {
 	outcome: 'created' | 'updated' | 'unchanged'
 	/** The version that now holds the content from before. */
 	versionNumber?: number
+	/** Where the caller must still put the bytes. */
+	uploadKey?: string
 }
 
 /**
  * Saves content at a path of a task, which is the only way content reaches an existing task's
- * artifacts. Saving to a deleted name restores the artifact. Callers check permission first.
+ * artifacts. What the artifact held before becomes a version. Saving to a deleted name restores the
+ * artifact. Callers check permission first.
  */
 export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresTransaction, input: SaveArtifactInput) {
-	const { task, path, author } = input
+	const { task, path, author, content } = input
 	const ownership = {
 		task_id: task.id,
 		task_slug: task.slug,
@@ -59,7 +62,6 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 		organization_id: task.organization_id,
 		created_by: author,
 	}
-	const columns = columnsFor(input)
 
 	const [existing] = yield* tx.query(
 		tx.client
@@ -69,9 +71,17 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 			.limit(1),
 	)
 
+	const keys =
+		'blob' in content
+			? yield* chooseBlobKeys(tx, { task, path, existing, ...content.blob })
+			: { s3Key: null, uploadKey: undefined }
+	const columns = 'blob' in content ? blobColumns(content.blob, keys.s3Key) : textColumns(content)
+
 	const isUnchanged = existing?.content_hash === columns.content_hash
+	// An older app stores a file by its name, and sent the new bytes before this save.
+	const isAlreadyReplaced = columns.s3_key !== null && existing?.s3_key === columns.s3_key
 	const versionNumber =
-		existing && !isUnchanged && input.keepsHistory ? yield* keepVersion(tx, existing, ownership) : undefined
+		existing && !isUnchanged && !isAlreadyReplaced ? yield* keepVersion(tx, existing, ownership) : undefined
 
 	const [row] = yield* tx.query(
 		existing
@@ -96,6 +106,7 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 		artifactId: row.id,
 		outcome: !existing ? 'created' : isUnchanged ? 'unchanged' : 'updated',
 		versionNumber,
+		uploadKey: keys.uploadKey,
 	}
 
 	if (input.operation) {
@@ -114,19 +125,9 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 	return saved
 })
 
-/** Text lives in the row, and bytes live in S3. So each kind clears what the other one set. */
-function columnsFor({ task, path, content }: SaveArtifactInput) {
-	if ('blob' in content) {
-		return {
-			storage_type: 's3',
-			s3_key: buildS3Key(task.organization_id, task.id, path),
-			content: '',
-			content_hash: content.blob.hash,
-			content_type: content.blob.type,
-			file_size_bytes: BigInt(content.blob.size),
-		}
-	}
-	const { text, frontmatter, type } = content
+// Text lives in the row, and bytes live in S3. So each kind clears what the other one set.
+
+function textColumns({ text, frontmatter, type }: TextContent) {
 	return {
 		storage_type: 'postgres',
 		s3_key: null,
@@ -138,13 +139,24 @@ function columnsFor({ task, path, content }: SaveArtifactInput) {
 	}
 }
 
+function blobColumns({ hash, type, size }: BlobContent, s3Key: string | null) {
+	return {
+		storage_type: 's3',
+		s3_key: s3Key,
+		content: '',
+		content_hash: hash,
+		content_type: type,
+		file_size_bytes: BigInt(size),
+	}
+}
+
 /** Adds what the artifact holds now to its history, and returns the version's number. */
 function keepVersion(
 	tx: PostgresTransaction,
 	artifact: Artifact,
-	ownership: Omit<
+	ownership: Pick<
 		typeof artifactVersions.$inferInsert,
-		'artifact_id' | 'content' | 'content_hash' | 'version_number'
+		'task_id' | 'task_slug' | 'resource_owner_user_id' | 'organization_id' | 'created_by'
 	>,
 ) {
 	return Effect.gen(function* () {
@@ -162,6 +174,11 @@ function keepVersion(
 				content: artifact.content,
 				content_hash: artifact.content_hash,
 				version_number: versionNumber,
+				file_name: artifact.file_name,
+				storage_type: artifact.storage_type,
+				s3_key: artifact.s3_key,
+				content_type: artifact.content_type,
+				file_size_bytes: artifact.file_size_bytes,
 			}),
 		)
 		return versionNumber

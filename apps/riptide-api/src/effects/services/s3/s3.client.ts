@@ -16,12 +16,12 @@ export class S3PresigningAdapter extends Context.Service<S3PresigningAdapter, S3
 export const makeLegacyS3PresigningAdapter = (legacy: LegacyS3Service): S3PresigningAdapterShape => ({
 	presignDownload: (input) =>
 		Effect.tryPromise({
-			try: () => legacy.getPresignedDownloadUrl(input.key, input.expiresInMinutes),
+			try: () => legacy.getPresignedDownloadUrl(input.key, input.expiresInMinutes, input.contentType),
 			catch: (cause) => new S3PresignError({ operation: 'download', cause }),
 		}),
 	presignUpload: (input) =>
 		Effect.tryPromise({
-			try: () => legacy.getPresignedUploadUrl(input.key, input.contentType, input.expiresInMinutes),
+			try: () => legacy.getPresignedUploadUrl(input.key, input.contentType, input.expiresInMinutes, input.sha256),
 			catch: (cause) => new S3PresignError({ operation: 'upload', cause }),
 		}),
 })

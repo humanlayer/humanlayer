@@ -7,7 +7,6 @@ import { PostgresDb } from '../../../effects/services/postgres/postgres-db.servi
 import { S3 } from '../../../effects/services/s3/s3.service'
 import { hostUploadRefusal } from '../../../lib/constants'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
-import { buildS3Key } from '../../../lib/s3-key-builder'
 import { effectOrpcBaseOrganizationRequired, requiresBillingEffectMiddleware } from '../../effect-base'
 
 export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequired.artifacts.createUpload
@@ -23,20 +22,20 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 
 		const normalizedFileName = normalizeSubpath(input.fileName)
 
-		const { artifactId, transactionId } = yield* postgres
+		const { artifactId, uploadKey, transactionId } = yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
 					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
-					const { artifactId } = yield* saveArtifact(tx, {
+					const { artifactId, uploadKey } = yield* saveArtifact(tx, {
 						task,
 						path: normalizedFileName,
 						author: userId,
 						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
-						keepsHistory: false,
 					})
 
 					const transactionId = yield* getTransactionId(tx)
-					return { artifactId, transactionId }
+					if (!uploadKey) return yield* Effect.die(new Error('A save without bytes has no upload key'))
+					return { artifactId, uploadKey, transactionId }
 				}),
 			)
 			.pipe(
@@ -50,7 +49,7 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 			)
 
 		const uploadUrl = yield* s3
-			.getPresignedUploadUrl(buildS3Key(organizationId, taskId, normalizedFileName), contentType)
+			.getPresignedUploadUrl(uploadKey, contentType)
 			.pipe(
 				Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create upload URL' } })),
 			)

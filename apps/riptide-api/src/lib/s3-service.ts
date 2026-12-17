@@ -6,8 +6,17 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
  * Enables mocking in tests without requiring real S3 credentials.
  */
 export interface IS3Service {
-	getPresignedUploadUrl(key: string, contentType: string, expiresInMinutes?: number): Promise<string>
-	getPresignedDownloadUrl(key: string, expiresInMinutes?: number): Promise<string>
+	/** With `sha256`, storage takes only those bytes, and the PUT must send `checksumHeaders(sha256)`. */
+	getPresignedUploadUrl(key: string, contentType: string, expiresInMinutes?: number, sha256?: string): Promise<string>
+	/** With `contentType`, the response has that type instead of the one the bytes were uploaded with. */
+	getPresignedDownloadUrl(key: string, expiresInMinutes?: number, contentType?: string): Promise<string>
+}
+
+const CHECKSUM_HEADER = 'x-amz-checksum-sha256'
+const hexToBase64 = (hex: string) => Buffer.from(hex, 'hex').toString('base64')
+
+export function checksumHeaders(sha256: string) {
+	return { [CHECKSUM_HEADER]: hexToBase64(sha256) }
 }
 
 /**
@@ -36,17 +45,33 @@ export class S3Service implements IS3Service {
 		this.client = new S3Client(clientConfig)
 	}
 
-	async getPresignedUploadUrl(key: string, contentType: string, expiresInMinutes = 15): Promise<string> {
+	async getPresignedUploadUrl(
+		key: string,
+		contentType: string,
+		expiresInMinutes = 15,
+		sha256?: string,
+	): Promise<string> {
 		return getSignedUrl(
 			this.client,
-			new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }),
-			{ expiresIn: Math.ceil(expiresInMinutes * 60) },
+			new PutObjectCommand({
+				Bucket: this.bucket,
+				Key: key,
+				ContentType: contentType,
+				ChecksumSHA256: sha256 ? hexToBase64(sha256) : undefined,
+			}),
+			{
+				expiresIn: Math.ceil(expiresInMinutes * 60),
+				// The signer would move the checksum into the URL, where S3 doesn't check it.
+				unhoistableHeaders: new Set([CHECKSUM_HEADER]),
+			},
 		)
 	}
 
-	async getPresignedDownloadUrl(key: string, expiresInMinutes = 10080): Promise<string> {
-		return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), {
-			expiresIn: expiresInMinutes * 60,
-		})
+	async getPresignedDownloadUrl(key: string, expiresInMinutes = 10080, contentType?: string): Promise<string> {
+		return getSignedUrl(
+			this.client,
+			new GetObjectCommand({ Bucket: this.bucket, Key: key, ResponseContentType: contentType }),
+			{ expiresIn: expiresInMinutes * 60 },
+		)
 	}
 }

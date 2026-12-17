@@ -70,6 +70,7 @@ interface HeartbeatTarget {
 	readonly capabilities: HeartbeatCapabilities
 	readonly updateRequests: Queue.Enqueue<string> | undefined
 	readonly modelCatalog: HeartbeatModelCatalogSnapshot | undefined
+	readonly onServerCapabilities: ((names: readonly string[]) => void) | undefined
 }
 
 const sendHeartbeat = (target: HeartbeatTarget, update?: HeartbeatUpdate) =>
@@ -104,6 +105,7 @@ const sendHeartbeat = (target: HeartbeatTarget, update?: HeartbeatUpdate) =>
 				Effect.fail(new HeartbeatError({ hostId: target.hostId, cause })),
 			),
 		)
+		target.onServerCapabilities?.(response.serverCapabilities ?? [])
 		if (response.updateRequest && target.updateRequests !== undefined) {
 			yield* Queue.offer(target.updateRequests, response.updateRequest.version)
 		}
@@ -121,7 +123,8 @@ const sendHeartbeatLoggingFailure = (target: HeartbeatTarget) =>
  * Start sending heartbeats on the daemon runtime. Sends the first beat before returning, so session
  * dispatch does not begin until the API has registered this host online, then keeps beating on the
  * interval and once more shortly after each usage-limit change. Every version the API asks the
- * daemon to update to is offered to `updateRequests`.
+ * daemon to update to is offered to `updateRequests`. Every reply says what the API can do, so a
+ * server that changed under the daemon is noticed within one interval.
  *
  * Rejects when the registering beat fails for good, so the daemon does not dispatch sessions for an unregistered host.
  */
@@ -132,8 +135,9 @@ export async function startHeartbeat(
 	capabilities: HeartbeatCapabilities,
 	updateRequests?: Queue.Enqueue<string>,
 	modelCatalog?: HeartbeatModelCatalogSnapshot,
+	onServerCapabilities?: (names: readonly string[]) => void,
 ): Promise<Heartbeat> {
-	const target: HeartbeatTarget = { hostId, orpc, capabilities, updateRequests, modelCatalog }
+	const target: HeartbeatTarget = { hostId, orpc, capabilities, updateRequests, modelCatalog, onServerCapabilities }
 	await runtime.runPromise(
 		sendHeartbeat(target).pipe(
 			Effect.tapError((error) =>

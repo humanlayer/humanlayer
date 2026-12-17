@@ -41,6 +41,18 @@ export const artifactVersions = pgTable(
 			.$defaultFn(() => BigInt(Date.now())),
 
 		version_number: integer('version_number').notNull(),
+
+		// The rest is null in a version from before images had history. Such a version is text.
+		file_name: text('file_name'),
+
+		storage_type: text('storage_type'),
+
+		/** Nothing may write to this key again: the version has the only copy of its content. */
+		s3_key: text('s3_key'),
+
+		content_type: text('content_type'),
+
+		file_size_bytes: bigint('file_size_bytes', { mode: 'bigint' }),
 	},
 	(t) => [unique('artifact_versions_artifact_version_unique').on(t.artifact_id, t.version_number)],
 )

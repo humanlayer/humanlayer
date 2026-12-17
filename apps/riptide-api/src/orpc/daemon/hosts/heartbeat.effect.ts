@@ -1,5 +1,6 @@
 import { onlineHosts, onlineHostUpdateState } from '@humanlayer/db/tables/online-hosts'
 import { organizations } from '@humanlayer/db/tables/organizations'
+import { SERVER_CAPABILITIES } from '@humanlayer/riptide-api-contract/daemon/heartbeat'
 import { eq, type SQL, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
@@ -126,6 +127,7 @@ export const heartbeatEffectProcedure = effectOrpcDaemonBase.hosts.heartbeat.eff
 						host !== undefined && host.updateState === 'requested' && host.updateRequestedVersion !== null
 							? { version: host.updateRequestedVersion }
 							: null,
+					serverCapabilities: [...SERVER_CAPABILITIES],
 				}
 			}),
 		)

@@ -237,6 +237,8 @@ import { researchProcedure } from './daemon/agents/research'
 import { createApprovalProcedure } from './daemon/approvals/create'
 import { daemonCreateUploadProcedure } from './daemon/artifacts/create-upload'
 import { getDaemonDownloadUrlProcedure } from './daemon/artifacts/download-url'
+import { daemonRequestUploadProcedure } from './daemon/artifacts/request-upload.effect'
+import { daemonSaveUploadProcedure } from './daemon/artifacts/save-upload.effect'
 import { upsertArtifactProcedure } from './daemon/artifacts/upsert'
 import { getCodelayerStateEffectProcedure } from './daemon/codelayer-state/get.effect'
 import { getCodelayerStateSnapshotEffectProcedure } from './daemon/codelayer-state/snapshot-get.effect'
@@ -726,6 +728,8 @@ export const daemonRouter = daemonBase.router({
 		upsert: upsertArtifactProcedure,
 		downloadUrl: getDaemonDownloadUrlProcedure,
 		createUpload: daemonCreateUploadProcedure,
+		requestUpload: daemonRequestUploadProcedure,
+		saveUpload: daemonSaveUploadProcedure,
 	},
 	settings: {
 		get: daemonGetSettingsEffectProcedure,

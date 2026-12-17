@@ -116,6 +116,26 @@ describe('startHeartbeat', () => {
 		expect(Effect.runSync(Queue.takeAll(updateRequests))).toEqual(['0.33.0', '0.33.0'])
 	})
 
+	test('passes on what the server can do after every beat, also when an older one answers', async () => {
+		const heartbeat = heartbeatMock()
+			.mockResolvedValueOnce({ updateRequest: null, serverCapabilities: ['saveAfterUpload'] })
+			.mockResolvedValueOnce({ updateRequest: null })
+		const replies: Array<readonly string[]> = []
+		const running = await startHeartbeat(
+			runtime,
+			'host-1',
+			makeOrpc(heartbeat),
+			capabilities,
+			undefined,
+			undefined,
+			(names) => replies.push(names),
+		)
+		await vi.advanceTimersByTimeAsync(15_000)
+		running.stop()
+
+		expect(replies).toEqual([['saveAfterUpload'], []])
+	})
+
 	test('aborts a beat that never settles and still sends the next one', async () => {
 		const signals: AbortSignal[] = []
 		const heartbeat = heartbeatMock()

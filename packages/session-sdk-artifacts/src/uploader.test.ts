@@ -17,6 +17,8 @@ interface Answer {
 
 const UPSERT = '/rpc/daemon/v1/artifacts/upsert'
 const CREATE_UPLOAD = '/rpc/daemon/v1/artifacts/createUpload'
+const REQUEST_UPLOAD = '/rpc/daemon/v1/artifacts/requestUpload'
+const SAVE_UPLOAD = '/rpc/daemon/v1/artifacts/saveUpload'
 const ok: Answer = { status: 200 }
 const refusal = (status: number, code: string, message: string): Answer => ({
 	status,
@@ -25,11 +27,11 @@ const refusal = (status: number, code: string, message: string): Answer => ({
 
 /** The API and file storage in one server. `script` gives the answers for the first requests to a path. */
 async function startCloud(script: Record<string, Answer[]> = {}) {
-	const requests: Array<{ path: string; body: Buffer }> = []
+	const requests: Array<{ path: string; body: Buffer; checksum: unknown }> = []
 	let onRequest: (path: string) => unknown = () => undefined
 	const server = createServer(async (request, response) => {
 		const path = request.url ?? ''
-		requests.push({ path, body: await buffer(request) })
+		requests.push({ path, body: await buffer(request), checksum: request.headers['x-amz-checksum-sha256'] })
 		await onRequest(path)
 		const { status, body } = script[path]?.shift() ?? ok
 		const saved = { artifactId: 'artifact-1', uploadUrl: `${origin}/storage` }
@@ -43,6 +45,7 @@ async function startCloud(script: Record<string, Answer[]> = {}) {
 	const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 	return {
 		origin,
+		requests,
 		bodiesOf: (path: string) => requests.filter((r) => r.path === path).map((r) => r.body.toString()),
 		textsOf: (path: string) =>
 			requests.filter((r) => r.path === path).map((r) => JSON.parse(r.body.toString()).content as string),
@@ -58,9 +61,14 @@ async function makeFile(name: string, content: string | Buffer) {
 	return file
 }
 
+const callTo =
+	(origin: string) =>
+	<T>(path: string, body: unknown) =>
+		rpcCall<T>({ api: origin, plane: 'daemon', path, body })
+
 function makeUploader(origin: string, overrides: Partial<UploaderHost> = {}) {
 	const saved = new Map<string, string>()
-	const call = <T>(path: string, body: unknown) => rpcCall<T>({ api: origin, plane: 'daemon', path, body })
+	const call = callTo(origin)
 	const uploader = new ArtifactUploader({
 		taskId: 'task-1',
 		sessionId: 'session-1',
@@ -157,6 +165,71 @@ describe('a binary file', () => {
 			status: 'failed',
 			reason: 'File storage refused the upload: HTTP 400 InvalidToken (Bad token.)',
 		})
+	})
+})
+
+describe('a binary file, when the server can save it after the upload', () => {
+	const signed = (origin: string) => ({
+		status: 200,
+		body: JSON.stringify({ uploadUrl: origin + '/storage', headers: { 'x-amz-checksum-sha256': 'signed' } }),
+	})
+	const saveAfterUpload = (origin: string) => {
+		const call = callTo(origin)
+		return {
+			saveAfterUpload: () => ({
+				requestUpload: (body) => call('artifacts/requestUpload', body),
+				saveUpload: (body) => call('artifacts/saveUpload', body),
+			}),
+		} satisfies Partial<UploaderHost>
+	}
+	const start = async (script: Record<string, Answer[]> = {}) => {
+		const cloud = await startCloud(script)
+		script[REQUEST_UPLOAD] ??= Array.from({ length: 5 }, () => signed(cloud.origin))
+		const rowsSavedFirst: string[] = []
+		const uploader = makeUploader(cloud.origin, {
+			...refuseOneFile,
+			...saveAfterUpload(cloud.origin),
+			save: (_file, _version, upload) => upload(async (artifactId) => void rowsSavedFirst.push(artifactId)),
+		})
+		return { cloud, uploader, rowsSavedFirst, pathsOf: () => cloud.requests.map((request) => request.path) }
+	}
+
+	it('is saved once storage has the bytes, which it checks against the hash', async () => {
+		const { cloud, uploader, rowsSavedFirst, pathsOf } = await start()
+		expect(await uploader.send(await makeFile('shot.png', 'image'))).toEqual({
+			status: 'saved',
+			artifactId: 'artifact-1',
+			isStale: false,
+		})
+
+		expect(pathsOf()).toEqual([REQUEST_UPLOAD, '/storage', SAVE_UPLOAD])
+		expect(cloud.requests[1]).toMatchObject({ body: Buffer.from('image'), checksum: 'signed' })
+		expect(cloud.bodiesOf(SAVE_UPLOAD)).toEqual(cloud.bodiesOf(REQUEST_UPLOAD))
+		expect(rowsSavedFirst).toEqual([])
+	})
+
+	it('is not saved when storage refuses the bytes', async () => {
+		const { uploader, pathsOf } = await start({ '/storage': Array.from({ length: 5 }, () => ({ status: 403 })) })
+		expect(await uploader.send(await makeFile('shot.png', 'image'))).toMatchObject({ status: 'failed' })
+		expect(new Set(pathsOf())).toEqual(new Set([REQUEST_UPLOAD, '/storage']))
+	})
+
+	it.each([REQUEST_UPLOAD, SAVE_UPLOAD])('goes the older way to a server without %s', async (route) => {
+		const { uploader, rowsSavedFirst, pathsOf } = await start({
+			[route]: [refusal(404, 'NOT_FOUND', 'Not found')],
+		})
+		expect(await uploader.send(await makeFile('shot.png', 'image'))).toMatchObject({ status: 'saved' })
+		expect(pathsOf().slice(-2)).toEqual([CREATE_UPLOAD, '/storage'])
+		expect(rowsSavedFirst).toEqual(['artifact-1'])
+	})
+
+	it('reports why the server refused it, and does not try the older way', async () => {
+		const { uploader, pathsOf } = await start({ [REQUEST_UPLOAD]: [refusal(400, 'BAD_REQUEST', 'Too large')] })
+		expect(await uploader.send(await makeFile('shot.png', 'image'))).toEqual({
+			status: 'refused',
+			reason: 'Too large',
+		})
+		expect(pathsOf()).toEqual([REQUEST_UPLOAD])
 	})
 })
 

@@ -164,25 +164,30 @@ function ImageView({ artifact, children }: { artifact: TaskArtifact; children?: 
 		staleTime: 4 * 60 * 60 * 1000,
 		retry: false,
 	})
+	const history = useDocHistory(artifact)
+	const viewingOld = history.readingId !== null
+	const url = viewingOld ? history.old?.downloadUrl : data?.downloadUrl
 	const name = artifactName(artifact.file_name)
 	return (
 		<>
 			<div className="phead">
 				<span className="title ell">{name}</span>
 				<span className="sp" />
-				{data?.downloadUrl ? (
-					<a className="btn ghost sm" href={data.downloadUrl} target="_blank" rel="noreferrer">
+				{url ? (
+					<a className="btn ghost sm" href={url} target="_blank" rel="noreferrer">
 						Open original
 					</a>
 				) : null}
+				<Versions history={history} />
 				{children}
 			</div>
 			<div className="doc image-artifact">
-				{isLoading ? <div className="boot-mark" /> : null}
-				{isError ? (
+				<OldVersion history={history} />
+				{(viewingOld ? history.oldLoading : isLoading) ? <div className="boot-mark" /> : null}
+				{isError && !viewingOld ? (
 					<div className="empty pad">Could not load this image. Reload the page to try again.</div>
 				) : null}
-				{data?.downloadUrl ? <img src={data.downloadUrl} alt={name} /> : null}
+				{url ? <img src={url} alt={name} /> : null}
 			</div>
 		</>
 	)
@@ -203,15 +208,18 @@ function HtmlView({ artifact, children }: { artifact: TaskArtifact; children?: R
 		staleTime: 4 * 60 * 60 * 1000,
 		retry: false,
 	})
-	const url = download.data?.downloadUrl
+	const history = useDocHistory(artifact)
+	const viewingOld = history.readingId !== null
+	const url = viewingOld ? history.old?.downloadUrl : download.data?.downloadUrl
+	const page = viewingOld ? history.readingId : artifact.last_updated_at?.toString()
 	const rewritten = useHtmlArtifactDocument({
 		artifactId: artifact.id,
 		fileName: artifact.file_name,
 		imageUrl: url,
-		storageType: stored?.storage_type,
-		iframeRenderKey: artifact.last_updated_at?.toString(),
+		storageType: viewingOld ? history.old?.storageType : stored?.storage_type,
+		iframeRenderKey: page ?? undefined,
 	})
-	const text = !inS3 && stored?.content ? stored.content : undefined
+	const text = (viewingOld ? history.old?.content : !inS3 && stored?.content) || undefined
 	const name = artifactName(artifact.file_name)
 	return (
 		<>
@@ -223,17 +231,21 @@ function HtmlView({ artifact, children }: { artifact: TaskArtifact; children?: R
 						Open original
 					</a>
 				) : null}
+				<Versions history={history} />
 				{children}
 			</div>
 			<div className="html-artifact">
-				{loadingStored || download.isLoading ? <div className="boot-mark" /> : null}
-				{download.isError ? (
+				<OldVersion history={history} />
+				{(viewingOld ? history.oldLoading : loadingStored || download.isLoading) ? (
+					<div className="boot-mark" />
+				) : null}
+				{download.isError && !viewingOld ? (
 					<div className="empty pad">Could not load this page. Reload the page to try again.</div>
 				) : null}
 				{rewritten || text || url ? (
 					// A srcDoc, when there is one, wins over the src.
 					<iframe
-						key={artifact.last_updated_at?.toString()}
+						key={page}
 						src={url}
 						srcDoc={rewritten ?? text}
 						title={name}
@@ -280,7 +292,7 @@ function DocumentView({
 		setDraft(next)
 		setOpened(true)
 	}
-	const history = useDocHistory(active.id)
+	const history = useDocHistory(active)
 	const { picked, pick, clearPick } = usePicked(history.readingId !== null)
 	// An older version reads like the latest one, without the comment controls.
 	const viewingOld = history.readingId !== null
@@ -375,9 +387,7 @@ function DocumentView({
 						Send {plural(open.length, 'comment')} to the agent
 					</button>
 				) : null}
-				{history.versions && history.versions.archived.length > 0 ? (
-					<Versions versions={history.versions} selected={history.readingId} onSelect={history.read} />
-				) : null}
+				<Versions history={history} />
 				<ArtifactShare artifactId={active.id} taskId={taskId} />
 				<button
 					type="button"
@@ -422,12 +432,13 @@ function DocumentView({
 				{closed && !viewingOld ? (
 					<div className="doc-note">The linked comment is resolved or deleted.</div>
 				) : null}
-				{history.oldFailed ? (
+				{history.oldFailed ? <OldVersion history={history} /> : null}
+				{viewingOld && history.old?.downloadUrl ? (
 					<div className="doc-note">
-						Could not load this version.{' '}
-						<button type="button" className="linkbtn" onClick={() => history.read(null)}>
-							Back to latest
-						</button>
+						This version is a file without a preview.{' '}
+						<a className="linkbtn" href={history.old.downloadUrl} target="_blank" rel="noreferrer">
+							Open original
+						</a>
 					</div>
 				) : null}
 				{isLoading || history.oldLoading ? <div className="boot-mark" /> : null}
@@ -607,16 +618,8 @@ function DocMeta({
 	history: DocHistory
 	changes: DocChanges | null
 }) {
-	const { versions, old, base } = history
-	if (history.readingId !== null && old)
-		return (
-			<div className="doc-meta">
-				{old.label} · {formatAgo(old.createdAt)} ·{' '}
-				<button type="button" className="linkbtn" onClick={() => history.read(null)}>
-					Back to latest
-				</button>
-			</div>
-		)
+	const { versions, base } = history
+	if (history.readingId !== null && history.old) return <OldVersion history={history} />
 	if (history.comparing && base)
 		return (
 			<div className="doc-meta">
@@ -643,6 +646,22 @@ function DocMeta({
 					</button>
 				</>
 			) : null}
+		</div>
+	)
+}
+
+/** Which older version is on screen, or that it could not load, and the way back. */
+function OldVersion({ history: { readingId, old, oldFailed, read } }: { history: DocHistory }) {
+	if (readingId === null || (!old && !oldFailed)) return null
+	const back = (
+		<button type="button" className="linkbtn" onClick={() => read(null)}>
+			Back to latest
+		</button>
+	)
+	if (!old) return <div className="doc-note">Could not load this version. {back}</div>
+	return (
+		<div className="doc-meta">
+			{old.label} · {formatAgo(old.createdAt)} · {back}
 		</div>
 	)
 }
@@ -737,20 +756,14 @@ function jumpTo(scope: string, index: number) {
 	document.getElementById(`${scope}-${index}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
 
-function Versions({
-	versions,
-	selected,
-	onSelect,
-}: {
-	versions: { latest: { createdAt: number }; archived: Array<{ id: string; label: string; createdAt: number }> }
-	selected: string | null
-	onSelect: (id: string | null) => void
-}) {
+/** Every saved version, newest first. Not there until something has been saved over. */
+function Versions({ history: { versions, readingId: selected, read } }: { history: DocHistory }) {
 	const anchor = useRef<HTMLButtonElement>(null)
 	const [open, setOpen] = useState(false)
+	if (!versions || versions.archived.length === 0) return null
 	const pick = (id: string | null) => {
 		setOpen(false)
-		onSelect(id)
+		read(id)
 	}
 	return (
 		<>

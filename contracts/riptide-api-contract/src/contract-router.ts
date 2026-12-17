@@ -239,6 +239,8 @@ import { researchContract } from './daemon/agents/research'
 import { createApprovalContract } from './daemon/approvals/create'
 import { daemonCreateUploadContract } from './daemon/artifacts/create-upload'
 import { getDaemonDownloadUrlContract } from './daemon/artifacts/download-url'
+import { daemonRequestUploadContract } from './daemon/artifacts/request-upload'
+import { daemonSaveUploadContract } from './daemon/artifacts/save-upload'
 import { upsertArtifactContract } from './daemon/artifacts/upsert'
 import {
 	getCodelayerStateContract,
@@ -728,6 +730,8 @@ export const RiptideDaemonApiContract = {
 		upsert: upsertArtifactContract,
 		downloadUrl: getDaemonDownloadUrlContract,
 		createUpload: daemonCreateUploadContract,
+		requestUpload: daemonRequestUploadContract,
+		saveUpload: daemonSaveUploadContract,
 	},
 	settings: {
 		get: daemonGetSettingsContract,

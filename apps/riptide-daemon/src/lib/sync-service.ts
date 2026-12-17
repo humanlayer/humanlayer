@@ -60,6 +60,7 @@ export interface SyncServiceOptions {
 	/** Tests shorten the waits between tries. */
 	uploadBackoff?: DaemonArtifactHostOptions['backoff']
 	downloadTiming?: DownloadTiming
+	serverCan?: DaemonArtifactHostOptions['serverCan']
 }
 
 /**
@@ -130,7 +131,7 @@ export class TaskSyncContext implements ITaskSyncContext {
 		private readonly collection: ArtifactCollectionLike | undefined,
 		private readonly folder: TaskFolder,
 		private readonly tasksCollection: TasksCollection,
-		private readonly uploadBackoff?: DaemonArtifactHostOptions['backoff'],
+		private readonly uploadOptions: Pick<DaemonArtifactHostOptions, 'backoff' | 'serverCan'> = {},
 	) {}
 
 	createSessionManager(sessionId: string): ISyncManager {
@@ -141,7 +142,7 @@ export class TaskSyncContext implements ITaskSyncContext {
 			sessionId,
 			collection: this.collection,
 			folder: this.folder,
-			backoff: this.uploadBackoff,
+			...this.uploadOptions,
 		})
 	}
 
@@ -172,7 +173,7 @@ export class SyncService implements ISyncService {
 	private readonly setupArtifactPaths: NonNullable<SyncServiceOptions['setupArtifactPaths']>
 	private readonly taskFolderPaths: NonNullable<SyncServiceOptions['taskFolderPaths']>
 	private readonly readyTimeoutMs: number
-	private readonly uploadBackoff: SyncServiceOptions['uploadBackoff']
+	private readonly uploadOptions: Pick<DaemonArtifactHostOptions, 'backoff' | 'serverCan'>
 	private readonly downloadTiming: SyncServiceOptions['downloadTiming']
 
 	/** Task-scoped contexts: collection + disk writer + factory for session managers */
@@ -212,7 +213,7 @@ export class SyncService implements ISyncService {
 			options.taskFolderPaths ??
 			((taskId) => ({ storagePath: getArtifactStoragePath(taskId), recordPath: getArtifactRecordPath(taskId) }))
 		this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000
-		this.uploadBackoff = options.uploadBackoff
+		this.uploadOptions = { backoff: options.uploadBackoff, serverCan: options.serverCan }
 		this.downloadTiming = options.downloadTiming
 	}
 
@@ -329,7 +330,7 @@ export class SyncService implements ISyncService {
 			collection,
 			this.folderFor(taskId),
 			this.tasksCollection,
-			this.uploadBackoff,
+			this.uploadOptions,
 		)
 	}
 
