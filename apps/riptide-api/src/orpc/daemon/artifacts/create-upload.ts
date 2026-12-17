@@ -49,6 +49,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 						file_size_bytes: BigInt(fileSizeBytes),
 						task_slug: taskSlug,
 						last_updated_at: BigInt(Date.now()),
+						is_deleted: false,
 					})
 					.where(eq(artifacts.id, existing.id))
 				artifactId = existing.id

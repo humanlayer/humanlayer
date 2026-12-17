@@ -105,6 +105,7 @@ describe('FoldSessionOpener', () => {
 							Promise.reject(new Error('Artifact sync was not expected during composition')),
 						uploadS3Artifact: () =>
 							Promise.reject(new Error('Binary sync was not expected during composition')),
+						findSaved: async () => undefined,
 						getCollection: () => undefined,
 					}
 					const dependencies = Layer.mergeAll(
@@ -222,6 +223,7 @@ describe('FoldSessionOpener', () => {
 					const manager = {
 						upsertArtifact: () => Promise.reject(new Error('Artifact sync was not expected')),
 						uploadS3Artifact: () => Promise.reject(new Error('Binary sync was not expected')),
+						findSaved: async () => undefined,
 						getCollection: () => undefined,
 					}
 					const dependencies = Layer.mergeAll(

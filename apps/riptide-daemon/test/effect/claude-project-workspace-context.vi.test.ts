@@ -48,6 +48,7 @@ const projectTask = {
 const syncManager = {
 	upsertArtifact: () => Promise.reject(new Error('artifact sync was not expected')),
 	uploadS3Artifact: () => Promise.reject(new Error('binary sync was not expected')),
+	findSaved: async () => undefined,
 	getCollection: () => undefined,
 }
 

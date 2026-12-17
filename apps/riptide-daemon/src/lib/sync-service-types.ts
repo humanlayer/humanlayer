@@ -1,5 +1,6 @@
 import type { ArtifactCollectionLike } from '@/collections/types'
 
+/** Uploads for one session. Both upload methods reject when the upload fails, and leave the file alone. */
 export interface ISyncManager {
 	upsertArtifact(input: {
 		fileName: string
@@ -15,6 +16,11 @@ export interface ISyncManager {
 		fileSizeBytes: number
 		bytes: ArrayBuffer
 	}): Promise<{ artifactId: string }>
+	/**
+	 * The artifact that already holds this file's content, or undefined when the file has something
+	 * to upload. A newer version in the cloud doesn't count: the file is out of date, not edited.
+	 */
+	findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined>
 	getCollection(): ArtifactCollectionLike | undefined
 }
 

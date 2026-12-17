@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { it } from '@effect/vitest'
@@ -19,6 +19,7 @@ import { afterAll, describe, expect, vi } from 'vitest'
 import { DaemonApi } from '@/effects/services/daemon-api/daemon-api.service'
 import {
 	makeFoldArtifactBashSyncHook,
+	makeFoldArtifactReadSyncHook,
 	makeFoldArtifactWriteSyncHook,
 	makeFoldCommitAttributionHook,
 	makeFoldTaskDiffCaptureHook,
@@ -27,6 +28,7 @@ import {
 import { TaskDiffServiceRegistry } from '@/effects/services/task-diff/task-diff-service-registry.service'
 
 import { createUniqueTempDir } from '../helpers/concurrency'
+import { createFolderSyncManager, refusedByApi } from '../helpers/folder-sync-manager'
 import { UnusedGitRequirements } from '../helpers/unused-repository-requirements'
 import { makeMockDaemonApi } from '../mocks/daemon-api.mock'
 
@@ -70,6 +72,31 @@ const runPostToolHooks = (
 		),
 	)
 
+const makeTaskWithArtifactHooks = Effect.gen(function* () {
+	const cwd = yield* Effect.acquireRelease(
+		Effect.promise(() => createUniqueTempDir('fold-artifact-hooks-test')),
+		(path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+	)
+	const folder = join(cwd, '.humanlayer', 'tasks', 'task-slug')
+	yield* Effect.promise(() => mkdir(folder, { recursive: true }))
+	const { manager, upserts, cloud } = createFolderSyncManager({ folder })
+	const input = {
+		syncManager: manager,
+		sessionId: 'session-1',
+		workingDirectory: cwd,
+		taskId: crypto.randomUUID(),
+		taskSlug: 'task-slug',
+		ticketId: null,
+		ticketProvider: null,
+	}
+	const hookFor = (toolName: string) => {
+		if (toolName === 'read') return makeFoldArtifactReadSyncHook(input)
+		const make = toolName === 'bash' ? makeFoldArtifactBashSyncHook : makeFoldArtifactWriteSyncHook
+		return make(input).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+	}
+	return { folder, hookFor, upserts, cloud }
+})
+
 describe('Fold product hooks', () => {
 	it.effect('routes only the executed namespaced RPI skill and appends guidance', () =>
 		Effect.gen(function* () {
@@ -111,6 +138,7 @@ describe('Fold product hooks', () => {
 				syncManager: {
 					upsertArtifact: () => Promise.reject(new Error('sync unavailable')),
 					uploadS3Artifact: () => Promise.reject(new Error('sync unavailable')),
+					findSaved: async () => undefined,
 					getCollection: () => undefined,
 				},
 				sessionId: 'session-1',
@@ -131,8 +159,8 @@ describe('Fold product hooks', () => {
 				],
 				{
 					toolName: 'write',
-					originalInput: { file_path: '/repo/.humanlayer/tasks/task-slug/plan.md', content: 'one' },
-					executedInput: { file_path: '/repo/.humanlayer/tasks/task-slug/plan.md', content: 'two' },
+					originalInput: { path: '/repo/.humanlayer/tasks/task-slug/plan.md', content: 'one' },
+					executedInput: { path: '/repo/.humanlayer/tasks/task-slug/plan.md', content: 'two' },
 					handlerResult: 'written',
 					result: 'written',
 				},
@@ -163,6 +191,7 @@ describe('Fold product hooks', () => {
 						uploads.push(input)
 						return { artifactId: `binary-${uploads.length}` }
 					},
+					findSaved: async () => undefined,
 					getCollection: () => undefined,
 				},
 				sessionId: 'session-1',
@@ -185,6 +214,64 @@ describe('Fold product hooks', () => {
 			expect(uploads.map((upload) => upload.fileName)).toEqual(['shot.png'])
 			expect(upserts.map((upsert) => upsert.fileName)).toEqual(['notes.md'])
 			expect(result).toEqual({ _tag: 'keep' })
+		}),
+	)
+
+	const patchOf = (...paths: string[]) =>
+		['*** Begin Patch', ...paths.map((path) => `*** Update File: ${path}\n@@\n-a\n+b`), '*** End Patch'].join('\n')
+
+	for (const { toolName, inputFor } of [
+		{ toolName: 'write', inputFor: (path: string) => ({ path: path, content: '# Plan' }) },
+		{
+			toolName: 'edit',
+			inputFor: (path: string) => ({ path: path, old_string: 'Old', new_string: 'Plan' }),
+		},
+		{ toolName: 'apply_patch', inputFor: (path: string) => ({ patch_text: patchOf(path, `${path}.gone`) }) },
+		{ toolName: 'read', inputFor: (path: string) => ({ path: path }) },
+		{ toolName: 'bash', inputFor: () => ({ command: 'cp /tmp/plan.md .' }) },
+	])
+		it.effect(`leaves the file alone and tells the agent when an upload after ${toolName} is rejected`, () =>
+			Effect.gen(function* () {
+				const { folder, hookFor, cloud } = yield* makeTaskWithArtifactHooks
+				cloud.refusal = refusedByApi('Edit permission required')
+				const path = join(folder, 'plan.md')
+				yield* Effect.promise(() => writeFile(path, '# Plan'))
+
+				const result = yield* runPostToolHooks([yield* hookFor(toolName)], {
+					toolName,
+					originalInput: inputFor(path),
+					executedInput: inputFor(path),
+					handlerResult: { _tag: 'text', text: 'tool output' },
+					result: { _tag: 'text', text: 'tool output' },
+				})
+
+				expect(result).toMatchObject({ _tag: 'replace', isFailure: false })
+				const reported = JSON.stringify(result)
+				expect(reported).toContain('tool output')
+				expect(reported).toContain('- plan.md: Edit permission required')
+				expect(reported).not.toContain('plan.md.gone')
+				expect(yield* Effect.promise(() => readFile(path, 'utf8'))).toBe('# Plan')
+			}),
+		)
+
+	it.effect('does not upload a file again when the agent reads it', () =>
+		Effect.gen(function* () {
+			const { folder, hookFor, upserts } = yield* makeTaskWithArtifactHooks
+			const path = join(folder, 'plan.md')
+			yield* Effect.promise(() => writeFile(path, '# Plan'))
+			const hook = yield* hookFor('read')
+			const read = runPostToolHooks([hook], {
+				toolName: 'read',
+				originalInput: { path: path },
+				executedInput: { path: path },
+				handlerResult: { _tag: 'text', text: '# Plan' },
+				result: { _tag: 'text', text: '# Plan' },
+			})
+
+			const results = [yield* read, yield* read]
+
+			expect(upserts).toMatchObject([{ fileName: 'plan.md', operationType: 'Read' }])
+			for (const result of results) expect(JSON.stringify(result)).toContain('Artifact synced to cloud')
 		}),
 	)
 

@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk'
@@ -9,11 +10,14 @@ import type { ISyncManager } from '@/lib/sync-service'
 
 import { createArtifactReadSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-read-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
+import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
 const sessionId = 'test-session-id'
 const taskId = 'task-uuid'
 const taskSlug = 'test-task'
+
+const sha256 = (content: string) => createHash('sha256').update(content).digest('hex')
 
 function createMockSyncManager(): ISyncManager & { calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> } {
 	const calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> = []
@@ -24,6 +28,7 @@ function createMockSyncManager(): ISyncManager & { calls: Array<Parameters<ISync
 			return { artifactId: 'mock-artifact-id' }
 		},
 		uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
+		findSaved: async () => undefined,
 		getCollection: () => undefined,
 	}
 }
@@ -141,40 +146,21 @@ describe('createArtifactReadSyncHook', () => {
 			['events.jsonl', '{"event":1}\n{"event":2}\n'],
 		])('converts an unchanged S3-backed %s artifact to text on read', async (fileName, content) => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, fileName)
-				await writeFile(filePath, content)
-				let uploadCalls = 0
-				const calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> = []
-				const manager: ISyncManager = {
-					upsertArtifact: async (input) => {
-						calls.push(input)
-						return { artifactId: 'converted-artifact-id' }
-					},
-					uploadS3Artifact: async () => {
-						uploadCalls += 1
-						return { artifactId: 'mock-s3-artifact-id' }
-					},
-					getCollection: () =>
-						({
-							toArray: [
-								{
-									file_name: fileName,
-									content_hash: hash(content),
-									id: 'existing-artifact-id',
-									storage_type: 's3',
-								},
-							],
-						}) as any,
-				}
-				const hook = createHook(manager)
-
-				await hook(createHookInput({ tool_input: { file_path: filePath } }), undefined, {
-					signal: new AbortController().signal,
+				const folder = join(testDir, 'rpi', 'tasks', taskSlug)
+				await writeFile(join(folder, fileName), content)
+				const { manager, upserts, uploads } = createFolderSyncManager({
+					folder,
+					rows: [{ file_name: fileName, content_hash: sha256(content), storage_type: 's3' }],
 				})
 
-				expect(uploadCalls).toBe(0)
-				expect(calls).toHaveLength(1)
-				expect(calls[0]).toMatchObject({ fileName, content, operationType: 'Read' })
+				await createHook(manager)(
+					createHookInput({ tool_input: { file_path: join(folder, fileName) } }),
+					undefined,
+					{ signal: new AbortController().signal },
+				)
+
+				expect(uploads).toHaveLength(0)
+				expect(upserts).toMatchObject([{ fileName, content, operationType: 'Read' }])
 			})
 		})
 
@@ -262,6 +248,7 @@ describe('createArtifactReadSyncHook', () => {
 						s3Calls.push(input)
 						return { artifactId: 'mock-s3-artifact-id' }
 					},
+					findSaved: async () => undefined,
 					getCollection: () => undefined,
 				}
 				const nestedDir = join(testDir, '.humanlayer', 'tasks', taskSlug, 'images')
@@ -292,128 +279,116 @@ describe('createArtifactReadSyncHook', () => {
 	})
 
 	describe('content-hash deduplication', () => {
-		test('skips upsert when artifact exists in collection with same content hash', async () => {
-			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const content = '# Already Synced'
-				const contentHash = (await import('ohash')).hash(content)
-				const mockCollection = {
-					toArray: [{ file_name: 'synced.md', content_hash: contentHash, id: 'collection-artifact-id' }],
-				}
-				const manager: ISyncManager & { calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> } = {
-					calls: [],
-					upsertArtifact: async (input) => {
-						manager.calls.push(input)
-						return { artifactId: 'mock-artifact-id' }
-					},
-					uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-					getCollection: () => mockCollection as any,
-				}
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'synced.md')
-				await writeFile(filePath, content)
-				const hook = createHook(manager)
+		const readFileWithRow = async (
+			row: { file_name: string; content_hash: string },
+			file: { name: string; content: string },
+		) =>
+			withArtifactReadHookTest(async ({ testDir, createHook }) => {
+				const folder = join(testDir, 'rpi', 'tasks', taskSlug)
+				const { manager, upserts } = createFolderSyncManager({ folder, rows: [row] })
+				await writeFile(join(folder, file.name), file.content)
 
-				const result = await hook(createHookInput({ tool_input: { file_path: filePath } }), undefined, {
-					signal: new AbortController().signal,
-				})
-
-				expect(result).toEqual({
-					continue: true,
-					hookSpecificOutput: {
-						hookEventName: 'PostToolUse',
-						additionalContext: expect.any(String),
-					},
-				})
-				expect(manager.calls).toHaveLength(0)
+				const result = await createHook(manager)(
+					createHookInput({ tool_input: { file_path: join(folder, file.name) } }),
+					undefined,
+					{ signal: new AbortController().signal },
+				)
+				return { result, upserts }
 			})
+
+		test('skips the upload when the cloud has the same content, and still links to the artifact', async () => {
+			const { result, upserts } = await readFileWithRow(
+				{ file_name: 'synced.md', content_hash: hash('# Already Synced') },
+				{ name: 'synced.md', content: '# Already Synced' },
+			)
+
+			expect(result).toMatchObject({
+				hookSpecificOutput: {
+					additionalContext: expect.stringContaining(`${MOCK_CLOUD_ORIGIN}/artifacts/existing-0`),
+				},
+			})
+			expect(upserts).toHaveLength(0)
 		})
 
-		test('upserts when artifact exists in collection with different content hash', async () => {
-			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const mockCollection = {
-					toArray: [{ file_name: 'changed.md', content_hash: 'old-hash', id: 'stale-artifact-id' }],
-				}
-				const manager: ISyncManager & { calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> } = {
-					calls: [],
-					upsertArtifact: async (input) => {
-						manager.calls.push(input)
-						return { artifactId: 'mock-artifact-id' }
-					},
-					uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-					getCollection: () => mockCollection as any,
-				}
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'changed.md')
-				await writeFile(filePath, '# Updated Content')
-				const hook = createHook(manager)
+		test('uploads a file that differs from the artifact', async () => {
+			const { upserts } = await readFileWithRow(
+				{ file_name: 'changed.md', content_hash: hash('# Old') },
+				{ name: 'changed.md', content: '# Updated Content' },
+			)
 
-				const result = await hook(createHookInput({ tool_input: { file_path: filePath } }), undefined, {
-					signal: new AbortController().signal,
-				})
-
-				expect(result).toEqual({
-					continue: true,
-					hookSpecificOutput: {
-						hookEventName: 'PostToolUse',
-						additionalContext: expect.any(String),
-					},
-				})
-				expect(manager.calls).toHaveLength(1)
-				expect(manager.calls[0]?.operationType).toBe('Read')
-			})
+			expect(upserts).toMatchObject([
+				{ fileName: 'changed.md', content: '# Updated Content', operationType: 'Read' },
+			])
 		})
 
-		test('upserts when artifact not found in collection (new file on disk)', async () => {
+		test('uploads a file the cloud has no artifact for', async () => {
+			const { upserts } = await readFileWithRow(
+				{ file_name: 'other-file.md', content_hash: hash('other') },
+				{ name: 'new-file.md', content: '# New File' },
+			)
+
+			expect(upserts).toMatchObject([{ fileName: 'new-file.md' }])
+		})
+
+		test('uploads an unchanged design discussion, to ask whether its questions are answered', async () => {
+			const content = '---\ntype: design-discussion\n---\n# Design'
+			const { upserts } = await readFileWithRow(
+				{ file_name: 'design.md', content_hash: hash(content) },
+				{ name: 'design.md', content },
+			)
+
+			expect(upserts).toMatchObject([{ fileName: 'design.md' }])
+		})
+
+		test('does not upload an older copy of a design discussion over a newer version', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const mockCollection = {
-					toArray: [{ file_name: 'other-file.md', content_hash: 'some-hash', id: 'other-artifact-id' }],
-				}
-				const manager: ISyncManager & { calls: Array<Parameters<ISyncManager['upsertArtifact']>[0]> } = {
-					calls: [],
-					upsertArtifact: async (input) => {
-						manager.calls.push(input)
-						return { artifactId: 'mock-artifact-id' }
-					},
-					uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-					getCollection: () => mockCollection as any,
-				}
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'new-file.md')
-				await writeFile(filePath, '# New File')
-				const hook = createHook(manager)
-
-				const result = await hook(createHookInput({ tool_input: { file_path: filePath } }), undefined, {
-					signal: new AbortController().signal,
+				const folder = join(testDir, 'rpi', 'tasks', taskSlug)
+				const content = '---\ntype: design-discussion\n---\n# Design'
+				const { manager, upserts } = createFolderSyncManager({
+					folder,
+					rows: [{ file_name: 'design.md', content_hash: hash('a newer version') }],
+				})
+				await writeFile(join(folder, 'design.md'), content)
+				await manager.upsertArtifact({
+					fileName: 'design.md',
+					content,
+					operationType: 'Write',
+					operationContents: {},
 				})
 
-				expect(result).toEqual({
-					continue: true,
-					hookSpecificOutput: {
-						hookEventName: 'PostToolUse',
-						additionalContext: expect.any(String),
-					},
-				})
-				expect(manager.calls).toHaveLength(1)
+				await createHook(manager)(
+					createHookInput({ tool_input: { file_path: join(folder, 'design.md') } }),
+					undefined,
+					{ signal: new AbortController().signal },
+				)
+
+				expect(upserts).toHaveLength(1)
 			})
 		})
 	})
 
 	describe('error handling', () => {
-		test('returns continue: true on error (non-blocking)', async () => {
+		test('tells the agent about a rejected upload, and leaves the file alone', async () => {
 			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const manager: ISyncManager = {
-					upsertArtifact: async () => {
-						throw new Error('API Error')
-					},
-					uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-					getCollection: () => undefined,
-				}
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'test.md')
+				const folder = join(testDir, 'rpi', 'tasks', taskSlug)
+				const filePath = join(folder, 'test.md')
 				await writeFile(filePath, '# Content')
-				const hook = createHook(manager)
+				const { manager, cloud } = createFolderSyncManager({ folder })
+				cloud.refusal = refusedByApi('Edit permission required')
 
-				const result = await hook(createHookInput({ tool_input: { file_path: filePath } }), undefined, {
-					signal: new AbortController().signal,
+				const result = await createHook(manager)(
+					createHookInput({ tool_input: { file_path: filePath } }),
+					undefined,
+					{ signal: new AbortController().signal },
+				)
+
+				expect(result).toMatchObject({
+					continue: true,
+					hookSpecificOutput: {
+						additionalContext: expect.stringContaining('- test.md: Edit permission required'),
+					},
 				})
-
-				expect(result).toEqual({ continue: true })
+				expect(await readFile(filePath, 'utf8')).toBe('# Content')
 			})
 		})
 

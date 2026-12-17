@@ -1,8 +1,7 @@
 import type { HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
 
 import { Sentry } from '@/instrument'
-import { type ArtifactSyncLedger, createArtifactSyncLedger } from '@/lib/artifact-sync-ledger'
-import { syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
+import { createUploadFailureNotices, syncShellCreatedArtifacts, uploadFailedNote } from '@/lib/artifact-sync-utils'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
@@ -10,7 +9,6 @@ import { artifactLinkLine, getArtifactCloudUrl } from './artifact-url'
 
 export interface ArtifactBashSyncHookDeps {
 	getArtifactCloudUrl?: (artifactId: string) => string | undefined
-	ledger?: ArtifactSyncLedger
 }
 
 // Files that land in the task directory via Bash (cp, screenshots, scripts)
@@ -24,7 +22,7 @@ export function createArtifactBashSyncHook(
 	deps: ArtifactBashSyncHookDeps = {},
 ): HookCallback {
 	const getArtifactCloudUrlFn = deps.getArtifactCloudUrl ?? getArtifactCloudUrl
-	const ledger = deps.ledger ?? createArtifactSyncLedger()
+	const notices = createUploadFailureNotices()
 
 	return async (
 		input: HookInput,
@@ -36,29 +34,34 @@ export function createArtifactBashSyncHook(
 		}
 
 		try {
-			const synced = await syncShellCreatedArtifacts({
+			const { synced, failed } = await syncShellCreatedArtifacts({
 				syncManager,
 				sessionId,
 				cwd,
 				taskId,
 				taskSlug,
-				ledger,
+				notices,
 				signal: options.signal,
 			})
-			if (synced.length === 0) return { continue: true }
+			const notes: string[] = []
+			if (synced.length > 0) {
+				logger.info(
+					{ sessionId, taskId, fileNames: synced.map((result) => result.fileName) },
+					'Artifacts created by Bash synced to cloud',
+				)
+				const links = synced.map((result) =>
+					artifactLinkLine(result.fileName, getArtifactCloudUrlFn(result.artifactId)),
+				)
+				notes.push(`Artifacts synced to cloud:\n${links.join('\n')}`)
+			}
+			if (failed.length > 0) notes.push(uploadFailedNote(failed))
+			if (notes.length === 0) return { continue: true }
 
-			logger.info(
-				{ sessionId, taskId, fileNames: synced.map((result) => result.fileName) },
-				'Artifacts created by Bash synced to cloud',
-			)
-			const links = synced
-				.map((result) => artifactLinkLine(result.fileName, getArtifactCloudUrlFn(result.artifactId)))
-				.join('\n')
 			return {
 				continue: true,
 				hookSpecificOutput: {
 					hookEventName: 'PostToolUse',
-					additionalContext: `Artifacts synced to cloud:\n${links}`,
+					additionalContext: notes.join('\n\n'),
 				},
 			}
 		} catch (error) {

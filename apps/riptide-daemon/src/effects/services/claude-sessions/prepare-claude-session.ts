@@ -19,7 +19,6 @@ import { renderContextShardsPromptBlock } from '@/agents/shared/context-shards'
 import type { InterruptStateService } from '@/agents/shared/interrupt-state.service'
 import { Sentry } from '@/instrument'
 import { getArtifactSymlinkPath } from '@/lib/artifact-paths'
-import { createArtifactSyncLedger } from '@/lib/artifact-sync-ledger'
 import { orgTelemetryCache } from '@/lib/org-telemetry-settings'
 import { renderSessionInformation } from '@/lib/session-information'
 import { isInGitWorktree } from '@/lib/workspace/detect-worktree'
@@ -261,7 +260,6 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 			),
 		)
 
-		const artifactSyncLedger = createArtifactSyncLedger()
 		const artifactSyncHook =
 			syncManager && session.task_id
 				? createArtifactSyncHook(
@@ -274,7 +272,6 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 						ticketProvider,
 						undefined,
 						{
-							ledger: artifactSyncLedger,
 							createLinearAttachment: (request) => runApproval(api.createLinearAttachment(request)),
 							createJiraRemoteLink: (request) => runApproval(api.createJiraRemoteLink(request)),
 						},
@@ -282,15 +279,11 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 				: undefined
 		const artifactReadSyncHook =
 			syncManager && session.task_id
-				? createArtifactReadSyncHook(syncManager, sessionId, cwd, session.task_id, taskSlug, {
-						ledger: artifactSyncLedger,
-					})
+				? createArtifactReadSyncHook(syncManager, sessionId, cwd, session.task_id, taskSlug)
 				: undefined
 		const artifactBashSyncHook =
 			syncManager && session.task_id
-				? createArtifactBashSyncHook(syncManager, sessionId, cwd, session.task_id, taskSlug, {
-						ledger: artifactSyncLedger,
-					})
+				? createArtifactBashSyncHook(syncManager, sessionId, cwd, session.task_id, taskSlug)
 				: undefined
 		const taskIdForCapture = session.task_id
 		const taskDiffCaptureHook = taskIdForCapture

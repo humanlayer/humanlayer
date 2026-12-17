@@ -5,6 +5,7 @@ import {
 	readToolContract,
 	skillToolContract,
 	ToolResultMultipart,
+	ToolResultText,
 	ToolResultTextPart,
 	type PostToolUseHook,
 	type PostToolUseHookInput,
@@ -12,26 +13,31 @@ import {
 } from '@humanlayer/fold-core'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
 import * as Sentry from '@sentry/bun'
-import { Cause, Effect, Predicate, Schema } from 'effect'
+import { Cause, Data, Effect, Predicate, Schema } from 'effect'
 
 import { getWorkflowRoutingContext } from '@/agents/claudecode/hooks/workflow-routing-hook'
 import { isArtifactPath } from '@/agents/claudecode/whitelist'
-import { getArtifactSubpathPrefixes } from '@/lib/artifact-subpath'
-import { type ArtifactSyncLedger, createArtifactSyncLedger } from '@/lib/artifact-sync-ledger'
+import { extractArtifactSubpath, getArtifactSubpathPrefixes } from '@/lib/artifact-subpath'
 import {
+	createUploadFailureNotices,
 	formatMultiSyncMessage,
 	formatSyncMessage,
+	formatUploadFailedMessage,
 	getOperationType,
 	getTaskArtifactPathsFromApplyPatch,
 	isApplyPatchTool,
 	isEditTool,
+	isFileMissing,
 	isReadTool,
 	isShellTool,
 	isWriteTool,
 	resolveToolPath,
 	syncFileAtPath,
+	syncFileOnRead,
 	syncShellCreatedArtifacts,
 	type SyncResult,
+	type UploadFailureNotices,
+	uploadFailureReason,
 } from '@/lib/artifact-sync-utils'
 import { recordAttributedAgentActivity } from '@/lib/git/commit-attribution'
 import type { ISyncManager } from '@/lib/sync-service-types'
@@ -64,6 +70,13 @@ const appendContextToToolResult = Effect.fn('fold.hooks.append_context_to_tool_r
 			: [...result.content, contextPart]
 		return ReplacePostToolUseResult.make({
 			result: ToolResultMultipart.make({ content }),
+			isFailure: false,
+		})
+	}
+	if (isShellTool(input.toolName)) {
+		const result = yield* Schema.decodeUnknownEffect(ToolResultText)(input.result)
+		return ReplacePostToolUseResult.make({
+			result: ToolResultText.make({ text: `${result.text}\n\n${input.context}` }),
 			isFailure: false,
 		})
 	}
@@ -178,6 +191,56 @@ const attachSynchronizedArtifactToTicket = Effect.fn('fold.artifacts.attach_to_t
 	)
 })
 
+/** The file is gone, for example because the patch deleted it. */
+class ArtifactFileMissingError extends Data.TaggedError('ArtifactFileMissingError')<{ readonly fileName: string }> {}
+
+/** The file didn't reach the cloud. Only this host has it. */
+class ArtifactUploadError extends Data.TaggedError('ArtifactUploadError')<{
+	readonly fileName: string
+	/** For the agent to read. */
+	readonly reason: string
+	readonly cause: unknown
+}> {}
+
+const uploadArtifact = Effect.fn('fold.artifacts.upload')(function* (input: {
+	readonly fileName: string
+	readonly sessionId: string
+	readonly upload: () => Promise<SyncResult>
+}) {
+	return yield* Effect.tryPromise({
+		try: input.upload,
+		catch: (cause) =>
+			isFileMissing(cause)
+				? new ArtifactFileMissingError({ fileName: input.fileName })
+				: new ArtifactUploadError({ fileName: input.fileName, reason: uploadFailureReason(cause), cause }),
+	}).pipe(
+		Effect.tapErrorTag('ArtifactUploadError', ({ cause }) =>
+			Effect.logError('Fold artifact upload failed', cause).pipe(
+				Effect.annotateLogs({ sessionId: input.sessionId, fileName: input.fileName }),
+				Effect.andThen(
+					Effect.sync(() =>
+						Sentry.captureException(cause, {
+							tags: { error_type: 'fold_artifact_upload', session_id: input.sessionId },
+							extra: { fileName: input.fileName },
+						}),
+					),
+				),
+			),
+		),
+	)
+})
+
+/** The tool's own result, with a note that some files didn't reach the cloud. */
+const reportFailedUploads = (
+	hookInput: PostToolUseHookInput,
+	failures: ReadonlyArray<{ readonly fileName: string; readonly reason: string }>,
+) =>
+	appendContextToToolResult({
+		toolName: hookInput.toolName,
+		result: hookInput.result,
+		context: formatUploadFailedMessage('', failures).trim(),
+	})
+
 const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')(function* (input: {
 	readonly hookInput: PostToolUseHookInput
 	readonly syncManager: ISyncManager
@@ -198,12 +261,18 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 			input.workingDirectory,
 			input.taskSlug,
 		)
-		const results = yield* Effect.forEach(
-			paths,
-			(path) =>
-				Effect.tryPromise(() =>
-					syncFileAtPath(path, 'Edit', input.syncManager, input.sessionId, prefixes),
-				).pipe(
+		const uploads = paths.flatMap((path) => {
+			const fileName = extractArtifactSubpath(path, prefixes)
+			return fileName === null ? [] : [{ path, fileName }]
+		})
+		const [outcomes, failures] = yield* Effect.partition(
+			uploads,
+			({ path, fileName }) =>
+				uploadArtifact({
+					fileName,
+					sessionId: input.sessionId,
+					upload: () => syncFileAtPath(path, 'Edit', input.syncManager, input.sessionId, prefixes),
+				}).pipe(
 					Effect.tap((result) =>
 						attachSynchronizedArtifactToTicket({
 							taskId: input.taskId,
@@ -212,14 +281,16 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 							result,
 						}),
 					),
+					Effect.catchTag('ArtifactFileMissingError', () => Effect.succeed(null)),
 				),
 			{ concurrency: 4 },
 		)
-		if (results.length === 0) return keepToolResult
+		const results = outcomes.filter(Predicate.isNotNull)
+		if (results.length === 0 && failures.length === 0) return keepToolResult
 		return yield* appendContextToToolResult({
 			toolName: input.hookInput.toolName,
 			result: input.hookInput.result,
-			context: formatMultiSyncMessage('', results).trim(),
+			context: formatUploadFailedMessage(formatMultiSyncMessage('', results), failures).trim(),
 		})
 	}
 
@@ -229,27 +300,47 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	if (!isArtifactPath(filePath, input.workingDirectory)) return keepToolResult
 	const operation = getOperationType(input.hookInput.toolName)
 	if (operation === undefined) return keepToolResult
-	const result = yield* Effect.tryPromise(() =>
-		syncFileAtPath(
-			resolveToolPath(filePath, input.workingDirectory),
-			operation,
-			input.syncManager,
-			input.sessionId,
-			prefixes,
-			isWriteTool(input.hookInput.toolName) ? fileInput.content : undefined,
+	const resolvedPath = resolveToolPath(filePath, input.workingDirectory)
+	const fileName = extractArtifactSubpath(resolvedPath, prefixes)
+	if (fileName === null) return keepToolResult
+	return yield* uploadArtifact({
+		fileName,
+		sessionId: input.sessionId,
+		upload: () =>
+			syncFileAtPath(
+				resolvedPath,
+				operation,
+				input.syncManager,
+				input.sessionId,
+				prefixes,
+				isWriteTool(input.hookInput.toolName) ? fileInput.content : undefined,
+			),
+	}).pipe(
+		Effect.tap((result) =>
+			attachSynchronizedArtifactToTicket({
+				taskId: input.taskId,
+				ticketId: input.ticketId,
+				ticketProvider: input.ticketProvider,
+				result,
+			}),
 		),
+		Effect.flatMap((result) =>
+			appendContextToToolResult({
+				toolName: input.hookInput.toolName,
+				result: input.hookInput.result,
+				context: formatSyncMessage(
+					'',
+					result.cloudUrl,
+					result.designQuestionsResolved,
+					result.documentType,
+				).trim(),
+			}),
+		),
+		Effect.catchTags({
+			ArtifactFileMissingError: () => Effect.succeed(keepToolResult),
+			ArtifactUploadError: (failure) => reportFailedUploads(input.hookInput, [failure]),
+		}),
 	)
-	yield* attachSynchronizedArtifactToTicket({
-		taskId: input.taskId,
-		ticketId: input.ticketId,
-		ticketProvider: input.ticketProvider,
-		result,
-	})
-	return yield* appendContextToToolResult({
-		toolName: input.hookInput.toolName,
-		result: input.hookInput.result,
-		context: formatSyncMessage('', result.cloudUrl, result.designQuestionsResolved, result.documentType).trim(),
-	})
 })
 
 const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_shell')(function* (input: {
@@ -261,17 +352,17 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 	readonly taskSlug: string | null
 	readonly ticketId: string | null
 	readonly ticketProvider: string | null
-	readonly ledger: ArtifactSyncLedger
+	readonly notices: UploadFailureNotices
 }) {
 	if (input.hookInput.isFailure || !isShellTool(input.hookInput.toolName)) return keepToolResult
-	const synced = yield* Effect.tryPromise(() =>
+	const { synced, failed } = yield* Effect.tryPromise(() =>
 		syncShellCreatedArtifacts({
 			syncManager: input.syncManager,
 			sessionId: input.sessionId,
 			cwd: input.workingDirectory,
 			taskId: input.taskId,
 			taskSlug: input.taskSlug,
-			ledger: input.ledger,
+			notices: input.notices,
 		}),
 	)
 	yield* Effect.forEach(synced, (result) =>
@@ -282,9 +373,9 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 			result,
 		}),
 	)
-	// A shell tool result is not a write/edit/read shape, so leave the tool output
-	// untouched; the files are uploaded, which is what the viewer needs.
-	return keepToolResult
+	// Uploaded files need no mention, but the agent has to know about a file that only this host has.
+	if (failed.length === 0) return keepToolResult
+	return yield* reportFailedUploads(input.hookInput, failed)
 })
 
 const synchronizeReadArtifact = Effect.fn('fold.artifacts.synchronize_read')(function* (input: {
@@ -299,20 +390,34 @@ const synchronizeReadArtifact = Effect.fn('fold.artifacts.synchronize_read')(fun
 	const fileInput = yield* Schema.decodeUnknownEffect(readToolContract.parameters)(input.hookInput.executedInput)
 	const filePath = fileInput.path
 	if (!isArtifactPath(filePath, input.workingDirectory)) return keepToolResult
-	const result = yield* Effect.tryPromise(() =>
-		syncFileAtPath(
-			resolveToolPath(filePath, input.workingDirectory),
-			'Read',
-			input.syncManager,
-			input.sessionId,
-			getArtifactSubpathPrefixes(input.workingDirectory, input.taskId, input.taskSlug),
-		),
+	const resolvedPath = resolveToolPath(filePath, input.workingDirectory)
+	const fileName = extractArtifactSubpath(
+		resolvedPath,
+		getArtifactSubpathPrefixes(input.workingDirectory, input.taskId, input.taskSlug),
 	)
-	return yield* appendContextToToolResult({
-		toolName: input.hookInput.toolName,
-		result: input.hookInput.result,
-		context: formatSyncMessage('', result.cloudUrl, result.designQuestionsResolved, result.documentType).trim(),
-	})
+	if (fileName === null) return keepToolResult
+	return yield* uploadArtifact({
+		fileName,
+		sessionId: input.sessionId,
+		upload: () => syncFileOnRead(resolvedPath, fileName, input.syncManager, input.sessionId),
+	}).pipe(
+		Effect.flatMap((result) =>
+			appendContextToToolResult({
+				toolName: input.hookInput.toolName,
+				result: input.hookInput.result,
+				context: formatSyncMessage(
+					'',
+					result.cloudUrl,
+					result.designQuestionsResolved,
+					result.documentType,
+				).trim(),
+			}),
+		),
+		Effect.catchTags({
+			ArtifactFileMissingError: () => Effect.succeed(keepToolResult),
+			ArtifactUploadError: (failure) => reportFailedUploads(input.hookInput, [failure]),
+		}),
+	)
 })
 
 export const makeFoldWorkflowRoutingHook = Effect.fn('fold.hooks.make_workflow_routing')(function* (input: {
@@ -404,14 +509,14 @@ export const makeFoldArtifactBashSyncHook = Effect.fn('fold.hooks.make_artifact_
 	readonly ticketProvider: string | null
 }) {
 	const daemonApi = yield* DaemonApi
-	const ledger = createArtifactSyncLedger()
+	const notices = createUploadFailureNotices()
 	return {
 		name: 'humanlayer-artifact-bash-sync',
 		tools: ['bash', 'shell'],
 		handler: Effect.fn('fold.hooks.synchronize_shell_created_artifact')((hookInput) =>
 			runProductHookBestEffort(
 				{ sessionId: input.sessionId, hookName: 'humanlayer-artifact-bash-sync' },
-				synchronizeShellCreatedArtifact({ ...input, hookInput, ledger }).pipe(
+				synchronizeShellCreatedArtifact({ ...input, hookInput, notices }).pipe(
 					// eslint-disable-next-line anti-slop/no-reprovide-ambient-service -- Fold invokes this fixed post-tool hook without DaemonApi in its declared environment.
 					Effect.provideService(DaemonApi, daemonApi),
 				),

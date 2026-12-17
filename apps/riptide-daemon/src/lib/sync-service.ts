@@ -1,9 +1,3 @@
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-
-import { hash } from 'ohash'
-
-import type { ArtifactActions } from '@/collections/electric/artifacts'
 import { createArtifactsCollection } from '@/collections/electric/artifacts'
 import type { TasksCollection } from '@/collections/electric/tasks'
 import type { ArtifactCollectionLike, ArtifactData } from '@/collections/types'
@@ -14,9 +8,11 @@ import type { ORPCClient } from '@/orpc/client'
 
 import { ArtifactS3DownloadError } from '../agents/claudecode/errors'
 import { validateArtifactWritePath } from './artifact-path-validation'
-import { getArtifactSymlinkPath, setupArtifactPaths } from './artifact-paths'
+import { getArtifactRecordPath, getArtifactStoragePath, setupArtifactPaths } from './artifact-paths'
 import { isReservedArtifactTrashSubpath } from './artifact-trash'
 import type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
+import { hashText } from './task-folder/files'
+import { TaskFolder, type TaskFolderPaths } from './task-folder/task-folder'
 
 export type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugState } from './sync-service-types'
 
@@ -28,12 +24,9 @@ export type { ISyncManager, ISyncService, ITaskSyncContext, SyncServiceDebugStat
  * Interface for the sync service that manages task-scoped sync contexts.
  * Exported so tests can provide mock implementations.
  */
-/**
- * State for a task-scoped artifacts collection and its disk writer subscription.
- */
+/** A task's artifacts collection, and the subscription that keeps the task folder up to date with it. */
 interface TaskArtifactState {
 	collection: ArtifactCollectionLike
-	actions: ArtifactActions
 	unsubscribe: { unsubscribe: () => void }
 	cleanup?: () => Promise<void>
 }
@@ -46,7 +39,6 @@ export interface SyncServiceOptions {
 		taskId: string,
 	) => {
 		collection: ArtifactCollectionLike
-		createActions: (orpc: ORPCClient, taskId: string) => ArtifactActions
 		cleanup?: () => Promise<void>
 	}
 	setupArtifactPaths?: (
@@ -54,6 +46,8 @@ export interface SyncServiceOptions {
 		taskId: string,
 		taskSlug: string,
 	) => Promise<{ storagePath: string; symlinkPath: string }>
+	/** Where the task's files and their record live. Tests point this away from the real home folder. */
+	taskFolderPaths?: (taskId: string) => TaskFolderPaths
 	readyTimeoutMs?: number
 }
 
@@ -80,9 +74,13 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
 	}
 }
 
+/** Long enough for 100 KB/s, so a stalled upload can't hold its file forever. */
+const uploadTimeoutMs = (bytes: number) => 30_000 + Math.ceil(bytes / 100)
+
 /**
  * Production implementation of ISyncManager.
- * Calls the daemon API to persist artifacts.
+ * Uploads call the daemon API directly, through the task folder, which remembers what the cloud has.
+ * A failed upload rejects and leaves the file alone.
  */
 export class SyncManager implements ISyncManager {
 	constructor(
@@ -90,7 +88,7 @@ export class SyncManager implements ISyncManager {
 		private readonly taskId: string,
 		private readonly sessionId: string,
 		private readonly collection: ArtifactCollectionLike | undefined,
-		private readonly actions: ArtifactActions | undefined,
+		private readonly folder: TaskFolder,
 	) {}
 
 	async upsertArtifact(input: {
@@ -101,24 +99,18 @@ export class SyncManager implements ISyncManager {
 		frontmatter?: Record<string, unknown>
 	}): Promise<{ artifactId: string; designQuestionsResolved?: boolean }> {
 		logger.debug({ taskId: this.taskId, sessionId: this.sessionId, fileName: input.fileName }, 'Upserting artifact')
-		// Use optimistic actions when available; fall back to direct oRPC in degraded mode
-		if (this.actions) {
-			return this.actions.upsertArtifact({
-				...input,
+		return this.folder.save(input.fileName, hashText(input.content), async () => {
+			const result = await this.orpc.artifacts.upsert({
+				taskId: this.taskId,
 				sessionId: this.sessionId,
+				fileName: input.fileName,
+				content: input.content,
+				operationType: input.operationType,
+				operationContents: input.operationContents,
+				frontmatter: input.frontmatter,
 			})
-		}
-		// Degraded mode: no collection/actions available (e.g. Electric sync timed out)
-		const result = await this.orpc.artifacts.upsert({
-			taskId: this.taskId,
-			sessionId: this.sessionId,
-			fileName: input.fileName,
-			content: input.content,
-			operationType: input.operationType as 'Write' | 'Edit' | 'MultiEdit',
-			operationContents: input.operationContents,
-			frontmatter: input.frontmatter,
+			return { artifactId: result.artifactId, designQuestionsResolved: result.designQuestionsResolved }
 		})
-		return { artifactId: result.artifactId, designQuestionsResolved: result.designQuestionsResolved }
 	}
 
 	async uploadS3Artifact(params: {
@@ -129,22 +121,31 @@ export class SyncManager implements ISyncManager {
 		bytes: ArrayBuffer
 	}): Promise<{ artifactId: string }> {
 		const { fileName, contentType, contentHash, fileSizeBytes, bytes } = params
+		return this.folder.save(fileName, contentHash, async (rowSaved) => {
+			const { artifactId, uploadUrl } = await this.orpc.artifacts.createUpload({
+				taskId: this.taskId,
+				fileName,
+				contentType,
+				contentHash,
+				fileSizeBytes,
+			})
+			await rowSaved(artifactId)
 
-		const { artifactId, uploadUrl } = await this.orpc.artifacts.createUpload({
-			taskId: this.taskId,
-			fileName,
-			contentType,
-			contentHash,
-			fileSizeBytes,
+			const response = await fetch(uploadUrl, {
+				method: 'PUT',
+				body: bytes,
+				headers: { 'Content-Type': contentType },
+				signal: AbortSignal.timeout(uploadTimeoutMs(fileSizeBytes)),
+			})
+			if (!response.ok) throw new Error(`File storage refused the upload: HTTP ${response.status}`)
+			return { artifactId }
 		})
+	}
 
-		await fetch(uploadUrl, {
-			method: 'PUT',
-			body: bytes,
-			headers: { 'Content-Type': contentType },
-		})
-
-		return { artifactId }
+	async findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined> {
+		return this.folder.findSaved(fileName, filePath, () =>
+			this.collection?.toArray.find((artifact) => artifact.file_name === fileName),
+		)
 	}
 
 	getCollection(): ArtifactCollectionLike | undefined {
@@ -154,7 +155,7 @@ export class SyncManager implements ISyncManager {
 
 /**
  * Production implementation of ITaskSyncContext.
- * Owns a task's Electric collection and disk-writer subscription,
+ * Owns a task's Electric collection and folder,
  * and creates session-scoped SyncManagers.
  */
 export class TaskSyncContext implements ITaskSyncContext {
@@ -162,13 +163,13 @@ export class TaskSyncContext implements ITaskSyncContext {
 		private readonly orpc: ORPCClient,
 		private readonly taskId: string,
 		private readonly collection: ArtifactCollectionLike | undefined,
-		private readonly actions: ArtifactActions | undefined,
+		private readonly folder: TaskFolder,
 		private readonly tasksCollection: TasksCollection,
 	) {}
 
 	createSessionManager(sessionId: string): ISyncManager {
 		logger.debug({ sessionId, taskId: this.taskId }, 'Creating SyncManager for session')
-		return new SyncManager(this.orpc, this.taskId, sessionId, this.collection, this.actions)
+		return new SyncManager(this.orpc, this.taskId, sessionId, this.collection, this.folder)
 	}
 
 	getCollection(): ArtifactCollectionLike | undefined {
@@ -191,6 +192,7 @@ export class SyncService implements ISyncService {
 	private readonly orpc: ORPCClient
 	private readonly createArtifactsCollectionImpl: NonNullable<SyncServiceOptions['createArtifactsCollection']>
 	private readonly setupArtifactPaths: NonNullable<SyncServiceOptions['setupArtifactPaths']>
+	private readonly taskFolderPaths: NonNullable<SyncServiceOptions['taskFolderPaths']>
 	private readonly readyTimeoutMs: number
 
 	/** Task-scoped contexts: collection + disk writer + factory for session managers */
@@ -199,6 +201,8 @@ export class SyncService implements ISyncService {
 	private pendingTaskSetup = new Map<string, Promise<TaskSyncContext>>()
 	/** Keeps references to TaskSyncContexts for shutdown */
 	private taskContexts = new Map<string, TaskSyncContext>()
+	/** One for each task, so a context without a collection still remembers what it uploaded. */
+	private taskFolders = new Map<string, TaskFolder>()
 
 	private readonly tasksCollection: TasksCollection
 
@@ -222,6 +226,9 @@ export class SyncService implements ISyncService {
 				}
 				return setupArtifactPaths(cwd, taskId, taskSlug, options.daemonRuntime)
 			})
+		this.taskFolderPaths =
+			options.taskFolderPaths ??
+			((taskId) => ({ storagePath: getArtifactStoragePath(taskId), recordPath: getArtifactRecordPath(taskId) }))
 		this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000
 	}
 
@@ -259,7 +266,13 @@ export class SyncService implements ISyncService {
 				tags: { task_id: taskId },
 			})
 			// Return a context without a collection — upsert still works via oRPC
-			const degraded = new TaskSyncContext(this.orpc, taskId, undefined, undefined, this.tasksCollection)
+			const degraded = new TaskSyncContext(
+				this.orpc,
+				taskId,
+				undefined,
+				this.folderFor(taskId),
+				this.tasksCollection,
+			)
 			this.taskContexts.set(taskId, degraded)
 			return degraded
 		} finally {
@@ -292,6 +305,8 @@ export class SyncService implements ISyncService {
 				})
 			}
 		}
+		await Promise.all([...this.taskFolders.values()].map((folder) => folder.flush()))
+		this.taskFolders.clear()
 		this.taskRegistry.clear()
 		this.taskContexts.clear()
 		this.pendingTaskSetup.clear()
@@ -306,22 +321,36 @@ export class SyncService implements ISyncService {
 		}
 	}
 
+	private folderFor(taskId: string): TaskFolder {
+		let folder = this.taskFolders.get(taskId)
+		if (!folder) {
+			folder = new TaskFolder(this.taskFolderPaths(taskId), (artifact) => this.download(taskId, artifact))
+			this.taskFolders.set(taskId, folder)
+		}
+		return folder
+	}
+
 	/**
-	 * Create a task-scoped sync context: collection readiness and disk writer subscription.
+	 * Create a task-scoped sync context: collection readiness and the subscription that updates the folder.
 	 */
 	private async createTaskContext(taskId: string, cwd: string): Promise<TaskSyncContext> {
 		logger.debug({ taskId }, 'Creating artifacts collection for task')
 
-		const { collection, createActions, cleanup } = this.createArtifactsCollectionImpl(
-			this.syncOrigin,
-			this.token,
-			taskId,
-		)
+		const folder = this.folderFor(taskId)
+		const { collection, cleanup } = this.createArtifactsCollectionImpl(this.syncOrigin, this.token, taskId)
 		let unsubscribe: { unsubscribe: () => void } | undefined
 
+		// The folder link. Rows wait for it, because linking can move files into the task folder.
+		let link: Promise<unknown> | undefined
+		const ensureLink = (taskSlug: string) =>
+			(link ??= this.setupArtifactPaths(cwd, taskId, taskSlug).catch((error: unknown) => {
+				link = undefined // the next row tries again
+				throw error
+			}))
+
 		try {
-			// Subscribe before waiting so the disk writer receives both initial state and later changes.
-			unsubscribe = this.subscribeDiskWriter(collection, cwd, taskId)
+			// Subscribe before waiting so the task folder receives both initial state and later changes.
+			unsubscribe = this.keepFolderUpToDate(collection, folder, taskId, ensureLink)
 			const artifacts = await withTimeout(collection.toArrayWhenReady(), this.readyTimeoutMs)
 
 			if (artifacts === null) {
@@ -356,21 +385,19 @@ export class SyncService implements ISyncService {
 			}
 
 			// Set up artifact symlink structure eagerly when taskSlug is available
-			// This ensures symlinks are ready before subscribeDiskWriter starts, even for tasks with no initial artifacts
+			// This ensures symlinks are ready even for tasks with no initial artifacts
 			if (taskSlug) {
-				await this.setupArtifactPaths(cwd, taskId, taskSlug)
+				await ensureLink(taskSlug)
 			}
 
-			const actions = createActions(this.orpc, taskId)
-
-			const state: TaskArtifactState = { collection, actions, unsubscribe, cleanup }
+			const state: TaskArtifactState = { collection, unsubscribe, cleanup }
 			this.taskRegistry.set(taskId, state)
 			logger.debug(
 				{ taskId, taskSlug, initialArtifactCount: artifacts?.length ?? 0 },
 				'Task artifacts collection ready',
 			)
 
-			return new TaskSyncContext(this.orpc, taskId, collection, actions, this.tasksCollection)
+			return new TaskSyncContext(this.orpc, taskId, collection, folder, this.tasksCollection)
 		} catch (error) {
 			unsubscribe?.unsubscribe()
 			await cleanup?.()
@@ -378,28 +405,14 @@ export class SyncService implements ISyncService {
 		}
 	}
 
-	/**
-	 * Subscribe to collection changes and write new/updated artifacts to disk.
-	 * Compares content_hash to avoid unnecessary writes (prevents echoing back local writes).
-	 */
-	private subscribeDiskWriter(
+	/** Passes every row to the task folder: first the current ones, then each change. */
+	private keepFolderUpToDate(
 		collection: ArtifactCollectionLike,
-		cwd: string,
+		folder: TaskFolder,
 		taskId: string,
+		ensureLink: (taskSlug: string) => Promise<unknown>,
 	): { unsubscribe: () => void } {
-		let setupPromise: Promise<{ storagePath: string; symlinkPath: string }> | null = null
-		const pendingWrites = new Map<string, Promise<void>>()
-
-		const resolveTaskSlugForWrite = (artifact: ArtifactData): string | null => {
-			return this.tasksCollection.toArray.find((t) => t.id === taskId)?.slug ?? artifact.task_slug
-		}
-
-		const ensurePathsReady = async (taskSlug: string) => {
-			if (!setupPromise) {
-				setupPromise = this.setupArtifactPaths(cwd, taskId, taskSlug)
-			}
-			await setupPromise
-		}
+		const { storagePath } = this.taskFolderPaths(taskId)
 
 		return collection.subscribeChanges(
 			(changes) => {
@@ -411,7 +424,7 @@ export class SyncService implements ISyncService {
 						fileNames: changes.map((c) => c.value?.file_name),
 						storageTypes: changes.map((c) => c.value?.storage_type),
 					},
-					'Disk writer: received changes from artifacts collection',
+					'Received changes from artifacts collection',
 				)
 				for (const change of changes) {
 					const artifact = change.value
@@ -422,57 +435,7 @@ export class SyncService implements ISyncService {
 						)
 						continue
 					}
-					const taskSlugForWrite = resolveTaskSlugForWrite(artifact)
-
-					// Handle tombstones from normal updates, reconnect inserts, and shape removals.
-					// All three should move any on-disk file into .trash and skip normal writes.
-					if (change.type === 'delete' || artifact.is_deleted) {
-						if (!taskSlugForWrite) continue
-						const taskDir = getArtifactSymlinkPath(cwd, taskSlugForWrite)
-						const filePath = join(taskDir, artifact.file_name)
-						const deletedDir = join(taskDir, '.trash')
-						const deletedPath = join(deletedDir, artifact.file_name)
-
-						const pending = pendingWrites.get(filePath) ?? Promise.resolve()
-						const next = pending
-							.then(async () => {
-								await ensurePathsReady(taskSlugForWrite)
-								await mkdir(deletedDir, { recursive: true })
-								await rename(filePath, deletedPath).catch(() => {
-									// File may not exist on disk (e.g. S3 artifact not yet downloaded)
-								})
-								logger.warn(
-									{ filePath, deletedPath, changeType: change.type },
-									'artifact tombstoned: moved to .trash',
-								)
-							})
-							.finally(() => {
-								if (pendingWrites.get(filePath) === next) pendingWrites.delete(filePath)
-							})
-						pendingWrites.set(filePath, next)
-						continue
-					}
-
-					if (change.type !== 'insert' && change.type !== 'update') continue
-
-					if (!taskSlugForWrite) {
-						logger.debug({ taskId, fileName: artifact.file_name }, 'Skipping disk write: no task slug')
-						continue
-					}
-
-					const taskDir = getArtifactSymlinkPath(cwd, taskSlugForWrite)
-
-					// Handle restore / reconnect after restore: clean up stale .trash copy
-					if (artifact.is_deleted === false) {
-						const trashedPath = join(taskDir, '.trash', artifact.file_name)
-						// Fire-and-forget cleanup of stale .trash copy
-						unlink(trashedPath).catch(() => {
-							// File may not exist in .trash — that's fine
-						})
-					}
-
-					// Validate path is within task directory before writing
-					const validation = validateArtifactWritePath(artifact.file_name, taskDir)
+					const validation = validateArtifactWritePath(artifact.file_name, storagePath)
 					if (!validation.valid) {
 						logger.warn(
 							{ taskId, fileName: artifact.file_name, reason: validation.reason },
@@ -480,131 +443,49 @@ export class SyncService implements ISyncService {
 						)
 						continue
 					}
-					const filePath = validation.filePath
+					const taskSlug =
+						this.tasksCollection.toArray.find((t) => t.id === taskId)?.slug ?? artifact.task_slug
+					if (!taskSlug) {
+						logger.debug({ taskId, fileName: artifact.file_name }, 'Skipping disk write: no task slug')
+						continue
+					}
 
-					// Serialize writes per file via promise chaining
-					const pending = pendingWrites.get(filePath) ?? Promise.resolve()
-					const next = pending
-						.then(async () => {
-							// Ensure paths are set up — all concurrent callbacks await the same promise
-							await ensurePathsReady(taskSlugForWrite)
-
-							// S3-backed artifacts: download from S3 instead of writing content string
-							if (artifact.storage_type === 's3' && artifact.s3_key) {
-								const s3Key = artifact.s3_key
-								// Check if file exists on disk with matching hash
-								try {
-									const existingBytes = await readFile(filePath)
-									const existingHashBuffer = await crypto.subtle.digest('SHA-256', existingBytes)
-									const existingHash = Array.from(new Uint8Array(existingHashBuffer))
-										.map((b) => b.toString(16).padStart(2, '0'))
-										.join('')
-									if (existingHash === artifact.content_hash) {
-										logger.debug(
-											{ taskId, fileName: artifact.file_name },
-											'S3 disk write skipped: content hash matches',
-										)
-										return
-									}
-								} catch {
-									// File doesn't exist or can't be read — proceed to download
-								}
-
-								// Fetch pre-signed download URL from API
-								logger.debug(
-									{ taskId, fileName: artifact.file_name, artifactId: artifact.id },
-									'Disk writer: fetching S3 download URL',
-								)
-								const { downloadUrl } = await this.orpc.artifacts.downloadUrl({
-									artifactId: artifact.id,
-								})
-								logger.debug(
-									{ taskId, fileName: artifact.file_name },
-									'Disk writer: downloading S3 artifact',
-								)
-								const response = await fetch(downloadUrl)
-								if (!response.ok) {
-									throw new ArtifactS3DownloadError(
-										artifact.id,
-										s3Key,
-										response.status,
-										response.statusText,
-									)
-								}
-								const buffer = await response.arrayBuffer()
-								await mkdir(dirname(filePath), { recursive: true })
-								await writeFile(filePath, new Uint8Array(buffer))
-								logger.info(
-									{ taskId, fileName: artifact.file_name, bytes: buffer.byteLength },
-									'Disk writer: wrote S3 artifact to disk',
-								)
-								return
-							}
-
-							const onDiskContent = await readFile(filePath, 'utf-8').catch(() => null)
-							const onDiskHash = onDiskContent ? hash(onDiskContent) : null
-							if (artifact.content_hash === onDiskHash) {
-								logger.debug(
-									{ taskId, fileName: artifact.file_name },
-									'Disk write skipped: content hash matches',
-								)
-								return
-							}
-
-							await mkdir(dirname(filePath), { recursive: true })
-							await writeFile(filePath, artifact.content)
-							logger.info({ taskId, fileName: artifact.file_name }, 'Disk writer: wrote artifact to disk')
-						})
-						.catch((error) => {
-							if (error instanceof ArtifactS3DownloadError) {
-								logger.error(
-									{
-										artifactId: error.artifactId,
-										s3Key: error.s3Key,
-										status: error.status,
-										statusText: error.statusText,
-										taskId,
-										fileName: artifact.file_name,
-									},
-									'Disk writer: failed to download artifact from S3',
-								)
-								Sentry.captureException(error, {
-									tags: { task_id: taskId },
-									extra: {
-										artifactId: error.artifactId,
-										s3Key: error.s3Key,
-										status: error.status,
-										fileName: artifact.file_name,
-									},
-								})
-							} else {
-								logger.error(
-									{
-										errMessage: error instanceof Error ? error.message : String(error),
-										errStack: error instanceof Error ? error.stack : undefined,
-										errName: error instanceof Error ? error.name : undefined,
-										taskId,
-										fileName: artifact.file_name,
-										storageType: artifact.storage_type,
-										s3Key: artifact.s3_key,
-									},
-									'Disk writer: failed to write artifact',
-								)
-								Sentry.captureException(error, {
-									tags: { task_id: taskId },
-									extra: { fileName: artifact.file_name },
-								})
-							}
-						})
-						.finally(() => {
-							if (pendingWrites.get(filePath) === next) {
-								pendingWrites.delete(filePath)
-							}
-						})
-					pendingWrites.set(filePath, next)
+					// Deleted rows arrive as updates, as inserts after a reconnect, and as removals from the shape.
+					const isDeleted = change.type === 'delete' || artifact.is_deleted
+					ensureLink(taskSlug)
+						.then(() => (isDeleted ? folder.applyDelete(artifact) : folder.applyRow(artifact)))
+						.catch((error: unknown) => this.reportFailedChange(taskId, artifact, error))
 				}
 			},
 			{ includeInitialState: true },
 		)
+	}
+
+	private async download(taskId: string, artifact: ArtifactData): Promise<Uint8Array> {
+		logger.debug({ taskId, fileName: artifact.file_name, artifactId: artifact.id }, 'Downloading artifact from S3')
+		const { downloadUrl } = await this.orpc.artifacts.downloadUrl({ artifactId: artifact.id })
+		const response = await fetch(downloadUrl)
+		if (!response.ok) {
+			throw new ArtifactS3DownloadError(artifact.id, artifact.s3_key ?? '', response.status, response.statusText)
+		}
+		return new Uint8Array(await response.arrayBuffer())
+	}
+
+	private reportFailedChange(taskId: string, artifact: ArtifactData, error: unknown): void {
+		const details = {
+			taskId,
+			artifactId: artifact.id,
+			fileName: artifact.file_name,
+			storageType: artifact.storage_type,
+			s3Key: artifact.s3_key,
+		}
+		if (error instanceof ArtifactS3DownloadError) {
+			const { status, statusText } = error
+			logger.error({ ...details, status, statusText }, 'Task folder: failed to download artifact from S3')
+			Sentry.captureException(error, { tags: { task_id: taskId }, extra: { ...details, status } })
+			return
+		}
+		logger.error({ ...details, err: error }, 'Task folder: failed to apply an artifact change')
+		Sentry.captureException(error, { tags: { task_id: taskId }, extra: details })
 	}
 }

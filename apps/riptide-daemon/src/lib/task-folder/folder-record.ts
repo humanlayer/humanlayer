@@ -1,0 +1,93 @@
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+import z from 'zod/v4'
+
+import { Sentry } from '@/instrument'
+import logger from '@/logger'
+
+const recordEntrySchema = z.object({
+	artifactId: z.string(),
+	/** The content this host and the cloud last agreed on, in the format of the row's content_hash. */
+	hash: z.string(),
+	/** `${mtimeMs}:${size}` of the file that held it. Skips hashing when nothing changed. Empty when unknown. */
+	mtimeSize: z.string(),
+	/** The row names this content, but its bytes never reached S3. So the local file is the only copy. */
+	bytesMissing: z.literal(true).optional(),
+})
+
+const folderRecordSchema = z.record(z.string(), recordEntrySchema)
+
+export type FolderRecordEntry = z.infer<typeof recordEntrySchema>
+
+/**
+ * What this host and the cloud last agreed on for each path of a task folder. It survives restarts,
+ * and its file sits outside the task folder, so it never syncs.
+ */
+export class FolderRecord {
+	private changed = false
+	private saving: Promise<void> | undefined
+
+	private constructor(
+		private readonly file: string,
+		private readonly entries: Map<string, FolderRecordEntry>,
+		/** False on the first run for this task, or when the file couldn't be read. */
+		readonly existed: boolean,
+	) {}
+
+	/** Never rejects. An unreadable record counts as none, which is safe: files that differ go to the trash. */
+	static async load(file: string): Promise<FolderRecord> {
+		try {
+			const entries = folderRecordSchema.parse(JSON.parse(await readFile(file, 'utf8')))
+			return new FolderRecord(file, new Map(Object.entries(entries)), true)
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+				logger.error({ err: error, file }, 'Could not read the artifact record; starting a new one')
+				Sentry.captureException(error, { tags: { error_type: 'artifact_record_load' } })
+			}
+			return new FolderRecord(file, new Map(), false)
+		}
+	}
+
+	get(path: string): FolderRecordEntry | undefined {
+		return this.entries.get(path)
+	}
+
+	set(path: string, entry: FolderRecordEntry): void {
+		this.entries.set(path, entry)
+		this.save()
+	}
+
+	delete(path: string): void {
+		if (this.entries.delete(path)) this.save()
+	}
+
+	/** Resolves once every change so far is on disk. */
+	async flush(): Promise<void> {
+		await this.saving
+	}
+
+	private save(): void {
+		this.changed = true
+		this.saving ??= this.saveUntilUnchanged()
+	}
+
+	/** One write at a time. Changes made during a write share the next one. */
+	private async saveUntilUnchanged(): Promise<void> {
+		const temporary = `${this.file}.${crypto.randomUUID()}.tmp`
+		try {
+			await mkdir(dirname(this.file), { recursive: true })
+			while (this.changed) {
+				this.changed = false
+				await writeFile(temporary, JSON.stringify(Object.fromEntries(this.entries)))
+				await rename(temporary, this.file)
+			}
+		} catch (error) {
+			logger.error({ err: error, file: this.file }, 'Could not save the artifact record')
+			Sentry.captureException(error, { tags: { error_type: 'artifact_record_save' } })
+			await rm(temporary, { force: true }).catch(() => undefined)
+		} finally {
+			this.saving = undefined
+		}
+	}
+}

@@ -1,26 +1,42 @@
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
 import { useHermeticGitConfig } from '@humanlayer/git-attribution/testing'
-import { afterAll, describe, expect, test } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 
-import { getArtifactStoragePath, isGitRepository, setupArtifactPaths } from '../../../src/lib/artifact-paths'
+import {
+	ensureArtifactSymlink,
+	getArtifactStoragePath,
+	getArtifactSymlinkPath,
+	isGitRepository,
+	setupArtifactPaths,
+} from '../../../src/lib/artifact-paths'
 import { createMockDaemonServices } from '../../helpers/create-mock-daemon-services'
 
+// Task folders live under homedir(); keep them out of the real one.
+const testHome = vi.hoisted(async () => {
+	const { mkdtemp } = await import('node:fs/promises')
+	const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
+	const { join } = await import('node:path')
+	return mkdtemp(join(tmpdir(), 'artifact-paths-home-'))
+})
+vi.mock('node:os', async (importOriginal) => {
+	const os = await importOriginal<typeof import('node:os')>()
+	const home = await testHome
+	return { ...os, default: { ...os, homedir: () => home }, homedir: () => home }
+})
+
 const execFileAsync = promisify(execFile)
-const createdTaskIds: string[] = []
 const createdTempDirectories: string[] = []
 const daemonRuntime = createMockDaemonServices().daemonRuntime
 
 useHermeticGitConfig()
 
 function uniqueTaskId(): string {
-	const taskId = `test-gitignore-${crypto.randomUUID()}`
-	createdTaskIds.push(taskId)
-	return taskId
+	return `test-gitignore-${crypto.randomUUID()}`
 }
 
 async function tempDir(): Promise<string> {
@@ -53,7 +69,7 @@ async function fileExists(path: string): Promise<boolean> {
 afterAll(async () => {
 	await daemonRuntime.dispose()
 	await Promise.all([
-		...createdTaskIds.map((taskId) => rm(getArtifactStoragePath(taskId), { recursive: true, force: true })),
+		rm(await testHome, { recursive: true, force: true }),
 		...createdTempDirectories.map((directory) => rm(directory, { recursive: true, force: true })),
 	])
 })
@@ -74,6 +90,36 @@ describe('isGitRepository', () => {
 	test('false for a plain directory (workspace root)', async () => {
 		const cwd = await tempDir()
 		expect(await isGitRepository(cwd)).toBe(false)
+	})
+})
+
+describe('linking a path that something else already uses', () => {
+	test('moves a plain folder’s files into the task folder, and keeps both versions of a file', async () => {
+		const cwd = await tempDir()
+		const taskId = uniqueTaskId()
+		const storagePath = getArtifactStoragePath(taskId)
+		const symlinkPath = getArtifactSymlinkPath(cwd, 'plain-folder')
+		await mkdir(join(storagePath, 'uploads'), { recursive: true })
+		await writeFile(join(storagePath, 'uploads', 'a.md'), 'synced')
+		await mkdir(join(symlinkPath, 'uploads'), { recursive: true })
+		await writeFile(join(symlinkPath, 'uploads', 'a.md'), 'written before the link')
+
+		await ensureArtifactSymlink(cwd, taskId, 'plain-folder')
+
+		expect(await readFile(join(symlinkPath, 'uploads', 'a.md'), 'utf8')).toBe('written before the link')
+		expect(await readFile(join(storagePath, '.trash', 'uploads', 'a.md'), 'utf8')).toBe('synced')
+	})
+
+	test('moves a regular file to the trash', async () => {
+		const cwd = await tempDir()
+		const taskId = uniqueTaskId()
+		const symlinkPath = getArtifactSymlinkPath(cwd, 'regular-file')
+		await mkdir(dirname(symlinkPath), { recursive: true })
+		await writeFile(symlinkPath, 'copied here by mistake')
+
+		await ensureArtifactSymlink(cwd, taskId, 'regular-file')
+
+		expect(await readFile(join(symlinkPath, '.trash', 'regular-file'), 'utf8')).toBe('copied here by mistake')
 	})
 })
 

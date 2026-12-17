@@ -5,8 +5,14 @@ import { isDefinedError } from '@orpc/client'
 
 import { Sentry } from '@/instrument'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes, isArtifactTrashPath } from '@/lib/artifact-subpath'
-import { type ArtifactSyncLedger, createArtifactSyncLedger, recordSyncedFile } from '@/lib/artifact-sync-ledger'
-import { buildDesignResolvedTemplateContext, isTextFile, syncFileAtPath } from '@/lib/artifact-sync-utils'
+import {
+	buildDesignResolvedTemplateContext,
+	isFileMissing,
+	isTextFile,
+	syncFileAtPath,
+	uploadFailedNote,
+	uploadFailureReason,
+} from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
@@ -17,7 +23,6 @@ import { artifactSyncedNote, getArtifactCloudUrl } from './artifact-url'
 
 export interface ArtifactSyncHookDeps {
 	getArtifactCloudUrl?: (artifactId: string) => string | undefined
-	ledger?: ArtifactSyncLedger
 	createLinearAttachment?: HookServices['orpc']['integrations']['linear']['createAttachment']
 	createJiraRemoteLink?: HookServices['orpc']['integrations']['jira']['createRemoteLink']
 	syncGitHubArtifactBacklink?: HookServices['orpc']['integrations']['github']['syncArtifactBacklink']
@@ -65,7 +70,6 @@ export function createArtifactSyncHook(
 	deps: ArtifactSyncHookDeps = {},
 ): HookCallback {
 	const getArtifactCloudUrlFn = deps.getArtifactCloudUrl ?? getArtifactCloudUrl
-	const ledger = deps.ledger ?? createArtifactSyncLedger()
 
 	return async (
 		input: HookInput,
@@ -79,6 +83,7 @@ export function createArtifactSyncHook(
 
 		const toolName = getToolName(input)
 		let filePath: string | undefined
+		let fileName: string | null = null
 
 		// Check abort signal
 		if (options.signal.aborted) {
@@ -111,15 +116,14 @@ export function createArtifactSyncHook(
 					},
 				}
 			}
-			const subpath = extractArtifactSubpath(resolvedFilePath, subpathPrefixes)
-			if (!subpath) {
+			fileName = extractArtifactSubpath(resolvedFilePath, subpathPrefixes)
+			if (!fileName) {
 				logger.debug(
 					{ sessionId, filePath, taskId, taskSlug },
 					'Artifact path did not resolve to a task subpath',
 				)
 				return { continue: true }
 			}
-			const fileName = subpath
 
 			let operationType: 'Write' | 'Edit' | 'MultiEdit'
 			if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') {
@@ -148,7 +152,6 @@ export function createArtifactSyncHook(
 				writeContent,
 				input.tool_input as Record<string, unknown>,
 			)
-			await recordSyncedFile(ledger, fileName, resolvedFilePath)
 			const cloudUrl = getArtifactCloudUrlFn(artifactId)
 
 			if (!isTextFile(fileName)) {
@@ -243,7 +246,7 @@ export function createArtifactSyncHook(
 				},
 			}
 		} catch (error) {
-			if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+			if (isFileMissing(error)) {
 				logger.debug({ filePath, sessionId }, 'Artifact file not found, skipping sync')
 				return { continue: true }
 			}
@@ -253,8 +256,14 @@ export function createArtifactSyncHook(
 				tags: { session_id: sessionId },
 				extra: { filePath, toolName },
 			})
+			if (!fileName) return { continue: true }
+			return {
+				continue: true,
+				hookSpecificOutput: {
+					hookEventName: 'PostToolUse',
+					additionalContext: uploadFailedNote([{ fileName, reason: uploadFailureReason(error) }]),
+				},
+			}
 		}
-
-		return { continue: true }
 	}
 }

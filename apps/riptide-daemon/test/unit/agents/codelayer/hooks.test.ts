@@ -1,8 +1,8 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { hash } from 'ohash'
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 
 import type { ISyncManager } from '@/lib/sync-service'
 
@@ -12,6 +12,21 @@ import {
 	createCodelayerArtifactSyncHook,
 } from '../../../../src/agents/codelayer/hooks'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
+import { createFolderSyncManager, refusedByApi } from '../../../helpers/folder-sync-manager'
+
+// Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
+const testHome = vi.hoisted(async () => {
+	const { mkdtemp } = await import('node:fs/promises')
+	const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
+	const { join } = await import('node:path')
+	return mkdtemp(join(tmpdir(), 'artifact-hooks-home-'))
+})
+vi.mock('node:os', async (importOriginal) => {
+	const os = await importOriginal<typeof import('node:os')>()
+	const home = await testHome
+	return { ...os, default: { ...os, homedir: () => home }, homedir: () => home }
+})
+afterAll(async () => rm(await testHome, { recursive: true, force: true }))
 
 const sessionId = 'test-session-id'
 const taskSlug = 'core-1025-task'
@@ -30,6 +45,7 @@ function createMockSyncManager(upsertArtifact?: ISyncManager['upsertArtifact']):
 			return upsertArtifact?.(input) ?? { artifactId: `artifact-${calls.length}` }
 		},
 		uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
+		findSaved: async () => undefined,
 		getCollection: () => undefined,
 	}
 }
@@ -663,6 +679,7 @@ Question content is not inferred by this daemon hook.`,
 				return { artifactId: 'converted-artifact-id' }
 			},
 			uploadS3Artifact,
+			findSaved: async () => undefined,
 			getCollection: () =>
 				({
 					toArray: [
@@ -687,4 +704,81 @@ Question content is not inferred by this daemon hook.`,
 			expect(calls[0]).toMatchObject({ fileName, content, operationType: 'Read' })
 		}, manager)
 	})
+})
+
+describe('a rejected upload', () => {
+	const content = '# Plan'
+	const patch = `*** Begin Patch
+*** Update File: .humanlayer/tasks/${taskSlug}/plan.md
+@@
+-draft
++final
+*** End Patch`
+
+	test.each([
+		['write', (path: string) => ({ file_path: path, content })],
+		['edit', (path: string) => ({ file_path: path, old_string: 'Old', new_string: 'Plan' })],
+		['apply_patch', () => ({ patch_text: patch })],
+		['read', (path: string) => ({ file_path: path })],
+		['bash', () => ({ command: 'cp /tmp/plan.md .' })],
+	])('from %s leaves the file alone and tells the agent', async (toolName, inputFor) => {
+		await withRefusingCloud(async ({ folder, hookFor }) => {
+			const path = join(folder, 'plan.md')
+			await writeFile(path, content)
+
+			const result = await hookFor(toolName)(createCtx(toolName, inputFor(path), 'tool output'))
+
+			expect(result.mutatedResult).toMatch(/^tool output\n/)
+			expect(result.mutatedResult).toContain('- plan.md: Edit permission required')
+			expect(await readFile(path, 'utf8')).toBe(content)
+		})
+	})
+
+	test('is mentioned once by shell commands, until the file changes', async () => {
+		await withRefusingCloud(async ({ folder, hookFor }) => {
+			const path = join(folder, 'plan.md')
+			const shell = hookFor('bash')
+			const run = () => shell(createCtx('bash', { command: 'ls' }))
+			await writeFile(path, content)
+
+			const results = [await run(), await run()]
+			await writeFile(path, 'a longer plan')
+			results.push(await run())
+
+			expect(results.map((result) => result.mutatedResult !== undefined)).toEqual([true, false, true])
+		})
+	})
+
+	async function withRefusingCloud(
+		use: (context: {
+			folder: string
+			hookFor: (toolName: string) => ReturnType<typeof createCodelayerArtifactSyncHook>
+		}) => Promise<void>,
+	) {
+		const testDir = await createUniqueTempDir('codelayer-rejected-upload-test')
+		const folder = join(testDir, '.humanlayer', 'tasks', taskSlug)
+		await mkdir(folder, { recursive: true })
+		const { manager, cloud } = createFolderSyncManager({ folder })
+		cloud.refusal = refusedByApi('Edit permission required')
+		try {
+			await use({
+				folder,
+				hookFor: (toolName) =>
+					toolName === 'read'
+						? createCodelayerArtifactReadSyncHook(manager, sessionId, testDir, 'task-uuid', taskSlug)
+						: createCodelayerArtifactSyncHook(
+								manager,
+								sessionId,
+								testDir,
+								'task-uuid',
+								taskSlug,
+								null,
+								null,
+								createNoopServices(),
+							),
+			})
+		} finally {
+			await rm(testDir, { recursive: true, force: true })
+		}
+	}
 })

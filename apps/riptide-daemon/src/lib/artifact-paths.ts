@@ -1,9 +1,10 @@
-import { appendFile, lstat, mkdir, readdir, readlink, rename, rm, symlink, unlink } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, readlink, rm, symlink, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { checkArtifactsGitignored } from '@/effects/check-artifacts-gitignored'
 import type { DaemonRuntime } from '@/effects/runtime'
+import { moveFolderInto, moveToTrash } from '@/lib/task-folder/files'
 import { logger } from '@/logger'
 
 /**
@@ -12,6 +13,14 @@ import { logger } from '@/logger'
  */
 export function getArtifactStoragePath(taskId: string): string {
 	return join(homedir(), '.humanlayer', 'riptide', 'artifacts', taskId)
+}
+
+/**
+ * Where this host remembers what it and the cloud last agreed on for a task's files.
+ * ~/.humanlayer/riptide/artifact-records/{taskId}.json, outside the task's folder so it never syncs.
+ */
+export function getArtifactRecordPath(taskId: string): string {
+	return join(homedir(), '.humanlayer', 'riptide', 'artifact-records', `${taskId}.json`)
 }
 
 /**
@@ -57,15 +66,12 @@ export async function ensureArtifactSymlink(
 		} else if (stats.isDirectory()) {
 			// Plain directory exists (created by tauri before this fix) — migrate contents to UUID storage
 			logger.info({ taskId, taskSlug, symlinkPath, storagePath }, 'Migrating plain directory to symlink')
-			const files = await readdir(symlinkPath)
-			for (const file of files) {
-				await rename(join(symlinkPath, file), join(storagePath, file))
-			}
+			await moveFolderInto(symlinkPath, storagePath)
 			await rm(symlinkPath, { recursive: true })
 		} else {
-			// Something else (regular file) — remove it
-			logger.warn({ taskId, taskSlug, symlinkPath }, 'Unexpected file at symlink path, removing')
-			await unlink(symlinkPath)
+			// Something else (regular file), for example from a `cp` before the folder existed
+			const trashed = await moveToTrash(storagePath, taskSlug, symlinkPath)
+			logger.warn({ taskId, taskSlug, symlinkPath, trashed }, 'Unexpected file at symlink path, moved to trash')
 		}
 	} catch (error) {
 		// Path doesn't exist — that's fine, fall through to create

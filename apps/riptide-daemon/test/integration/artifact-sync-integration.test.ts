@@ -4,12 +4,11 @@ import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 
 import { createArtifactSyncHook } from '../../src/agents/claudecode/hooks/artifact-sync-hook'
-import type { ArtifactActions } from '../../src/collections/electric/artifacts'
 import type { ArtifactChangeMessage, ArtifactCollectionLike, ArtifactData } from '../../src/collections/types'
-import { getArtifactSymlinkPath } from '../../src/lib/artifact-paths'
 import { SyncService } from '../../src/lib/sync-service'
 import type { ORPCClient } from '../../src/orpc/client'
 import { allocateTempDir, releaseTempDir } from '../helpers/concurrency'
+import { isolatedTaskFolders } from '../helpers/isolated-task-folders'
 import { createMockHookServices } from '../mocks/daemon-services.mock'
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
@@ -103,37 +102,10 @@ async function withArtifactSyncTest<T>(fn: (ctx: TestContext) => Promise<T>): Pr
 			slug: string | null
 		}>,
 	}
-	function createArtifactsCollectionForTest(_syncOrigin: string, _token: string, _taskId: string) {
-		return {
-			collection: mockCollection,
-			createActions: (orpc: ORPCClient, currentTaskId: string) => {
-				const actions: ArtifactActions = {
-					async upsertArtifact(input) {
-						const result = await orpc.artifacts.upsert({
-							taskId: currentTaskId,
-							sessionId: input.sessionId,
-							fileName: input.fileName,
-							content: input.content,
-							frontmatter: input.frontmatter,
-							operationType: input.operationType,
-							operationContents: input.operationContents,
-						})
-						return { artifactId: result.artifactId }
-					},
-				}
-				return actions
-			},
-		}
-	}
-
 	const createSyncService = () =>
 		new SyncService(mockOrpc, 'http://localhost:3000', 'test-token', mockTasksCollection as any, {
-			createArtifactsCollection: createArtifactsCollectionForTest as any,
-			setupArtifactPaths: async (cwd, _taskId, taskSlug) => {
-				const symlinkPath = getArtifactSymlinkPath(cwd, taskSlug)
-				await mkdir(symlinkPath, { recursive: true })
-				return { storagePath: symlinkPath, symlinkPath }
-			},
+			...isolatedTaskFolders(testDir),
+			createArtifactsCollection: () => ({ collection: mockCollection }),
 		})
 
 	const setupHook = async (syncService = createSyncService()) => {
@@ -628,7 +600,7 @@ describe('Artifact Sync Integration', () => {
 	})
 
 	describe('error handling', () => {
-		test('continues session when orpc.artifacts.upsert fails', async () => {
+		test('continues the session and tells the agent when orpc.artifacts.upsert fails', async () => {
 			await withArtifactSyncTest(async ({ testDir, rpiTasksDir, mockArtifactsUpsert, setupHook }) => {
 				mockArtifactsUpsert.mockImplementationOnce(async () => {
 					throw new Error('API Error: Failed to upsert artifact')
@@ -652,7 +624,13 @@ describe('Artifact Sync Integration', () => {
 					{ signal: new AbortController().signal },
 				)
 
-				expect(result).toEqual({ continue: true })
+				expect(result).toEqual({
+					continue: true,
+					hookSpecificOutput: {
+						hookEventName: 'PostToolUse',
+						additionalContext: expect.stringContaining('- test.md: API Error: Failed to upsert artifact'),
+					},
+				})
 				expect(mockArtifactsUpsert).toHaveBeenCalledTimes(1)
 			})
 		})

@@ -8,46 +8,39 @@
  * - Output formatting
  */
 
-import { readFile } from 'node:fs/promises'
-
 import type { ApprovalHook, DoneResult, PostToolUseHook, PostToolUseHookContext } from '@humanlayer/agentlayer-core'
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
 import { isDefinedError } from '@orpc/client'
-import matter from 'gray-matter'
 
 import { Sentry } from '@/instrument'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes, isArtifactTrashPath } from '@/lib/artifact-subpath'
-import { createArtifactSyncLedger } from '@/lib/artifact-sync-ledger'
 import {
-	computeSha256Hash,
-	computeTextHash,
+	createUploadFailureNotices,
 	extractApplyPatchPaths,
 	formatMultiSyncMessage,
 	formatSyncMessage,
-	getMimeType,
+	formatUploadFailedMessage,
 	getOperationType,
 	getTaskArtifactPathsFromApplyPatch,
-	isAlreadySynced,
 	isApplyPatchTool,
 	isEditTool,
+	isFileMissing,
 	isReadTool,
 	isShellTool,
-	isTextFile,
 	isWriteTool,
 	resolveToolPath,
 	type SyncResult,
 	syncFileAtPath,
+	syncFileOnRead,
 	syncShellCreatedArtifacts,
+	type UploadFailure,
+	uploadFailureReason,
 } from '@/lib/artifact-sync-utils'
 import { formatArtifactTrashSkipMessage } from '@/lib/artifact-trash'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
-const toArrayBuffer = (buffer: Buffer): ArrayBuffer =>
-	buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer
-
-import { getArtifactCloudUrl } from '../claudecode/hooks/artifact-url'
 import { getWorkflowRoutingContext, getWorkflowRoutingSkillName } from '../claudecode/hooks/workflow-routing-hook'
 import type { HookServices } from '../claudecode/types'
 import { getFilePath, isArtifactPath } from '../claudecode/whitelist'
@@ -169,6 +162,19 @@ export function createCodelayerWorkflowRoutingHook(
 	}
 }
 
+/** The tool's own output, with a note that the file didn't reach the cloud. */
+function uploadFailedResult(
+	ctx: Pick<PostToolUseHookContext, 'output' | 'done'>,
+	fileName: string | null,
+	error: unknown,
+): DoneResult {
+	// Text can't be added to an image. The next shell command tries the upload again, and reports it.
+	if (!fileName || isMultimodalOutput(ctx.output)) return ctx.done()
+	return ctx.done(
+		formatUploadFailedMessage(toolOutputToString(ctx.output), [{ fileName, reason: uploadFailureReason(error) }]),
+	)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Write/Edit Sync Hook
 // "The composed method should read like a series of steps" — Fowler
@@ -188,7 +194,7 @@ export function createCodelayerArtifactSyncHook(
 	logger.debug({ sessionId, cwd, taskId, taskSlug, ticketId, ticketProvider }, 'CodeLayer artifact sync hook created')
 
 	const artifactSubpathPrefixes = getArtifactSubpathPrefixes(cwd, taskId, taskSlug)
-	const shellLedger = createArtifactSyncLedger()
+	const shellNotices = createUploadFailureNotices()
 
 	return async (ctx) => {
 		const toolName = ctx.toolName
@@ -197,20 +203,21 @@ export function createCodelayerArtifactSyncHook(
 		// naming them; diff the task directory to catch them.
 		if (isShellTool(toolName)) {
 			try {
-				const synced = await syncShellCreatedArtifacts({
+				const { synced, failed } = await syncShellCreatedArtifacts({
 					syncManager,
 					sessionId,
 					cwd,
 					taskId,
 					taskSlug,
-					ledger: shellLedger,
+					notices: shellNotices,
 				})
-				if (synced.length === 0) return ctx.done()
+				if (synced.length === 0 && failed.length === 0) return ctx.done()
 				for (const result of synced) {
 					await attachToTicketTracker(result, taskId, ticketId, ticketProvider, services)
 				}
 				if (isMultimodalOutput(ctx.output)) return ctx.done()
-				return ctx.done(formatMultiSyncMessage(toolOutputToString(ctx.output), synced))
+				const output = formatMultiSyncMessage(toolOutputToString(ctx.output), synced)
+				return ctx.done(formatUploadFailedMessage(output, failed))
 			} catch (error) {
 				logger.error({ err: error, sessionId, taskId }, 'Artifact directory scan after shell command failed')
 				Sentry.captureException(error, { tags: { session_id: sessionId } })
@@ -293,13 +300,13 @@ export function createCodelayerArtifactSyncHook(
 				),
 			)
 		} catch (error) {
-			if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+			if (isFileMissing(error)) {
 				logger.debug({ filePath, sessionId }, 'Artifact file not found, skipping')
 				return ctx.done()
 			}
 			logger.error({ err: error, sessionId, filePath, toolName }, 'Artifact sync failed')
 			Sentry.captureException(error, { tags: { session_id: sessionId }, extra: { filePath, toolName } })
-			return ctx.done()
+			return uploadFailedResult(ctx, extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes), error)
 		}
 	}
 }
@@ -339,6 +346,7 @@ async function handleApplyPatch(
 				: ctx.done()
 		}
 
+		const failed: UploadFailure[] = []
 		const settledResults = await Promise.all(
 			artifactFiles.map(async (filePath) => {
 				try {
@@ -352,21 +360,31 @@ async function handleApplyPatch(
 					await attachToTicketTracker(result, taskId, ticketId, ticketProvider, services)
 					return result
 				} catch (err) {
+					if (isFileMissing(err)) return null // the patch deleted or moved it
 					logger.warn({ err, filePath, sessionId }, 'Failed to sync artifact file after apply_patch')
+					Sentry.captureException(err, { tags: { session_id: sessionId }, extra: { filePath } })
+					const fileName = extractArtifactSubpath(filePath, artifactSubpathPrefixes)
+					if (fileName) failed.push({ fileName, reason: uploadFailureReason(err) })
 					return null
 				}
 			}),
 		)
 		const results = settledResults.filter((result): result is SyncResult => result !== null)
 
-		if (results.length === 0) {
+		if (results.length === 0 && failed.length === 0) {
 			return trashPathReferenced
 				? ctx.done(formatArtifactTrashSkipMessage(toolOutputToString(ctx.output)))
 				: ctx.done()
 		}
 
-		logger.info({ sessionId, syncedCount: results.length }, 'apply_patch artifact sync complete')
-		const output = formatMultiSyncMessage(toolOutputToString(ctx.output), results)
+		logger.info(
+			{ sessionId, syncedCount: results.length, failedCount: failed.length },
+			'apply_patch artifact sync complete',
+		)
+		const output = formatUploadFailedMessage(
+			formatMultiSyncMessage(toolOutputToString(ctx.output), results),
+			failed,
+		)
 		return ctx.done(trashPathReferenced ? formatArtifactTrashSkipMessage(output) : output)
 	} catch (error) {
 		logger.error({ err: error, sessionId }, 'apply_patch artifact scan failed')
@@ -418,68 +436,9 @@ export function createCodelayerArtifactReadSyncHook(
 				return ctx.done()
 			}
 
-			// Check for existing S3-backed artifact
-			const collection = syncManager.getCollection()
-			const existingArtifact = collection?.toArray.find((a) => a.file_name === fileName)
-
-			if (existingArtifact?.storage_type === 's3' && !isTextFile(fileName)) {
-				return handleS3ArtifactRead(ctx, resolvedFilePath, fileName, existingArtifact, syncManager, sessionId)
-			}
-
-			if (!isTextFile(fileName)) {
-				const result = await syncFileAtPath(
-					resolvedFilePath,
-					'Read',
-					syncManager,
-					sessionId,
-					artifactSubpathPrefixes,
-				)
-				// Don't mutate multimodal outputs (e.g., image data) - can't append text to binary content
-				if (isMultimodalOutput(ctx.output)) {
-					return ctx.done()
-				}
-				return ctx.done(
-					formatSyncMessage(
-						toolOutputToString(ctx.output),
-						result.cloudUrl,
-						result.designQuestionsResolved,
-						result.documentType,
-					),
-				)
-			}
-
-			// Text file: check if already synced with same hash
-			const content = await readFile(resolvedFilePath, 'utf-8')
-			const contentHash = computeTextHash(content)
-			let frontmatter: Record<string, unknown> = {}
-			try {
-				const { data } = matter(content)
-				frontmatter = data
-			} catch {
-				// Non-blocking: if frontmatter parsing fails, use empty object
-			}
-			const isDesignDiscussion = frontmatter.type === 'design-discussion'
-
-			const syncStatus = isAlreadySynced(syncManager, fileName, contentHash)
-			if (
-				syncStatus.synced &&
-				syncStatus.artifactId &&
-				existingArtifact?.storage_type !== 's3' &&
-				!isDesignDiscussion
-			) {
-				const cloudUrl = getArtifactCloudUrl(syncStatus.artifactId)
-				logger.debug({ sessionId, fileName }, 'Artifact already synced with same hash')
-				return ctx.done(formatSyncMessage(toolOutputToString(ctx.output), cloudUrl))
-			}
-
-			const result = await syncFileAtPath(
-				resolvedFilePath,
-				'Read',
-				syncManager,
-				sessionId,
-				artifactSubpathPrefixes,
-				content,
-			)
+			const result = await syncFileOnRead(resolvedFilePath, fileName, syncManager, sessionId)
+			// Don't mutate multimodal outputs (e.g., image data) - can't append text to binary content
+			if (isMultimodalOutput(ctx.output)) return ctx.done()
 			return ctx.done(
 				formatSyncMessage(
 					toolOutputToString(ctx.output),
@@ -489,55 +448,13 @@ export function createCodelayerArtifactReadSyncHook(
 				),
 			)
 		} catch (error) {
-			if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+			if (isFileMissing(error)) {
 				logger.debug({ filePath, sessionId }, 'Artifact file not found, skipping')
 				return ctx.done()
 			}
 			logger.error({ err: error, sessionId, filePath }, 'Artifact read sync failed')
 			Sentry.captureException(error, { tags: { session_id: sessionId }, extra: { filePath } })
-			return ctx.done()
+			return uploadFailedResult(ctx, extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes), error)
 		}
 	}
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// S3 artifact read handler
-// ─────────────────────────────────────────────────────────────────────────────
-
-async function handleS3ArtifactRead(
-	ctx: { output: PostToolUseHookContext['output']; done: PostToolUseHookContext['done'] },
-	filePath: string,
-	fileName: string,
-	existingArtifact: { id: string; content_hash: string | null },
-	syncManager: ISyncManager,
-	sessionId: string,
-): Promise<DoneResult> {
-	const bytes = toArrayBuffer(await readFile(filePath))
-	const contentHash = await computeSha256Hash(bytes)
-
-	// Don't mutate multimodal outputs (e.g., image data) - can't append text to binary content
-	const skipMutation = isMultimodalOutput(ctx.output)
-
-	// Hash matches - already synced
-	if (existingArtifact.content_hash === contentHash) {
-		const cloudUrl = getArtifactCloudUrl(existingArtifact.id)
-		logger.debug({ sessionId, fileName }, 'S3 artifact hash matches, skipping re-upload')
-		if (skipMutation) return ctx.done()
-		return ctx.done(formatSyncMessage(toolOutputToString(ctx.output), cloudUrl))
-	}
-
-	// Hash mismatch - re-upload
-	const contentType = getMimeType(fileName)
-	const { artifactId } = await syncManager.uploadS3Artifact({
-		fileName,
-		contentType,
-		contentHash,
-		fileSizeBytes: bytes.byteLength,
-		bytes,
-	})
-
-	const cloudUrl = getArtifactCloudUrl(artifactId)
-	logger.info({ sessionId, fileName, artifactId, cloudUrl }, 'S3 artifact re-uploaded after hash mismatch')
-	if (skipMutation) return ctx.done()
-	return ctx.done(formatSyncMessage(toolOutputToString(ctx.output), cloudUrl))
 }

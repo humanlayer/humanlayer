@@ -68,6 +68,7 @@ export const upsertTextArtifactProcedure = effectOrpcBaseOrganizationRequired.up
 								file_size_bytes: BigInt(Buffer.byteLength(content, 'utf8')),
 								task_slug: taskSlug,
 								last_updated_at: BigInt(yield* Clock.currentTimeMillis),
+								is_deleted: false,
 							})
 							.where(eq(artifacts.id, existingArtifactToUpdate.id)),
 					)

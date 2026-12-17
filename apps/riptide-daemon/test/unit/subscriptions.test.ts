@@ -84,6 +84,7 @@ function createServices() {
 		createSessionManager: () => ({
 			upsertArtifact: async () => ({ artifactId: 'artifact-1' }),
 			uploadS3Artifact: async () => ({ artifactId: 'artifact-1' }),
+			findSaved: async () => undefined,
 			getCollection: () => undefined,
 		}),
 		getCollection: () => undefined,

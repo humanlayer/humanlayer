@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk'
@@ -9,6 +9,7 @@ import type { ISyncManager } from '@/lib/sync-service'
 import { createArtifactSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-sync-hook'
 import type { HookServices } from '../../../../../src/agents/claudecode/types'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
+import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
 const sessionId = 'test-session-id'
@@ -24,6 +25,7 @@ function createMockSyncManager(): ISyncManager & { calls: Array<Parameters<ISync
 			return { artifactId: 'mock-artifact-id' }
 		},
 		uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
+		findSaved: async () => undefined,
 		getCollection: () => undefined,
 	}
 }
@@ -399,29 +401,33 @@ describe('createArtifactSyncHook', () => {
 	})
 
 	describe('error handling', () => {
-		test('returns continue: true on error (non-blocking)', async () => {
-			const manager: ISyncManager = {
-				upsertArtifact: async () => {
-					throw new Error('API Error')
-				},
-				uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-				getCollection: () => undefined,
-			}
-			const hook = createArtifactSyncHookForTest(manager, sessionId, cwd, null, null, createNoopServices())
+		test.each(['Write', 'Edit'])('tells the agent about a rejected %s, and leaves the file alone', async (tool) => {
+			await withArtifactSyncHookTest(async ({ testDir, createHook }) => {
+				const folder = join(testDir, 'rpi', 'tasks', taskSlug)
+				const filePath = join(folder, 'test.md')
+				await writeFile(filePath, 'content')
+				const { manager, cloud } = createFolderSyncManager({ folder })
+				cloud.refusal = refusedByApi('Content size (12MB) exceeds maximum of 10MB')
 
-			const result = await hook(
-				createHookInput({
-					tool_input: {
-						file_path: `${cwd}/rpi/tasks/${taskSlug}/test.md`,
-						content: 'content',
+				const result = await createHook(manager)(
+					createHookInput({
+						tool_input: { file_path: filePath, content: 'content' },
+						tool_name: tool,
+					} as any),
+					undefined,
+					{ signal: new AbortController().signal },
+				)
+
+				expect(result).toMatchObject({
+					continue: true,
+					hookSpecificOutput: {
+						additionalContext: expect.stringContaining(
+							'- test.md: Content size (12MB) exceeds maximum of 10MB',
+						),
 					},
-					tool_name: 'Write',
-				} as any),
-				undefined,
-				{ signal: new AbortController().signal },
-			)
-
-			expect(result).toEqual({ continue: true })
+				})
+				expect(await readFile(filePath, 'utf8')).toBe('content')
+			})
 		})
 	})
 

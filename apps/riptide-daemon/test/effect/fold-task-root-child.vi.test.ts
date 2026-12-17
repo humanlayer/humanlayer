@@ -189,6 +189,7 @@ describe('task-backed Fold root and child integration', () => {
 						return { artifactId: 'artifact-1', designQuestionsResolved: false }
 					},
 					uploadS3Artifact: () => Promise.reject(new Error('Unexpected binary artifact upload')),
+					findSaved: async () => undefined,
 					getCollection: () => undefined,
 				}
 				const workflowRoutingHook = yield* makeFoldWorkflowRoutingHook({

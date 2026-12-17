@@ -22,6 +22,7 @@ function createMockSyncManager(overrides?: Partial<ISyncManager>): ISyncManager 
 	return {
 		upsertArtifact: vi.fn(async () => ({ artifactId: MOCK_ARTIFACT_ID })),
 		uploadS3Artifact: vi.fn(async () => ({ artifactId: MOCK_ARTIFACT_ID })),
+		findSaved: async () => undefined,
 		getCollection: () => undefined,
 		...overrides,
 	}
