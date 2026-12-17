@@ -1,5 +1,5 @@
 import {
-	type ClaudeUsageLimits,
+	type AgentUsageLimits,
 	mostConstrainedUsageWindow,
 	usageWindowHasReset,
 	usageWindowLabel,
@@ -8,8 +8,8 @@ import {
 import { formatUsagePercent, formatUsageReset } from '@/components/usage-limits/format-usage-reset'
 import { orderedUsageWindows, USAGE_LIMITS_UNSUPPORTED_COPY } from '@/components/usage-limits/usage-limit-presentation'
 
-/** A host's Claude usage windows as thin grey bars; amber past 80%, as the color rules ask. */
-export function UsageBars({ limits }: { limits: ClaudeUsageLimits | null | undefined }) {
+/** A host's usage windows as thin grey bars; amber past 80%, as the color rules ask. */
+export function UsageBars({ limits }: { limits: AgentUsageLimits | null | undefined }) {
 	if (!limits) return <div className="note">No usage reported yet. It shows after the host's next session.</div>
 	if (!limits.available) return <div className="note">{USAGE_LIMITS_UNSUPPORTED_COPY}</div>
 	return (
@@ -32,7 +32,7 @@ export function UsageBars({ limits }: { limits: ClaudeUsageLimits | null | undef
 }
 
 /** The tightest window in a few words, for pickers: "5-hour 42% used". */
-export function usageSummary(limits: ClaudeUsageLimits | null | undefined): string | null {
+export function usageSummary(limits: AgentUsageLimits | null | undefined): string | null {
 	const worst = mostConstrainedUsageWindow(limits)
 	if (!worst || usageWindowHasReset(worst.window)) return null
 	return `${usageWindowLabel(worst.id)} ${formatUsagePercent(worst.window.used_percent)} used`

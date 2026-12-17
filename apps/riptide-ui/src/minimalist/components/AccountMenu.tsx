@@ -1,3 +1,4 @@
+import type { CodingAgentUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Archive, Building2, LogOut, Settings } from 'lucide-react'
@@ -44,8 +45,7 @@ export function AccountMenu() {
 			<Menu anchor={anchor} open={open} onClose={() => setOpen(false)} placement="above-start" width={260}>
 				{usageHost ? (
 					<>
-						<MenuLabel>Usage on {usageHost.name}</MenuLabel>
-						<UsageBars limits={usageHost.host.coding_agent_usage_limits?.claude} />
+						<HostUsage name={usageHost.name} limits={usageHost.host.coding_agent_usage_limits} />
 						<MenuSeparator />
 					</>
 				) : null}
@@ -88,6 +88,25 @@ export function AccountMenu() {
 					onSelect={() => signOut({ returnTo: window.location.origin })}
 				/>
 			</Menu>
+		</>
+	)
+}
+
+function HostUsage({ name, limits }: { name: string; limits: CodingAgentUsageLimits | null | undefined }) {
+	return (
+		<>
+			{limits?.claude || !limits?.codex ? (
+				<>
+					<MenuLabel>Claude Code usage on {name}</MenuLabel>
+					<UsageBars limits={limits?.claude} />
+				</>
+			) : null}
+			{limits?.codex ? (
+				<>
+					<MenuLabel>Codex usage on {name}</MenuLabel>
+					<UsageBars limits={limits.codex} />
+				</>
+			) : null}
 		</>
 	)
 }
