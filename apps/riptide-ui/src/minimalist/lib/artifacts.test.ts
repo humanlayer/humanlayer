@@ -9,6 +9,7 @@ import {
 	isAttachment,
 	isListedArtifact,
 	isPromptArtifact,
+	matchesArtifactQuery,
 	wordCount,
 } from '@/minimalist/lib/artifacts'
 
@@ -104,6 +105,24 @@ describe('isListedArtifact', () => {
 		expect(listed('evidence/tmp/log.md')).toBe(true)
 		expect(listed('bundle.zip')).toBe(false)
 		expect(listed('report.pdf')).toBe(false)
+	})
+})
+
+describe('matchesArtifactQuery', () => {
+	const matches = (file_name: string, needle: string) => matchesArtifactQuery({ file_name }, needle)
+
+	it('matches a name, or a whole path once the query has a slash', () => {
+		expect(matches('mocks/board.html', 'board')).toBe(true)
+		expect(matches('mocks/board.html', 'mocks')).toBe(false)
+		expect(matches('mocks/board.html', 'mocks/')).toBe(true)
+		expect(matches('02-plan.md', '')).toBe(true)
+	})
+
+	it('leaves out temporary files unless the query is a path inside tmp/', () => {
+		expect(matches('tmp/scratch.md', '')).toBe(false)
+		expect(matches('tmp/scratch.md', 'scratch')).toBe(false)
+		expect(matches('tmp/scratch.md', 'tmp/scr')).toBe(true)
+		expect(matches('tmp/scratch.md', 'tmp/other')).toBe(false)
 	})
 })
 

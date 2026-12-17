@@ -1,4 +1,5 @@
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import { isSuggestedArtifactPath, isTemporaryArtifactPath } from '@/lib/task-artifact-path'
 
 /**
  * What a reader should see: no YAML frontmatter (the panel header already shows it)
@@ -107,7 +108,18 @@ export function isAttachment(artifact: Pick<TaskArtifact, 'file_name'>): boolean
 
 /** A file the agent keeps in the task's `tmp/` folder. No list shows it, but a link to it still opens. */
 export function isTemporaryArtifact(artifact: Pick<TaskArtifact, 'file_name'>): boolean {
-	return artifact.file_name.startsWith('tmp/')
+	return isTemporaryArtifactPath(artifact.file_name)
+}
+
+/**
+ * Whether `@` and the palette offer this file for a lowercased query. A query with a slash in it is a
+ * path and matches the whole file name, so `mocks/` finds the mockups; otherwise it matches the name.
+ * Temporary files are left out unless the query is a path inside `tmp/`.
+ */
+export function matchesArtifactQuery(artifact: Pick<TaskArtifact, 'file_name'>, needle: string): boolean {
+	if (!isSuggestedArtifactPath(artifact.file_name, needle)) return false
+	const haystack = needle.includes('/') ? artifact.file_name : artifactName(artifact.file_name)
+	return haystack.toLowerCase().includes(needle)
 }
 
 /** What the Artifacts page shows: documents and the agent's images, not your uploads, temporary files or archives. */

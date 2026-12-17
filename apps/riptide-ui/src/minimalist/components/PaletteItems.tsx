@@ -30,9 +30,10 @@ import type { ReactNode } from 'react'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useToggleMinimalistLayout } from '@/hooks/use-minimalist-layout'
 import { openInEditor } from '@/integrations/desktop/editor'
+import { isSuggestedArtifactPath } from '@/lib/task-artifact-path'
 import { isElectron, isTauri } from '@/lib/utils'
 import { useSessionAccess } from '@/minimalist/lib/access'
-import { artifactName, isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
+import { artifactName, isAttachment, isPromptArtifact, matchesArtifactQuery } from '@/minimalist/lib/artifacts'
 import { useRecentArtifacts, useTask, useTaskTree } from '@/minimalist/lib/data'
 import { formatAgo, toMs } from '@/minimalist/lib/format'
 import { AGENT_NAMES, pickModel, sessionSettings } from '@/minimalist/lib/models'
@@ -97,9 +98,10 @@ export function useDocumentResults(query: string): PaletteItem[] {
 	const taskNames = new Map(tasks.map((row) => [row.task.id, row.task.name]))
 	return recent
 		.filter((artifact) => !isPromptArtifact(artifact) && !isAttachment(artifact) && taskNames.has(artifact.task_id))
+		.filter((artifact) => isSuggestedArtifactPath(artifact.file_name, needle))
 		.filter((artifact) =>
 			needle
-				? artifactName(artifact.file_name).toLowerCase().includes(needle) ||
+				? matchesArtifactQuery(artifact, needle) ||
 					(taskNames.get(artifact.task_id) ?? '').toLowerCase().includes(needle)
 				: artifact.task_id === task?.id,
 		)

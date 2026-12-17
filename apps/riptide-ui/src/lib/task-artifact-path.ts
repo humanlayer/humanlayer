@@ -34,6 +34,22 @@ export function isBrowserLoadableImageUrl(url: string): boolean {
 	return BROWSER_LOADABLE_IMAGE_URL.test(url.trim())
 }
 
+/**
+ * A file the agent keeps in the task's `tmp/` folder. No list or suggestion shows it, but a link
+ * to it still opens. The one definition both UIs use.
+ */
+export function isTemporaryArtifactPath(fileName: string): boolean {
+	return fileName.startsWith('tmp/')
+}
+
+/**
+ * Whether `@` suggestions and the command palette offer this file for what was typed. Temporary
+ * files come up only once the query is itself a path inside `tmp/`.
+ */
+export function isSuggestedArtifactPath(fileName: string, query: string): boolean {
+	return !isTemporaryArtifactPath(fileName) || isTemporaryArtifactPath(query.trim().toLowerCase())
+}
+
 export function getArtifactDisplayName(fileName: string): string {
 	return fileName.slice(fileName.lastIndexOf('/') + 1)
 }

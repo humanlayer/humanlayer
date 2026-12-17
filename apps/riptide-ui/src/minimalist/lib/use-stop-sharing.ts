@@ -1,3 +1,5 @@
+import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
+
 import { createSharedFolderActions } from '@/actions/folders'
 import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
 import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
@@ -10,14 +12,17 @@ import { useRiptideApi } from '@/orpc/client'
  */
 export function useStopSharing() {
 	const { client: api } = useRiptideApi()
-	const { sharedFoldersCollection } = useSync()
+	const { sharedFoldersCollection, artifactsMetadataCollection } = useSync()
 	const { confirmTx } = useSyncInternal()
 	const { showToast } = useUi()
 
 	const shareAgain = ({ name, taskId, sourceTaskId, sourcePath }: SharedFolder) =>
-		void api.folders
-			.share({ sourceTaskId, sourcePath, taskId, name })
-			.catch(() => showToast(`Could not share ${name} again. Ask the agent to share it with this task.`))
+		void api.folders.share({ sourceTaskId, sourcePath, taskId, name }).catch(() => {
+			const fileNames = artifactsMetadataCollection.toArray
+				.filter((artifact) => artifact.task_id === taskId && !artifact.is_deleted)
+				.map((artifact) => artifact.file_name)
+			showToast(shareAgainFailure(name, fileNames))
+		})
 
 	return (folder: SharedFolder) => {
 		const { id, taskId, name, sourceTask } = folder
@@ -29,4 +34,17 @@ export function useStopSharing() {
 				() => showToast(`Could not stop sharing ${name}. It is back in the list.`),
 			)
 	}
+}
+
+/**
+ * Why Undo could not share the folder again, given the names of the task's own files. When one of them took
+ * the folder's name in the meantime, the server refuses the name; renaming or deleting it is what helps.
+ */
+export function shareAgainFailure(name: string, fileNames: readonly string[]): string {
+	const taken = fileNames.filter((fileName) => isInSharedFolder(fileName, name))
+	if (taken.length === 0) return `Could not share ${name} again. Ask the agent to share it with this task.`
+	const what = taken.some((fileName) => fileName.includes('/'))
+		? `This task now has its own ${name} folder.`
+		: `This task now has an artifact called ${name}.`
+	return `Could not share ${name} again. ${what} Rename or delete it, then ask the agent to share ${name} again.`
 }

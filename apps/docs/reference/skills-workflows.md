@@ -232,7 +232,7 @@ What it reads: A PRD, a ticket plus research, or short product context. A PRD he
 
 How it runs: Writes a document structure. It asks one System Design question per message, then asks for approval. It repeats this process for Program Design and asks for a second approval. It can render diagrams to support a choice.
 
-What you get: A new `NN-tdd-<slug>.md` artifact, plus optional `diagram-<description>.html` files.
+What you get: A new `NN-tdd-<slug>.md` artifact, plus optional `diagrams/<description>.html` files.
 
 Next step: `/rpi:create-outline`.
 
@@ -545,7 +545,7 @@ A create skill finds the highest `NN-` prefix in the task directory and uses the
   05-structure-outline-<slug>.md
   06-plan-<slug>.md                # detailed-plan path only
   mocks/<description>.html         # optional PRD support
-  diagram-<description>.html       # optional TDD support
+  diagrams/<description>.html      # optional TDD support
   pr-description.md
   pr-walkthrough.html              # optional large-PR support
 ```
