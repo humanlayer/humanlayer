@@ -164,9 +164,7 @@ export function MinimalistTaskPage({ taskId, sessionId }: { taskId: string; sess
 										focus={focus?.tab === `artifact:${id}` ? focus : undefined}
 									/>
 								) : (
-									<div className="empty pad">
-										This artifact doesn't exist or isn't shared with you.
-									</div>
+									<div className="empty pad">This artifact was deleted or isn't shared with you.</div>
 								)}
 							</main>
 						)

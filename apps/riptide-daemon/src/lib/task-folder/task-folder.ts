@@ -84,11 +84,15 @@ export class TaskFolder {
 	 * content can't be downloaded: the old file stays, and the path counts as missing.
 	 */
 	applyRow(row: ArtifactData): Promise<void> {
-		const applied = this.receive(row)
-		this.arriving.add(applied)
-		const forget = () => this.arriving.delete(applied)
-		applied.then(forget, forget)
-		return applied
+		return this.trackArrival(this.receive(row))
+	}
+
+	/** `missing()` waits for these, so it doesn't list a file that is about to arrive. */
+	private trackArrival(arrival: Promise<void>): Promise<void> {
+		this.arriving.add(arrival)
+		const forget = () => this.arriving.delete(arrival)
+		arrival.then(forget, forget)
+		return arrival
 	}
 
 	private async receive(row: ArtifactData): Promise<void> {
@@ -118,7 +122,7 @@ export class TaskFolder {
 	retryMissing(): void {
 		for (const file of this.missingFiles.values()) {
 			if (file.isDownloading) continue
-			this.download(file, 1).catch((error: unknown) => {
+			this.trackArrival(this.download(file, 1)).catch((error: unknown) => {
 				if (error instanceof ArtifactDownloadError) return // logged with each try
 				logger.error({ err: error, path: file.row.file_name }, 'Task folder: could not write a download')
 			})

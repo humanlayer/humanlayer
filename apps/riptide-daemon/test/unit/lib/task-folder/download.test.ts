@@ -199,6 +199,16 @@ describe('the missing files', () => {
 		expect(await folder.missing(5_000)).toEqual([])
 		await applied
 	})
+
+	test('leave out one that arrives when it is tried again', async () => {
+		answers = [refuse(404, 'NoSuchKey')]
+		await expect(folder.applyRow(rowFor('pixels'))).rejects.toThrow()
+
+		answers = [send('pixels')]
+		folder.retryMissing()
+		expect(await folder.missing(5_000)).toEqual([])
+		expect(await read()).toBe('pixels')
+	})
 })
 
 test('a file that a crash left behind goes away after a day', async () => {
