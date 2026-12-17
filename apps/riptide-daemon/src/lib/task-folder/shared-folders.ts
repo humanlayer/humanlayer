@@ -280,13 +280,13 @@ export class SharedFolders {
 			await this.clearTheWay(path)
 			const disk = await openFile(file)
 			const entry = record.get(path)
-			const isKnownVersion = disk !== undefined && entry?.mtimeSize === disk.mtimeSize
+			const isKnownVersion = disk !== undefined && entry?.version === disk.version
 			const isNewest =
 				disk !== undefined &&
 				((isKnownVersion && entry.hash === hash) || (await disk.hash(hashFormatOf(hash))) === hash)
 			if (isNewest) {
 				if ((disk.mode & 0o222) !== 0) await chmod(file, READ_ONLY)
-				const saved = { artifactId: row.id, hash, mtimeSize: disk.mtimeSize }
+				const saved = { artifactId: row.id, hash, version: disk.version }
 				if (!isKnownVersion || entry.hash !== hash || entry.artifactId !== row.id) record.set(path, saved)
 				this.downloads.delete(path)
 				return
@@ -309,7 +309,7 @@ export class SharedFolders {
 			})
 			if (written === undefined) continue // the file changed in the meantime, so look again
 			// The row's hash, because that is what the next look compares with.
-			record.set(path, { artifactId: row.id, hash, mtimeSize: written })
+			record.set(path, { artifactId: row.id, hash, version: written })
 			this.downloads.delete(path)
 			logger.info({ path, sourceTaskArtifactId: row.id }, 'Shared folder: wrote a file')
 			return
@@ -423,7 +423,7 @@ export class SharedFolders {
 				const file = await identifyFile(this.pathOf(path))
 				if (other !== undefined && file === (await identifyFile(this.pathOf(other)))) continue
 				const disk = await openFile(this.pathOf(path))
-				if (disk) found.set(path, disk.mtimeSize)
+				if (disk) found.set(path, disk.version)
 			}
 		}
 		return found

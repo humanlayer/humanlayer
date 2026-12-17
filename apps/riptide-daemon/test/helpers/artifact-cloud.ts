@@ -42,6 +42,9 @@ export class ArtifactCloud {
 	refuseChanges: Error | undefined
 	/** Runs when a host's moves and deletes arrive, before they count. */
 	beforeChanges: () => Promise<void> = async () => {}
+	/** Hosts give up on their moves and deletes, and `applyLate` makes the server do them after all. */
+	isHanging = false
+	private readonly late: ApplyChangesInput[] = []
 	shares: Share[] = []
 	/** Tasks that get a folder from this one. */
 	private readonly sharedWith = new Set<ArtifactCloud>()
@@ -81,8 +84,12 @@ export class ArtifactCloud {
 	}
 
 	delete(path: string): void {
-		const { id: artifactId } = this.at(path) ?? { id: '' }
-		this.change({ taskId: this.taskId, moves: [], deletes: [{ artifactId, path }] })
+		const { id: artifactId, content_hash: contentHash } = this.at(path) ?? { id: '', content_hash: '' }
+		this.change({ taskId: this.taskId, moves: [], deletes: [{ artifactId, path, contentHash }] })
+	}
+
+	applyLate(): void {
+		for (const input of this.late.splice(0)) this.change(input)
 	}
 
 	restore(path: string): void {
@@ -118,13 +125,18 @@ export class ArtifactCloud {
 			upsert: async ({ fileName, content }: { fileName: string; content: string }) => {
 				const refusal = this.refuseUpload(fileName)
 				if (refusal) throw refusal
-				return { artifactId: this.save(fileName, content).id, transactionId: '1', created: true }
+				const { id: artifactId, file_name: savedAt } = this.save(fileName, content)
+				return { artifactId, transactionId: '1', created: true, isStaleCopy: savedAt !== fileName }
 			},
 			applyChanges: async (input: ApplyChangesInput) => {
 				this.applied.push(input)
 				await this.beforeChanges()
 				if (this.refuseChanges) throw this.refuseChanges
-				return { moved: this.change(input), transactionId: '1' }
+				if (this.isHanging) {
+					this.late.push(input)
+					throw new DOMException('The operation timed out.', 'TimeoutError')
+				}
+				return { ...this.change(input), transactionId: '1' }
 			},
 		},
 	} as unknown as ORPCClient
@@ -133,7 +145,7 @@ export class ArtifactCloud {
 		return [...this.rows.values()].find((row) => row.file_name === fileName)
 	}
 
-	private change({ moves, deletes }: ApplyChangesInput): { artifactId: string; path: string }[] {
+	private change({ moves, deletes }: ApplyChangesInput) {
 		const isAt = (artifactId: string, path: string) => {
 			const row = this.rows.get(artifactId)
 			return row?.file_name === path && !row.is_deleted
@@ -148,7 +160,13 @@ export class ArtifactCloud {
 		const valid = moves.filter((move) => isAt(move.artifactId, move.from))
 		const moving = new Set(valid.map((move) => move.artifactId))
 		const holders = new Map(valid.map((move) => [move.to, this.at(move.to)]))
-		for (const { artifactId, path } of deletes) if (isAt(artifactId, path)) update(artifactId, { is_deleted: true })
+		const deleted = deletes
+			.filter(
+				({ artifactId, path, contentHash }) =>
+					isAt(artifactId, path) && this.rows.get(artifactId)?.content_hash === contentHash,
+			)
+			.map(({ artifactId, path }) => ({ artifactId, path }))
+		for (const { artifactId } of deleted) update(artifactId, { is_deleted: true })
 		const moved = valid.map(({ artifactId, from, to }) => {
 			const holder = holders.get(to)
 			const { content = '', content_hash = '', former_names } = this.rows.get(artifactId) ?? {}
@@ -163,7 +181,7 @@ export class ArtifactCloud {
 			return { artifactId, path: to }
 		})
 		for (const row of changed) this.deliver(row)
-		return moved
+		return { moved, deleted }
 	}
 
 	private commit(row: Row): Row {
@@ -212,8 +230,13 @@ export class Host {
 		return join(this.directory, 'worktree')
 	}
 
+	/** Where the agent sees the task's files. */
+	private get link(): string {
+		return join(this.worktree, '.humanlayer', 'tasks', TASK_SLUG)
+	}
+
 	async start(): Promise<void> {
-		const link = join(this.worktree, '.humanlayer', 'tasks', TASK_SLUG)
+		const { link } = this
 		await mkdir(this.path, { recursive: true })
 		await mkdir(dirname(link), { recursive: true })
 		await symlink(this.path, link)
@@ -236,8 +259,12 @@ export class Host {
 		const folder = new TaskFolder({ storagePath: this.path, recordPath: this.recordPath }, () =>
 			Promise.reject(new Error('these tests have no files in S3')),
 		)
+		return [folder, this.startSession(folder)]
+	}
+
+	private startSession(folder: TaskFolder): SyncManager {
 		const rows = this.received
-		const manager = new SyncManager({
+		return new SyncManager({
 			orpc: this.cloud.orpc,
 			taskId: this.cloud.taskId,
 			sessionId: crypto.randomUUID(),
@@ -252,7 +279,6 @@ export class Host {
 			backoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
 			serverCan: () => this.canMoveArtifacts,
 		})
-		return [folder, manager]
 	}
 
 	deliver(row: Row): void {
@@ -307,25 +333,44 @@ export class Host {
 	}
 
 	/** What the hook after an agent's command does. */
-	async scan(options: { editedPaths?: string[]; signal?: AbortSignal } = {}): Promise<ShellSyncResult> {
+	async scan(
+		options: {
+			editedPaths?: string[]
+			movedPaths?: { from: string; to: string }[]
+			signal?: AbortSignal
+			manager?: SyncManager
+		} = {},
+	): Promise<ShellSyncResult> {
 		const result = await syncShellCreatedArtifacts({
-			syncManager: this.manager,
+			syncManager: options.manager ?? this.manager,
 			sessionId: 'session',
 			cwd: this.worktree,
 			taskId: this.cloud.taskId,
 			taskSlug: TASK_SLUG,
 			notices: this.notices,
 			signal: options.signal,
-			editedPaths: options.editedPaths?.map((name) => join(this.path, name)),
+			editedPaths: options.editedPaths?.map((name) => join(this.link, name)),
+			movedPaths: options.movedPaths?.map(({ from, to }) => ({
+				from: join(this.link, from),
+				to: join(this.link, to),
+			})),
 		})
 		await this.settle()
 		return result
 	}
 
-	/** An agent's shell command, with its hook. */
-	async agent(command: string): Promise<ShellSyncResult> {
+	/** An agent's shell command, with its hooks. */
+	async agent(command: string, manager = this.manager): Promise<ShellSyncResult> {
+		const id = crypto.randomUUID()
+		manager.commandStarted(id)
 		await this.shell(command)
-		return this.scan()
+		manager.commandEnded(id)
+		return this.scan({ manager })
+	}
+
+	/** Another agent that works on the same task on this host. */
+	addSession(): SyncManager {
+		return this.startSession(this.folder)
 	}
 
 	exists(name: string): Promise<boolean> {

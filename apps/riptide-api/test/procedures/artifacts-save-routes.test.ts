@@ -111,7 +111,10 @@ describe('saving an artifact', () => {
 		transactionId: string
 		created?: boolean
 		versionNumber?: number
+		isStaleCopy?: boolean
 	}
+	/** Only a host can have an old copy of a file that moved, so only its routes say that this isn't one. */
+	const staleCopyOf = (route: string) => (route.startsWith('daemon ') ? false : undefined)
 
 	const saveText = {
 		'daemon artifacts.upsert': (file: TextFile, userId = editor): Promise<Saved> =>
@@ -281,6 +284,7 @@ describe('saving an artifact', () => {
 				artifactId: expect.any(String),
 				transactionId: expect.stringMatching(/^\d+$/),
 				created: true,
+				isStaleCopy: staleCopyOf(route),
 			})
 			expect(await readRow(saved.artifactId)).toMatchObject({
 				...(await ownership()),
@@ -365,6 +369,7 @@ describe('saving an artifact', () => {
 			expect(saved).toEqual({
 				artifactId: expect.any(String),
 				transactionId: expect.stringMatching(/^\d+$/),
+				isStaleCopy: staleCopyOf(route),
 			})
 			expect(await readRow(saved.artifactId)).toMatchObject({
 				...(await ownership()),

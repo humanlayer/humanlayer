@@ -2,8 +2,10 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { it } from '@effect/vitest'
+import { codingTools } from '@humanlayer/fold-agent'
 import {
 	AgentId,
+	type FoldTool,
 	type HookConfig,
 	HookRunner,
 	layerInMemoryEventLog,
@@ -13,23 +15,26 @@ import {
 	StopController,
 	ToolCallId,
 } from '@humanlayer/fold-core'
-import { Effect, Layer } from 'effect'
+import { Effect, Fiber, Layer } from 'effect'
 import { afterAll, describe, expect, vi } from 'vitest'
 
 import { DaemonApi } from '@/effects/services/daemon-api/daemon-api.service'
+import type { FoldHostServices } from '@/effects/services/fold-sessions/fold-host-services'
 import {
-	makeFoldArtifactBashSyncHook,
 	makeFoldArtifactReadSyncHook,
 	makeFoldArtifactWriteSyncHook,
 	makeFoldCommitAttributionHook,
+	makeFoldShellSync,
 	makeFoldTaskDiffCaptureHook,
 	makeFoldWorkflowRoutingHook,
 } from '@/effects/services/fold-sessions/fold-product-hooks'
 import { TaskDiffServiceRegistry } from '@/effects/services/task-diff/task-diff-service-registry.service'
+import type { ISyncManager } from '@/lib/sync-service-types'
 
 import { createUniqueTempDir } from '../helpers/concurrency'
 import { createFolderSyncManager, refusedByApi } from '../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../helpers/recording-sync-manager'
+import { runFoldTool } from '../helpers/run-fold-tool'
 import { UnusedGitRequirements } from '../helpers/unused-repository-requirements'
 import { makeMockDaemonApi } from '../mocks/daemon-api.mock'
 
@@ -92,10 +97,9 @@ const makeTaskWithArtifactHooks = Effect.gen(function* () {
 	}
 	const hookFor = (toolName: string) => {
 		if (toolName === 'read') return makeFoldArtifactReadSyncHook(input)
-		const make = toolName === 'bash' ? makeFoldArtifactBashSyncHook : makeFoldArtifactWriteSyncHook
-		return make(input).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+		return makeFoldArtifactWriteSyncHook(input).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
 	}
-	return { folder, hookFor, upserts, cloud }
+	return { folder, cwd, hookFor, upserts, cloud }
 })
 
 describe('Fold product hooks', () => {
@@ -166,37 +170,89 @@ describe('Fold product hooks', () => {
 		}),
 	)
 
-	it.effect('uploads files a shell command left in the task directory', () =>
+	const runCommand = (syncManager: ISyncManager, cwd: string, command: string) =>
 		Effect.gen(function* () {
-			const cwd = yield* Effect.promise(() => createUniqueTempDir('fold-artifact-bash-sync-test'))
-			const taskId = crypto.randomUUID()
-			const taskDir = join(cwd, '.humanlayer', 'tasks', 'task-slug')
-			yield* Effect.promise(() => mkdir(taskDir, { recursive: true }))
-			yield* Effect.promise(() => writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3])))
-			yield* Effect.promise(() => writeFile(join(taskDir, 'notes.md'), '# notes'))
-
-			const syncManager = createRecordingSyncManager()
-			const hook = yield* makeFoldArtifactBashSyncHook({
+			const withSync = yield* makeFoldShellSync({
 				syncManager,
 				sessionId: 'session-1',
 				workingDirectory: cwd,
-				taskId,
+				taskId: crypto.randomUUID(),
 				taskSlug: 'task-slug',
 				ticketId: null,
 				ticketProvider: null,
 			}).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+			const tools: FoldTool<FoldHostServices>[] = codingTools({ cwd }).map(withSync)
+			const bash = tools.find((tool) => tool.name === 'bash')
+			if (!bash) return yield* Effect.die('Fold has no bash tool')
+			return yield* runFoldTool({ tool: bash, parameters: { command } })
+		})
+	const startAndEnd = [expect.stringContaining(' started'), expect.stringContaining(' ended')]
 
-			const result = yield* runPostToolHooks([hook], {
-				toolName: 'bash',
-				originalInput: { command: 'cp /tmp/shot.png .' },
-				executedInput: { command: 'cp /tmp/shot.png .' },
-				handlerResult: 'copied',
-				result: 'copied',
+	it.effect('syncs what a command did after it ended, also when it failed', () =>
+		Effect.gen(function* () {
+			const { folder, cwd } = yield* makeTaskWithArtifactHooks
+			const outcomes = [
+				[0, 'Success'],
+				[3, 'Failure'],
+			] as const
+			for (const [exitCode, outcome] of outcomes) {
+				const syncManager = createRecordingSyncManager(() => ({
+					status: 'refused',
+					reason: 'Edit permission required',
+				}))
+				const command = `echo ${exitCode} > '${folder}/plan.md'; echo said this; exit ${exitCode}`
+
+				const exit = yield* Effect.exit(runCommand(syncManager, cwd, command))
+
+				expect(exit._tag).toBe(outcome)
+				expect(JSON.stringify(exit)).toMatch(/said this.*- plan\.md: Edit permission required/)
+				expect(syncManager.sent).toMatchObject([{ name: 'plan.md' }])
+				expect(syncManager.heard).toEqual([...startAndEnd, 'scan'])
+			}
+		}),
+	)
+
+	it.effect('hears that a command ended when the agent is interrupted', () =>
+		Effect.gen(function* () {
+			const { cwd } = yield* makeTaskWithArtifactHooks
+			const syncManager = createRecordingSyncManager()
+			const running = yield* Effect.forkChild(runCommand(syncManager, cwd, 'sleep 60'))
+			yield* Effect.promise(() => vi.waitFor(() => expect(syncManager.heard).toHaveLength(1)))
+			yield* Fiber.interrupt(running)
+			expect(syncManager.heard).toEqual(startAndEnd)
+		}),
+	)
+
+	it.effect('a patch that moves and edits a task file names the move', () =>
+		Effect.gen(function* () {
+			const compareFolder = vi.fn(async () => undefined)
+			const hook = yield* makeFoldArtifactWriteSyncHook({
+				syncManager: { ...createRecordingSyncManager(), compareFolder },
+				sessionId: 'session-1',
+				workingDirectory: '/repo',
+				taskId: 'task-1',
+				taskSlug: 'task-slug',
+				ticketId: null,
+				ticketProvider: null,
+			}).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+			const folder = '.humanlayer/tasks/task-slug'
+			const patch_text = [
+				'*** Begin Patch',
+				`*** Update File: ${folder}/plan.md`,
+				`*** Move to: ${folder}/old.md`,
+				'@@\n-a\n+b',
+				'*** End Patch',
+			].join('\n')
+
+			yield* runPostToolHooks([hook], {
+				toolName: 'apply_patch',
+				originalInput: { patch_text },
+				executedInput: { patch_text },
+				handlerResult: { _tag: 'text', text: 'patched' },
+				result: { _tag: 'text', text: 'patched' },
 			})
 
-			yield* Effect.promise(() => rm(cwd, { recursive: true, force: true }))
-			expect(syncManager.sent.map((file) => file.name).sort()).toEqual(['notes.md', 'shot.png'])
-			expect(result).toEqual({ _tag: 'keep' })
+			expect(compareFolder).toHaveBeenCalledWith(expect.any(Function), [{ from: 'plan.md', to: 'old.md' }])
 		}),
 	)
 
@@ -211,7 +267,6 @@ describe('Fold product hooks', () => {
 		},
 		{ toolName: 'apply_patch', inputFor: (path: string) => ({ patch_text: patchOf(path, `${path}.gone`) }) },
 		{ toolName: 'read', inputFor: (path: string) => ({ path: path }) },
-		{ toolName: 'bash', inputFor: () => ({ command: 'cp /tmp/plan.md .' }) },
 	])
 		it.effect(`leaves the file alone and tells the agent when an upload after ${toolName} is rejected`, () =>
 			Effect.gen(function* () {

@@ -8,6 +8,7 @@ import type {
 import type { ArtifactCollectionLike } from '@/collections/types'
 
 import type { FolderComparison } from './task-folder/compare-folder'
+import type { Move } from './task-folder/diff-folder'
 import type { SharedFolder, SharedFolderReport } from './task-folder/shared-folders'
 import type { AppliedChanges, ScanContext } from './task-folder/task-folder'
 
@@ -29,6 +30,15 @@ export interface ISyncManager {
 	 * to upload. A newer version in the cloud doesn't count: the file is out of date, not edited.
 	 */
 	findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined>
+	/**
+	 * Says that the agent runs a command, under any ID that its tool calls don't share. No scan of the
+	 * task's folder moves or deletes anything in the cloud until it ended.
+	 */
+	commandStarted(id: string): void
+	/** Say this before the scan that follows the command, however the command ended. */
+	commandEnded(id: string): void
+	/** For when the session ends or is interrupted, so that nobody may hear of the end of its commands. */
+	allCommandsEnded(): void
 	/** Runs a scan of the task's folder after those before it, and tries again to download missing files. */
 	scan<Result>(run: () => Promise<Result>): Promise<Result>
 	/** Whether a file is in a folder of another task. It is read-only here, and never uploaded. */
@@ -42,9 +52,12 @@ export interface ISyncManager {
 	restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport>
 	/**
 	 * What the agent moved and deleted in the task's folder. Undefined when nobody can say, and then the
-	 * scan only uploads. Never rejects.
+	 * scan only uploads. A move that the agent named counts even if it edited the file too. Never rejects.
 	 */
-	compareFolder(listNames: ScanContext['listNames']): Promise<FolderComparison | undefined>
+	compareFolder(
+		listNames: ScanContext['listNames'],
+		named?: readonly Pick<Move, 'from' | 'to'>[],
+	): Promise<FolderComparison | undefined>
 	/** Makes the same moves and deletes in the cloud, after the scan uploaded the other files. Never rejects. */
 	applyFolderChanges(
 		found: FolderComparison,

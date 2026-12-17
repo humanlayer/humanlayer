@@ -137,6 +137,18 @@ export class SyncManager implements ISyncManager {
 		)
 	}
 
+	commandStarted(id: string): void {
+		this.options.folder.commandStarted(this.options.sessionId, id)
+	}
+
+	commandEnded(id: string): void {
+		this.options.folder.commandEnded(this.options.sessionId, id)
+	}
+
+	allCommandsEnded(): void {
+		this.options.folder.allCommandsEnded(this.options.sessionId)
+	}
+
 	scan<Result>(run: () => Promise<Result>): Promise<Result> {
 		return this.options.folder.scan(run)
 	}
@@ -160,8 +172,9 @@ export class SyncManager implements ISyncManager {
 		}
 	}
 
-	async compareFolder(listNames: ScanContext['listNames']): Promise<FolderComparison | undefined> {
+	async compareFolder(...[listNames, named = []]: Parameters<ISyncManager['compareFolder']>) {
 		const { folder, taskId, sessionId } = this.options
+		folder.nameMoves(named)
 		try {
 			const comparison = await folder.compare(this.scanContext(listNames))
 			if (!comparison || this.canChangeCloud) return comparison

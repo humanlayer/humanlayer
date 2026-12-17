@@ -34,6 +34,10 @@ export const UpsertArtifactOutputSchema = z.object({
 	artifactId: z.uuid(),
 	transactionId: z.string(),
 	created: z.boolean().describe('True if new artifact was created, false if updated'),
+	isStaleCopy: z
+		.boolean()
+		.optional()
+		.describe('True if nothing was saved, because this is an old copy of an artifact that moved to another path'),
 	versionNumber: z.number().int().optional().describe('Version number if a new version was created'),
 	designQuestionsResolved: z
 		.boolean()

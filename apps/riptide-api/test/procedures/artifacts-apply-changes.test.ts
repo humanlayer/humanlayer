@@ -9,6 +9,7 @@ import { tasks } from '@humanlayer/db/tables/tasks'
 import { call } from '@orpc/server'
 import { eq, sql } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
+import { hash as hashText } from 'ohash'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { getArtifactProcedure } from '../../src/orpc/api/artifacts/get.effect'
@@ -17,6 +18,8 @@ import { getApiCommentsProcedure } from '../../src/orpc/api/comments/get.effect'
 import { upsertTextArtifactProcedure } from '../../src/orpc/api/uploads/upsert-text.effect'
 import { daemonApplyArtifactChangesProcedure } from '../../src/orpc/daemon/artifacts/apply-changes.effect'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
+import { daemonRequestUploadProcedure } from '../../src/orpc/daemon/artifacts/request-upload.effect'
+import { daemonSaveUploadProcedure } from '../../src/orpc/daemon/artifacts/save-upload.effect'
 import { upsertArtifactProcedure } from '../../src/orpc/daemon/artifacts/upsert'
 import { createInMemoryObjectStore } from '../fixtures/object-store'
 import { createMockApiAuth, createMockApiContext, createMockDaemonAuth, createMockDaemonContext } from '../mocks'
@@ -98,14 +101,21 @@ describe('moves and deletes from a task folder', () => {
 
 	interface Changes {
 		moves?: { artifactId: string; from: string; to: string }[]
-		deletes?: { artifactId: string; path: string }[]
+		/** By default the host has the newest content. */
+		deletes?: { artifactId: string; path: string; contentHash?: string }[]
 	}
-	const apply = ({ moves = [], deletes = [] }: Changes, userId = owner, inTask = taskId) =>
-		call(
+	const apply = async ({ moves = [], deletes = [] }: Changes, userId = owner, inTask = taskId) => {
+		const withHashes = deletes.map(async (entry) => ({ contentHash: await hashOf(entry.artifactId), ...entry }))
+		return call(
 			bindProcedureToRuntime(daemonApplyArtifactChangesProcedure, effectRuntime),
-			{ taskId: inTask, sessionId: randomUUID(), moves, deletes },
+			{ taskId: inTask, sessionId: randomUUID(), moves, deletes: await Promise.all(withHashes) },
 			daemonContext(userId),
 		)
+	}
+	const hashOf = async (artifactId: string) => {
+		const row = await readRow(artifactId)
+		return row.storage_type === 's3' ? (row.content_hash ?? '') : hashText(row.content)
+	}
 
 	const readRow = async (artifactId: string) => {
 		const [row] = await db.select().from(artifacts).where(eq(artifacts.id, artifactId))
@@ -142,6 +152,7 @@ describe('moves and deletes from a task folder', () => {
 
 		expect(result).toEqual({
 			moved: [{ artifactId: id, path: 'docs/plan.md' }],
+			deleted: [],
 			batchId: undefined,
 			transactionId: expect.stringMatching(/^\d+$/),
 		})
@@ -262,6 +273,32 @@ describe('moves and deletes from a task folder', () => {
 		expect((await Promise.all(ids.map(readRow))).map((row) => row.trash_batch_id)).toEqual([batchId, batchId])
 	})
 
+	test.each(['text', 'image'])('keeps a file whose %s is newer than what the host deleted', async (kind) => {
+		const save = kind === 'text' ? saveText : saveImage
+		const [edited, other] = [await save('edited', 'first'), await save('other', 'other')]
+		const contentHash = await hashOf(edited)
+		await save('edited', 'second')
+		const deletes = [
+			{ artifactId: edited, path: 'edited', contentHash },
+			{ artifactId: other, path: 'other' },
+		]
+
+		expect(await apply({ deletes })).toMatchObject({ deleted: [{ artifactId: other, path: 'other' }] })
+		expect(await liveFiles()).toEqual({ edited })
+
+		const answer = await apply({ deletes: [{ artifactId: edited, path: 'edited' }] })
+		expect(answer.deleted).toEqual([{ artifactId: edited, path: 'edited' }])
+	})
+
+	test('deletes older text whose stored hash is wrong', async () => {
+		const id = await saveText('plan.md', 'plan')
+		await db.update(artifacts).set({ content_hash: 'wrong' }).where(eq(artifacts.id, id))
+		const { deleted } = await apply({
+			deletes: [{ artifactId: id, path: 'plan.md', contentHash: hashText('plan') }],
+		})
+		expect(deleted).toEqual([{ artifactId: id, path: 'plan.md' }])
+	})
+
 	test('skips entries from a host that is out of date, and applies the others', async () => {
 		const [moved, kept, deleted] = [
 			await saveText('moved.md', 'moved'),
@@ -338,7 +375,7 @@ describe('moves and deletes from a task folder', () => {
 
 			const saved = await call(upsertArtifactProcedure, { taskId, fileName: 'plan.md', content }, daemonContext())
 
-			expect(saved).toMatchObject({ artifactId: id, created: false })
+			expect(saved).toMatchObject({ artifactId: id, created: false, isStaleCopy: true })
 			expect(await liveFiles()).toEqual({ 'docs/plan.md': id })
 			expect(await readRow(id)).toEqual(before)
 		})
@@ -349,6 +386,22 @@ describe('moves and deletes from a task folder', () => {
 			const before = await readRow(id)
 
 			expect(await saveImage('a.png', 'picture', imageHash)).toBe(id)
+			const file = {
+				taskId,
+				fileName: 'a.png',
+				contentType: 'image/png',
+				contentHash: imageHash,
+				fileSizeBytes: 7,
+			}
+			expect(await call(daemonCreateUploadProcedure, file, daemonContext())).toMatchObject({ isStaleCopy: true })
+			const { uploadUrl, headers } = await call(
+				bindProcedureToRuntime(daemonRequestUploadProcedure, effectRuntime),
+				file,
+				daemonContext(),
+			)
+			store.put(uploadUrl, 'picture', headers)
+			const saveUpload = bindProcedureToRuntime(daemonSaveUploadProcedure, effectRuntime)
+			expect(await call(saveUpload, file, daemonContext())).toMatchObject({ artifactId: id, isStaleCopy: true })
 
 			expect(await readRow(id)).toEqual(before)
 			expect(await liveFiles()).toEqual({ 'shots/a.png': id })

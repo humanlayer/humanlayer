@@ -47,10 +47,10 @@ import { loadFoldCompatibility } from './fold-compatibility-selection'
 import { layerFoldHostServices } from './fold-host-services'
 import { makeFoldModel } from './fold-model-selection'
 import {
-	makeFoldArtifactBashSyncHook,
 	makeFoldArtifactReadSyncHook,
 	makeFoldArtifactWriteSyncHook,
 	makeFoldCommitAttributionHook,
+	makeFoldShellSync,
 	makeFoldTaskDiffCaptureHook,
 	makeFoldWorkflowRoutingHook,
 } from './fold-product-hooks'
@@ -434,6 +434,10 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 		workingDirectory: decoded.identity.workingDirectory,
 	})
 	const postToolUse: PostToolUseHook[] = [commitAttributionHook]
+	let tools = codingTools({
+		cwd: decoded.identity.workingDirectory,
+		processEnvironment: commitAttributionEnvironment,
+	})
 	if (taskId !== null && syncManager !== undefined) {
 		const workflowRoutingHook = yield* makeFoldWorkflowRoutingHook({
 			sessionId: input.sessionId,
@@ -457,7 +461,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			taskId,
 			taskSlug,
 		})
-		const artifactBashSyncHook = yield* makeFoldArtifactBashSyncHook({
+		const withShellSync = yield* makeFoldShellSync({
 			syncManager,
 			sessionId: input.sessionId,
 			workingDirectory: decoded.identity.workingDirectory,
@@ -466,14 +470,9 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			ticketId,
 			ticketProvider,
 		})
+		tools = tools.map(withShellSync)
 		const taskDiffCaptureHook = yield* makeFoldTaskDiffCaptureHook({ taskId, sessionId: input.sessionId })
-		postToolUse.push(
-			workflowRoutingHook,
-			artifactWriteSyncHook,
-			artifactReadSyncHook,
-			artifactBashSyncHook,
-			taskDiffCaptureHook,
-		)
+		postToolUse.push(workflowRoutingHook, artifactWriteSyncHook, artifactReadSyncHook, taskDiffCaptureHook)
 	}
 	const hooks = { postToolUse }
 
@@ -493,10 +492,6 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 		decoded.model.provider === 'xai'
 			? xaiModel({ model: decoded.model.model, reasoning: subagentReasoning })
 			: model
-	const tools = codingTools({
-		cwd: decoded.identity.workingDirectory,
-		processEnvironment: commitAttributionEnvironment,
-	})
 	const completeSystemPrompt = systemPrompt.join('\n\n')
 	const delegation = makeFoldAgentDelegation({
 		model,

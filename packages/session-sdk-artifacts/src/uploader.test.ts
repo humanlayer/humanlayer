@@ -49,6 +49,7 @@ async function startCloud(script: Record<string, Answer[]> = {}) {
 		bodiesOf: (path: string) => requests.filter((r) => r.path === path).map((r) => r.body.toString()),
 		textsOf: (path: string) =>
 			requests.filter((r) => r.path === path).map((r) => JSON.parse(r.body.toString()).content as string),
+		answerWith: (path: string, answer: Answer) => void (script[path] = [answer]),
 		whenRequested: (act: (path: string) => unknown) => (onRequest = act),
 	}
 }
@@ -135,6 +136,25 @@ describe('a text file', () => {
 		const { operationType, operationContents } = JSON.parse(cloud.bodiesOf(UPSERT)[1] ?? '')
 		expect(operationType).toBe('Edit')
 		expect(operationContents).toEqual({ file_path: file.path, description: 'the plan' })
+	})
+})
+
+describe('an old copy of a file that moved', () => {
+	it.each([
+		['plan.md', UPSERT],
+		['shot.png', CREATE_UPLOAD],
+	])('is not reported as saved, nor sent again: %s', async (name, route) => {
+		const cloud = await startCloud()
+		const answer = { artifactId: 'artifact-1', uploadUrl: `${cloud.origin}/storage`, isStaleCopy: true }
+		cloud.answerWith(route, { status: 200, body: JSON.stringify(answer) })
+		const file = await makeFile(name, 'old')
+		const uploader = makeUploader(cloud.origin)
+		expect(await uploader.send(file)).toEqual({
+			status: 'refused',
+			reason: 'it is an old copy of a file that moved to another path',
+		})
+		expect(await uploader.send(file)).toMatchObject({ status: 'unchanged' })
+		expect(cloud.requests.map(({ path }) => path)).toEqual([route])
 	})
 })
 

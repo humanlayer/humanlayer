@@ -1,4 +1,4 @@
-import type { HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
 
 import { Sentry } from '@/instrument'
 import { createUploadFailureNotices, folderNotes, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
@@ -11,8 +11,26 @@ export interface ArtifactBashSyncHookDeps {
 	getArtifactCloudUrl?: (artifactId: string) => string | undefined
 }
 
+/**
+ * The start of a command (PreToolUse) comes before the user is asked to approve it, and an answer can take
+ * hours. Nothing runs in that time, and no hook says that a command was refused.
+ */
+export function pauseWhileAsking(
+	syncManager: Pick<ISyncManager, 'commandStarted' | 'commandEnded'>,
+	ask: CanUseTool,
+): CanUseTool {
+	return async (toolName, toolInput, options) => {
+		if (toolName !== 'Bash') return ask(toolName, toolInput, options)
+		syncManager.commandEnded(options.toolUseID)
+		const answer = await ask(toolName, toolInput, options)
+		if (answer?.behavior === 'allow') syncManager.commandStarted(options.toolUseID)
+		return answer
+	}
+}
+
 // Files that land in the task directory via Bash (cp, screenshots, scripts)
 // have no tool input naming them, so this hook diffs the directory instead.
+// It also hears when a command starts, because other sessions share the directory.
 export function createArtifactBashSyncHook(
 	syncManager: ISyncManager,
 	sessionId: string,
@@ -29,9 +47,14 @@ export function createArtifactBashSyncHook(
 		_toolUseID: string | undefined,
 		options: { signal: AbortSignal },
 	): Promise<HookJSONOutput> => {
-		if (input.hook_event_name !== 'PostToolUse' || options.signal.aborted) {
+		if (input.hook_event_name === 'PreToolUse') syncManager.commandStarted(input.tool_use_id)
+		if (input.hook_event_name === 'Stop') syncManager.allCommandsEnded()
+		// A command that failed may have changed files too.
+		if (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure') {
 			return { continue: true }
 		}
+		syncManager.commandEnded(input.tool_use_id)
+		if (options.signal.aborted) return { continue: true }
 
 		try {
 			const result = await syncShellCreatedArtifacts({
@@ -61,7 +84,7 @@ export function createArtifactBashSyncHook(
 			return {
 				continue: true,
 				hookSpecificOutput: {
-					hookEventName: 'PostToolUse',
+					hookEventName: input.hook_event_name,
 					additionalContext: notes.join('\n\n'),
 				},
 			}

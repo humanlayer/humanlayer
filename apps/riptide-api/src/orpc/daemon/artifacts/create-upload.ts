@@ -19,7 +19,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 		const refusal = hostUploadRefusal(fileSizeBytes)
 		if (refusal) throw errors.BAD_REQUEST({ data: { message: refusal } })
 
-		const { artifactId, uploadKey, transactionId } = await effectRuntime.runPromise(
+		const { uploadKey, ...saved } = await effectRuntime.runPromise(
 			Effect.gen(function* () {
 				const postgres = yield* PostgresDb
 				return yield* postgres.transaction((tx) =>
@@ -34,7 +34,8 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 						})
 						const { artifactId, uploadKey } = saved
 						if (!uploadKey) return yield* Effect.die(new Error('A save without bytes has no upload key'))
-						return { artifactId, uploadKey, transactionId: yield* getTransactionId(tx) }
+						const isStaleCopy = saved.outcome === 'stale copy'
+						return { artifactId, uploadKey, isStaleCopy, transactionId: yield* getTransactionId(tx) }
 					}),
 				)
 			}).pipe(
@@ -50,7 +51,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 
 		const uploadUrl = await s3.getPresignedUploadUrl(uploadKey, contentType)
 
-		logger.info({ taskId, fileName, artifactId, contentType }, 'Daemon upload created')
+		logger.info({ taskId, fileName, artifactId: saved.artifactId, contentType }, 'Daemon upload created')
 
-		return { artifactId, uploadUrl, transactionId }
+		return { ...saved, uploadUrl }
 	})

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
 	doesPatchTouchTaskFiles,
 	folderNotes,
+	getMovesFromApplyPatch,
 	getOperationType,
 	getTaskArtifactPathsFromApplyPatch,
 	isApplyPatchTool,
@@ -25,6 +26,22 @@ describe('doesPatchTouchTaskFiles', () => {
 	})
 })
 
+test('getMovesFromApplyPatch pairs each new path with its old one', () => {
+	const patch = [
+		'*** Update File: a.md',
+		'*** Move to: docs/a.md',
+		'@@',
+		'*** Update File: b.md',
+		'@@',
+		'*** Update File: c.md',
+		'*** Move to: /elsewhere/c.md',
+	]
+	expect(getMovesFromApplyPatch({ patchText: patch.join('\n') }, '/repo')).toEqual([
+		{ from: '/repo/a.md', to: '/repo/docs/a.md' },
+		{ from: '/repo/c.md', to: '/elsewhere/c.md' },
+	])
+})
+
 describe('folderNotes', () => {
 	const names = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
 
@@ -33,7 +50,7 @@ describe('folderNotes', () => {
 	})
 
 	test('names what moved and what was deleted, up to a limit', () => {
-		const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md' }]
+		const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md', isNewVersion: false }]
 		const [movedNote, deletedNote] = folderNotes({
 			changes: { moved, deleted: names },
 			failed: [],
@@ -41,6 +58,21 @@ describe('folderNotes', () => {
 		})
 		expect(movedNote).toContain('- plan.md is now docs/plan.md')
 		expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
+	})
+
+	test('does not promise that comments and links moved to a name that was taken', () => {
+		const moved = [{ artifactId: 'a', from: 'draft.md', to: 'plan.md', isNewVersion: true }]
+		const notes = folderNotes({ changes: { moved, deleted: [] }, failed: [], sharedNotes: [] })
+		expect(notes).toHaveLength(1)
+		expect(notes[0]).toContain('- draft.md is the new version of plan.md')
+		expect(notes[0]).toContain('in the trash')
+		expect(notes[0]).not.toContain('with their comments and links')
+	})
+
+	test('names what cannot be read', () => {
+		const changes = { moved: [], deleted: [] }
+		const [note] = folderNotes({ changes, failed: [], sharedNotes: [], unreadable: ['', 'docs'] })
+		expect(note).toContain('Could not read:\n- the task folder\n- docs\n')
 	})
 
 	test('says why the cloud still has the files where they were', () => {

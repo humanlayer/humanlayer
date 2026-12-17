@@ -5,6 +5,7 @@ import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
 import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
+import { hash as hashText } from 'ohash'
 
 import { getTransactionId, requireTaskEditPermission } from '../services/postgres/helpers'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
@@ -24,7 +25,8 @@ interface FolderChanges {
 	userId: string
 	organizationId: string
 	moves: readonly Move[]
-	deletes: readonly { artifactId: string; path: string }[]
+	/** The hash is of the content that the host's file had. */
+	deletes: readonly { artifactId: string; path: string; contentHash: string }[]
 }
 
 /** Hosts skip everything in the trash folder, so none of them sees an artifact that is between two names. */
@@ -32,7 +34,8 @@ const temporaryName = () => `.trash/moving-${randomUUID()}`
 
 /**
  * Moves and deletes artifacts to match what happened in a host's task folder. The host may be out of
- * date, so an entry counts only while its artifact is still at the path the host saw it at.
+ * date, so an entry counts only while its artifact is still at the path the host saw it at, and a
+ * delete only while the artifact still has the content the host saw. A move takes newer content along.
  *
  * A moved artifact keeps its ID, and so its comments, versions and public link. If another artifact
  * already has the name, that one gets the content as a new version and the moved one goes to the trash.
@@ -65,6 +68,7 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 			...plan.replacements.map(({ onto }) => ({ artifactId: onto.id, path: onto.file_name })),
 			...plan.renames.map(({ row, to }) => ({ artifactId: row.id, path: to })),
 		],
+		deleted: plan.deleted.map((row) => ({ artifactId: row.id, path: row.file_name })),
 		batchId: batch?.batchId,
 		transactionId: yield* getTransactionId(tx),
 	}
@@ -98,9 +102,9 @@ function planChanges(
 		accepted.push({ row, to })
 	}
 	const deleted: Artifact[] = []
-	for (const { artifactId, path } of deletes) {
+	for (const { artifactId, path, contentHash } of deletes) {
 		const row = liveAt(artifactId, path)
-		if (!row || leaving.has(artifactId)) continue
+		if (!row || leaving.has(artifactId) || contentHashOf(row) !== contentHash) continue
 		leaving.add(artifactId)
 		deleted.push(row)
 	}
@@ -133,6 +137,12 @@ function freeName(path: string, taken: ReadonlySet<string>): string {
 		if (!taken.has(candidate)) return candidate
 	}
 }
+
+/**
+ * The hash that a host has for this content. The `content_hash` of an older text row can be wrong, so
+ * hosts hash the text themselves.
+ */
+const contentHashOf = (row: Artifact) => (row.storage_type === 's3' ? row.content_hash : hashText(row.content))
 
 function contentOf(row: Artifact): SaveArtifactInput['content'] {
 	if (row.storage_type !== 's3')

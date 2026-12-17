@@ -9,6 +9,7 @@ import { tasks } from '@humanlayer/db/tables/tasks'
 import { call } from '@orpc/server'
 import { and, eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
+import { hash as hashText } from 'ohash'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { createUploadApiArtifactProcedure } from '../../src/orpc/api/artifacts/create-upload.effect'
@@ -336,6 +337,7 @@ describe('folders shared between tasks', () => {
 			await share()
 			const [file] = await db.select().from(artifacts).where(eq(artifacts.task_id, sourceTaskId))
 			if (!file) throw new Error('The source file is gone')
+			const contentHash = hashText(file.content)
 
 			const applied = await call(
 				bindProcedureToRuntime(daemonApplyArtifactChangesProcedure, effectRuntime),
@@ -348,14 +350,15 @@ describe('folders shared between tasks', () => {
 						{ artifactId: file.id, from: 'shots/a.md', to: 'mine.md' },
 					],
 					deletes: [
-						{ artifactId: file.id, path: 'design/a.md' },
-						{ artifactId: file.id, path: 'shots/a.md' },
+						{ artifactId: file.id, path: 'design/a.md', contentHash },
+						{ artifactId: file.id, path: 'shots/a.md', contentHash },
 					],
 				},
 				daemonContext(developer),
 			)
 
 			expect(applied.moved).toEqual([{ artifactId: notes, path: 'docs/notes.md' }])
+			expect(applied.deleted).toEqual([])
 			expect(await livePaths(taskId)).toEqual(['docs/notes.md', 'plan.md'])
 			expect(await livePaths(sourceTaskId)).toEqual(['shots/a.md'])
 		})

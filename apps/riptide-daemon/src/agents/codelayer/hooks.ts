@@ -8,7 +8,13 @@
  * - Output formatting
  */
 
-import type { ApprovalHook, DoneResult, PostToolUseHook, PostToolUseHookContext } from '@humanlayer/agentlayer-core'
+import type {
+	ApprovalHook,
+	DoneResult,
+	PostToolUseHook,
+	PostToolUseHookContext,
+	PreToolUseHook,
+} from '@humanlayer/agentlayer-core'
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
 import { isDefinedError } from '@orpc/client'
@@ -24,6 +30,7 @@ import {
 	formatMultiSyncMessage,
 	formatSyncMessage,
 	formatUploadFailedMessage,
+	getMovesFromApplyPatch,
 	getOperationType,
 	getTaskArtifactPathsFromApplyPatch,
 	isApplyPatchTool,
@@ -194,6 +201,14 @@ function uploadFailedResult(
 	return ctx.done(formatUploadFailedMessage(toolOutputToString(ctx.output), [toUploadFailure(fileName, error)]))
 }
 
+/** The sync hook below hears when a command ended, also when it failed. Other sessions share the task's folder. */
+export function createCodelayerCommandStartHook(syncManager: ISyncManager): PreToolUseHook {
+	return (ctx) => {
+		if (isShellTool(ctx.toolName)) syncManager.commandStarted(ctx.toolCallId)
+		return ctx.next()
+	}
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Write/Edit Sync Hook
 // "The composed method should read like a series of steps" — Fowler
@@ -221,6 +236,7 @@ export function createCodelayerArtifactSyncHook(
 		// Shell commands (cp, screenshots, scripts) leave files with no tool input
 		// naming them; diff the task directory to catch them.
 		if (isShellTool(toolName)) {
+			syncManager.commandEnded(ctx.toolCallId)
 			try {
 				const result = await syncShellCreatedArtifacts({
 					syncManager,
@@ -369,6 +385,7 @@ async function handleApplyPatch(
 			taskSlug,
 			notices,
 			editedPaths: artifactFiles,
+			movedPaths: getMovesFromApplyPatch(ctx.input, cwd),
 		})
 		for (const synced of result.synced) {
 			await attachToTicketTracker(synced, taskId, ticketId, ticketProvider, services)

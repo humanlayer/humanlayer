@@ -62,6 +62,7 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 								artifactId: saved.artifactId,
 								txid: yield* getTransactionId(tx),
 								created: saved.outcome === 'created',
+								isStaleCopy: saved.outcome === 'stale copy',
 								versionNumber: saved.versionNumber,
 								resourceOwnerUserId: task.resource_owner_user_id ?? userId,
 								taskSlug: task.slug,
@@ -85,8 +86,10 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 				artifactId: txResult.artifactId,
 				transactionId: txResult.txid,
 				created: txResult.created,
+				isStaleCopy: txResult.isStaleCopy,
 				versionNumber: txResult.versionNumber,
 			}
+			if (output.isStaleCopy) return output
 
 			// Fire-and-forget onboarding artifact milestones. Each method no-ops unless
 			// the artifact matches its kind (design discussion >=2 versions, structure

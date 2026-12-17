@@ -28,11 +28,12 @@ import { type CommitWatcher, startCommitWatcher } from './lib/git/commit-watcher
 import { type RepositoryObserver, startRepositoryObserver } from './lib/git/repository-observer'
 import { captureGithubIdentity } from './lib/github/github-identity'
 import { deriveHeartbeatCapabilities, startHeartbeat } from './lib/heartbeat'
+import { createLateSyncService } from './lib/late-sync-service'
 import { API_ORIGIN, BUILD_VERSION, SYNC_ORIGIN } from './lib/macros'
 import { orgTelemetryCache } from './lib/org-telemetry-settings'
 import { startOrphanDetection } from './lib/orphan-detection'
 import { getShutdownExitCode, setShutdownExitCode } from './lib/shutdown-exit-code'
-import { type ISyncService, SyncService } from './lib/sync-service'
+import { SyncService } from './lib/sync-service'
 import { type AutomationDaemonResult, makeAutomationLifecycleCoordinator } from './lifecycle/automation-lifecycle'
 import { createGracefulShutdown } from './lifecycle/graceful-shutdown'
 import { createShutdownDeadline } from './lifecycle/shutdown-deadline'
@@ -102,22 +103,7 @@ async function startDaemonInitialized(
 	const orpc = createDaemonORPCClient(apiOrigin, identity.token)
 	logger.info('oRPC client initialized')
 
-	let syncServiceTarget: ISyncService | undefined
-	const syncService: ISyncService = {
-		ensureTaskSync: (taskId, cwd) => {
-			if (syncServiceTarget === undefined) return Promise.reject(new Error('Sync service is not ready'))
-			return syncServiceTarget.ensureTaskSync(taskId, cwd)
-		},
-		shutdown: async () => {
-			await syncServiceTarget?.shutdown()
-		},
-		getDebugState: () =>
-			syncServiceTarget?.getDebugState() ?? {
-				activeTaskIds: [],
-				registeredTaskIds: [],
-				pendingTaskIds: [],
-			},
-	}
+	const syncService = createLateSyncService()
 	const daemonRuntime = createDaemonRuntime({
 		orpc,
 		syncOrigin,
@@ -168,10 +154,12 @@ async function startDaemonInitialized(
 			}),
 		)
 		let serverCapabilities: readonly string[] = []
-		syncServiceTarget = new SyncService(orpc, syncOrigin, identity.token, collections.tasks, {
-			daemonRuntime,
-			serverCan: (capability) => serverCapabilities.includes(capability),
-		})
+		syncService.start(
+			new SyncService(orpc, syncOrigin, identity.token, collections.tasks, {
+				daemonRuntime,
+				serverCan: (capability) => serverCapabilities.includes(capability),
+			}),
+		)
 		logger.debug('Collections initialized')
 		daemonRuntime.runFork(
 			Effect.gen(function* () {

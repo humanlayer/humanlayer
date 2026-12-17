@@ -15,6 +15,8 @@ export const DaemonCreateUploadOutputSchema = z.object({
 	artifactId: z.uuid(),
 	uploadUrl: z.string(),
 	transactionId: z.string(),
+	/** Nothing was saved, because this is an old copy of an artifact that moved. Nothing reads its bytes. */
+	isStaleCopy: z.boolean().optional(),
 })
 
 export const daemonCreateUploadContract = contractBuilder

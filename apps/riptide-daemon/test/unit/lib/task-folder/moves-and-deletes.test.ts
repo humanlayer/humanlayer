@@ -65,6 +65,22 @@ describe('an agent reorganizes its files', () => {
 		expect(await host.files()).toEqual({ 'plan.md': 'some notes', 'notes.md': 'the plan' })
 	})
 
+	test.each([
+		['takes the name of another', 'mv b1 a1', { a1: 'artifact-3: one' }],
+		[
+			'swaps names with another',
+			'mv a1 tmp && mv b1 a1 && mv tmp b1',
+			{ a1: 'artifact-4: one', b1: 'artifact-3: two' },
+		],
+	])('a file %s with the same size and time', async (_, command, expected) => {
+		cloud.save('a1', 'two')
+		cloud.save('b1', 'one')
+		await host.settle()
+		await host.agent('touch -t 202601010000 a1 b1')
+		await host.agent(command)
+		expect(cloud.files).toEqual({ ...unchanged, ...expected })
+	})
+
 	test('a moved file that is edited later stays the same artifact', async () => {
 		await host.agent('mv plan.md roadmap.md')
 		await host.agent('echo more >> roadmap.md')
@@ -113,6 +129,47 @@ describe('an agent reorganizes its files', () => {
 		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: the plan' })
 	})
 
+	test('a file that a patch moves and edits stays the same artifact, onto a taken name too', async () => {
+		await host.shell('mv plan.md docs.md && printf " grows" >> docs.md')
+		await host.scan({ editedPaths: ['docs.md'], movedPaths: [{ from: 'plan.md', to: 'docs.md' }] })
+		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': undefined, 'docs.md': 'artifact-1: the plan grows' })
+
+		await host.shell('mv docs.md notes.md && printf " again" >> notes.md')
+		const { changes } = await host.scan({
+			editedPaths: ['notes.md'],
+			movedPaths: [{ from: 'docs.md', to: 'notes.md' }],
+		})
+		expect(changes.moved).toMatchObject([{ from: 'docs.md', to: 'notes.md', isNewVersion: true }])
+		expect(cloud.files).toEqual({ 'notes.md': 'artifact-2: the plan grows again' })
+	})
+
+	test('a patch that moved and edited a file while the cloud could not answer is not forgotten', async () => {
+		cloud.refuseChanges = Object.assign(new Error('no'), { status: 503 })
+		await host.shell('mv plan.md docs.md && printf " grows" >> docs.md')
+		await host.scan({ editedPaths: ['docs.md'], movedPaths: [{ from: 'plan.md', to: 'docs.md' }] })
+		expect(cloud.files).toEqual(unchanged)
+		cloud.refuseChanges = undefined
+		await host.scan()
+		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': undefined, 'docs.md': 'artifact-1: the plan grows' })
+	})
+
+	test('moves and deletes follow once a folder can be read again', async () => {
+		await host.agent('mkdir docs && echo a > docs/a.md')
+		await chmod(join(host.path, 'docs'), 0o000)
+		await host.agent('rm plan.md && mv notes.md moved.md').finally(() => chmod(join(host.path, 'docs'), 0o755))
+		await host.scan()
+		expect(cloud.files).toEqual({ 'docs/a.md': 'artifact-3: a\n', 'moved.md': 'artifact-2: some notes' })
+	})
+
+	test('an old copy of a file that was moved is not reported as uploaded', async () => {
+		await host.agent('mv plan.md docs.md')
+		const { synced, failed } = await host.agent('cp docs.md plan.md')
+		expect(synced).toEqual([])
+		expect(failed).toMatchObject([{ fileName: 'plan.md', willRetry: false }])
+		expect(await host.scan()).toMatchObject({ synced: [], failed: [] })
+		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' })
+	})
+
 	test('a file can be deleted before its row comes back from the cloud', async () => {
 		host.isOffline = true
 		await host.agent('echo scratch > scratch.md')
@@ -159,17 +216,19 @@ describe('nothing is deleted', () => {
 		expect(cloud.files).toEqual({ ...unchanged, 'new.md': 'artifact-3: new\n' })
 	})
 
-	test('when a folder cannot be read', async () => {
-		await host.agent('mkdir docs && echo a > docs/a.md && echo b > b.md')
-		cloud.applied.length = 0
+	test('while a folder cannot be read. Other files are uploaded, and the agent hears about it once', async () => {
+		await host.agent('mkdir docs && echo a > docs/a.md')
 		const before = cloud.files
 		await chmod(join(host.path, 'docs'), 0o000)
 		try {
-			await host.agent('rm plan.md').catch(() => undefined)
+			const { unreadable } = await host.agent('rm plan.md && mv notes.md moved.md && echo new > new.md')
+			expect(unreadable).toEqual(['docs'])
+			expect((await host.scan()).unreadable).toBeUndefined()
 		} finally {
 			await chmod(join(host.path, 'docs'), 0o755)
 		}
-		expect(cloud.files).toEqual(before)
+		expect(cloud.files).toEqual({ ...before, 'new.md': 'artifact-4: new\n' })
+		expect(cloud.applied).toEqual([])
 	})
 
 	test('when a file comes back within the scan, as when a program writes it again', async () => {
@@ -292,9 +351,181 @@ describe('when something fails', () => {
 		await host.scan()
 		expect(cloud.files).toMatchObject({ 'plan.md': 'artifact-1: written meanwhile' })
 	})
+
+	test('a delete skips an artifact that has a newer edit, which comes to this host', async () => {
+		host.isOffline = true
+		cloud.save('plan.md', 'a newer plan')
+		const { changes } = await host.agent('rm plan.md notes.md')
+		expect(changes.deleted).toEqual(['notes.md'])
+		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: a newer plan' })
+
+		await host.catchUp()
+		expect(await host.files()).toEqual({ 'plan.md': 'a newer plan' })
+	})
+})
+
+describe('the cloud makes a change after the host gave up on it', () => {
+	const bothFiles = { 'plan.md': 'the plan', 'notes.md': 'some notes' }
+
+	beforeEach(() => {
+		cloud.isHanging = true
+	})
+
+	/** The request that timed out arrives, and the agent's next command finds a server that answers. */
+	const applyLate = async () => {
+		cloud.isHanging = false
+		cloud.applyLate()
+		await host.settle()
+	}
+
+	test.each([
+		['delete', 'rm plan.md', 'printf "the plan" > plan.md'],
+		['move', 'mv plan.md docs.md', 'mv docs.md plan.md'],
+	])('a %s that the agent has undone is undone in the cloud too', async (_, command, undo) => {
+		const { changes } = await host.agent(command)
+		expect(changes.failure?.willRetry).toBe(true)
+		await host.agent(undo)
+		await applyLate()
+
+		expect(await host.files()).toEqual(bothFiles)
+		await host.scan()
+		expect(cloud.files).toEqual(unchanged)
+		expect(await host.files()).toEqual(bothFiles)
+	})
+
+	test.each([
+		['delete', 'rm plan.md', 'printf "the plan" > plan.md'],
+		['move', 'mv plan.md docs.md', 'mv docs.md plan.md'],
+	])('a %s that the agent undoes after that is undone in the cloud too', async (_, command, undo) => {
+		await host.agent(command)
+		await applyLate()
+		await host.agent(undo)
+		expect(cloud.files).toEqual(unchanged)
+		expect(await host.files()).toEqual(bothFiles)
+	})
+
+	test('a move that the agent has undone and edited stays the same artifact', async () => {
+		await host.agent('mv plan.md docs.md')
+		await host.agent('mv docs.md plan.md && printf " grows" >> plan.md')
+		await applyLate()
+		await host.scan()
+		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': 'artifact-1: the plan grows' })
+	})
+
+	test('a move onto a taken name that the agent has undone loses neither file', async () => {
+		await host.agent('mv plan.md notes.md')
+		await host.agent('mv notes.md plan.md')
+		await applyLate()
+		await host.scan()
+		expect(cloud.files).toMatchObject({ 'plan.md': 'artifact-1: the plan' })
+		expect(await host.files()).toMatchObject({ 'plan.md': 'the plan' })
+	})
+
+	test('also when the daemon restarted in between', async () => {
+		await host.agent('rm plan.md && mv notes.md docs.md')
+		await host.agent('printf "the plan" > plan.md && mv docs.md notes.md')
+		await host.restart()
+		await applyLate()
+		await host.scan()
+		expect(cloud.files).toEqual(unchanged)
+		expect(await host.files()).toEqual(bothFiles)
+	})
+
+	test('a change that the agent has not undone counts once', async () => {
+		await host.agent('rm plan.md && mv notes.md docs.md')
+		await applyLate()
+		await host.scan()
+		expect(cloud.files).toEqual({ 'docs.md': 'artifact-2: some notes' })
+		expect(await host.files()).toEqual({ 'docs.md': 'some notes' })
+	})
+})
+
+describe('a program that deletes and rewrites a file', () => {
+	const rewrite = 'printf "the plan" > plan.md'
+
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	test('gets one delete, until the file is gone for much longer', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		for (let round = 0; round < 3; round++) {
+			await host.agent('rm plan.md')
+			await host.agent(rewrite)
+		}
+		expect(cloud.applied).toHaveLength(1)
+		expect(cloud.files).toEqual(unchanged)
+
+		await host.agent('rm plan.md')
+		vi.setSystemTime(Date.now() + 10_000)
+		await host.scan()
+		expect(cloud.files).toEqual(unchanged)
+		vi.setSystemTime(Date.now() + 25_000)
+		await host.scan()
+		expect(Object.keys(cloud.files)).toEqual(['notes.md'])
+	})
+
+	test('never has a file on disk that is in the trash in the cloud', async () => {
+		cloud.beforeChanges = () => host.shell(rewrite)
+		const { changes } = await host.agent('rm plan.md')
+		expect(changes.deleted).toEqual([])
+		expect(cloud.files).toEqual(unchanged)
+		expect(await host.exists('plan.md')).toBe(true)
+	})
+
+	test('also when the host has not heard of its own delete yet', async () => {
+		cloud.beforeChanges = () => host.shell(rewrite)
+		host.isOffline = true
+		await host.agent('rm plan.md')
+		expect(cloud.files).toEqual(unchanged)
+		await host.catchUp()
+		expect(await host.exists('plan.md')).toBe(true)
+	})
 })
 
 describe('two sessions on one host', () => {
+	test('a scan leaves moves and deletes to the last command that ends', async () => {
+		const away = 'mkdir ../away && mv plan.md ../away/ && sleep 2 && mv ../away/plan.md .'
+		const slow = host.agent(away, host.addSession())
+		await vi.waitFor(async () => expect(await host.exists('plan.md')).toBe(false))
+		const { changes } = await host.agent('rm notes.md && echo new > new.md')
+
+		expect(changes).toMatchObject({ moved: [], deleted: [] })
+		expect(cloud.applied).toEqual([])
+		expect(cloud.files).toEqual({ ...unchanged, 'new.md': 'artifact-3: new\n' })
+
+		expect((await slow).changes.deleted).toEqual(['notes.md'])
+		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: the plan', 'new.md': 'artifact-3: new\n' })
+	})
+
+	test('a file that was moved meanwhile stays the same artifact', async () => {
+		const other = host.addSession()
+		other.commandStarted('slow')
+		await host.agent('mv plan.md docs.md')
+		expect(cloud.files).toEqual(unchanged)
+		other.commandEnded('slow')
+		await host.scan({ manager: other })
+		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' })
+	})
+
+	test.each([
+		['its session ended', (other: ReturnType<Host['addSession']>) => other.allCommandsEnded()],
+		['it should have ended long ago', () => void vi.setSystemTime(Date.now() + 16 * 60_000)],
+	])('a command whose end nobody saw holds up nothing once %s', async (_, release) => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		try {
+			const other = host.addSession()
+			other.commandStarted('lost')
+			await host.agent('rm plan.md')
+			expect(cloud.files).toEqual(unchanged)
+			release(other)
+			await host.scan()
+			expect(Object.keys(cloud.files)).toEqual(['notes.md'])
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	test('both scan after the same command, and it counts once', async () => {
 		await host.shell('mv plan.md docs.md && rm notes.md')
 		await Promise.all([host.scan(), host.scan()])

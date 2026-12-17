@@ -8,5 +8,7 @@ export const daemonSaveUploadContract = contractBuilder.input(DaemonUploadInputS
 	z.object({
 		artifactId: z.uuid(),
 		transactionId: z.string(),
+		/** Nothing was saved, because this is an old copy of an artifact that moved to another path. */
+		isStaleCopy: z.boolean().optional(),
 	}),
 )

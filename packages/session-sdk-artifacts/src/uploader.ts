@@ -55,6 +55,8 @@ export type UploadResult =
 export interface SavedUpload {
 	artifactId: string
 	designQuestionsResolved?: boolean
+	/** The cloud saved nothing, because the file is an old copy of an artifact that moved to another path. */
+	isStaleCopy?: boolean
 }
 
 /** What was read from disk. */
@@ -265,17 +267,18 @@ export class ArtifactUploader {
 		if (!isText && size === 0) return this.refuse(upload, 'the file is empty')
 
 		const version = { hash: await readHash(), mtimeSize }
-		const result = await this.host.save(file, version, async (rowSaved) =>
+		const { isStaleCopy, ...result } = await this.host.save(file, version, async (rowSaved) =>
 			isText
 				? this.upsert(file, await readText(), operation ?? this.host.operationFor(file))
 				: this.uploadBytes(file, version.hash, size, rowSaved),
 		)
+		if (isStaleCopy) return { status: 'refused', reason: 'it is an old copy of a file that moved to another path' }
 		return { status: 'saved', ...result, isStale: await isStale() }
 	}
 
 	private async upsert(file: TaskFile, content: string, operation: UploadOperation): Promise<SavedUpload> {
 		const { content: _fileContent, ...operationContents } = operation.contents
-		const { artifactId, designQuestionsResolved } = await this.host.upsert({
+		const { artifactId, designQuestionsResolved, isStaleCopy } = await this.host.upsert({
 			taskId: this.host.taskId,
 			sessionId: this.host.sessionId,
 			fileName: file.name,
@@ -284,7 +287,7 @@ export class ArtifactUploader {
 			operationContents,
 			frontmatter: this.host.frontmatter?.(content) ?? frontmatter(content),
 		})
-		return { artifactId, designQuestionsResolved }
+		return { artifactId, designQuestionsResolved, isStaleCopy }
 	}
 
 	private async uploadBytes(
@@ -300,10 +303,11 @@ export class ArtifactUploader {
 		if (calls && signed) {
 			await this.putBytes(file, body, signed.uploadUrl, signed.headers)
 			const saved = await calls.saveUpload(body).catch(rethrowUnlessRouteIsMissing)
-			if (saved) return { artifactId: saved.artifactId }
+			if (saved) return { artifactId: saved.artifactId, isStaleCopy: saved.isStaleCopy }
 		}
 
-		const { artifactId, uploadUrl } = await this.host.createUpload(body)
+		const { artifactId, uploadUrl, isStaleCopy } = await this.host.createUpload(body)
+		if (isStaleCopy) return { artifactId, isStaleCopy }
 		await rowSaved(artifactId)
 		await this.putBytes(file, body, uploadUrl)
 		return { artifactId }

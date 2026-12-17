@@ -1,3 +1,4 @@
+import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { WorkspaceView } from '@humanlayer/db/utils/workspace-view'
@@ -8,7 +9,7 @@ import { Clock, Effect, Option } from 'effect'
 import * as Path from 'effect/Path'
 
 import { DEFAULT_EFFECTIVE_SETTINGS } from '@/agents/claudecode/effective-settings'
-import { createArtifactBashSyncHook } from '@/agents/claudecode/hooks/artifact-bash-sync-hook'
+import { createArtifactBashSyncHook, pauseWhileAsking } from '@/agents/claudecode/hooks/artifact-bash-sync-hook'
 import { createArtifactReadSyncHook } from '@/agents/claudecode/hooks/artifact-read-sync-hook'
 import { createArtifactSyncHook } from '@/agents/claudecode/hooks/artifact-sync-hook'
 import { createSkillTaskUrlHook } from '@/agents/claudecode/hooks/skill-task-url-hook'
@@ -21,6 +22,7 @@ import { Sentry } from '@/instrument'
 import { getArtifactSymlinkPath } from '@/lib/artifact-paths'
 import { orgTelemetryCache } from '@/lib/org-telemetry-settings'
 import { renderSessionInformation } from '@/lib/session-information'
+import type { ISyncManager } from '@/lib/sync-service-types'
 import { isInGitWorktree } from '@/lib/workspace/detect-worktree'
 import { PROJECT_WORKSPACE_SOURCE_PATH } from '@/lib/workspace/project-workspace-view'
 import {
@@ -55,6 +57,8 @@ export interface PreparedClaudeRun {
 	readonly session: Session
 	readonly interruptState: InterruptStateService
 	readonly sdk: OpenClaudeSdkSessionInput
+	/** For when the run is over. An agent that was interrupted or crashed doesn't say that its commands ended. */
+	readonly endCommands: Effect.Effect<void>
 }
 
 export interface ClaudeSessionConfiguration {
@@ -178,7 +182,7 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		const rpiPluginPath = yield* materializeRpiPlugin()
 		const humanlayerPluginPath = yield* materializeHumanlayerPlugin()
 
-		let syncManager
+		let syncManager: ISyncManager | undefined
 		let taskSlug: string | null = null
 		let taskRecord: Task | undefined
 		let ticketId: string | null = null
@@ -356,9 +360,29 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		if (artifactReadSyncHook) {
 			postToolUseHooks.push({ matcher: 'Read' as const, timeout: 60, hooks: [artifactReadSyncHook] })
 		}
+		let commandHooks: ReturnType<typeof buildClaudeQueryOptions>['hooks'] = {}
 		if (artifactBashSyncHook) {
-			postToolUseHooks.push({ matcher: 'Bash' as const, timeout: 60, hooks: [artifactBashSyncHook] })
+			const bashHook = { matcher: 'Bash' as const, timeout: 60, hooks: [artifactBashSyncHook] }
+			postToolUseHooks.push(bashHook)
+			commandHooks = {
+				PreToolUse: [bashHook],
+				PostToolUseFailure: [bashHook],
+				Stop: [{ hooks: [artifactBashSyncHook] }],
+			}
 		}
+		const askForApproval: CanUseTool = (toolName, toolInput, options) =>
+			runApproval(
+				requestToolApproval({
+					sessionId,
+					toolName,
+					toolInput,
+					cwd,
+					signal: options.signal,
+					suggestions: options.suggestions,
+					toolUseID: options.toolUseID,
+					agentID: options.agentID,
+				}),
+			)
 		const queryOptions = buildClaudeQueryOptions({
 			session,
 			effectiveSettings,
@@ -381,26 +405,15 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 			stderr: (contents) => {
 				logger.warn({ sessionId, stderr: contents }, 'Claude process STDERR')
 			},
-			canUseTool: (toolName, toolInput, options) =>
-				runApproval(
-					requestToolApproval({
-						sessionId,
-						toolName,
-						toolInput,
-						cwd,
-						signal: options.signal,
-						suggestions: options.suggestions,
-						toolUseID: options.toolUseID,
-						agentID: options.agentID,
-					}),
-				),
-			hooks: { PostToolUse: postToolUseHooks },
+			canUseTool: syncManager ? pauseWhileAsking(syncManager, askForApproval) : askForApproval,
+			hooks: { PostToolUse: postToolUseHooks, ...commandHooks },
 		})
 
 		return {
 			session,
 			interruptState: input.context.interruptState,
 			sdk: { sessionId: session.id, prompt: session.prompt ?? '', options: queryOptions },
+			endCommands: Effect.sync(() => syncManager?.allCommandsEnded()),
 		}
 	})
 }

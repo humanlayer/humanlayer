@@ -394,7 +394,8 @@ describe('moving a plain folder into the task folder', () => {
 })
 
 describe('looking for files that vanished', () => {
-	const compare = (rows: ArtifactData[]) => folder.compare({ listNames: async () => new Set(), listRows: () => rows })
+	const compare = (rows: ArtifactData[]) =>
+		folder.compare({ listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => rows })
 	const noDownloads = () => Promise.reject(Object.assign(new Error('gone'), { status: 404 }))
 
 	test('a file that never downloaded did not vanish', async () => {
@@ -424,8 +425,8 @@ describe('looking for files that vanished', () => {
 
 		const found = await compare([row])
 		if (!found) throw new Error('The folder is there')
-		const send = vi.fn(async () => ({ moved: [] }))
-		const context = { listNames: async () => new Set<string>(), listRows: () => [row] }
+		const send = vi.fn(async () => ({ moved: [], deleted: [] }))
+		const context = { listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => [row] }
 		await folder.applyChanges(found, { ...context, failedUploads: new Set(), send })
 		expect(send).not.toHaveBeenCalled()
 	})
@@ -441,13 +442,17 @@ describe('looking for files that vanished', () => {
 		expect((await compare([s3Row('shot.png', 'pixels')]))?.diff.deletes).toEqual([])
 	})
 
-	test('a folder that cannot be listed completely says nothing', async () => {
+	test.each([
+		['listed', 0o000],
+		['looked into', 0o400],
+	])('files in a folder that cannot be %s are not gone', async (_, mode) => {
 		await writeAndSave('docs/a.md', 'a')
 		await writeAndSave('b.md', 'b')
 		await rm(pathOf('b.md'))
-		await chmod(pathOf('docs'), 0o000)
-		await expect(compare([])).rejects.toThrow()
-		await chmod(pathOf('docs'), 0o755)
+		await chmod(pathOf('docs'), mode)
+		const found = await compare([]).finally(() => chmod(pathOf('docs'), 0o755))
+		expect(found?.unreadable).toEqual(['docs'])
+		expect([...(found?.vanished.keys() ?? [])]).toEqual(['b.md'])
 	})
 })
 

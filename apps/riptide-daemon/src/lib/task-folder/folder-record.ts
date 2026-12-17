@@ -10,10 +10,15 @@ const recordEntrySchema = z.object({
 	artifactId: z.string(),
 	/** The content this host and the cloud last agreed on, in the format of the row's content_hash. */
 	hash: z.string(),
-	/** `${mtimeMs}:${size}` of the file that held it. Skips hashing when nothing changed. Empty when unknown. */
-	mtimeSize: z.string(),
+	/** The `version` of the file that held it. Skips hashing when nothing changed. Empty when unknown. */
+	version: z.string(),
 	/** The row names this content, but its bytes never reached S3. So the local file is the only copy. */
 	bytesMissing: z.literal(true).optional(),
+	/**
+	 * This host asked the cloud to move the artifact to one of these paths, or to delete it, and got no
+	 * answer. So its next row can say that this happened, even if the agent has undone it by then.
+	 */
+	unconfirmed: z.array(z.string()).optional(),
 })
 
 const folderRecordSchema = z.record(z.string(), recordEntrySchema)
@@ -65,8 +70,11 @@ export class FolderRecord {
 		return new Map(this.entries)
 	}
 
+	/** Keeps `unconfirmed`, because a later save says nothing about a move or delete that had no answer. */
 	set(path: string, entry: FolderRecordEntry): void {
-		this.entries.set(path, entry)
+		const before = this.entries.get(path)
+		const unconfirmed = before?.artifactId === entry.artifactId ? before.unconfirmed : undefined
+		this.entries.set(path, unconfirmed ? { unconfirmed, ...entry } : entry)
 		this.save()
 	}
 

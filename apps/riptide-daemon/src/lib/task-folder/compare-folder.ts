@@ -1,5 +1,5 @@
 // Looks at a task folder on disk and compares it with the record. This only reads. A path counts as
-// vanished only when the whole folder could be listed and the disk says there is no such file.
+// vanished only when its folder could be listed and the disk says there is no such file.
 
 import { join } from 'node:path'
 
@@ -7,7 +7,7 @@ import { foldName } from '@humanlayer/riptide-api-contract/lib/filename-validati
 import { isSyncableSubpath, MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
 
 import { type ChangedFile, diffFolder, type FolderDiff } from './diff-folder'
-import { type FileOnDisk, hashFormatOf, identifyFile, listFolder, openFile } from './files'
+import { type FileOnDisk, hashFormatOf, identifyFile, isUnreadable, listFolder, openFile } from './files'
 import type { FolderRecordEntry } from './folder-record'
 
 /** What changed in the folder since the last scan. */
@@ -19,35 +19,55 @@ export interface FolderComparison {
 	readonly unclear: readonly string[]
 	/** The recorded name of a file that the disk lists in another Unicode form. */
 	readonly recordedNames: ReadonlyMap<string, string>
-	/** The version of every file that was there, as its mtime and size. */
+	/** The version of every file that was there. */
 	readonly versions: ReadonlyMap<string, string>
+	/** Files and folders that can't be read. A file that vanished elsewhere can be in one of them. */
+	readonly unreadable: readonly string[]
 }
+
+/** The files that a scan finds, also under the older `rpi/` path. */
+export interface NamesOnDisk {
+	readonly names: ReadonlySet<string>
+	/** Folders that can't be read. The task folder itself has an empty name. */
+	readonly unreadable: readonly string[]
+}
+
+export const isIn = (folder: string, path: string) => folder === '' || path === folder || path.startsWith(`${folder}/`)
 
 export async function holdsRecorded(disk: FileOnDisk, entry: FolderRecordEntry): Promise<boolean> {
-	return disk.mtimeSize === entry.mtimeSize || (await disk.hash(hashFormatOf(entry.hash))) === entry.hash
+	return disk.version === entry.version || (await disk.hash(hashFormatOf(entry.hash))) === entry.hash
 }
 
-/** Rejects if any part of the folder can't be read. */
 export async function compareFolder(input: {
 	readonly folder: string
 	readonly recorded: ReadonlyMap<string, FolderRecordEntry>
-	/** Names that are in use outside the folder, under the older `rpi/` path. */
-	readonly elsewhere: ReadonlySet<string>
+	/** Names that are in use, which includes those outside the folder, under the older `rpi/` path. */
+	readonly elsewhere: NamesOnDisk
+	/** By the old path, where an agent said it moved a file. Such a file can have an edit too. */
+	readonly named?: ReadonlyMap<string, string>
 	/** Whether a path is in a folder of another task. Nothing in there is compared. */
 	readonly isShared?: (path: string) => boolean
 }): Promise<FolderComparison> {
-	const { folder, elsewhere, isShared = () => false } = input
+	const { folder, elsewhere, named = new Map<string, string>(), isShared = () => false } = input
 	const recorded = new Map([...input.recorded].filter(([path]) => !isShared(path)))
-	const listed = new Map([...(await listFolder(folder))].filter(([name]) => !isShared(name)))
+	const unreadable = new Set(elsewhere.unreadable.filter((name) => !isShared(name)))
+	const all = await listFolder(folder, (name) => {
+		if (!isShared(name)) unreadable.add(name)
+	})
+	const listed = new Map([...all].filter(([name]) => !isShared(name)))
+	const isHidden = (path: string) => [...unreadable].some((name) => isIn(name, path))
 	const pathOf = (name: string) => join(folder, ...name.split('/'))
 	const { vanished, unclear, recordedNames, renamedFrom } = await findVanished({
 		recorded,
 		unrecorded: new Map(
 			[...listed.keys()].filter((name) => !recorded.has(name)).map((name) => [foldName(name), name]),
 		),
-		notListed: [...recorded.keys()].filter((path) => !listed.has(path) && !elsewhere.has(path)),
+		notListed: [...recorded.keys()].filter(
+			(path) => !listed.has(path) && !elsewhere.names.has(path) && !isHidden(path),
+		),
 		fileAt: (name) => identifyFile(pathOf(name)),
 	})
+	for (const [from, to] of named) if (vanished.has(from) && !renamedFrom.has(to)) renamedFrom.set(to, from)
 
 	const scan = new Map<string, ChangedFile | 'unchanged'>()
 	for (const path of recorded.keys()) if (!vanished.has(path)) scan.set(path, 'unchanged')
@@ -58,16 +78,22 @@ export async function compareFolder(input: {
 		if (!isFile || !isSyncableSubpath(path)) continue
 		const disk = await openFile(pathOf(path))
 		if (!disk) continue
-		versions.set(path, disk.mtimeSize)
+		versions.set(path, disk.version)
 		const entry = recorded.get(path)
-		if (entry && (await holdsRecorded(disk, entry))) continue
-		// When nothing vanished, only recorded files that took each other's names can have moved.
-		const canBeMoved = entry !== undefined || vanished.size > 0
-		const readable = formats.filter((format) => format === 'bytes' || disk.size <= MAX_ARTIFACT_TEXT_BYTES)
-		const hashes = canBeMoved ? await Promise.all(readable.map((format) => disk.hash(format))) : []
-		scan.set(path, { hashes, renamedFrom: renamedFrom.get(path) })
+		try {
+			if (entry && (await holdsRecorded(disk, entry))) continue
+			// When nothing vanished, only recorded files that took each other's names can have moved.
+			const canBeMoved = entry !== undefined || vanished.size > 0
+			const readable = formats.filter((format) => format === 'bytes' || disk.size <= MAX_ARTIFACT_TEXT_BYTES)
+			const hashes = canBeMoved ? await Promise.all(readable.map((format) => disk.hash(format))) : []
+			scan.set(path, { hashes, renamedFrom: renamedFrom.get(path) })
+		} catch (error) {
+			if (!isUnreadable(error)) throw error
+			unreadable.add(path)
+		}
 	}
-	return { diff: diffFolder(recorded, scan), vanished, unclear, recordedNames, versions }
+	const diff = diffFolder(recorded, scan)
+	return { diff, vanished, unclear, recordedNames, versions, unreadable: [...unreadable] }
 }
 
 async function findVanished(input: {

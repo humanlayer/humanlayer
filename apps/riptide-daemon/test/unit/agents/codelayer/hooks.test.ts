@@ -7,6 +7,7 @@ import type { HookServices } from '../../../../src/agents/claudecode/types'
 import {
 	createCodelayerArtifactReadSyncHook,
 	createCodelayerArtifactSyncHook,
+	createCodelayerCommandStartHook,
 } from '../../../../src/agents/codelayer/hooks'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
 import { createFolderSyncManager, refusedByApi } from '../../../helpers/folder-sync-manager'
@@ -172,6 +173,41 @@ describe('createCodelayerArtifactSyncHook', () => {
 		})
 	})
 
+	test('says when a command starts, and that it ended before the scan', async () => {
+		await withCodelayerHookTest(async ({ hook, manager }) => {
+			const start = createCodelayerCommandStartHook(manager)
+			const next = (toolName: string) =>
+				({ ...createCtx(toolName, {}), next: () => ({ type: 'next' }) }) as unknown as Parameters<
+					typeof start
+				>[0]
+
+			expect(await start(next('read'))).toEqual({ type: 'next' })
+			expect(await start(next('bash'))).toEqual({ type: 'next' })
+			expect(manager.heard).toEqual(['tool-call-1 started'])
+
+			await hook(createCtx('bash', { command: 'ls' }))
+			expect(manager.heard).toEqual(['tool-call-1 started', 'tool-call-1 ended', 'scan'])
+		})
+	})
+
+	test('a patch that moves and edits a task file names the move', async () => {
+		const manager = createRecordingSyncManager()
+		const compareFolder = vi.fn(async () => undefined)
+		manager.compareFolder = compareFolder
+		await withCodelayerHookTest(async ({ hook }) => {
+			const path = `.humanlayer/tasks/${taskSlug}/plan.md`
+			const patch_text = `*** Begin Patch
+*** Update File: ${path}
+*** Move to: ${path.replace('plan.md', 'old.md')}
+@@
+-draft
++final
+*** End Patch`
+			await hook(createCtx('apply_patch', { patch_text }))
+			expect(compareFolder).toHaveBeenCalledWith(expect.any(Function), [{ from: 'plan.md', to: 'old.md' }])
+		}, manager)
+	})
+
 	test('reports nothing when a shell command changed no task files', async () => {
 		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(createCtx('bash', { command: 'ls' }))
@@ -286,11 +322,12 @@ describe('createCodelayerArtifactSyncHook', () => {
 		['moves away', `*** Update File: .humanlayer/tasks/${taskSlug}/plan.md\n*** Move to: docs/plan.md`],
 	])('looks for moved and deleted files after a patch that only %s a task file', async (_, patch) => {
 		const manager = createRecordingSyncManager()
-		const moved = { artifactId: 'a', from: 'plan.md', to: 'old/plan.md' }
+		const moved = { artifactId: 'a', from: 'plan.md', to: 'old/plan.md', isNewVersion: false }
 		manager.compareFolder = async () => ({
 			diff: { moves: [moved], deletes: [], uploads: [] },
 			vanished: new Map(),
 			unclear: [],
+			unreadable: [],
 			recordedNames: new Map(),
 			versions: new Map(),
 		})

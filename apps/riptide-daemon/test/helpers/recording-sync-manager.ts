@@ -14,19 +14,28 @@ export function createRecordingSyncManager(
 	}),
 	/** A folder of another task. An agent's change to any file in it is undone. */
 	sharedFolder?: SharedFolder,
-): ISyncManager & { sent: SentFile[] } {
+): ISyncManager & { sent: SentFile[]; heard: string[] } {
 	const sent: SentFile[] = []
+	/** The commands that started and ended, and the scans, in order. */
+	const heard: string[] = []
 	const isInSharedFolder = (fileName: string) =>
 		sharedFolder !== undefined && fileName.startsWith(`${sharedFolder.name}/`)
 	return {
 		sent,
+		heard,
+		commandStarted: (id) => void heard.push(`${id} started`),
+		commandEnded: (id) => void heard.push(`${id} ended`),
+		allCommandsEnded: () => void heard.push('all ended'),
 		send: async (file, operation) => {
 			const sentFile = { ...file, operation }
 			sent.push(sentFile)
 			return answer(sentFile)
 		},
 		findSaved: async () => undefined,
-		scan: (run) => run(),
+		scan: (run) => {
+			heard.push('scan')
+			return run()
+		},
 		isInSharedFolder,
 		sharedFolderOf: (fileName) => (isInSharedFolder(fileName) ? sharedFolder : undefined),
 		restoreSharedFolders: async () => ({ undone: [], movedBack: [], localOnly: [] }),

@@ -1,9 +1,12 @@
 import {
 	applyPatchToolContract,
+	CurrentToolCall,
 	editToolContract,
+	type FoldTool,
 	PostToolUseHookDecision,
 	readToolContract,
 	skillToolContract,
+	ToolResultFailure,
 	ToolResultMultipart,
 	ToolResultText,
 	ToolResultTextPart,
@@ -25,6 +28,7 @@ import {
 	formatMultiSyncMessage,
 	formatSyncMessage,
 	formatUploadFailedMessage,
+	getMovesFromApplyPatch,
 	getOperationType,
 	getTaskArtifactPathsFromApplyPatch,
 	isApplyPatchTool,
@@ -77,13 +81,6 @@ const appendContextToToolResult = Effect.fn('fold.hooks.append_context_to_tool_r
 			isFailure: false,
 		})
 	}
-	if (isShellTool(input.toolName)) {
-		const result = yield* Schema.decodeUnknownEffect(ToolResultText)(input.result)
-		return ReplacePostToolUseResult.make({
-			result: ToolResultText.make({ text: `${result.text}\n\n${input.context}` }),
-			isFailure: false,
-		})
-	}
 	const contract = isWriteTool(input.toolName)
 		? writeToolContract
 		: isApplyPatchTool(input.toolName)
@@ -112,7 +109,13 @@ const decodeFileToolInput = Effect.fn('fold.hooks.decode_file_tool_input')(funct
 const runProductHookBestEffort = <E, R>(
 	input: { readonly sessionId: string; readonly hookName: string },
 	effect: Effect.Effect<typeof PostToolUseHookDecision.Type, E, R>,
-): Effect.Effect<typeof PostToolUseHookDecision.Type, never, R> =>
+) => runBestEffort(input, keepToolResult, effect)
+
+const runBestEffort = <A, E, R>(
+	input: { readonly sessionId: string; readonly hookName: string },
+	fallback: A,
+	effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, never, R> =>
 	effect.pipe(
 		Effect.catchCause((cause) =>
 			Effect.logError('Fold product hook failed', cause).pipe(
@@ -125,7 +128,7 @@ const runProductHookBestEffort = <E, R>(
 						}),
 					),
 				),
-				Effect.as(keepToolResult),
+				Effect.as(fallback),
 			),
 		),
 	)
@@ -291,6 +294,7 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 				taskSlug: input.taskSlug,
 				notices: input.notices,
 				editedPaths,
+				movedPaths: getMovesFromApplyPatch(executedInput, input.workingDirectory),
 			}),
 		)
 		yield* attachAllToTicket(input, result.synced)
@@ -352,8 +356,8 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	)
 })
 
+/** Syncs what a command did in the task folder, and returns what the agent has to know about it. */
 const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_shell')(function* (input: {
-	readonly hookInput: PostToolUseHookInput
 	readonly syncManager: ISyncManager
 	readonly sessionId: string
 	readonly workingDirectory: string
@@ -363,7 +367,6 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 	readonly ticketProvider: string | null
 	readonly notices: UploadFailureNotices
 }) {
-	if (input.hookInput.isFailure || !isShellTool(input.hookInput.toolName)) return keepToolResult
 	const result = yield* Effect.tryPromise(() =>
 		syncShellCreatedArtifacts({
 			syncManager: input.syncManager,
@@ -376,13 +379,7 @@ const synchronizeShellCreatedArtifact = Effect.fn('fold.artifacts.synchronize_sh
 	)
 	yield* attachAllToTicket(input, result.synced)
 	// Uploaded files need no mention. The agent has to know what only this host has, and what moved or went away.
-	const context = formatFolderNotes('', result).trim()
-	if (context === '') return keepToolResult
-	return yield* appendContextToToolResult({
-		toolName: input.hookInput.toolName,
-		result: input.hookInput.result,
-		context,
-	})
+	return formatFolderNotes('', result).trim()
 })
 
 const synchronizeReadArtifact = Effect.fn('fold.artifacts.synchronize_read')(function* (input: {
@@ -515,7 +512,11 @@ export const makeFoldArtifactReadSyncHook = Effect.fn('fold.hooks.make_artifact_
 	} satisfies PostToolUseHook
 })
 
-export const makeFoldArtifactBashSyncHook = Effect.fn('fold.hooks.make_artifact_bash_sync')(function* (input: {
+/**
+ * Syncs the task folder after each command of a shell tool. This wraps the tool itself, because no hook of
+ * Fold runs after a command that failed or was interrupted.
+ */
+export const makeFoldShellSync = Effect.fn('fold.tools.make_shell_sync')(function* (input: {
 	readonly syncManager: ISyncManager
 	readonly sessionId: string
 	readonly workingDirectory: string
@@ -526,19 +527,45 @@ export const makeFoldArtifactBashSyncHook = Effect.fn('fold.hooks.make_artifact_
 }) {
 	const daemonApi = yield* DaemonApi
 	const notices = createUploadFailureNotices()
-	return {
-		name: 'humanlayer-artifact-bash-sync',
-		tools: ['bash', 'shell'],
-		handler: Effect.fn('fold.hooks.synchronize_shell_created_artifact')((hookInput) =>
-			runProductHookBestEffort(
-				{ sessionId: input.sessionId, hookName: 'humanlayer-artifact-bash-sync' },
-				synchronizeShellCreatedArtifact({ ...input, hookInput, notices }).pipe(
-					// eslint-disable-next-line anti-slop/no-reprovide-ambient-service -- Fold invokes this fixed post-tool hook without DaemonApi in its declared environment.
-					Effect.provideService(DaemonApi, daemonApi),
-				),
+	const hasText = Schema.is(Schema.Union([ToolResultText, ToolResultFailure]))
+	const syncAndAddNotes = (result: unknown) =>
+		runBestEffort(
+			{ sessionId: input.sessionId, hookName: 'humanlayer-shell-sync' },
+			'',
+			synchronizeShellCreatedArtifact({ ...input, notices }).pipe(
+				// eslint-disable-next-line anti-slop/no-reprovide-ambient-service -- Fold runs this tool without DaemonApi in its declared environment.
+				Effect.provideService(DaemonApi, daemonApi),
 			),
-		),
-	} satisfies PostToolUseHook
+		).pipe(
+			Effect.map((notes) =>
+				notes === '' || !hasText(result) ? result : { ...result, text: `${result.text}\n\n${notes}` },
+			),
+		)
+
+	/* eslint-disable effecttsgo/any-unknown-in-error-context -- Fold declares the errors of every tool's handler as unknown. */
+	return <R>(tool: FoldTool<R>): FoldTool<R> => {
+		if (!isShellTool(tool.name)) return tool
+		return {
+			...tool,
+			init: Effect.map(tool.init, (contribution) => ({
+				...contribution,
+				handler: (parameters) =>
+					Effect.acquireUseRelease(
+						Effect.tap(CurrentToolCall, ({ toolCallId }) =>
+							Effect.sync(() => input.syncManager.commandStarted(toolCallId)),
+						),
+						() => contribution.handler(parameters),
+						({ toolCallId }) => Effect.sync(() => input.syncManager.commandEnded(toolCallId)),
+					).pipe(
+						Effect.matchEffect({
+							onSuccess: syncAndAddNotes,
+							onFailure: (failure) => Effect.flatMap(syncAndAddNotes(failure), Effect.fail),
+						}),
+					),
+			})),
+		}
+	}
+	/* eslint-enable effecttsgo/any-unknown-in-error-context */
 })
 
 export const makeFoldCommitAttributionHook = Effect.fn('fold.hooks.make_commit_attribution')(function* (input: {

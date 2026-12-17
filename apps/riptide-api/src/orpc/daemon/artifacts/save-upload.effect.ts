@@ -27,14 +27,15 @@ export const daemonSaveUploadProcedure = effectOrpcDaemonBase.artifacts.saveUplo
 			.transaction((tx) =>
 				Effect.gen(function* () {
 					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
-					const { artifactId } = yield* saveArtifact(tx, {
+					const { artifactId, outcome } = yield* saveArtifact(tx, {
 						task,
 						path,
 						author: userId,
 						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes, uploadedTo } },
 						isFromTaskFolder: true,
 					})
-					return { artifactId, transactionId: yield* getTransactionId(tx) }
+					const isStaleCopy = outcome === 'stale copy'
+					return { artifactId, isStaleCopy, transactionId: yield* getTransactionId(tx) }
 				}),
 			)
 			.pipe(

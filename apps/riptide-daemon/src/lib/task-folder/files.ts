@@ -1,6 +1,20 @@
 // File operations that can't lose content. Everything that changes a task folder goes through these.
 
-import { chmod, copyFile, lstat, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { constants, type Dirent } from 'node:fs'
+import {
+	access,
+	chmod,
+	copyFile,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	stat,
+	unlink,
+	writeFile,
+} from 'node:fs/promises'
 import { basename, dirname, join, parse, relative, sep } from 'node:path'
 
 import { ohash, sha256File } from '@humanlayer/session-sdk-artifacts'
@@ -16,8 +30,11 @@ export const hashFormatOf = (hash: string): HashFormat => (/^[0-9a-f]{64}$/.test
 export const hashText = ohash
 
 export interface FileOnDisk {
-	/** Taken before any read, so it can only be older than the content that was hashed. */
-	readonly mtimeSize: string
+	/**
+	 * Its mtime, size and inode: which file this is, and whether something wrote to it. Taken before
+	 * any read, so it can only be older than the content that was hashed.
+	 */
+	readonly version: string
 	readonly size: number
 	readonly mode: number
 	hash(format: HashFormat): Promise<string>
@@ -27,16 +44,16 @@ export const isMissing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((err
 
 /** A file, read only when its hash is needed. Undefined when there is no file at the path. */
 export async function openFile(path: string): Promise<FileOnDisk | undefined> {
-	const stats = await stat(path).catch((error: unknown) => {
+	const stats = await stat(path, { bigint: true }).catch((error: unknown) => {
 		if (isMissing(error)) return undefined
 		throw error
 	})
 	if (!stats?.isFile()) return undefined
 	const hashes = new Map<HashFormat, Promise<string>>()
 	return {
-		mtimeSize: `${stats.mtimeMs}:${stats.size}`,
-		size: stats.size,
-		mode: stats.mode,
+		version: `${stats.mtimeNs}:${stats.size}:${stats.ino}`,
+		size: Number(stats.size),
+		mode: Number(stats.mode),
 		hash(format) {
 			const known = hashes.get(format)
 			if (known) return known
@@ -59,14 +76,36 @@ export async function identifyFolder(path: string): Promise<string | undefined> 
 	return stats?.isDirectory() ? `${stats.dev}:${stats.ino}:${stats.birthtimeNs}` : undefined
 }
 
+export const isUnreadable = (error: unknown) =>
+	['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')
+
+/** What is directly in a folder. Undefined when this host may not look into it, or at the files in it. */
+export async function readFolder(path: string): Promise<Dirent[] | undefined> {
+	try {
+		await access(path, constants.R_OK | constants.X_OK)
+		return await readdir(path, { withFileTypes: true })
+	} catch (error) {
+		if (isUnreadable(error)) return undefined
+		throw error
+	}
+}
+
 /**
- * Every name in a task folder outside its trash, and whether it is a plain file. Rejects if any part
- * of it can't be read, because a name that isn't in the answer counts as gone.
+ * Every name in a task folder outside its trash, and whether it is a plain file. A name that isn't in
+ * the answer counts as gone, so this rejects for a subfolder that can't be read, unless the caller
+ * wants to hear about those.
  */
-export async function listFolder(folder: string): Promise<Map<string, { isFile: boolean }>> {
+export async function listFolder(
+	folder: string,
+	onUnreadable = (name: string): void => {
+		throw new Error(`Could not read ${join(folder, name)}`)
+	},
+): Promise<Map<string, { isFile: boolean }>> {
 	const names = new Map<string, { isFile: boolean }>()
 	const list = async (subfolder: string): Promise<void> => {
-		for (const entry of await readdir(join(folder, subfolder), { withFileTypes: true })) {
+		const entries = await readFolder(join(folder, subfolder))
+		if (!entries) onUnreadable(subfolder)
+		for (const entry of entries ?? []) {
 			const name = subfolder ? `${subfolder}/${entry.name}` : entry.name
 			if (name === ARTIFACT_TRASH_DIRECTORY) continue
 			if (entry.isDirectory()) await list(name)
@@ -100,7 +139,7 @@ export async function moveFile(source: string, target: string): Promise<void> {
 
 /**
  * Replaces a file in one step, if the file there is still the one the caller looked at. Returns the
- * new file's mtimeSize, or undefined when something else changed the file first.
+ * new file's version, or undefined when something else changed the file first.
  */
 export async function replaceFile(input: {
 	readonly path: string
@@ -121,9 +160,9 @@ export async function replaceFile(input: {
 		}
 		if (mode !== undefined) await chmod(temporary, mode)
 		const written = await openFile(temporary)
-		if ((await openFile(path))?.mtimeSize !== expected?.mtimeSize) return undefined
+		if ((await openFile(path))?.version !== expected?.version) return undefined
 		await moveFile(temporary, path)
-		return written?.mtimeSize ?? ''
+		return written?.version ?? ''
 	} finally {
 		if (temporary !== content) await rm(temporary, { force: true })
 	}

@@ -1,15 +1,19 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { HookInput } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, HookInput } from '@anthropic-ai/claude-agent-sdk'
 import { hash } from 'ohash'
 import { afterAll, describe, expect, test, vi } from 'vitest'
 
 import type { ISyncManager } from '@/lib/sync-service'
 
-import { createArtifactBashSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
+import {
+	createArtifactBashSyncHook,
+	pauseWhileAsking,
+} from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
 import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
+import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
 
 // Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
 const testHome = vi.hoisted(async () => {
@@ -57,19 +61,57 @@ function createHook(manager: ISyncManager, cwd: string) {
 }
 
 describe('createArtifactBashSyncHook', () => {
-	test('ignores events other than PostToolUse', async () => {
-		await withTaskDir(async ({ taskDir, cwd }) => {
-			await writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3]))
-			const { manager, uploads } = createFolderSyncManager({ folder: taskDir })
-			const hook = createHook(manager, cwd)
+	const event = (hook_event_name: HookInput['hook_event_name']) =>
+		({ ...bashInput, hook_event_name, tool_use_id: 'toolu_1' }) as HookInput
 
-			const result = await hook({ ...bashInput, hook_event_name: 'PreToolUse' } as HookInput, undefined, {
-				signal,
+	test.each(['PostToolUse', 'PostToolUseFailure'] as const)(
+		'says when a command starts, and scans once it ended with %s',
+		async (ending) => {
+			await withTaskDir(async ({ taskDir, cwd }) => {
+				await writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3]))
+				const manager = createRecordingSyncManager()
+				const hook = createHook(manager, cwd)
+
+				expect(await hook(event('PreToolUse'), 'toolu_1', { signal })).toEqual({ continue: true })
+				expect(manager.heard).toEqual(['toolu_1 started'])
+
+				expect(await hook(event(ending), 'toolu_1', { signal })).toMatchObject({
+					hookSpecificOutput: {
+						hookEventName: ending,
+						additionalContext: expect.stringContaining('shot.png'),
+					},
+				})
+				expect(manager.heard).toEqual(['toolu_1 started', 'toolu_1 ended', 'scan'])
 			})
+		},
+	)
 
-			expect(result).toEqual({ continue: true })
-			expect(uploads).toHaveLength(0)
+	test('hears of the end of a command when the session is being stopped, and of every command when it is done', async () => {
+		await withTaskDir(async ({ cwd }) => {
+			const manager = createRecordingSyncManager()
+			const hook = createHook(manager, cwd)
+			await hook(event('PostToolUseFailure'), 'toolu_1', { signal: AbortSignal.abort() })
+			await hook(event('Stop'), undefined, { signal })
+			expect(manager.heard).toEqual(['toolu_1 ended', 'all ended'])
 		})
+	})
+
+	test.each([
+		['allow', ['toolu_1 ended', 'asked', 'toolu_1 started']],
+		['deny', ['toolu_1 ended', 'asked']],
+	] as const)('a command does not run while the user decides whether to %s it', async (behavior, heard) => {
+		const manager = createRecordingSyncManager()
+		const ask = pauseWhileAsking(manager, async () => {
+			manager.heard.push('asked')
+			return behavior === 'allow' ? { behavior } : { behavior, message: 'no' }
+		})
+		const options = { signal, toolUseID: 'toolu_1' } as Parameters<CanUseTool>[2]
+		expect(await ask('Bash', { command: 'ls' }, options)).toMatchObject({ behavior })
+		expect(manager.heard).toEqual(heard)
+
+		manager.heard.length = 0
+		await ask('WebFetch', {}, options)
+		expect(manager.heard).toEqual(['asked'])
 	})
 
 	test('uploads files that appeared in the task directory and reports their cloud URLs', async () => {

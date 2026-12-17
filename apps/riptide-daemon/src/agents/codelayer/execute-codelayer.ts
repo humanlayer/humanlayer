@@ -60,6 +60,7 @@ import {
 	createCodelayerApprovalHook,
 	createCodelayerArtifactReadSyncHook,
 	createCodelayerArtifactSyncHook,
+	createCodelayerCommandStartHook,
 	createCodelayerWorkflowRoutingHook,
 } from './hooks'
 import { createCodelayerCommitAttributionHook } from './hooks/commit-attribution-hook'
@@ -542,6 +543,7 @@ export async function executeCodelayer(
 		additionalTools: humanlayerTools,
 		hooks: {
 			approval: [createCodelayerApprovalHook(services, session, cwd)],
+			preToolUse: artifactSync ? [createCodelayerCommandStartHook(artifactSync.manager)] : [],
 			postToolUse: postToolUseHooks,
 		},
 	}
@@ -835,6 +837,8 @@ export async function executeCodelayer(
 		}
 	} finally {
 		unsubscribeInterrupt?.()
+		// The hooks don't hear of a command that was interrupted or that crashed.
+		artifactSync?.manager.allCommandsEnded()
 	}
 
 	// Handle interrupt outcomes (resume with new prompt, or mark as interrupted)

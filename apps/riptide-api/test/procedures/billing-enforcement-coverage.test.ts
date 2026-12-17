@@ -531,7 +531,11 @@ describe('billing enforcement route coverage', async () => {
 			await expectBillingRequired(() =>
 				call(
 					daemonApplyArtifactChangesProcedure,
-					{ taskId: uuidv7(), moves: [], deletes: [{ artifactId: uuidv7(), path: 'test.md' }] },
+					{
+						taskId: uuidv7(),
+						moves: [],
+						deletes: [{ artifactId: uuidv7(), path: 'test.md', contentHash: 'h' }],
+					},
 					blockedDaemonContext(),
 				),
 			)
