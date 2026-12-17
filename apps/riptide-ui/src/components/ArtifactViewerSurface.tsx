@@ -161,6 +161,7 @@ export function ArtifactViewerSurface({
 				hideHeader={viewerProps.hideHeader}
 				actionsMenu={actionsMenu}
 				customLanguageRenderers={customLanguageRenderers ?? riptideLanguageRenderers}
+				documentId={artifactId ?? undefined}
 			>
 				{viewerProps.children}
 			</ReadonlyArtifactViewerV2>

@@ -82,6 +82,7 @@ import {
 	type ArtifactBulkDeliveryModel,
 } from './delivery/useCommentSendCommandPaletteActionsAndHotkeys'
 import { artifactReviewScopeActive, artifactViewerNavigationEnabled } from './keyboard-ownership'
+import { TaskDocumentFileLinks, useTaskDocumentImageRenderer } from './TaskDocumentFiles'
 import type { ArtifactVersionDiffView } from './useArtifactVersions'
 import { CommentDeepLinkRouteApplier, useCommentDeepLink, type CommentDeepLinkModel } from './useCommentDeepLink'
 
@@ -333,9 +334,10 @@ function ArtifactViewerV2Composition({
 	const renderedActive = viewMode === 'rendered'
 	const controllerEnabled = navigationEnabled && renderedActive
 
+	const imageRenderer = useTaskDocumentImageRenderer(artifactId)
 	const view = useArtifactController({
 		presentation: displayMode,
-		document: { content, customLanguageRenderers: riptideLanguageRenderers },
+		document: { content, customLanguageRenderers: riptideLanguageRenderers, imageRenderer },
 		persistence: review?.persistence ?? READ_ONLY_PERSISTENCE,
 		comments: { rows: review?.rows ?? EMPTY_ROWS, authors: review?.authors ?? EMPTY_AUTHORS },
 		keyboard: {
@@ -1179,13 +1181,15 @@ function RenderedArtifactBody({
 						<ContextMenu>
 							<ContextMenuTrigger asChild>
 								<div className="contents" onContextMenu={onHeadingContextMenu}>
-									<MarkdownViewerV2
-										editor={editor}
-										onFoldToggle={view.onFoldToggle}
-										showFocusHotkeys={view.showFocusHotkeys}
-										focusHotkeysCollapsed={view.focusHotkeysCollapsed}
-										onToggleFocusHotkeys={view.onToggleFocusHotkeys}
-									/>
+									<TaskDocumentFileLinks documentId={artifactId}>
+										<MarkdownViewerV2
+											editor={editor}
+											onFoldToggle={view.onFoldToggle}
+											showFocusHotkeys={view.showFocusHotkeys}
+											focusHotkeysCollapsed={view.focusHotkeysCollapsed}
+											onToggleFocusHotkeys={view.onToggleFocusHotkeys}
+										/>
+									</TaskDocumentFileLinks>
 								</div>
 							</ContextMenuTrigger>
 							{contextHeadingId ? (

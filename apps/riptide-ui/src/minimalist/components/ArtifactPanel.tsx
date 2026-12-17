@@ -459,7 +459,7 @@ function DocumentView({
 								.filter(Boolean)
 								.join(' ')}
 						>
-							<Prose text={block} />
+							<Prose text={block} documentId={active.id} />
 							{texts[index] && !viewingOld ? (
 								<button
 									type="button"

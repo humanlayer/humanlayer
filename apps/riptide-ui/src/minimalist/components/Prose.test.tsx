@@ -1,0 +1,119 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { documentPath, findDocumentFile, type TaskDocument } from '@/lib/document-files'
+
+import { Prose } from './Prose'
+
+const TASK = 'aaaaaaaa-0000-4000-8000-000000000001'
+const document: TaskDocument = { taskId: TASK, taskSlug: 'login-page', fileName: 'notes/plan.md' }
+const artifact = (id: string, file_name: string, former_names: string[] | null = null) => ({
+	id,
+	task_id: TASK,
+	file_name,
+	former_names,
+	storage_type: 's3',
+	last_updated_at: 1n,
+})
+const own = [
+	artifact('shot', 'screenshots/a.png'),
+	artifact('beside', 'notes/b.png'),
+	artifact('moved', 'evidence/c.png', ['screenshots/c.png']),
+	artifact('mock', 'mocks/page.html'),
+]
+
+const { openInTask, navigate } = vi.hoisted(() => ({ openInTask: vi.fn(), navigate: vi.fn() }))
+
+// The real hooks read synced data; these resolve paths the same way, over the files above.
+vi.mock('@/hooks/useTaskDocumentFiles', () => {
+	const find = (path: string) => {
+		const target = documentPath(path, document)
+		if (target.kind !== 'task') return target
+		return { kind: 'task', artifact: findDocumentFile(target, document, { own, shared: [], ofTask: () => [] }) }
+	}
+	return {
+		useTaskDocumentFiles: () => ({ find, isReady: true }),
+		useTaskDocumentImage: (_documentId: string, src: string) => {
+			const file = find(src)
+			const found = file.kind === 'task' ? file.artifact : undefined
+			return {
+				kind: file.kind,
+				artifact: found,
+				url: found ? `https://files.test/${found.id}` : undefined,
+				isLoading: false,
+				isError: false,
+			}
+		},
+	}
+})
+vi.mock('@/minimalist/lib/thread-panel', () => ({ useOpenInTask: () => openInTask, relink: () => ({}) }))
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
+vi.mock('@/components/providers/SyncProvider', () => ({ useSync: () => ({}) }))
+vi.mock('@/minimalist/lib/color-scheme', () => ({ useMinimalistDark: () => false }))
+
+beforeEach(() => vi.clearAllMocks())
+afterEach(cleanup)
+
+describe('an image in a document', () => {
+	it.each([
+		['screenshots/a.png', 'shot'],
+		['b.png', 'beside'],
+		['../screenshots/a.png', 'shot'],
+		['.humanlayer/tasks/login-page/screenshots/a.png', 'shot'],
+		['/Users/me/app/.humanlayer/tasks/login-page/screenshots/a.png', 'shot'],
+		[`~/.humanlayer/riptide/artifacts/${TASK}/screenshots/a.png`, 'shot'],
+		['screenshots/c.png', 'moved'],
+	])('shows %s from its artifact', (path, id) => {
+		render(<Prose text={`![shot](${path})`} documentId="plan" />)
+		expect(screen.getByRole('img', { name: 'shot' })).toHaveAttribute('src', `https://files.test/${id}`)
+	})
+
+	it('names a file the task does not have instead of showing a broken image', () => {
+		render(<Prose text="![login](screenshots/gone.png)" documentId="plan" />)
+		const note = screen.getByRole('img', { name: "Could not find screenshots/gone.png in the task's artifacts." })
+		expect(note.tagName).toBe('SPAN')
+		expect(note).toHaveTextContent('login')
+	})
+
+	it('says a file outside the task is on the host', () => {
+		render(<Prose text="![](/tmp/shot.png)" documentId="plan" />)
+		expect(
+			screen.getByRole('img', {
+				name: "/tmp/shot.png is on the host. Only images in the task's artifacts can be shown here.",
+			}),
+		).toHaveTextContent('shot.png')
+	})
+
+	it('loads a web address as written', () => {
+		render(<Prose text="![logo](https://example.com/logo.png)" documentId="plan" />)
+		expect(screen.getByRole('img', { name: 'logo' })).toHaveAttribute('src', 'https://example.com/logo.png')
+	})
+})
+
+describe('a link in a document', () => {
+	it('opens the file it names in the task', () => {
+		render(<Prose text="See [the mockup](mocks/page.html)." documentId="plan" />)
+		fireEvent.click(screen.getByRole('link', { name: 'the mockup' }))
+		expect(openInTask).toHaveBeenCalledWith(TASK, { artifactId: 'mock' })
+	})
+
+	it('stays text when the task has no such file', () => {
+		render(<Prose text="See [the code](src/app.ts)." documentId="plan" />)
+		expect(screen.queryByRole('link')).toBeNull()
+		expect(screen.getByText('the code')).toHaveAttribute('title', 'src/app.ts')
+	})
+
+	it('leaves web addresses and anchors alone', () => {
+		render(<Prose text="[docs](https://example.com) and [below](#results)" documentId="plan" />)
+		expect(screen.getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank')
+		expect(screen.getByRole('link', { name: 'below' })).toHaveAttribute('href', '#results')
+	})
+})
+
+describe('a message', () => {
+	it('keeps images and bare paths as written', () => {
+		render(<Prose text="![shot](screenshots/a.png) [the mockup](mocks/page.html)" />)
+		expect(screen.getByRole('img', { name: 'shot' })).toHaveAttribute('src', 'screenshots/a.png')
+		expect(screen.queryByRole('link')).toBeNull()
+	})
+})
