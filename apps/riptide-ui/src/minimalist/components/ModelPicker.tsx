@@ -1,5 +1,6 @@
 import {
-	type ClaudeUsageLimits,
+	type AgentUsageLimits,
+	type CodingAgentUsageLimits,
 	mostConstrainedUsageWindow,
 	usageLimitsRelevantToModel,
 	usageWindowHasReset,
@@ -27,7 +28,7 @@ import { useCopy } from '@/minimalist/lib/use-copy'
 const AGENTS: Agent[] = ['claude', 'codelayer']
 
 /**
- * The model pill and its menu: models grouped by agent, effort, Codex's fast mode, and Claude
+ * The model pill and its menu: models grouped by agent, effort, Codex's fast mode, and
  * usage on the host. With `onHandoff`, the session's agent is fixed and the other agent's
  * models start a hand-off instead of switching.
  */
@@ -42,8 +43,8 @@ export function ModelPicker({
 	settings: ComposerSettings
 	onSettingsChange: (settings: ComposerSettings) => void
 	catalog: ModelCatalog
-	/** The chosen host's Claude usage; the pill shows it once it matters. */
-	usage?: { hostName: string; limits: ClaudeUsageLimits | null | undefined }
+	/** The chosen host's usage; the pill shows it once it matters. */
+	usage?: { hostName: string; limits: CodingAgentUsageLimits | null | undefined }
 	onHandoff?: (model: ModelOption) => void
 	/** Why the other agent's models can't be picked right now. */
 	handoffBlocked?: string | null
@@ -52,14 +53,14 @@ export function ModelPicker({
 	const [open, setOpen] = useState(false)
 	const [expanded, setExpanded] = useState<Agent[]>([])
 	const selected = catalog.models.find((model) => model.value === settings.model)
-	const claudeUsage = settings.agent === 'claude' ? usage : undefined
+	const limits = settings.agent === 'claude' ? usage?.limits?.claude : usage?.limits?.codex
 	return (
 		<>
 			<button type="button" ref={anchor} className="pill" onClick={() => setOpen(true)}>
 				<b>{modelLabel(catalog.models, settings.model)}</b>
 				{settings.effort ? effortLabel(settings.effort) : null}
 				{settings.fastMode ? <Zap className="i sm" strokeWidth={1.6} aria-label="Fast mode" /> : null}
-				<UsageMeter limits={claudeUsage?.limits} model={settings.model} />
+				<UsageMeter limits={limits} model={settings.model} />
 				<ChevronDown className="i sm" />
 			</button>
 			<Menu
@@ -141,11 +142,13 @@ export function ModelPicker({
 						onSelect={() => onSettingsChange({ ...settings, fastMode: !settings.fastMode })}
 					/>
 				) : null}
-				{claudeUsage ? (
+				{usage && (settings.agent === 'claude' || (limits && !catalog.codexSignedOut)) ? (
 					<>
 						<MenuSeparator />
-						<MenuLabel>Claude usage on {claudeUsage.hostName}</MenuLabel>
-						<UsageBars limits={claudeUsage.limits} />
+						<MenuLabel>
+							{AGENT_NAMES[settings.agent]} usage on {usage.hostName}
+						</MenuLabel>
+						<UsageBars limits={limits} />
 					</>
 				) : null}
 			</Menu>
@@ -174,7 +177,7 @@ function CodexSetup({ hostName, onDone }: { hostName: string | undefined; onDone
 }
 
 /** Quiet until half the tightest window for this model is gone; amber past 80%, as the color rules ask. */
-function UsageMeter({ limits, model }: { limits: ClaudeUsageLimits | null | undefined; model: string }) {
+function UsageMeter({ limits, model }: { limits: AgentUsageLimits | null | undefined; model: string }) {
 	const worst = mostConstrainedUsageWindow(usageLimitsRelevantToModel(limits, model))
 	if (!worst || usageWindowHasReset(worst.window) || worst.window.used_percent < 50) return null
 	const used = Math.min(100, worst.window.used_percent)
