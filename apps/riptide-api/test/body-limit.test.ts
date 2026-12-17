@@ -53,6 +53,8 @@ describe('bodyLimit middleware', () => {
 		})
 
 		expect(response.status).toBe(413)
+		// Reusing the connection would hang the client's next request, because the body is left unread.
+		expect(response.headers.get('connection')).toBe('close')
 		const body = (await response.json()) as Record<string, string>
 		expect(body.error).toBe('Request body too large')
 		expect(body.maxSize).toBe('10MB')
