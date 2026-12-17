@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 
 import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
 import { createUploadFailureNotices, type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
+import { handleSharedFile } from '@/lib/shared-folder-notes'
 import { SyncManager } from '@/lib/sync-service'
 import { hashText } from '@/lib/task-folder/files'
 import { TaskFolder } from '@/lib/task-folder/task-folder'
@@ -18,6 +19,13 @@ type ApplyChangesInput = Parameters<ORPCClient['artifacts']['applyChanges']>[0]
 
 interface Row extends ArtifactData {
 	former_names: string[] | null
+}
+
+/** A folder that a task gets from another one. */
+interface Share {
+	readonly name: string
+	readonly source: ArtifactCloud
+	readonly path: string
 }
 
 /**
@@ -34,6 +42,9 @@ export class ArtifactCloud {
 	refuseChanges: Error | undefined
 	/** Runs when a host's moves and deletes arrive, before they count. */
 	beforeChanges: () => Promise<void> = async () => {}
+	shares: Share[] = []
+	/** Tasks that get a folder from this one. */
+	private readonly sharedWith = new Set<ArtifactCloud>()
 	private readonly hosts: Host[] = []
 	private nextId = 1
 
@@ -72,6 +83,28 @@ export class ArtifactCloud {
 	delete(path: string): void {
 		const { id: artifactId } = this.at(path) ?? { id: '' }
 		this.change({ taskId: this.taskId, moves: [], deletes: [{ artifactId, path }] })
+	}
+
+	restore(path: string): void {
+		const row = this.at(path)
+		if (row) this.commit({ ...row, is_deleted: false })
+	}
+
+	/** Shares a folder of another task with this one. */
+	async share(name: string, source: ArtifactCloud, path: string): Promise<void> {
+		this.shares.push({ name, source, path })
+		source.sharedWith.add(this)
+		await this.settleShares()
+	}
+
+	async unshare(name: string): Promise<void> {
+		this.shares = this.shares.filter((share) => share.name !== name)
+		await this.settleShares()
+	}
+
+	private async settleShares(): Promise<void> {
+		for (const host of this.hosts) host.deliverShares()
+		for (const host of this.hosts) await host.settle()
 	}
 
 	/** The files that aren't deleted: `{ 'plan.md': 'artifact-1: what it says' }`. */
@@ -141,6 +174,7 @@ export class ArtifactCloud {
 
 	private deliver(row: Row): void {
 		for (const host of this.hosts) host.deliver(row)
+		for (const task of this.sharedWith) for (const host of task.hosts) host.deliverShares()
 	}
 }
 
@@ -148,6 +182,8 @@ export class ArtifactCloud {
 export class Host {
 	/** Rows arrive at once, unless this is set. Then they wait for `catchUp`. */
 	isOffline = false
+	/** Whether this host's user can open the tasks that folders are shared from. */
+	canOpenSources = true
 	private folder: TaskFolder
 	private manager: SyncManager
 	private readonly received = new Map<string, Row>()
@@ -182,6 +218,7 @@ export class Host {
 		await mkdir(dirname(link), { recursive: true })
 		await symlink(this.path, link)
 		for (const row of this.cloud.rows.values()) this.deliver(row)
+		this.deliverShares()
 		await this.settle()
 	}
 
@@ -191,6 +228,7 @@ export class Host {
 		;[this.folder, this.manager] = this.open()
 		this.notices = createUploadFailureNotices()
 		for (const row of this.cloud.rows.values()) this.deliver(row)
+		this.deliverShares()
 		await this.settle()
 	}
 
@@ -227,8 +265,26 @@ export class Host {
 		this.applying.push(row.is_deleted ? this.folder.applyDelete(row) : this.folder.applyRow(row))
 	}
 
+	/** The proxy answers with every shared folder, and with every file in it that the host's user may read. */
+	deliverShares(): void {
+		if (this.isOffline) return
+		const { shares } = this.cloud
+		const folders = shares.map(({ name, source, path }) => ({
+			name,
+			sourceTaskId: source.taskId,
+			sourceTaskName: 'Design system',
+			sourcePath: path,
+		}))
+		this.applying.push(this.folder.setSharedFolders(folders))
+		for (const { name, source } of shares) {
+			const rows = this.canOpenSources ? [...source.rows.values()] : []
+			this.applying.push(this.folder.shared.setFiles(name, rows))
+		}
+	}
+
 	async catchUp(): Promise<void> {
 		this.isOffline = false
+		this.deliverShares()
 		for (const row of this.waiting.splice(0)) this.deliver(row)
 		await this.settle()
 	}
@@ -243,6 +299,11 @@ export class Host {
 	/** Runs a shell command in the task folder without the hook that follows an agent's command. */
 	async shell(command: string): Promise<void> {
 		await run('sh', ['-c', command], { cwd: this.path })
+	}
+
+	/** What the hook after an agent's Write or Edit tool says about a file in a shared folder. */
+	writeHook(fileName: string): Promise<string | undefined> {
+		return handleSharedFile(fileName, 'write', this.manager)
 	}
 
 	/** What the hook after an agent's command does. */

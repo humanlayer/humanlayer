@@ -23,6 +23,7 @@ import { getArtifactStoragePath, getArtifactSymlinkPath } from '@/lib/artifact-p
 import { extractArtifactSubpath, getArtifactSubpathPrefixes } from '@/lib/artifact-subpath'
 import { ARTIFACT_TRASH_DIRECTORY } from '@/lib/artifact-trash'
 import { readFrontmatter, uploadFailureReason } from '@/lib/daemon-artifact-host'
+import { sharedFolderNotes } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service'
 import type { FolderChangesResult } from '@/lib/sync-service-types'
 import { openFile } from '@/lib/task-folder/files'
@@ -285,9 +286,13 @@ function listChanges(title: string, lines: readonly string[]): string {
 }
 
 /** What an agent should know about a scan, besides the files it uploaded. */
-export function folderNotes({ changes, failed }: Pick<ShellSyncResult, 'changes' | 'failed'>): string[] {
+export function folderNotes({
+	changes,
+	failed,
+	sharedNotes,
+}: Pick<ShellSyncResult, 'changes' | 'failed' | 'sharedNotes'>): string[] {
 	const { moved, deleted, failure } = changes
-	const notes: string[] = []
+	const notes: string[] = [...sharedNotes]
 	if (moved.length > 0) {
 		const lines = moved.map(({ from, to }) => `${from} is now ${to}`)
 		notes.push(listChanges('Moved in the cloud too, with their comments and links:', lines))
@@ -305,7 +310,7 @@ export function folderNotes({ changes, failed }: Pick<ShellSyncResult, 'changes'
 	return notes
 }
 
-export function formatFolderNotes(originalOutput: string, result: Pick<ShellSyncResult, 'changes' | 'failed'>): string {
+export function formatFolderNotes(originalOutput: string, result: Parameters<typeof folderNotes>[0]): string {
 	const notes = folderNotes(result)
 	if (notes.length === 0) return originalOutput
 	return `${originalOutput}\n\n<system-reminder>\n${notes.join('\n\n')}\n</system-reminder>`
@@ -523,6 +528,8 @@ export interface ShellSyncResult {
 	readonly failed: UploadFailure[]
 	/** What was moved and deleted in the cloud, or why not if the agent hasn't heard about it. */
 	readonly changes: Pick<FolderChangesResult, 'moved' | 'deleted' | 'failure'>
+	/** What the agent should know about folders that other tasks share with this one. */
+	readonly sharedNotes: readonly string[]
 }
 
 const NO_CHANGES: ShellSyncResult['changes'] = { moved: [], deleted: [] }
@@ -559,17 +566,22 @@ export async function syncShellCreatedArtifacts(params: {
 	return syncManager.scan(async () => {
 		const synced: SyncResult[] = []
 		const failed: UploadFailure[] = []
-		if (signal?.aborted) return { synced, failed, changes: NO_CHANGES }
+		if (signal?.aborted) return { synced, failed, changes: NO_CHANGES, sharedNotes: [] }
+
+		// First of all, because a file that was moved into a shared folder isn't deleted, but goes back.
+		const shared = await syncManager.restoreSharedFolders(listNames)
+		const localOnly = shared.localOnly.filter(({ path, version }) => notices.isNew(path, version))
+		const sharedNotes = sharedFolderNotes({ ...shared, localOnly }, syncManager)
 
 		// Before any upload, because a moved file that is uploaded first becomes a new artifact.
 		const found = await syncManager.compareFolder(listNames)
 		const files = new Map<string, TaskArtifactFile>()
 		for (const path of editedPaths) {
 			const fileName = extractArtifactSubpath(path, subpathPrefixes)
-			if (fileName) files.set(fileName, { fileName, path })
+			if (fileName && !syncManager.isInSharedFolder(fileName)) files.set(fileName, { fileName, path })
 		}
 		const editedNames = new Set(files.keys())
-		const listed = await listFiles()
+		const listed = (await listFiles()).filter(({ fileName }) => !syncManager.isInSharedFolder(fileName))
 		// Files that failed before go last, so they can't use up the time of the others.
 		listed.sort((a, b) => Number(notices.has(a.fileName)) - Number(notices.has(b.fileName)))
 		for (const { fileName: listedName, path } of listed) {
@@ -578,7 +590,8 @@ export async function syncShellCreatedArtifacts(params: {
 		}
 
 		const start = Date.now()
-		const failedUploads = new Set<string>()
+		// A file that nobody saves can be one of this task's, edited and then moved into a shared folder.
+		const failedUploads = new Set(shared.localOnly.map(({ path }) => path))
 		let isGivingUp = false
 		const upload = async ({ fileName, path }: TaskArtifactFile): Promise<void> => {
 			try {
@@ -613,7 +626,7 @@ export async function syncShellCreatedArtifacts(params: {
 
 		const movedTo = new Set(found?.diff.moves.map((move) => move.to))
 		await uploadAll((fileName) => !movedTo.has(fileName))
-		if (!found || signal?.aborted || isGivingUp) return { synced, failed, changes: NO_CHANGES }
+		if (!found || signal?.aborted || isGivingUp) return { synced, failed, changes: NO_CHANGES, sharedNotes }
 
 		const { postponed, failure, ...applied } = await syncManager.applyFolderChanges(found, {
 			listNames,
@@ -624,7 +637,7 @@ export async function syncShellCreatedArtifacts(params: {
 		await uploadAll((fileName) => movedTo.has(fileName) && !postponed.includes(fileName))
 		const isNewFailure = failure !== undefined && notices.isNew(FOLDER_CHANGES, failure.reason)
 		const changes = { moved: applied.moved, deleted: applied.deleted, failure: isNewFailure ? failure : undefined }
-		return { synced, failed, changes }
+		return { synced, failed, changes, sharedNotes }
 	})
 }
 

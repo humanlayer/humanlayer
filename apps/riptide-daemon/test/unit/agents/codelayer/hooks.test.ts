@@ -115,6 +115,30 @@ function createCtx(toolName: string, input: Record<string, unknown>, output: Tes
 	}
 }
 
+describe('a file in a folder that another task shares', () => {
+	const createManager = () =>
+		createRecordingSyncManager(undefined, { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' })
+
+	test.each(['write', 'edit'])('is not uploaded after a %s, and the agent hears why', async (toolName) => {
+		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
+			const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
+			const result = await hook(createCtx(toolName, { file_path, content: 'red' }, 'tool output'))
+			expect(result.mutatedResult).toMatch(/^tool output\n/)
+			expect(result.mutatedResult).toContain('design/colors.txt is in a shared folder, which is read-only here')
+			expect(manager.sent).toEqual([])
+		}, createManager())
+	})
+
+	test('is not uploaded after a read, and the agent hears where it comes from', async () => {
+		await withCodelayerReadHookTest(async ({ testDir, hook, manager }) => {
+			const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
+			const result = await hook(createCtx('read', { file_path }, 'blue'))
+			expect(result.mutatedResult).toContain('design/ comes from tokens/ in the task source-task')
+			expect(manager.sent).toEqual([])
+		}, createManager())
+	})
+})
+
 describe('createCodelayerArtifactSyncHook', () => {
 	test.each(['write', 'edit'])('reports and skips a %s in the task trash root', async (toolName) => {
 		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
@@ -163,10 +187,7 @@ describe('createCodelayerArtifactSyncHook', () => {
 		/** Runs a tool on a document, with an API that answers whether its questions are resolved. */
 		async function runOnDocument(toolName: string, documentType: string, designQuestionsResolved = true) {
 			const manager = createSyncManagerForDesign(designQuestionsResolved)
-			const run = async (ctx: {
-				testDir: string
-				hook: ArtifactSyncHook | ReturnType<typeof createCodelayerArtifactReadSyncHook>
-			}) => {
+			const run = async (ctx: { testDir: string; hook: ArtifactSyncHook }) => {
 				const path = join(ctx.testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
 				const content = documentOf(documentType)
 				await writeFile(path, content)

@@ -5,6 +5,7 @@ import type { Key } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
+import { useSharedFolders } from '@/hooks/live-queries/useSharedFolders'
 import { findHtmlAsset } from '@/lib/find-artifact'
 import { useRiptideApi } from '@/orpc/client'
 
@@ -20,7 +21,8 @@ interface HtmlArtifactDocumentParams {
 
 // Every S3 artifact is served from its own presigned URL, so a relative
 // <link>/<script>/<img> inside an HTML artifact 403s unless it is rewritten
-// to the sibling artifact's presigned URL first.
+// to the sibling artifact's presigned URL first. A page can also use the files
+// in a folder that another task shares with the page's task.
 export function useHtmlArtifactDocument({
 	artifactId,
 	fileName,
@@ -34,8 +36,20 @@ export function useHtmlArtifactDocument({
 
 	const enabled = Boolean(artifactId && imageUrl && storageType === 's3' && isHtmlFile(fileName ?? ''))
 
+	const taskId = enabled && artifactId ? artifactsMetadataCollection.get(artifactId)?.task_id : null
+	const sharedAssets = useSharedFolders(taskId ?? undefined)
+		.flatMap((folder) => folder.artifacts)
+		.filter((artifact) => artifact.storage_type === 's3')
+
 	const { data } = useQuery({
-		queryKey: ['html-artifact-document', artifactId, imageUrl, iframeRenderKey?.toString() ?? null],
+		queryKey: [
+			'html-artifact-document',
+			artifactId,
+			imageUrl,
+			iframeRenderKey?.toString() ?? null,
+			// The folders can arrive after the page, and the page needs them when they do.
+			...sharedAssets.map((asset) => [asset.id, asset.file_name, String(asset.last_updated_at)]),
+		],
 		enabled,
 		staleTime: Infinity,
 		retry: false,
@@ -53,7 +67,7 @@ export function useHtmlArtifactDocument({
 					artifact.task_id === source.task_id && !artifact.is_deleted && artifact.storage_type === 's3',
 			)
 			const { html: rewritten, rewrittenCount } = await rewriteRelativeAssets(html, async (reference) => {
-				const sibling = findHtmlAsset(siblings, source, reference)
+				const sibling = findHtmlAsset([...siblings, ...sharedAssets], source, reference)
 				if (!sibling) return null
 				const { downloadUrl } = await tanstackQueryClient.fetchQuery({
 					...artifactDownloadUrlQueryOptions(api, sibling),

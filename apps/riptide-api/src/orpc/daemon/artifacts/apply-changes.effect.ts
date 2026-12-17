@@ -23,6 +23,8 @@ export const daemonApplyArtifactChangesProcedure = effectOrpcDaemonBase.artifact
 						Effect.fail(errors.FORBIDDEN({ data: { message: 'Edit permission required' } })),
 					// The transaction just read these artifacts, so this can't happen. Nothing was changed if it does.
 					ArtifactsNotFoundError: (error) => Effect.die(error),
+					// Moves into a shared folder were left out, and nothing else can be in one.
+					InSharedFolderError: (error) => Effect.die(error),
 					PostgresDbQueryError: (error) => mapPostgresErrorToResponse(error, errors),
 					PostgresDbTransactionError: (error) => mapPostgresErrorToResponse(error, errors),
 				}),

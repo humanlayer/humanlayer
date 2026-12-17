@@ -1030,6 +1030,13 @@
       "when": 1797532240997,
       "tag": "0146_classy_harrier",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1797535919848,
+      "tag": "0147_certain_jack_power",
+      "breakpoints": true
     }
   ]
 }

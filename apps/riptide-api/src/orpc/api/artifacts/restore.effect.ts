@@ -23,6 +23,7 @@ export const restoreArtifactsProcedure = effectOrpcBaseOrganizationRequired.arti
 				),
 			),
 			Effect.catchTags({
+				InSharedFolderError: ({ message }) => Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 				ArtifactsNotFoundError: ({ message }) => Effect.fail(errors.NOT_FOUND({ message, data: { message } })),
 				TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND({ data: { message: 'Task not found' } })),
 				TaskPermissionDeniedError: () =>

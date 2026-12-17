@@ -119,7 +119,7 @@ describe('daemon/hosts/heartbeat', async () => {
 				)
 				expect(result).toEqual({
 					updateRequest: null,
-					serverCapabilities: ['saveAfterUpload', 'moveArtifacts'],
+					serverCapabilities: ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'],
 				})
 				expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 					ephemeral: reported,
@@ -135,7 +135,10 @@ describe('daemon/hosts/heartbeat', async () => {
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({ ephemeral: true })
 
 		const result = await call(heartbeatProcedure, { hostId, hostName: 'host' }, createDaemonContext({ hostId }))
-		expect(result).toEqual({ updateRequest: null, serverCapabilities: ['saveAfterUpload', 'moveArtifacts'] })
+		expect(result).toEqual({
+			updateRequest: null,
+			serverCapabilities: ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'],
+		})
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({ ephemeral: false })
 	})
 
@@ -169,7 +172,10 @@ describe('daemon/hosts/heartbeat', async () => {
 			{ hostId, hostName: 'returning-host', ephemeral: true },
 			createDaemonContext({ hostId }),
 		)
-		expect(result).toEqual({ updateRequest: null, serverCapabilities: ['saveAfterUpload', 'moveArtifacts'] })
+		expect(result).toEqual({
+			updateRequest: null,
+			serverCapabilities: ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'],
+		})
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 			ephemeral: true,
 			status: 'online',
@@ -298,7 +304,7 @@ describe('daemon/hosts/heartbeat', async () => {
 
 		expect(result).toEqual({
 			updateRequest: { version: '0.31.4' },
-			serverCapabilities: ['saveAfterUpload', 'moveArtifacts'],
+			serverCapabilities: ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'],
 		})
 	})
 
@@ -328,7 +334,10 @@ describe('daemon/hosts/heartbeat', async () => {
 			createDaemonContext({ hostId }),
 		)
 
-		expect(result).toEqual({ updateRequest: null, serverCapabilities: ['saveAfterUpload', 'moveArtifacts'] })
+		expect(result).toEqual({
+			updateRequest: null,
+			serverCapabilities: ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'],
+		})
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 			update_requested_version: '0.31.4',
 			update_state: 'installing',
@@ -418,7 +427,10 @@ describe('daemon/hosts/heartbeat', async () => {
 			createDaemonContext({ hostId }),
 		)
 
-		expect(result).toEqual({ updateRequest: null, serverCapabilities: ['saveAfterUpload', 'moveArtifacts'] })
+		expect(result).toEqual({
+			updateRequest: null,
+			serverCapabilities: ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'],
+		})
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 			update_requested_version: null,
 			update_state: null,

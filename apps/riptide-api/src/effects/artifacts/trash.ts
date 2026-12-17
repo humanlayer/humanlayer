@@ -8,6 +8,7 @@ import { Clock, Data, Effect } from 'effect'
 
 import { getTransactionId, requireTaskEditPermission } from '../services/postgres/helpers'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
+import { refuseInSharedFolder } from './shared-folders'
 
 /** Something that was asked for isn't there, so nothing was deleted or restored. */
 export class ArtifactsNotFoundError extends Data.TaggedError('ArtifactsNotFoundError')<{ message: string }> {}
@@ -69,13 +70,14 @@ export const deleteArtifacts = Effect.fn('artifacts.delete')(function* (
 
 /**
  * Restores everything one delete removed that is still deleted, or the artifacts you name. Fails
- * without changing anything if the batch has nothing left to restore, or an ID isn't in the task.
+ * without changing anything if the batch has nothing left to restore, an ID isn't in the task, or a
+ * folder that another task shares with this one now has the name.
  */
 export const restoreArtifacts = Effect.fn('artifacts.restore')(function* (
 	tx: PostgresTransaction,
 	input: TrashRequest & ({ batchId: string } | { artifactIds: readonly string[] }),
 ) {
-	yield* requireTaskEditPermission(tx, input)
+	const task = yield* requireTaskEditPermission(tx, input)
 	const inBatch = 'batchId' in input
 	const picked = inBatch
 		? eq(artifacts.trash_batch_id, input.batchId)
@@ -93,6 +95,11 @@ export const restoreArtifacts = Effect.fn('artifacts.restore')(function* (
 			new ArtifactsNotFoundError({ message: 'Nothing to restore. These artifacts are no longer deleted.' }),
 		)
 	}
+	yield* refuseInSharedFolder(
+		tx,
+		task,
+		restored.map((row) => row.file_name),
+	)
 	return { count: restored.length, transactionId: yield* getTransactionId(tx) }
 })
 

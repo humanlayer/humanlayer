@@ -125,6 +125,23 @@ describe('createArtifactReadSyncHook', () => {
 				expect(manager.sent).toHaveLength(0)
 			})
 		})
+
+		test('does not upload a file that another task shares, and says where it comes from', async () => {
+			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
+				const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
+				const manager = createRecordingSyncManager(undefined, folder)
+				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'design', 'colors.txt')
+
+				const result = await createHook(manager)(
+					createHookInput({ tool_input: { file_path: filePath } }),
+					undefined,
+					{ signal: new AbortController().signal },
+				)
+
+				expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
+				expect(manager.sent).toHaveLength(0)
+			})
+		})
 	})
 
 	describe('Read tool handling', () => {

@@ -1,8 +1,14 @@
-import type { TaskFile, UploadOperation, UploadResult } from '@humanlayer/session-sdk-artifacts'
+import type {
+	SharedFolderInstructions,
+	TaskFile,
+	UploadOperation,
+	UploadResult,
+} from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactCollectionLike } from '@/collections/types'
 
 import type { FolderComparison } from './task-folder/compare-folder'
+import type { SharedFolder, SharedFolderReport } from './task-folder/shared-folders'
 import type { AppliedChanges, ScanContext } from './task-folder/task-folder'
 
 /** What a scan did to match the agent's moves and deletes. */
@@ -25,6 +31,15 @@ export interface ISyncManager {
 	findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined>
 	/** Runs a scan of the task's folder after those before it, and tries again to download missing files. */
 	scan<Result>(run: () => Promise<Result>): Promise<Result>
+	/** Whether a file is in a folder of another task. It is read-only here, and never uploaded. */
+	isInSharedFolder(fileName: string): boolean
+	/** The folder that such a file is in. Undefined until the cloud said where it comes from. */
+	sharedFolderOf(fileName: string): SharedFolder | undefined
+	/**
+	 * Undoes what agents did in shared folders, and says what that was. A scan passes its names, and then
+	 * this task's files that were moved into one go back too. Never rejects.
+	 */
+	restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport>
 	/**
 	 * What the agent moved and deleted in the task's folder. Undefined when nobody can say, and then the
 	 * scan only uploads. Never rejects.
@@ -55,6 +70,8 @@ export interface ITaskSyncContext {
 	 * that just started, and tries the ones that failed before again in the background.
 	 */
 	findMissingFiles(): Promise<string[]>
+	/** The folders that other tasks share with this one, as far as this host knows them. */
+	getSharedFolders(): SharedFolderInstructions[]
 	/** Whether comments and links follow a file that an agent moves. */
 	canMoveArtifacts(): boolean
 	getCollection(): ArtifactCollectionLike | undefined

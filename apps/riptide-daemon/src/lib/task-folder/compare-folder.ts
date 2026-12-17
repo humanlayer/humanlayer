@@ -3,6 +3,7 @@
 
 import { join } from 'node:path'
 
+import { foldName } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { isSyncableSubpath, MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
 
 import { type ChangedFile, diffFolder, type FolderDiff } from './diff-folder'
@@ -22,9 +23,6 @@ export interface FolderComparison {
 	readonly versions: ReadonlyMap<string, string>
 }
 
-/** Names that some file systems keep as one file: `Café.md` and `café.md`, in either Unicode form. */
-export const foldName = (path: string) => path.normalize('NFC').toLowerCase()
-
 export async function holdsRecorded(disk: FileOnDisk, entry: FolderRecordEntry): Promise<boolean> {
 	return disk.mtimeSize === entry.mtimeSize || (await disk.hash(hashFormatOf(entry.hash))) === entry.hash
 }
@@ -35,9 +33,12 @@ export async function compareFolder(input: {
 	readonly recorded: ReadonlyMap<string, FolderRecordEntry>
 	/** Names that are in use outside the folder, under the older `rpi/` path. */
 	readonly elsewhere: ReadonlySet<string>
+	/** Whether a path is in a folder of another task. Nothing in there is compared. */
+	readonly isShared?: (path: string) => boolean
 }): Promise<FolderComparison> {
-	const { folder, recorded, elsewhere } = input
-	const listed = await listFolder(folder)
+	const { folder, elsewhere, isShared = () => false } = input
+	const recorded = new Map([...input.recorded].filter(([path]) => !isShared(path)))
+	const listed = new Map([...(await listFolder(folder))].filter(([name]) => !isShared(name)))
 	const pathOf = (name: string) => join(folder, ...name.split('/'))
 	const { vanished, unclear, recordedNames, renamedFrom } = await findVanished({
 		recorded,

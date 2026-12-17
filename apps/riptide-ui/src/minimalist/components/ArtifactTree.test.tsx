@@ -28,8 +28,10 @@ vi.mock('@/minimalist/lib/data', () => ({
 		})),
 	useTask: () => ({ task: { id: 'task', slug: 'fix-login' } }),
 }))
-// ArtifactTrash.test.tsx covers deleting and the Trash row.
+// ArtifactTrash.test.tsx covers deleting and the Trash row, and ArtifactTree.shared.test.tsx shared folders.
 vi.mock('@/hooks/live-queries/useTaskArtifacts', () => ({ useDeletedTaskArtifacts: () => [] }))
+vi.mock('@/hooks/live-queries/useSharedFolders', () => ({ useSharedFolders: () => [] }))
+vi.mock('@/minimalist/lib/use-stop-sharing', () => ({ useStopSharing: () => vi.fn() }))
 vi.mock('@/minimalist/lib/use-artifact-trash', () => ({ useArtifactTrash: () => ({ canEditTask: false }) }))
 vi.mock('@/hooks/useLocalTaskArtifactDirectory', () => ({ useLocalTaskArtifactDirectory: () => data.directory }))
 vi.mock('@/minimalist/lib/use-copy', () => ({ useCopy: () => copy }))

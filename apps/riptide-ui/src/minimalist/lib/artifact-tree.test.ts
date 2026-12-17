@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { DeletedTaskArtifact, TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { type ArtifactFolder, artifactTree, trashEntries, viewerFor } from '@/minimalist/lib/artifact-tree'
 
@@ -68,6 +69,17 @@ describe('artifactTree', () => {
 	it('treats a task.md inside a folder as any other file', () => {
 		const { folders } = artifactTree(artifacts('evidence/a.md', 'evidence/task.md'))
 		expect(names(folders[0]!.artifacts)).toEqual(['evidence/task.md', 'evidence/a.md'])
+	})
+
+	it('gives every shared folder a row of its own among the others, even if it is empty or called tmp', () => {
+		const shared = (name: string, ...files: string[]) => ({ name, artifacts: artifacts(...files) }) as SharedFolder
+		const { folders } = artifactTree(artifacts('zebra/a.md', 'evidence/a.md'), [
+			shared('tmp', 'tmp/deep/b.md'),
+			shared('design-tokens'),
+		])
+		expect(labels(folders)).toEqual(['design-tokens', 'evidence', 'tmp', 'zebra'])
+		expect(folders.map((folder) => folder.shared?.name)).toEqual(['design-tokens', undefined, 'tmp', undefined])
+		expect(folders[2]?.folders[0]).toMatchObject({ path: 'tmp/deep', label: 'deep', shared: { name: 'tmp' } })
 	})
 })
 

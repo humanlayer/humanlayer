@@ -36,6 +36,17 @@ describe('artifactInstructions', () => {
 		)
 		expect(many).toContain('\n- shot-49.png\n- and 2 more\n')
 	})
+
+	it('names the folders that other tasks share, and why one has no files', () => {
+		expect(artifactInstructions(folder)).not.toContain('Other tasks share')
+		const text = artifactInstructions(folder, [], true, [
+			{ name: 'design', source: 'tokens/ in the task "Design system"', isEmpty: false },
+			{ name: 'shots', source: 'screenshots/ in the task 42', isEmpty: true },
+		])
+		expect(text).toContain('read-only here')
+		expect(text).toContain('\n- design/ comes from tokens/ in the task "Design system"\n')
+		expect(text).toContain('\n- shots/ comes from screenshots/ in the task 42. It has no files here: ')
+	})
 })
 
 describe('artifactsHint', () => {

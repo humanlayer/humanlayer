@@ -34,6 +34,7 @@ vi.mock('@/minimalist/lib/data', async (importOriginal) => ({
 	canReview: () => false,
 }))
 vi.mock('@/hooks/live-queries/useTaskArtifacts', () => ({ useDeletedTaskArtifacts: () => [] }))
+vi.mock('@/hooks/live-queries/useSharedFolders', () => ({ useSharedFolders: () => [] }))
 vi.mock('@tanstack/react-router', () => ({
 	Link: ({ children }: { children: ReactNode }) => <a href="#new-session">{children}</a>,
 }))

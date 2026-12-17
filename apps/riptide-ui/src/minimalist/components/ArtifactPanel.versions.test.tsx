@@ -32,6 +32,7 @@ vi.mock('@/orpc/client', () => ({
 vi.mock('@/hooks/live-queries/useArtifactContent', () => ({
 	useArtifactContent: () => ({ artifact: cloud.stored, isLoading: false }),
 }))
+vi.mock('@/hooks/live-queries/useSharedFolders', () => ({ useSharedFolders: () => [] }))
 vi.mock('@/components/providers/SyncProvider', () => ({
 	useSync: () => ({ artifactsMetadataCollection: { get: () => undefined, toArray: [] } }),
 }))

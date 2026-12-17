@@ -47,6 +47,8 @@ export const updateArtifactDeletionStatusProcedure =
 				Effect.tapError((e) => Effect.logError(e)),
 				Effect.tapError((e) => Effect.sync(() => Sentry.captureException(e))),
 				Effect.catchTags({
+					InSharedFolderError: ({ message }) =>
+						Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 					ArtifactsNotFoundError: () =>
 						Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } })),
 					// Not "task not found", which would say that the artifact exists.

@@ -109,15 +109,17 @@ export async function replaceFile(input: {
 	readonly expected: FileOnDisk | undefined
 	/** On the same volume as the path, and outside the folder that scans upload from. */
 	readonly temporaryFolder: string
+	/** Who can read and write the new file. Without it, the file keeps the mode that the old one had. */
+	readonly mode?: number
 }): Promise<string | undefined> {
-	const { path, content, expected, temporaryFolder } = input
+	const { path, content, expected, temporaryFolder, mode = expected && expected.mode & 0o777 } = input
 	const temporary = typeof content === 'string' ? content : join(temporaryFolder, crypto.randomUUID())
 	try {
 		if (typeof content !== 'string') {
 			await mkdir(temporaryFolder, { recursive: true })
 			await writeFile(temporary, content)
 		}
-		if (expected) await chmod(temporary, expected.mode & 0o777)
+		if (mode !== undefined) await chmod(temporary, mode)
 		const written = await openFile(temporary)
 		if ((await openFile(path))?.mtimeSize !== expected?.mtimeSize) return undefined
 		await moveFile(temporary, path)
@@ -134,6 +136,10 @@ function* trashPathsFor(folder: string, name: string): Generator<string> {
 	const { dir, name: stem, ext } = parse(path)
 	for (let copy = 2; ; copy++) yield join(dir, `${stem} (${copy})${ext}`)
 }
+
+/** A path that `moveToTrash` returned, as an agent names it: `.trash/plan.md`. */
+export const relativeTrashPath = (folder: string, trashed: string): string =>
+	relative(folder, trashed).split(sep).join('/')
 
 async function haveSameContent(one: string, other: string): Promise<boolean> {
 	const [a, b] = await Promise.all([openFile(one), openFile(other)])

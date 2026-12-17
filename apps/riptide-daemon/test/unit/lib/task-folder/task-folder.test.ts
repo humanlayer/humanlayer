@@ -561,3 +561,74 @@ describe('two hosts', () => {
 		expect(cloud.files).toMatchObject({ 'docs.md': 'artifact-1: edited' })
 	})
 })
+
+// shared-folders.test.ts has the rarer cases.
+describe('a folder that another task shares', () => {
+	const originals = { 'design/colors.txt': 'blue', 'design/icons/close.md': '<svg/>', 'plan.md': 'the plan' }
+	const startHost = async () => {
+		const [source, cloud] = [new ArtifactCloud(), new ArtifactCloud()]
+		source.save('tokens/colors.txt', 'blue')
+		source.save('tokens/icons/close.md', '<svg/>')
+		source.save('notes.md', 'not shared')
+		cloud.save('plan.md', 'the plan')
+		const host = await cloud.addHost(join(root, 'host'))
+		await cloud.share('design', source, 'tokens')
+		return { source, cloud, host }
+	}
+
+	test('arrives read-only and follows its source', async () => {
+		const { source, host } = await startHost()
+		const modeOf = async (name: string) => (await stat(join(host.path, name))).mode & 0o777
+		expect(await host.files()).toEqual(originals)
+		expect(await modeOf('design/colors.txt')).toBe(0o444)
+
+		source.save('tokens/colors.txt', 'red')
+		source.save('tokens/new.txt', 'new')
+		source.move('tokens/icons/close.md', 'icons/close.md')
+		await host.settle()
+		expect(await host.files()).toEqual({
+			'design/colors.txt': 'red',
+			'design/new.txt': 'new',
+			'plan.md': 'the plan',
+		})
+		expect(await modeOf('design/colors.txt')).toBe(0o444)
+		expect(await host.exists('design/icons')).toBe(false)
+	})
+
+	test.each([
+		['a write', 'chmod +w design/colors.txt && printf green > design/colors.txt', 'green'],
+		['a replaced file', 'printf green > new.txt && mv -f new.txt design/colors.txt', 'green'],
+		['an rm', 'rm -f design/colors.txt', undefined],
+	])('%s is undone, and the agent hears where the source is', async (_, command, agentsVersion) => {
+		const { source, cloud, host } = await startHost()
+		const before = [source.files, cloud.files]
+		const { synced, failed, changes, sharedNotes } = await host.agent(command)
+
+		expect(await host.files()).toEqual(originals)
+		const trashed = await readFile(join(host.path, '.trash/design/colors.txt'), 'utf8').catch(() => undefined)
+		expect(trashed).toBe(agentsVersion)
+		expect(sharedNotes).toHaveLength(1)
+		expect(sharedNotes[0]).toContain('- design/colors.txt')
+		expect(sharedNotes[0]).toContain(
+			`design/ comes from tokens/ in the task "Design system" (${source.taskId}). Change its files there.`,
+		)
+		expect([synced, failed, changes]).toEqual([[], [], { moved: [], deleted: [] }])
+		expect([source.files, cloud.files]).toEqual(before)
+
+		expect(await host.scan()).toMatchObject({ synced: [], failed: [], sharedNotes: [] })
+	})
+
+	test('a scan uploads nothing from it, not even a new file, which stays where it is', async () => {
+		const { source, cloud, host } = await startHost()
+		const before = [source.files, cloud.files]
+		const first = await host.agent('printf mine > design/mine.txt')
+		const second = await host.scan()
+
+		expect([source.files, cloud.files]).toEqual(before)
+		expect([first.synced, second.synced, cloud.applied]).toEqual([[], [], []])
+		expect(await host.files()).toEqual({ ...originals, 'design/mine.txt': 'mine' })
+		expect(first.sharedNotes.join('\n')).toContain('only this host has them')
+		expect(first.sharedNotes.join('\n')).toContain('- design/mine.txt')
+		expect(second.sharedNotes).toEqual([])
+	})
+})

@@ -90,6 +90,16 @@ Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TA
 
 The sentence about `mv` and `rm` is left out when the HumanLayer server can't move or delete artifacts yet.
 
+If other tasks share folders with the task, the block also lists them:
+
+```text
+Other tasks share these folders with your task. They are read-only here, and follow their source:
+- $FOLDER_NAME/ comes from $SOURCE_PATH/ in the task "$SOURCE_TASK_NAME" ($SOURCE_TASK_ID)
+To change a file, change it in the task it comes from. To make your own version, copy it to another folder.
+```
+
+A folder without files also says that its source is empty, or that your user can't open that task.
+
 If some of the task's files could not be downloaded to the host, the block ends with their names, up to 50:
 
 ```text

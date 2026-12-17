@@ -2,6 +2,7 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import type { RefObject } from 'react'
 
 import { useArtifactContent } from '@/hooks/live-queries/useArtifactContent'
+import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
@@ -22,6 +23,7 @@ import { useUi } from '@/minimalist/lib/ui-state'
 import { useArchive } from '@/minimalist/lib/use-archive'
 import { useArtifactTrash } from '@/minimalist/lib/use-artifact-trash'
 import { useCopy } from '@/minimalist/lib/use-copy'
+import { useStopSharing } from '@/minimalist/lib/use-stop-sharing'
 import { useRiptideApi } from '@/orpc/client'
 import { getAuthenticatedArtifactUrl } from '@/utils/artifact-links'
 import { getSessionShareUrl } from '@/utils/sharing-links'
@@ -129,23 +131,25 @@ export function SessionRowDialog({
 
 /**
  * An artifact row's right-click menu: copy its text, link or path, open it in your editor when
- * this computer has the file, and delete it with an undo. Mounts only while open.
+ * this computer has the file, and delete it with an undo. Mounts only while open. For one in a shared
+ * folder it is about the original, which you can delete only in its own task.
  */
 export function ArtifactRowMenu({
 	anchor,
-	artifact,
+	artifact: { sharedFrom, ...listed },
 	onClose,
 }: {
 	anchor: RefObject<HTMLElement | null>
 	artifact: TaskArtifact
 	onClose: () => void
 }) {
+	const artifact = sharedFrom ?? listed
 	const copy = useCopy()
 	const isDocument = viewerFor(artifact) === 'document'
 	const content = useArtifactContent(isDocument ? artifact.id : null).artifact?.content ?? ''
 	const { user } = useBrowserAuth()
 	const trash = useArtifactTrash(artifact.task_id ?? '')
-	const canDelete = trash.canEditTask || artifact.resource_owner_user_id === user?.id
+	const canDelete = !sharedFrom && (trash.canEditTask || artifact.resource_owner_user_id === user?.id)
 	const link = getAuthenticatedArtifactUrl(artifact.task_id ?? '', artifact.id)
 	const run = (action: () => void) => () => {
 		onClose()
@@ -183,17 +187,21 @@ export function ArtifactRowMenu({
 /**
  * An artifact folder's right-click menu: copy its path, and delete everything in it with an undo.
  * It copies the full path when this computer has the task's directory, and otherwise the path from
- * the working directory, which works on any host.
+ * the working directory, which works on any host. A folder that another task shares can't be deleted here,
+ * but the task can stop showing it.
  */
 export function ArtifactFolderMenu({
 	anchor,
 	taskId,
 	path,
+	shared,
 	onClose,
 }: {
 	anchor: RefObject<HTMLElement | null>
 	taskId: string
 	path: string
+	/** The share it belongs to, when the folder or one around it is shared. */
+	shared?: SharedFolder
 	onClose: () => void
 }) {
 	const copy = useCopy()
@@ -202,6 +210,12 @@ export function ArtifactFolderMenu({
 	const root = directory ? `${directory.replace(/\/+$/, '')}/` : ''
 	const target = task?.slug ? `${root}.humanlayer/tasks/${task.slug}/${path}` : path
 	const trash = useArtifactTrash(taskId)
+	const stopSharing = useStopSharing()
+	const change = !shared
+		? { label: 'Delete folder', apply: () => trash.deleteFolder(path) }
+		: shared.name === path
+			? { label: 'Stop sharing', apply: () => stopSharing(shared) }
+			: null
 	const run = (action: () => void) => () => {
 		onClose()
 		action()
@@ -212,10 +226,10 @@ export function ArtifactFolderMenu({
 				label="Copy path"
 				onSelect={run(() => copy(target, 'Path copied', 'Could not copy the path. Try again.'))}
 			/>
-			{trash.canEditTask ? (
+			{trash.canEditTask && change ? (
 				<>
 					<MenuSeparator />
-					<MenuItem label="Delete folder" onSelect={run(() => trash.deleteFolder(path))} />
+					<MenuItem label={change.label} onSelect={run(change.apply)} />
 				</>
 			) : null}
 		</Menu>

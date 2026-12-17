@@ -29,19 +29,23 @@ describe('folderNotes', () => {
 	const names = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
 
 	test('says nothing when nothing moved, went away or failed', () => {
-		expect(folderNotes({ changes: { moved: [], deleted: [] }, failed: [] })).toEqual([])
+		expect(folderNotes({ changes: { moved: [], deleted: [] }, failed: [], sharedNotes: [] })).toEqual([])
 	})
 
 	test('names what moved and what was deleted, up to a limit', () => {
 		const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md' }]
-		const [movedNote, deletedNote] = folderNotes({ changes: { moved, deleted: names }, failed: [] })
+		const [movedNote, deletedNote] = folderNotes({
+			changes: { moved, deleted: names },
+			failed: [],
+			sharedNotes: [],
+		})
 		expect(movedNote).toContain('- plan.md is now docs/plan.md')
 		expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
 	})
 
 	test('says why the cloud still has the files where they were', () => {
 		const failure = { reason: 'Edit permission required', willRetry: false }
-		const [note] = folderNotes({ changes: { moved: [], deleted: [], failure }, failed: [] })
+		const [note] = folderNotes({ changes: { moved: [], deleted: [], failure }, failed: [], sharedNotes: [] })
 		expect(note).toContain('Could not move or delete files in the cloud: Edit permission required')
 		expect(note).not.toContain('tries again')
 	})

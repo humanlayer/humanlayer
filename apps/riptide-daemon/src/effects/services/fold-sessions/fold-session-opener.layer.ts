@@ -15,7 +15,7 @@ import {
 	WorktreeTiming,
 	type WorktreeTiming as WorktreeTimingValue,
 } from '@humanlayer/schemas/effect/taskconfiguration'
-import { artifactInstructions, HINT_SECTION } from '@humanlayer/session-sdk-artifacts'
+import { artifactInstructions, HINT_SECTION, type SharedFolderInstructions } from '@humanlayer/session-sdk-artifacts'
 import * as Sentry from '@sentry/bun'
 import dedent from 'dedent'
 import { Cause, Effect, Layer, Schema } from 'effect'
@@ -215,6 +215,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 	let syncManager: ISyncManager | undefined
 	let missingFiles: string[] = []
 	let movesFollowFiles = false
+	let sharedFolders: SharedFolderInstructions[] = []
 	let workspaceDirectories: ReadonlyArray<string> | undefined
 	let workspaceSourcePath: string | undefined
 
@@ -239,6 +240,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 		syncManager = taskSync.createSessionManager(input.sessionId)
 		missingFiles = yield* Effect.promise(() => taskSync.findMissingFiles())
 		movesFollowFiles = taskSync.canMoveArtifacts()
+		sharedFolders = taskSync.getSharedFolders()
 		taskSlug = task?.slug ?? taskSync.getTaskSlug()
 		ticketId = task?.ticket_id ?? null
 		ticketProvider = task?.ticket_provider ?? null
@@ -283,7 +285,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			)
 			const artifactPath = getArtifactSymlinkPath(decoded.identity.workingDirectory, resolvedTaskSlug)
 			systemPrompt.push(
-				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles)}\n</${HINT_SECTION}>`,
+				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles, sharedFolders)}\n</${HINT_SECTION}>`,
 			)
 		}
 

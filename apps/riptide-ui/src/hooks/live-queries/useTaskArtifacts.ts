@@ -17,6 +17,8 @@ export interface TaskArtifact {
 	share_key: string | null
 	share_enabled: boolean | null
 	frontmatter?: unknown
+	/** The artifact itself, when this is how it looks in a shared folder: `file_name` is then its path there. */
+	sharedFrom?: TaskArtifact
 }
 
 export interface DeletedTaskArtifact extends TaskArtifact {

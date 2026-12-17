@@ -25,7 +25,7 @@ export const ATTACHED_SESSIONS_ONLY = 'attachedSessionsOnly'
 export const AGENT_CAPABILITY_PREFIX = 'agent:'
 
 /** What the API can do for a host. A host gates its calls on these names. */
-export const SERVER_CAPABILITIES = ['saveAfterUpload', 'moveArtifacts'] as const
+export const SERVER_CAPABILITIES = ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'] as const
 
 export type ServerCapability = (typeof SERVER_CAPABILITIES)[number]
 

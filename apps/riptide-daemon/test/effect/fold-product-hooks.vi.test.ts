@@ -237,6 +237,38 @@ describe('Fold product hooks', () => {
 			}),
 		)
 
+	for (const toolName of ['write', 'read'] as const)
+		it.effect(`does not upload a file in a shared folder after a ${toolName}, and says where it comes from`, () =>
+			Effect.gen(function* () {
+				const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
+				const syncManager = createRecordingSyncManager(undefined, folder)
+				const make = toolName === 'read' ? makeFoldArtifactReadSyncHook : makeFoldArtifactWriteSyncHook
+				const hook = yield* make({
+					syncManager,
+					sessionId: 'session-1',
+					workingDirectory: '/repo',
+					taskId: 'task-1',
+					taskSlug: 'task-slug',
+					ticketId: null,
+					ticketProvider: null,
+				}).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+				const toolInput = { path: '/repo/.humanlayer/tasks/task-slug/design/colors.txt', content: 'red' }
+
+				const result = yield* runPostToolHooks([hook], {
+					toolName,
+					originalInput: toolInput,
+					executedInput: toolInput,
+					handlerResult: { _tag: 'text', text: 'tool output' },
+					result: { _tag: 'text', text: 'tool output' },
+				})
+
+				expect(result).toMatchObject({ _tag: 'replace', isFailure: false })
+				expect(JSON.stringify(result)).toContain('tool output')
+				expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
+				expect(syncManager.sent).toEqual([])
+			}),
+		)
+
 	it.effect('does not upload a file again when the agent reads it', () =>
 		Effect.gen(function* () {
 			const { folder, hookFor, upserts } = yield* makeTaskWithArtifactHooks

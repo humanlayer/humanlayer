@@ -30,6 +30,7 @@ vi.mock('@/components/providers/SyncProvider', () => ({
 vi.mock('@/orpc/client', () => ({ useRiptideApi: () => ({ client: api }) }))
 vi.mock('@/hooks/use-browser-auth', () => ({ useBrowserAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/hooks/useTaskPermissions', () => ({ useTaskPermissions: () => ({ canEditTask: app.canEditTask }) }))
+vi.mock('@/hooks/live-queries/useSharedFolders', () => ({ useSharedFolders: () => [] }))
 vi.mock('@/hooks/useLocalTaskArtifactDirectory', () => ({ useLocalTaskArtifactDirectory: () => null }))
 vi.mock('@/minimalist/lib/ui-state', () => ({ useUi: () => ({ showToast }) }))
 vi.mock('@/minimalist/lib/use-copy', () => ({ useCopy: () => vi.fn() }))

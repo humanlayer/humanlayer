@@ -3,8 +3,10 @@ import { describe, expect, test } from 'vitest'
 import {
 	artifactPathSchema,
 	isAtArtifactPath,
+	isInSharedFolder,
 	safeFileNameSchema,
 	safeSubpathSchema,
+	sharedFolderNameSchema,
 } from '../src/lib/filename-validation'
 
 describe('artifact paths', () => {
@@ -161,5 +163,42 @@ describe('safeSubpathSchema', () => {
 			const maxPath = `dir/${'a'.repeat(1020)}`
 			expect(safeSubpathSchema.parse(maxPath)).toBe(maxPath)
 		})
+	})
+})
+
+describe('shared folder names', () => {
+	test.each(['design', 'Design tokens', 'v1.2', 'Café'])('accepts %s', (name) => {
+		expect(sharedFolderNameSchema.safeParse(name).success).toBe(true)
+	})
+
+	test.each([
+		'',
+		'a/b',
+		'..',
+		'.trash',
+		'.git',
+		'uploads',
+		'Uploads',
+		' design',
+		'design ',
+		'design.',
+		'a'.repeat(101),
+	])('rejects %j', (name) => {
+		expect(sharedFolderNameSchema.safeParse(name).success).toBe(false)
+	})
+
+	test.each([
+		['design', true],
+		['design/a/b.css', true],
+		['DESIGN/a.css', true],
+		['design2/a.css', false],
+		['old/design/a.css', false],
+		['design.css', false],
+	])('%s is in design: %s', (path, isInside) => {
+		expect(isInSharedFolder(path, 'design')).toBe(isInside)
+	})
+
+	test('a name counts in either Unicode form', () => {
+		expect(isInSharedFolder('Cafe\u0301/menu.md', 'caf\u00e9')).toBe(true)
 	})
 })

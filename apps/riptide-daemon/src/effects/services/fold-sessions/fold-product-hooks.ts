@@ -43,6 +43,7 @@ import {
 	type UploadFailureNotices,
 } from '@/lib/artifact-sync-utils'
 import { recordAttributedAgentActivity } from '@/lib/git/commit-attribution'
+import { handleSharedFile } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service-types'
 
 import { DaemonApi } from '../daemon-api/daemon-api.service'
@@ -311,6 +312,14 @@ const synchronizeWrittenArtifact = Effect.fn('fold.artifacts.synchronize_write')
 	const resolvedPath = resolveToolPath(filePath, input.workingDirectory)
 	const fileName = extractArtifactSubpath(resolvedPath, prefixes)
 	if (fileName === null) return keepToolResult
+	const sharedNote = yield* Effect.promise(() => handleSharedFile(fileName, 'write', input.syncManager))
+	if (sharedNote !== undefined) {
+		return yield* appendContextToToolResult({
+			toolName: input.hookInput.toolName,
+			result: input.hookInput.result,
+			context: sharedNote,
+		})
+	}
 	return yield* uploadArtifact({
 		fileName,
 		sessionId: input.sessionId,
@@ -394,6 +403,14 @@ const synchronizeReadArtifact = Effect.fn('fold.artifacts.synchronize_read')(fun
 		getArtifactSubpathPrefixes(input.workingDirectory, input.taskId, input.taskSlug),
 	)
 	if (fileName === null) return keepToolResult
+	const sharedNote = yield* Effect.promise(() => handleSharedFile(fileName, 'read', input.syncManager))
+	if (sharedNote !== undefined) {
+		return yield* appendContextToToolResult({
+			toolName: input.hookInput.toolName,
+			result: input.hookInput.result,
+			context: sharedNote,
+		})
+	}
 	return yield* uploadArtifact({
 		fileName,
 		sessionId: input.sessionId,
