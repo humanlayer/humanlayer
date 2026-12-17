@@ -9,12 +9,8 @@ humanlayer --dev api artifacts list --task-id <task id> > /tmp/hl-artifacts.json
 jq -r '.artifacts[] | [.fileName, .storageType, .fileSizeBytes] | @tsv' /tmp/hl-artifacts.json
 ```
 
-`artifacts list` returns no IDs. To delete, you need the ID from the sync metadata:
-
-```bash
-humanlayer --dev api sync artifacts-metadata --task-id <task id> > /tmp/hl-artifact-meta.json
-jq -r '.rows[] | select(.is_deleted | not) | [.id, .file_name] | @tsv' /tmp/hl-artifact-meta.json
-```
+- `--path "screenshots/"` lists one folder, which must end in `/`. `--path "notes.md"` lists one artifact.
+- `--include-deleted` also lists deleted artifacts, which have `"isDeleted": true`.
 
 ## Upload a file from disk
 
@@ -62,13 +58,30 @@ curl -sS -f -o /tmp/hl-artifact-file "$(jq -r .downloadUrl /tmp/hl-artifact.json
 
 ## Move to another task
 
-Copy it, check the hashes match, then delete the original:
+Copy it, check the hashes match, then delete the original.
+
+## Delete and restore
+
+A path that ends in `/` is a whole folder:
 
 ```bash
-humanlayer --dev api artifacts update-deletion-status --artifact-id <artifact id> --is-deleted true
+humanlayer --dev api artifacts delete --task-id <task id> --paths "screenshots/" "notes.md" > /tmp/hl-deleted.json
 ```
 
-Deleting also removes the file from the task's folder on every host. To undo, run the same command with `--is-deleted false`.
+- If nothing is at one of the paths, it fails and deletes nothing.
+- Deleting also removes the files from the task's folder on every host and turns off their public links, which stay off after a restore.
+
+To undo a delete, use the `batchId` from its output:
+
+```bash
+humanlayer --dev api artifacts restore --task-id <task id> --batch-id "$(jq -r .batchId /tmp/hl-deleted.json)"
+```
+
+To restore only some artifacts, or ones deleted earlier, use their `id` from `artifacts list --include-deleted`:
+
+```bash
+humanlayer --dev api artifacts restore --task-id <task id> --artifact-ids <artifact id> <artifact id>
+```
 
 ## Check
 

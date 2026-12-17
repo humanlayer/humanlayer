@@ -99,3 +99,15 @@ export const safeSubpathSchema = z
 	.refine((val) => !hasInvalidSubpathStructure(val), {
 		message: 'Path must be relative without empty segments or trailing slashes',
 	})
+
+/** Where to look in a task's artifacts: one file, or everything in a folder when the path ends in `/`. */
+export const artifactPathSchema = z
+	.string()
+	.refine((path) => safeSubpathSchema.safeParse(path.endsWith('/') ? path.slice(0, -1) : path).success, {
+		message: 'Path must be a file such as notes.md, or a folder such as screenshots/',
+	})
+
+/** Whether an artifact is at a path that {@link artifactPathSchema} accepts. */
+export function isAtArtifactPath(fileName: string, path: string): boolean {
+	return path.endsWith('/') ? fileName.startsWith(path) : fileName === path
+}

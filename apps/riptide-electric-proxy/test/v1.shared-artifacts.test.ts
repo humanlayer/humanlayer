@@ -55,6 +55,57 @@ describe('/v1/shared/artifacts/:artifactId', () => {
 		expect(row).toMatchObject({ id: artifact.id, file_name: 'public-safe.md', content: '# Public safe' })
 	})
 
+	// A new column is public unless it's hidden, so adding one must fail here until someone decides.
+	test('names every public artifact column', () => {
+		expect([...PUBLIC_ARTIFACT_COLUMNS].sort()).toEqual([
+			'content',
+			'created_at',
+			'file_name',
+			'id',
+			'last_updated_at',
+			'storage_type',
+		])
+	})
+
+	test('rejects artifact and comment shapes for a deleted artifact', async () => {
+		const shareKey = randomUUID()
+		const user = createTestUser('deleted-artifact-owner')
+		const task = await ctx.seedTask({
+			organization_id: ctx.defaultOrganization.id,
+			resource_owner_user_id: user.userId,
+			created_by: user.userId,
+			name: 'Deleted artifact task',
+		})
+		// Leave the artifact row shared so only the deletion can deny access.
+		const artifact = await ctx.seedArtifact({
+			organization_id: ctx.defaultOrganization.id,
+			resource_owner_user_id: user.userId,
+			task_id: task.id,
+			task_slug: task.slug,
+			file_name: 'deleted.md',
+			content: '# Deleted',
+			share_key: shareKey,
+			share_enabled: true,
+			public_permission: 'comment',
+		})
+		const server = ctx.createProxyServer({
+			user,
+			organization: ctx.defaultOrganization,
+			key: `shared-deleted-${randomUUID()}`,
+		})
+		const status = async (path: string) => {
+			const response = await fetch(
+				`http://localhost:${server.port}/v1/shared/artifacts/${artifact.id}${path}?offset=-1`,
+				{ method: 'POST', headers: { 'x-share-key': shareKey } },
+			)
+			return response.status
+		}
+		expect([await status(''), await status('/comments')]).toEqual([200, 200])
+
+		await ctx.db.update(artifacts).set({ is_deleted: true }).where(eq(artifacts.id, artifact.id))
+		expect([await status(''), await status('/comments')]).toEqual([404, 404])
+	})
+
 	test('rejects wrong and revoked capabilities without exposing a row', async () => {
 		const shareKey = randomUUID()
 		const user = createTestUser('revoked-artifact-owner')

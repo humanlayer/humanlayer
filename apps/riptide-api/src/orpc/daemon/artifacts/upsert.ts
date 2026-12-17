@@ -9,6 +9,7 @@ import { hash } from 'ohash'
 
 import { getTxId } from '../../../db/get-tx-id'
 import { getTaskWithEffectivePermissions } from '../../../db/task-auth'
+import { outOfTrash } from '../../../effects/artifacts/trash'
 import { OnboardingService } from '../../../effects/services/onboarding/onboarding.service'
 import { SlackService } from '../../../effects/services/slack/slack.service'
 import { Sentry } from '../../../instrument'
@@ -112,7 +113,7 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 							task_slug: taskSlug,
 							frontmatter: frontmatter ?? {},
 							last_updated_at: BigInt(Date.now()),
-							is_deleted: false,
+							...outOfTrash,
 							// Reset S3 fields — text upsert always means postgres storage
 							storage_type: 'postgres',
 							s3_key: null,

@@ -37,6 +37,7 @@ vi.mock('@/minimalist/lib/data', () => ({
 	useTaskArtifacts: () => data.artifacts,
 	canReview: (task: { workspace_id?: string | null }) => Boolean(task.workspace_id),
 }))
+vi.mock('@/hooks/live-queries/useTaskArtifacts', () => ({ useDeletedTaskArtifacts: () => [] }))
 vi.mock('@/minimalist/lib/access', () => ({ useSessionAccess: () => ({ canSendPrompt: data.canSend }) }))
 vi.mock('@/components/diffs/TaskDiffScope', () => ({
 	TaskDiffScope: ({ children }: { children: ReactNode }) => <div data-testid="diff-scope">{children}</div>,

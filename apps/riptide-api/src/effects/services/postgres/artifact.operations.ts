@@ -2,6 +2,7 @@ import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import { outOfTrash } from '../../artifacts/trash'
 import type { PostgresTransaction } from './postgres-db.service'
 
 /**
@@ -32,7 +33,7 @@ export function updateArtifactForS3Storage(
 					file_size_bytes: BigInt(params.fileSizeBytes),
 					task_slug: params.taskSlug,
 					last_updated_at: BigInt(Date.now()),
-					is_deleted: false,
+					...outOfTrash,
 				})
 				.where(eq(artifacts.id, params.artifactId)),
 		)

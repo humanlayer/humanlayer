@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm'
 
 import { getTxId } from '../../../db/get-tx-id'
 import { getTaskWithEffectivePermissions } from '../../../db/task-auth'
+import { outOfTrash } from '../../../effects/artifacts/trash'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
 import { buildS3Key } from '../../../lib/s3-key-builder'
 import logger from '../../../logger'
@@ -49,7 +50,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 						file_size_bytes: BigInt(fileSizeBytes),
 						task_slug: taskSlug,
 						last_updated_at: BigInt(Date.now()),
-						is_deleted: false,
+						...outOfTrash,
 					})
 					.where(eq(artifacts.id, existing.id))
 				artifactId = existing.id

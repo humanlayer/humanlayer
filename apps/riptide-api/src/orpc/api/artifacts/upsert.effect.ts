@@ -7,6 +7,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { Clock, Effect } from 'effect'
 import { hash } from 'ohash'
 
+import { outOfTrash } from '../../../effects/artifacts/trash'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import type { PostgresTransaction } from '../../../effects/services/postgres/postgres-db.service'
@@ -83,7 +84,7 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 									task_slug: taskSlug,
 									frontmatter: frontmatter ?? {},
 									last_updated_at: BigInt(yield* Clock.currentTimeMillis),
-									is_deleted: false,
+									...outOfTrash,
 									storage_type: 'postgres',
 									s3_key: null,
 									content_type: null,

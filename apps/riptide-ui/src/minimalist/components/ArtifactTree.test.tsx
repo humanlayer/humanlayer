@@ -28,6 +28,9 @@ vi.mock('@/minimalist/lib/data', () => ({
 		})),
 	useTask: () => ({ task: { id: 'task', slug: 'fix-login' } }),
 }))
+// ArtifactTrash.test.tsx covers deleting and the Trash row.
+vi.mock('@/hooks/live-queries/useTaskArtifacts', () => ({ useDeletedTaskArtifacts: () => [] }))
+vi.mock('@/minimalist/lib/use-artifact-trash', () => ({ useArtifactTrash: () => ({ canEditTask: false }) }))
 vi.mock('@/hooks/useLocalTaskArtifactDirectory', () => ({ useLocalTaskArtifactDirectory: () => data.directory }))
 vi.mock('@/minimalist/lib/use-copy', () => ({ useCopy: () => copy }))
 

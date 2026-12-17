@@ -1,6 +1,34 @@
 import { describe, expect, test } from 'vitest'
 
-import { safeFileNameSchema, safeSubpathSchema } from '../src/lib/filename-validation'
+import {
+	artifactPathSchema,
+	isAtArtifactPath,
+	safeFileNameSchema,
+	safeSubpathSchema,
+} from '../src/lib/filename-validation'
+
+describe('artifact paths', () => {
+	test.each(['notes.md', 'screenshots/list.png', 'screenshots/', 'experiments/query-cost/'])('accepts %s', (path) => {
+		expect(artifactPathSchema.parse(path)).toBe(path)
+	})
+
+	test.each(['', '/', '//', 'a//', '/a/', '../', 'a/../', './', 'a\\b/'])('rejects "%s"', (path) => {
+		expect(artifactPathSchema.safeParse(path).success).toBe(false)
+	})
+
+	test('matches a whole folder only by its full name and a trailing slash', () => {
+		expect(isAtArtifactPath('screens/a.png', 'screens/')).toBe(true)
+		expect(isAtArtifactPath('screens/old/a.png', 'screens/')).toBe(true)
+		expect(isAtArtifactPath('screenshots/a.png', 'screens/')).toBe(false)
+		expect(isAtArtifactPath('evidence/screens/a.png', 'screens/')).toBe(false)
+		expect(isAtArtifactPath('screens/a.png', 'screens')).toBe(false)
+	})
+
+	test('matches a file exactly', () => {
+		expect(isAtArtifactPath('notes.md', 'notes.md')).toBe(true)
+		expect(isAtArtifactPath('notes.md.bak', 'notes.md')).toBe(false)
+	})
+})
 
 describe('safeFileNameSchema', () => {
 	describe('rejects path traversal attempts', () => {

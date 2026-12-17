@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
-import { type ArtifactFolder, artifactTree, viewerFor } from '@/minimalist/lib/artifact-tree'
+import type { DeletedTaskArtifact, TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import { type ArtifactFolder, artifactTree, trashEntries, viewerFor } from '@/minimalist/lib/artifact-tree'
 
 /** Artifacts in the order given, oldest first. */
 const artifacts = (...names: string[]) =>
@@ -68,6 +68,43 @@ describe('artifactTree', () => {
 	it('treats a task.md inside a folder as any other file', () => {
 		const { folders } = artifactTree(artifacts('evidence/a.md', 'evidence/task.md'))
 		expect(names(folders[0]!.artifacts)).toEqual(['evidence/task.md', 'evidence/a.md'])
+	})
+})
+
+describe('trashEntries', () => {
+	const deleted = (file_name: string, trash_batch_id: string | null, deleted_at: bigint | null = 1n) =>
+		({ id: file_name, file_name, trash_batch_id, deleted_at }) as unknown as DeletedTaskArtifact
+	const entries = (...list: DeletedTaskArtifact[]) =>
+		trashEntries(list).map(({ name, folder, artifacts, batchId }) => [name, folder, artifacts.length, batchId])
+
+	it('shows one entry for each delete, in the order given', () => {
+		expect(
+			entries(
+				deleted('evidence/run/a.png', 'second'),
+				deleted('notes.md', 'first'),
+				deleted('evidence/run/old/b.png', 'second'),
+			),
+		).toEqual([
+			['evidence/run', 'evidence/run', 2, 'second'],
+			['notes.md', null, 1, 'first'],
+		])
+	})
+
+	it('names a batch that has no folder in common after its first artifact', () => {
+		expect(entries(deleted('screens/a.png', 'b'), deleted('screenshots/b.png', 'b'), deleted('c.md', 'b'))).toEqual(
+			[['a.png and 2 more', null, 3, 'b']],
+		)
+	})
+
+	it('keeps artifacts deleted before batches as separate entries', () => {
+		expect(entries(deleted('old/a.md', null, null), deleted('old/b.md', null, null))).toEqual([
+			['a.md', null, 1, null],
+			['b.md', null, 1, null],
+		])
+	})
+
+	it('leaves out temporary files and deletes the server has not confirmed', () => {
+		expect(entries(deleted('tmp/a.md', 'batch'), deleted('notes.md', null, 1n))).toEqual([])
 	})
 })
 

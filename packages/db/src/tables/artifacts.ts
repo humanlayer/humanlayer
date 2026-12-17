@@ -60,6 +60,11 @@ export const artifacts = pgTable(
 
 		// Soft-delete tombstone — true means artifact is "deleted" but row is preserved
 		is_deleted: boolean('is_deleted').notNull().default(false),
+		// When and by whom it was deleted, and which delete it was part of. All null unless is_deleted,
+		// and null on rows deleted before these columns existed.
+		deleted_at: bigint('deleted_at', { mode: 'bigint' }),
+		deleted_by: text('deleted_by'),
+		trash_batch_id: uuid('trash_batch_id'),
 
 		// S3 storage support
 		storage_type: text('storage_type').notNull().default('postgres'),
@@ -86,7 +91,7 @@ export const artifactMetadataSelectSchema = createSelectSchema(artifacts, {
 
 /**
  * Columns a public share link never syncs: tenant, task and owner ids, the share
- * capability itself, and storage internals. Every other column is public.
+ * capability itself, deletion, and storage internals. Every other column is public.
  */
 export const artifactColumnsHiddenFromPublic = {
 	task_id: true,
@@ -101,6 +106,9 @@ export const artifactColumnsHiddenFromPublic = {
 	share_enabled: true,
 	public_permission: true,
 	is_deleted: true,
+	deleted_at: true,
+	deleted_by: true,
+	trash_batch_id: true,
 	s3_key: true,
 	content_type: true,
 	file_size_bytes: true,

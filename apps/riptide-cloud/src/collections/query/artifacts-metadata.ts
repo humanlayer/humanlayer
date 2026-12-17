@@ -12,7 +12,7 @@ const queryArtifactsMetadataCollectionBuilder = createBrowserQueryCollection({
 		const client = apiClient as ApiClient
 		return syncVersion === 2 ? client.client.sync.v2.artifactsMetadata : client.client.sync.artifactsMetadata
 	},
-	bigIntFields: ['created_at', 'last_updated_at', 'file_size_bytes'],
+	bigIntFields: ['created_at', 'last_updated_at', 'deleted_at', 'file_size_bytes'],
 })
 
 export const createQueryArtifactsMetadataCollection = queryArtifactsMetadataCollectionBuilder.create

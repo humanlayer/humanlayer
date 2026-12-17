@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { upsertTextArtifactProcedure as liveUpsertTextArtifactProcedure } from '../../src/orpc/api/uploads/upsert-text.effect'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
+import { upsertArtifactProcedure } from '../../src/orpc/daemon/artifacts/upsert'
 import {
 	createMockApiAuth,
 	createMockApiContext,
@@ -77,6 +78,12 @@ describe('saving to a deleted name restores the artifact', () => {
 				organization_id: organizationId,
 				created_by: userId,
 				is_deleted: true,
+				deleted_at: 1n,
+				deleted_by: userId,
+				trash_batch_id: randomUUID(),
+				share_key: randomUUID(),
+				share_enabled: true,
+				public_permission: 'view',
 			})
 			.returning()
 		if (!row) throw new Error('Unable to insert artifact for setup')
@@ -87,6 +94,39 @@ describe('saving to a deleted name restores the artifact', () => {
 		const [row] = await db.select().from(artifacts).where(eq(artifacts.id, artifactId))
 		return row
 	}
+
+	/** Out of the trash, with its public link still off. */
+	const restored = {
+		is_deleted: false,
+		deleted_at: null,
+		deleted_by: null,
+		trash_batch_id: null,
+		share_enabled: false,
+		public_permission: 'off',
+	}
+
+	test('daemon artifacts.upsert, where saving again keeps the public link', async () => {
+		const artifactId = await insertDeletedArtifact('notes.md')
+		const save = (content: string) =>
+			call(
+				upsertArtifactProcedure,
+				{ taskId, fileName: 'notes.md', content },
+				{
+					context: createMockDaemonContext({
+						auth: createMockDaemonAuth({ userId, organizationId, hostId: randomUUID() }),
+						services: { db, dbReadReplica: db },
+					}),
+				},
+			)
+
+		await save('new')
+		expect(await readArtifact(artifactId)).toMatchObject({ ...restored, content: 'new' })
+
+		const sharing = { share_enabled: true, public_permission: 'comment' } as const
+		await db.update(artifacts).set(sharing).where(eq(artifacts.id, artifactId))
+		await save('newer')
+		expect(await readArtifact(artifactId)).toMatchObject({ ...restored, ...sharing, content: 'newer' })
+	})
 
 	test('daemon artifacts.createUpload', async () => {
 		const artifactId = await insertDeletedArtifact('screenshots/list.png')
@@ -109,7 +149,7 @@ describe('saving to a deleted name restores the artifact', () => {
 		)
 
 		expect(result.artifactId).toBe(artifactId)
-		expect(await readArtifact(artifactId)).toMatchObject({ is_deleted: false, content_hash: 'a'.repeat(64) })
+		expect(await readArtifact(artifactId)).toMatchObject({ ...restored, content_hash: 'a'.repeat(64) })
 	})
 
 	test('uploads.upsertText', async () => {
@@ -128,6 +168,6 @@ describe('saving to a deleted name restores the artifact', () => {
 		)
 
 		expect(result.artifactId).toBe(artifactId)
-		expect(await readArtifact(artifactId)).toMatchObject({ is_deleted: false, content: 'new' })
+		expect(await readArtifact(artifactId)).toMatchObject({ ...restored, content: 'new' })
 	})
 })

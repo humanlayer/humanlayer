@@ -15,7 +15,7 @@ const queryArtifactsMetadataCollectionBuilder = createBrowserQueryCollection({
 		const client = apiClient as RiptideApiClient
 		return syncVersion === 2 ? client.sync.v2.artifactsMetadata : client.sync.artifactsMetadata
 	},
-	bigIntFields: ['created_at', 'last_updated_at', 'file_size_bytes'],
+	bigIntFields: ['created_at', 'last_updated_at', 'deleted_at', 'file_size_bytes'],
 	indexes: [{ field: (row) => row.last_updated_at, name: 'last_updated_at', indexType: BTreeIndex }],
 	pagination: {
 		pageSize: ARTIFACTS_METADATA_PAGE_SIZE,

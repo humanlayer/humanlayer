@@ -16,6 +16,13 @@ export interface TaskArtifact {
 	frontmatter?: unknown
 }
 
+export interface DeletedTaskArtifact extends TaskArtifact {
+	/** Null on an artifact deleted before this was recorded. */
+	deleted_at: bigint | null
+	/** The delete it was part of, which can be undone as a whole. Null like `deleted_at`, or until the server names it. */
+	trash_batch_id: string | null
+}
+
 /**
  * Get artifacts for a task from the artifacts metadata collection.
  * Excludes tombstoned (deleted) artifacts.
@@ -52,9 +59,9 @@ export function useTaskArtifacts(taskId: string | undefined): TaskArtifact[] {
 
 /**
  * Get deleted (tombstoned) artifacts for a task.
- * Returns artifacts ordered by last_updated_at descending.
+ * Returns the most recently deleted first.
  */
-export function useDeletedTaskArtifacts(taskId: string | undefined): TaskArtifact[] {
+export function useDeletedTaskArtifacts(taskId: string | undefined): DeletedTaskArtifact[] {
 	const { artifactsMetadataCollection } = useSync()
 
 	const { data: artifacts } = useLiveQuery(
@@ -73,7 +80,10 @@ export function useDeletedTaskArtifacts(taskId: string | undefined): TaskArtifac
 					resource_owner_user_id: artifacts.resource_owner_user_id,
 					share_key: artifacts.share_key,
 					share_enabled: artifacts.share_enabled,
+					deleted_at: artifacts.deleted_at,
+					trash_batch_id: artifacts.trash_batch_id,
 				}))
+				.orderBy(({ artifacts }) => artifacts.deleted_at, { direction: 'desc', nulls: 'last' })
 				.orderBy(({ artifacts }) => artifacts.last_updated_at, 'desc')
 		},
 		[artifactsMetadataCollection, taskId],

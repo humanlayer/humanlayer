@@ -1,0 +1,34 @@
+import { Effect } from 'effect'
+
+import { restoreArtifacts } from '../../../effects/artifacts/trash'
+import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
+import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
+import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
+
+export const restoreArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifacts.restore.effect(function* ({
+	input,
+	context,
+	errors,
+}) {
+	const postgres = yield* PostgresDb
+	const { userId, organizationId } = context.auth
+	const { taskId } = input
+
+	return yield* postgres
+		.transaction((tx) => restoreArtifacts(tx, { ...input, userId, organizationId }))
+		.pipe(
+			Effect.tap(({ count }) =>
+				Effect.logInfo('Artifacts restored').pipe(
+					Effect.annotateLogs({ taskId, count, userId, organizationId }),
+				),
+			),
+			Effect.catchTags({
+				ArtifactsNotFoundError: ({ message }) => Effect.fail(errors.NOT_FOUND({ message, data: { message } })),
+				TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND({ data: { message: 'Task not found' } })),
+				TaskPermissionDeniedError: () =>
+					Effect.fail(errors.FORBIDDEN({ message: 'Edit permission required to restore artifacts' })),
+				PostgresDbQueryError: (error) => mapPostgresErrorToResponse(error, errors),
+				PostgresDbTransactionError: (error) => mapPostgresErrorToResponse(error, errors),
+			}),
+		)
+})

@@ -4,6 +4,7 @@ import { Clock, Effect } from 'effect'
 import { hash } from 'ohash'
 
 import { getTxId } from '../../../db/get-tx-id'
+import { outOfTrash } from '../../../effects/artifacts/trash'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
@@ -68,7 +69,7 @@ export const upsertTextArtifactProcedure = effectOrpcBaseOrganizationRequired.up
 								file_size_bytes: BigInt(Buffer.byteLength(content, 'utf8')),
 								task_slug: taskSlug,
 								last_updated_at: BigInt(yield* Clock.currentTimeMillis),
-								is_deleted: false,
+								...outOfTrash,
 							})
 							.where(eq(artifacts.id, existingArtifactToUpdate.id)),
 					)

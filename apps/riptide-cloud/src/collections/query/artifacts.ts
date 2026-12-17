@@ -13,7 +13,7 @@ const queryArtifactsCollectionBuilder = createBrowserQueryCollection({
 		const client = apiClient as ApiClient
 		return syncVersion === 2 ? client.client.sync.v2.artifacts : client.client.sync.artifacts
 	},
-	bigIntFields: ['created_at', 'last_updated_at', 'file_size_bytes'],
+	bigIntFields: ['created_at', 'last_updated_at', 'deleted_at', 'file_size_bytes'],
 	indexes: [{ field: (row) => row.last_updated_at, name: 'last_updated_at', indexType: BTreeIndex }],
 })
 
