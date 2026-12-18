@@ -2,7 +2,7 @@
 // never destroys bytes the cloud doesn't have. decide.ts holds the rules, and the folder's record
 // holds what they need to know: what this host and the cloud last agreed on for each path.
 
-import { mkdir, rm } from 'node:fs/promises'
+import { lstat, mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -11,7 +11,7 @@ import { isTextFile, MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-art
 
 import type { ArtifactData } from '@/collections/types'
 import { validateArtifactWritePath } from '@/lib/artifact-path-validation'
-import { isReservedArtifactTrashSubpath } from '@/lib/artifact-trash'
+import { ARTIFACT_TRASH_DIRECTORY, isReservedArtifactTrashSubpath } from '@/lib/artifact-trash'
 import logger from '@/logger'
 
 import { compareFolder, type FolderComparison, holdsRecorded, isIn, type NamesOnDisk } from './compare-folder'
@@ -24,6 +24,7 @@ import {
 	identifyFile,
 	identifyFolder,
 	identifyUnreadable,
+	isMissing,
 	moveFile,
 	moveToTrash,
 	openFile,
@@ -198,7 +199,9 @@ export class TaskFolder {
 
 	/**
 	 * A scan takes a recorded file that isn't there as deleted. So the record starts with only the files
-	 * that are there now: one that went missing while no daemon ran comes back with its row.
+	 * that are there now: one that went missing while no daemon ran comes back with its row. A file that
+	 * this host asked the cloud to move or delete without an answer stays recorded, as it would without a
+	 * restart: the next scan asks again, and a late row of that change finds what the cloud had.
 	 */
 	private async loadRecord(): Promise<FolderRecord> {
 		const { recordPath, storagePath } = this.paths
@@ -210,7 +213,8 @@ export class TaskFolder {
 			logger.warn({ err: error, storagePath }, 'Task folder: could not look at the folder')
 		}
 		await Promise.all(
-			[...record.entriesNow().keys()].map(async (path) => {
+			[...record.entriesNow()].map(async ([path, entry]) => {
+				if (isUnconfirmed(entry)) return
 				const file = await identifyFile(this.pathOf(path)).catch(() => undefined)
 				if (file === undefined) record.delete(path)
 			}),
@@ -255,6 +259,7 @@ export class TaskFolder {
 				logger.debug({ path, formerPaths }, 'Task folder: ignored a row from before a move')
 				return 'done'
 			}
+			if (!(await this.isClearOfLinks([path, ...formerPaths], row.id))) return 'done'
 			this.takenAway.delete(path)
 			for (const former of formerPaths) await this.followMove(record, row, former)
 			const result = await this.bringUpToDate(row, content)
@@ -448,7 +453,8 @@ export class TaskFolder {
 			for (const path of paths) {
 				const entry = record.get(path)
 				const disk = entry && (await openFile(this.pathOf(path)))
-				if (disk && (await holdsRecorded(disk, entry))) await moveToTrash(this.paths.storagePath, path)
+				if (disk && (await holdsRecorded(disk, entry)) && (await this.isClearOfLinks([path], entry.artifactId)))
+					await moveToTrash(this.paths.storagePath, path)
 				this.forget(record, path)
 			}
 		})
@@ -535,9 +541,14 @@ export class TaskFolder {
 				: { moved: [], deleted: [] }
 			const moved = this.recordMoves(record, moves, answer.moved)
 			for (const { artifactId, path } of deletes) this.takenAway.set(path, artifactId)
-			// A file that is gone but wasn't deleted in the cloud comes back with its next row.
-			for (const path of gone.keys()) this.forget(record, path)
 			const deleted = answer.deleted.map(({ path }) => path)
+			// A file that is gone but wasn't deleted in the cloud comes back with its next row. If the cloud
+			// has a newer version that is downloading, the agent deleted one it hadn't seen, and that one lands.
+			for (const path of gone.keys()) {
+				const download = this.missingFiles.get(path)
+				this.forget(record, path)
+				if (download && !deleted.includes(path)) this.missingFiles.set(path, download)
+			}
 			for (const path of deleted) this.deletedBefore.add(path)
 			return { moved, deleted, postponed: [] }
 		})
@@ -719,7 +730,7 @@ export class TaskFolder {
 			if (this.shared.contains(path) && (!entry || this.shared.holds(path))) return
 			// Another artifact can have the name now. A former name counts only while the file is still there.
 			const isItsFile = entry?.artifactId === row.id || (!entry && path === row.file_name)
-			if (!isItsFile) return
+			if (!isItsFile || !(await this.isClearOfLinks([path], row.id))) return
 			const disk = await openFile(this.pathOf(path))
 			if (disk && isUnconfirmed(entry)) {
 				// This host asked for the delete, and the agent has undone it since. The next scan restores the artifact.
@@ -736,8 +747,10 @@ export class TaskFolder {
 			}
 			if (decision === 'trash') {
 				const trashed = await moveToTrash(this.paths.storagePath, path)
-				// The cloud's trash has its own version of the file, so only another one is news.
-				if (facts.disk !== facts.row && facts.disk !== facts.record) this.noteTrashed(path, trashed, true)
+				// The cloud's trash has its own version of the file, so only another one is news. Unless that
+				// version's bytes never reached S3: then this file is the only copy.
+				const isNews = entry?.bytesMissing || (facts.disk !== facts.row && facts.disk !== facts.record)
+				if (isNews) this.noteTrashed(path, trashed, true)
 				await removeEmptyFolders(this.paths.storagePath, path)
 			}
 			record.delete(path)
@@ -842,7 +855,8 @@ export class TaskFolder {
 				format === 'bytes' ? result.sha256 : ((await (await openFile(result.path))?.hash(format)) ?? '')
 			await this.exclusively([path], async () => {
 				if (!isStillMissing()) return
-				await this.bringUpToDate(row, { data: result.path, hash })
+				if (await this.isClearOfLinks([path], row.id))
+					await this.bringUpToDate(row, { data: result.path, hash })
 				this.missingFiles.delete(path)
 			})
 		} finally {
@@ -981,6 +995,36 @@ export class TaskFolder {
 
 	private pathOf(path: string): string {
 		return join(this.paths.storagePath, ...path.split('/'))
+	}
+
+	/**
+	 * Whether nothing on the way to these paths, or to their places in the trash, is a link. An agent can
+	 * make one, and writing, moving or removing through it would change files outside the task folder.
+	 * So such a path is left alone, as if its row had not arrived.
+	 */
+	private async isClearOfLinks(paths: readonly string[], artifactId: string): Promise<boolean> {
+		for (const path of paths) {
+			const link = (await this.findLink(path)) ?? (await this.findLink(`${ARTIFACT_TRASH_DIRECTORY}/${path}`))
+			if (link === undefined) continue
+			logger.warn({ path, link, artifactId }, 'Task folder: left a file alone because a link is on its way')
+			return false
+		}
+		return true
+	}
+
+	/** The first folder above `path` that is a link. */
+	private async findLink(path: string): Promise<string | undefined> {
+		const folders = path.split('/').slice(0, -1)
+		for (let depth = 1; depth <= folders.length; depth++) {
+			const folder = folders.slice(0, depth).join('/')
+			const stats = await lstat(this.pathOf(folder)).catch((error: unknown) => {
+				if (isMissing(error)) return undefined
+				throw error
+			})
+			if (!stats) return undefined // nothing below it exists either
+			if (stats.isSymbolicLink()) return folder
+		}
+		return undefined
 	}
 }
 

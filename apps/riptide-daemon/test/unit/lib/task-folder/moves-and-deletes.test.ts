@@ -482,6 +482,22 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
 		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
 		['deletes the file', 'rm docs.md', {}],
+	])('a move after which the agent %s stays the same artifact, also over a restart', async (_, command, files) => {
+		const expected = { 'notes.md': 'artifact-2: some notes', ...files }
+		await host.agent('mv plan.md docs.md')
+		await host.agent(command)
+		await host.restart()
+		await applyLate()
+		await host.scan()
+		expect(cloud.files).toEqual(expected)
+		expect(Object.keys(await host.files())).toEqual(Object.keys(expected).sort())
+		expect(await host.exists('.trash')).toBe(false)
+	})
+
+	test.each([
+		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
+		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
+		['deletes the file', 'rm docs.md', {}],
 	])('also when the late move arrives just before the next one, and the agent %s', async (_, command, files) => {
 		await host.agent('mv plan.md docs.md')
 		cloud.isHanging = false

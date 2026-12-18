@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
@@ -302,6 +302,20 @@ describe('a delete', () => {
 		expect(folder.takeTrashed()).toEqual([{ path: 'notes.md', trashed: '.trash/notes.md', isDeleted: true }])
 	})
 
+	test('of a file whose bytes never reached the cloud says where that file is now', async () => {
+		await write('shot.png', 'pixels')
+		const upload = folder.save('shot.png', sha256('pixels'), async (rowSaved) => {
+			await rowSaved('artifact-shot.png')
+			throw new Error('HTTP 403')
+		})
+		await expect(upload).rejects.toThrow('HTTP 403')
+
+		await folder.applyDelete(s3Row('shot.png', 'pixels', { is_deleted: true }))
+
+		expect(await read('.trash/shot.png')).toBe('pixels')
+		expect(folder.takeTrashed()).toEqual([{ path: 'shot.png', trashed: '.trash/shot.png', isDeleted: true }])
+	})
+
 	test('leaves a file that holds an edit the cloud does not have', async () => {
 		await writeAndSave('notes.md', 'v1')
 		await write('notes.md', 'v2')
@@ -323,6 +337,78 @@ describe('a delete', () => {
 		expect(await read('.trash/notes (2).md')).toBe('first')
 		expect(await read('.trash/notes (3).md')).toBe('second')
 		expect(await readdir(pathOf('.trash'))).toHaveLength(3)
+	})
+})
+
+describe('a link that an agent made in the task folder', () => {
+	const outside = () => join(root, 'outside')
+
+	/** Every file and folder in the linked folder outside the task folder, with what the files hold. */
+	async function outsideNow(): Promise<Record<string, string>> {
+		const entries = await readdir(outside(), { recursive: true, withFileTypes: true })
+		const found = await Promise.all(
+			entries.map(async (entry) => {
+				const path = join(entry.parentPath, entry.name)
+				return [path.slice(outside().length + 1), entry.isFile() ? await readFile(path, 'utf8') : 'folder']
+			}),
+		)
+		return Object.fromEntries(found)
+	}
+
+	beforeEach(async () => {
+		await mkdir(join(outside(), 'sub'), { recursive: true })
+		await writeFile(join(outside(), 'same.md'), 'theirs')
+		await writeFile(join(outside(), 'other.md'), 'outside')
+		await writeFile(join(outside(), 'sub/only.md'), 'only')
+	})
+
+	test('is never written, moved, trashed or removed through', async () => {
+		await symlink(outside(), pathOf('link'))
+		const before = await outsideNow()
+		await writeAndSave('a.md', 'a')
+
+		await folder.applyRow(textRow('link/new.md', 'new'))
+		await folder.applyRow(textRow('link/other.md', 'theirs'))
+		await folder.applyRow(textRow('link/same.md', 'theirs'))
+		await folder.applyDelete(textRow('link/same.md', 'theirs', { is_deleted: true }))
+		await folder.applyDelete(textRow('link/sub/only.md', 'only', { is_deleted: true }))
+		await folder.applyRow(textRow('link/a.md', 'a', { id: 'artifact-a.md', former_names: ['a.md'] }))
+
+		expect(await outsideNow()).toEqual(before)
+		expect(await read('a.md')).toBe('a')
+		expect(await readdir(storagePath())).toEqual(['a.md', 'link'])
+	})
+
+	test('as the trash, never gets a file', async () => {
+		await symlink(outside(), pathOf('.trash'))
+		const before = await outsideNow()
+		await writeAndSave('notes.md', 'v1')
+		await write('notes.md', 'mine')
+		await writeAndSave('old.md', 'old')
+
+		await folder.applyRow(textRow('notes.md', 'theirs'))
+		await folder.applyDelete(textRow('old.md', 'old', { is_deleted: true }))
+
+		expect(await outsideNow()).toEqual(before)
+		expect(await read('notes.md')).toBe('mine')
+		expect(await read('old.md')).toBe('old')
+	})
+
+	test('in place of a folder that held a file, does not take a move or delete of that file', async () => {
+		await writeAndSave('docs/moved.md', 'moved')
+		await writeAndSave('docs/deleted.md', 'deleted')
+		await rm(pathOf('docs'), { recursive: true })
+		await writeFile(join(outside(), 'moved.md'), 'moved')
+		await writeFile(join(outside(), 'deleted.md'), 'deleted')
+		await symlink(outside(), pathOf('docs'))
+		const before = await outsideNow()
+
+		await folder.applyRow(
+			textRow('moved.md', 'moved', { id: 'artifact-docs/moved.md', former_names: ['docs/moved.md'] }),
+		)
+		await folder.applyDelete(textRow('docs/deleted.md', 'deleted', { is_deleted: true }))
+
+		expect(await outsideNow()).toEqual(before)
 	})
 })
 
@@ -471,6 +557,33 @@ describe('looking for files that vanished', () => {
 		const context = { listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => [row] }
 		await folder.applyChanges(found, { ...context, failedUploads: new Set(), lookAgain: async () => {}, send })
 		expect(send).not.toHaveBeenCalled()
+	})
+
+	test('a file deleted while its newer version downloads comes back in that version', async () => {
+		await folder.applyRow(s3Row('shot.png', 'old pixels'))
+		let arrive = (_url: string) => {}
+		let started = () => {}
+		const downloading = new Promise<void>((resolve) => (started = resolve))
+		getUrl = () => {
+			started()
+			return new Promise((resolve) => (arrive = resolve))
+		}
+		const row = s3Row('shot.png', 'new pixels')
+		const arrival = folder.applyRow(row)
+		await downloading
+		await rm(pathOf('shot.png'))
+
+		const found = await compare([row])
+		if (!found) throw new Error('The folder is there')
+		const send = vi.fn(async () => ({ moved: [], deleted: [] }))
+		const context = { listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => [row] }
+		await folder.applyChanges(found, { ...context, failedUploads: new Set(), lookAgain: async () => {}, send })
+		arrive(urlOf('new pixels'))
+		await arrival
+
+		expect(send).not.toHaveBeenCalled()
+		expect(await read('shot.png')).toBe('new pixels')
+		expect(await folder.missing(0)).toEqual([])
 	})
 
 	test('a file whose bytes never reached the cloud is not deleted there', async () => {

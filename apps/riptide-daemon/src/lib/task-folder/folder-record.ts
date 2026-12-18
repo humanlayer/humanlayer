@@ -101,9 +101,11 @@ export class FolderRecord {
 		this.save()
 	}
 
-	/** Resolves once every change so far is on disk. */
+	/** Resolves once every change so far is on disk, or writing it failed twice. */
 	async flush(): Promise<void> {
 		await this.saving
+		// A write that failed left changes unsaved, so they get one more.
+		if (this.changed) await (this.saving ??= this.saveUntilUnchanged())
 	}
 
 	private save(): void {
@@ -111,7 +113,11 @@ export class FolderRecord {
 		this.saving ??= this.saveUntilUnchanged()
 	}
 
-	/** One write at a time. Changes made during a write share the next one. */
+	/**
+	 * One write at a time. Changes made during a write share the next one. A write that fails leaves the
+	 * record changed, with what it was writing and any change made meanwhile, so the next change or
+	 * flush writes all of it.
+	 */
 	private async saveUntilUnchanged(): Promise<void> {
 		const temporary = `${this.file}.${crypto.randomUUID()}.tmp`
 		try {
@@ -122,6 +128,7 @@ export class FolderRecord {
 				await rename(temporary, this.file)
 			}
 		} catch (error) {
+			this.changed = true
 			logger.error({ err: error, file: this.file }, 'Could not save the artifact record')
 			Sentry.captureException(error, { tags: { error_type: 'artifact_record_save' } })
 			await rm(temporary, { force: true }).catch(() => undefined)
