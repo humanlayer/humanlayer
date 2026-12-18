@@ -741,6 +741,34 @@ describe('discoverCodexSkills', () => {
 		expect(JSON.stringify(result.diagnostics)).not.toContain(secretMarker)
 	})
 
+	test('refuses JavaScript frontmatter without running it', async () => {
+		const globals = globalThis as Record<string, unknown>
+		const home = await directory(join(fixtureRoot, 'home'))
+		const codexHome = await directory(join(fixtureRoot, 'codex'))
+		const cwd = await directory(join(fixtureRoot, 'cwd'))
+		const bundled = await directory(join(fixtureRoot, 'bundled'))
+		const skillsRoot = await directory(join(cwd, '.codex', 'skills'))
+		await writeFile(
+			join(await directory(join(skillsRoot, 'code')), 'SKILL.md'),
+			'---javascript\n{ name: (globalThis.__hlCodexCodeRan = true, "code"), description: "ran" }\n---\n',
+		)
+		await skill(skillsRoot, 'healthy', 'healthy')
+
+		const result = await discoverCodexSkills({
+			cwd,
+			home,
+			codexHome,
+			bundledRpiRoot: bundled,
+			configuredRepoRoots: [],
+		})
+		const ran = globals.__hlCodexCodeRan
+		delete globals.__hlCodexCodeRan
+
+		expect(ran).toBeUndefined()
+		expect(result.skills.map((entry) => entry.name)).toEqual(['healthy'])
+		expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['frontmatter_parse_failed'])
+	})
+
 	test('classifies portable config I/O and cwd canonicalization failures with safe diagnostics', async () => {
 		const home = await directory(join(fixtureRoot, 'home'))
 		const codexHome = await directory(join(fixtureRoot, 'codex'))

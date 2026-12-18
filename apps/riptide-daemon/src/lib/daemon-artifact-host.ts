@@ -3,13 +3,13 @@
 
 import type { ServerCapability } from '@humanlayer/riptide-api-contract/daemon/heartbeat'
 import { FileStorageError, type SaveAfterUploadCalls, type UploaderHost } from '@humanlayer/session-sdk-artifacts'
-import matter from 'gray-matter'
 
 import type { ArtifactCollectionLike } from '@/collections/types'
 import logger from '@/logger'
 import type { ORPCClient } from '@/orpc/client'
 import { getHttpStatus, shouldRetryORPCRequest } from '@/orpc/retry-policy'
 
+import { parseMatter } from './parse-matter'
 import type { TaskFolder } from './task-folder/task-folder'
 
 export interface DaemonArtifactHostOptions {
@@ -66,10 +66,10 @@ export function uploadFailureReason(error: unknown): string {
 	return typeof message === 'string' && message ? message : 'unknown error'
 }
 
-/** Empty when there is none, or when it isn't valid YAML. */
+/** Empty when there is none, when it isn't valid YAML, or when it is JavaScript, which is never run. */
 export function readFrontmatter(content: string): Record<string, unknown> {
 	try {
-		return matter(content).data
+		return parseMatter(content).data
 	} catch {
 		return {}
 	}
