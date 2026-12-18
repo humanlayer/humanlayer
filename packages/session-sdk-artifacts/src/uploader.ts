@@ -2,6 +2,7 @@
 // through a PUT to a signed URL. A host says how it calls the API, what the cloud already has, and
 // which errors end a file's upload.
 
+import type { Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 
 import {
@@ -63,7 +64,7 @@ export interface SavedUpload {
 export interface FileVersion {
 	/** What the cloud stores as the file's hash. */
 	readonly hash: string
-	/** `${mtimeMs}:${size}`, taken before the read. */
+	/** Its `fileVersion`, taken before the read. */
 	readonly mtimeSize: string
 }
 
@@ -339,7 +340,13 @@ function rethrowUnlessRouteIsMissing(error: unknown): undefined {
 	if ((error as { status?: unknown } | null)?.status !== 404) throw error
 }
 
+/**
+ * Which file this is, and whether something wrote to it: its mtime, size, inode and ctime. A program can
+ * set the mtime back, as `cp -p` does, but not the ctime. Hosts store it under the name `mtimeSize`.
+ */
+export const fileVersion = (stats: Stats): string => `${stats.mtimeMs}:${stats.size}:${stats.ino}:${stats.ctimeMs}`
+
 async function statFile(path: string): Promise<{ mtimeSize: string; size: number } | undefined> {
 	const stats = await stat(path).catch(() => undefined)
-	return stats?.isFile() ? { mtimeSize: `${stats.mtimeMs}:${stats.size}`, size: stats.size } : undefined
+	return stats?.isFile() ? { mtimeSize: fileVersion(stats), size: stats.size } : undefined
 }

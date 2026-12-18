@@ -19,9 +19,9 @@ import { git } from '@humanlayer/session-sdk-sessions'
 
 import { artifactInstructions } from './instructions.ts'
 import { isSyncableSubpath } from './rules.ts'
-import { ArtifactUploader, type UploaderHost } from './uploader.ts'
+import { ArtifactUploader, fileVersion, type UploaderHost } from './uploader.ts'
 
-/** hash: what the cloud stores for the file. mtimeSize: `${mtimeMs}:${size}` when it was read. */
+/** hash: what the cloud stores for the file. mtimeSize: its `fileVersion` when it was read. */
 export interface LedgerEntry {
 	hash: string
 	mtimeSize: string
@@ -212,7 +212,7 @@ export class ArtifactSync {
 		if ((await lstat(this.pathOf(name)).catch(() => undefined))?.isFile()) this.push(name)
 	}
 
-	/** Queues each file whose `mtime:size` the ledger doesn't have. Never rejects. */
+	/** Queues each file whose version the ledger doesn't have. Never rejects. */
 	private async scan(): Promise<void> {
 		if (!(await this.ready) || this.uploader.isStopped) return
 		const names = await listFolder(this.folder).catch((err) => {
@@ -223,7 +223,7 @@ export class ArtifactSync {
 		const ledger = this.host.ledger()
 		names.forEach((name, i) => {
 			const st = stats[i]
-			const now = st && `${st.mtimeMs}:${st.size}`
+			const now = st && fileVersion(st)
 			if (now && ledger[name]?.mtimeSize !== now && !this.uploader.isRefused(name, now)) this.push(name)
 		})
 	}

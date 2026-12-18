@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -285,6 +285,22 @@ describe('a refused file', () => {
 		expect(cloud.bodiesOf(UPSERT)).toHaveLength(1)
 
 		await appendFile(file.path, '\nMore')
+		expect(await uploader.send(file)).toMatchObject({ status: 'saved' })
+	})
+
+	it('is sent again after an overwrite that keeps its size and time, as with cp -p', async () => {
+		const cloud = await startCloud({ [UPSERT]: [refusal(400, 'BAD_REQUEST', 'Not this one')] })
+		const file = await makeFile('plan.md', '# Plan')
+		const uploader = makeUploader(cloud.origin)
+		const time = 1_700_000_000 // whole seconds, which utimes sets back exactly
+		await utimes(file.path, time, time)
+		expect(await uploader.send(file)).toMatchObject({ status: 'refused' })
+		const before = await stat(file.path)
+
+		await writeFile(file.path, '# Plot')
+		await utimes(file.path, time, time)
+		const after = await stat(file.path)
+		expect([after.ino, after.size, after.mtimeMs]).toEqual([before.ino, before.size, before.mtimeMs])
 		expect(await uploader.send(file)).toMatchObject({ status: 'saved' })
 	})
 
