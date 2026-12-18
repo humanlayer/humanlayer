@@ -331,10 +331,19 @@ export function trashedNotes(trashed: readonly TrashedFile[]): string[] {
 			`${listChanges('These files changed in the cloud before their changes here were saved. HumanLayer put the newer version from the cloud in their place:', lines(replaced))}\nCopy what you still need from your version into the file.`,
 		)
 	}
-	const deleted = trashed.filter((file) => file.isDeleted)
+	const deleted = trashed.filter((file) => file.isDeleted && file.trashed !== undefined)
 	if (deleted.length > 0) {
 		notes.push(
 			`${listChanges('These files were deleted in the cloud before their changes here were saved:', lines(deleted))}\nMove your version back if the file should stay.`,
+		)
+	}
+	const kept = trashed.filter((file) => file.trashed === undefined)
+	if (kept.length > 0) {
+		notes.push(
+			`${listChanges(
+				'These files were deleted in the cloud while they had changes here that the cloud did not have yet. HumanLayer kept them, and saving them again brings them back:',
+				kept.map(({ path }) => path),
+			)}\nDelete one if it should go.`,
 		)
 	}
 	return notes

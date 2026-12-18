@@ -88,8 +88,11 @@ export interface AppliedChanges {
 /** A file with bytes the cloud doesn't have, which a row from the cloud put in the trash. */
 export interface TrashedFile {
 	readonly path: string
-	/** Where that version is now, as an agent names it: `.trash/plan.md`. */
-	readonly trashed: string
+	/**
+	 * Where that version is now, as an agent names it: `.trash/plan.md`. Without it, a deleted file stayed at
+	 * `path`, because it holds changes the cloud doesn't have, and the next scan saves it again.
+	 */
+	readonly trashed?: string
 	/** The cloud deleted the file. Otherwise its newer version from the cloud is at `path` now. */
 	readonly isDeleted: boolean
 }
@@ -674,7 +677,11 @@ export class TaskFolder {
 			const facts = await this.factsAbout(row, path, disk, entry)
 			const decision = decideDelete({ ...facts, hasRecords: record.existed })
 			logger.debug({ path, decision }, 'Task folder: artifact deleted')
-			if (decision === 'leave') return
+			if (decision === 'leave') {
+				// The next scan brings the artifact back, so the agent hears why the delete didn't happen.
+				this.trashed.push({ path, isDeleted: true })
+				return
+			}
 			if (decision === 'trash') {
 				const trashed = await moveToTrash(this.paths.storagePath, path)
 				// The cloud's trash has its own version of the file, so only another one is news.

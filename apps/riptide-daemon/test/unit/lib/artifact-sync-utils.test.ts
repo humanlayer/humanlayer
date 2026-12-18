@@ -14,6 +14,7 @@ import {
 	isReadTool,
 	isTextFile,
 	isWriteTool,
+	trashedNotes,
 } from '../../../src/lib/artifact-sync-utils'
 
 describe('doesPatchTouchTaskFiles', () => {
@@ -43,6 +44,19 @@ test('getMovesFromApplyPatch pairs each new path with its old one', () => {
 		{ from: '/repo/a.md', to: '/repo/docs/a.md' },
 		{ from: '/repo/c.md', to: '/elsewhere/c.md' },
 	])
+})
+
+describe('trashedNotes', () => {
+	test('says which deleted files were kept because the cloud did not have their changes', () => {
+		const notes = trashedNotes([
+			{ path: 'gone.md', trashed: '.trash/gone.md', isDeleted: true },
+			{ path: 'kept.md', isDeleted: true },
+		])
+		expect(notes).toHaveLength(2)
+		expect(notes[0]).toContain('- gone.md (your version is now .trash/gone.md)')
+		expect(notes[1]).toContain('- kept.md')
+		expect(notes[1]).toContain('Delete one if it should go.')
+	})
 })
 
 describe('folderNotes', () => {

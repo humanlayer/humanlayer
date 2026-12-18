@@ -309,6 +309,7 @@ describe('a delete', () => {
 		await folder.applyDelete(textRow('notes.md', 'v1', { is_deleted: true }))
 
 		expect(await read('notes.md')).toBe('v2')
+		expect(folder.takeTrashed()).toEqual([{ path: 'notes.md', isDeleted: true }])
 	})
 
 	test('never replaces a different file that is already in the trash', async () => {
