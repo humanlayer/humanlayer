@@ -3,7 +3,7 @@
 // an agent does in one is undone, but its bytes are kept: an edited file goes to `.trash/`, a file
 // that was moved in goes back, and a new file stays where it is.
 
-import { chmod, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -24,6 +24,7 @@ import {
 	listFolder,
 	moveFile,
 	moveToTrash,
+	removeEmptyFolders,
 	openFile,
 	relativeTrashPath,
 	replaceFile,
@@ -328,18 +329,8 @@ export class SharedFolders {
 			else await this.keepInTrash(path, true)
 		}
 		record.delete(path)
-		if (isInPlace) await this.removeEmptyFolders(dirname(path))
+		if (isInPlace) await removeEmptyFolders(this.paths.storagePath, path)
 		logger.info({ path }, 'Shared folder: a file is no longer shared')
-	}
-
-	private async removeEmptyFolders(folder: string): Promise<void> {
-		for (let path = folder; path !== '.'; path = dirname(path)) {
-			const isRemoved = await rmdir(this.pathOf(path)).then(
-				() => true,
-				() => false, // something is still in it
-			)
-			if (!isRemoved) return
-		}
 	}
 
 	private async keepInTrash(path: string, isGone = false): Promise<void> {
@@ -399,7 +390,7 @@ export class SharedFolders {
 			if (from === undefined || (await identifyFile(this.pathOf(to))) !== undefined) continue
 			await moveFile(this.pathOf(from), this.pathOf(to))
 			candidates.delete(from)
-			await this.removeEmptyFolders(dirname(from))
+			await removeEmptyFolders(this.paths.storagePath, from)
 			movedBack.push({ from, to })
 			logger.info({ from, to }, 'Shared folder: moved a file of this task back')
 		}

@@ -280,6 +280,19 @@ describe('a delete', () => {
 		expect(folder.takeTrashed()).toEqual([]) // the cloud's trash has the same file
 	})
 
+	test('removes the folders it leaves empty, and no others', async () => {
+		const rows = [s3Row('screens/old/a.png', 'a'), s3Row('screens/b.png', 'b')]
+		for (const row of rows) await folder.applyRow(row)
+		await mkdir(pathOf('screens/empty'))
+
+		await folder.applyDelete(rows[0]!)
+		expect((await readdir(pathOf('screens'))).sort()).toEqual(['b.png', 'empty'])
+
+		await folder.applyDelete(rows[1]!)
+		expect(await readdir(pathOf('screens'))).toEqual(['empty'])
+		expect(await readdir(storagePath())).toContain('.trash')
+	})
+
 	test('of a file that differs, on the first run without a record, says where that file is now', async () => {
 		await write('notes.md', 'mine')
 
@@ -489,6 +502,17 @@ describe('two hosts', () => {
 		const files = cloud.files
 		expect((await two.scan()).synced).toEqual([])
 		expect(cloud.files).toEqual(files)
+	})
+
+	test('a move out of a folder on one host leaves no empty folder on the other', async () => {
+		const { one, two } = await startTwoHosts()
+		await one.agent('mkdir docs && mv plan.md docs/')
+		await two.settle()
+		await one.agent('mv docs/plan.md plan.md && rmdir docs')
+		await two.settle()
+
+		expect(await two.files()).toEqual({ 'plan.md': 'the plan', 'notes.md': 'some notes' })
+		expect(await readdir(two.path)).not.toContain('docs')
 	})
 
 	test('an edit that was not uploaded yet survives a move on the other host', async () => {

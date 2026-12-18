@@ -11,6 +11,7 @@ import {
 	readFile,
 	rename,
 	rm,
+	rmdir,
 	stat,
 	unlink,
 	writeFile,
@@ -174,6 +175,20 @@ function* trashPathsFor(folder: string, name: string): Generator<string> {
 	yield path
 	const { dir, name: stem, ext } = parse(path)
 	for (let copy = 2; ; copy++) yield join(dir, `${stem} (${copy})${ext}`)
+}
+
+/**
+ * Removes `name`'s folder and the folders above it while they are empty, up to the task folder itself, so a
+ * folder whose files were all deleted doesn't stay behind as an empty one.
+ */
+export async function removeEmptyFolders(folder: string, name: string): Promise<void> {
+	for (let path = dirname(name); path !== '.'; path = dirname(path)) {
+		const isRemoved = await rmdir(join(folder, ...path.split('/'))).then(
+			() => true,
+			() => false, // something is still in it
+		)
+		if (!isRemoved) return
+	}
 }
 
 /** A path that `moveToTrash` returned, as an agent names it: `.trash/plan.md`. */

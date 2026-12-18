@@ -27,6 +27,7 @@ import {
 	moveToTrash,
 	openFile,
 	relativeTrashPath,
+	removeEmptyFolders,
 	removeTrashCopies,
 	replaceFile,
 } from './files'
@@ -285,6 +286,7 @@ export class TaskFolder {
 			// Another file has the name here, and the row decides what happens to it.
 			await moveToTrash(this.paths.storagePath, from)
 		}
+		await removeEmptyFolders(this.paths.storagePath, from)
 	}
 
 	/**
@@ -677,6 +679,7 @@ export class TaskFolder {
 				const trashed = await moveToTrash(this.paths.storagePath, path)
 				// The cloud's trash has its own version of the file, so only another one is news.
 				if (facts.disk !== facts.row && facts.disk !== facts.record) this.noteTrashed(path, trashed, true)
+				await removeEmptyFolders(this.paths.storagePath, path)
 			}
 			record.delete(path)
 			this.saves.delete(path)
