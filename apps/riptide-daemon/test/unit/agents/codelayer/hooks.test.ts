@@ -13,7 +13,7 @@ import {
 	createCodelayerCommandStartHook,
 } from '../../../../src/agents/codelayer/hooks'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
-import { createFolderSyncManager, refusedByApi } from '../../../helpers/folder-sync-manager'
+import { createFolderSyncManager, flushFolderSyncManagers, refusedByApi } from '../../../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../../../helpers/recording-sync-manager'
 
 // Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
@@ -78,6 +78,7 @@ async function withCodelayerHookTest<T>(
 		)
 		return await fn({ testDir, hook, manager })
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(testDir, { recursive: true, force: true })
 	}
 }
@@ -97,6 +98,7 @@ async function withCodelayerReadHookTest<T>(
 		const hook = createCodelayerArtifactReadSyncHook(manager, sessionId, testDir, 'task-uuid', taskSlug)
 		return await fn({ testDir, hook, manager })
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(testDir, { recursive: true, force: true })
 	}
 }
@@ -502,6 +504,7 @@ describe('a rejected upload', () => {
 							),
 			})
 		} finally {
+			await flushFolderSyncManagers()
 			await rm(testDir, { recursive: true, force: true })
 		}
 	}
@@ -536,6 +539,7 @@ describe('an edit that a newer version from the cloud replaced', () => {
 			expect((await read()).mutatedResult).toContain('- plan.md (your version is now .trash/plan.md)')
 			expect((await read()).mutatedResult).toBeUndefined()
 		} finally {
+			await flushFolderSyncManagers()
 			await rm(testDir, { recursive: true, force: true })
 		}
 	})

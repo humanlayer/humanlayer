@@ -9,7 +9,7 @@ import type { ISyncManager } from '@/lib/sync-service'
 import { createArtifactSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-sync-hook'
 import type { HookServices } from '../../../../../src/agents/claudecode/types'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
-import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
+import { createFolderSyncManager, flushFolderSyncManagers, refusedByApi } from '../../../../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
@@ -69,6 +69,7 @@ async function withArtifactSyncHookTest<T>(
 				createArtifactSyncHookForTest(manager, sessionId, testDir, null, null, createNoopServices()),
 		})
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(testDir, { recursive: true, force: true })
 	}
 }

@@ -23,6 +23,19 @@ const storageUrl = () =>
 		)
 	}))
 
+/** Task folders made here that may still write their records. */
+const folders = new Set<TaskFolder>()
+
+/**
+ * Writes the records of the task folders made so far. A record is written a moment after a change, so
+ * a test calls this before it deletes its folder, or the record can appear while that is deleted.
+ */
+export async function flushFolderSyncManagers(): Promise<void> {
+	const open = [...folders]
+	folders.clear()
+	await Promise.all(open.map((folder) => folder.flush()))
+}
+
 /**
  * The daemon's real sync manager and task folder for hook tests, with a cloud that only holds
  * `rows`. Set `refusal` to make every upload fail with it.
@@ -54,6 +67,7 @@ export function createFolderSyncManager(input: {
 		{ storagePath: input.folder, recordPath: join(dirname(input.folder), 'artifact-record.json') },
 		() => Promise.reject(new Error('No test should download')),
 	)
+	folders.add(folder)
 	const orpc = {
 		artifacts: {
 			upsert: async (body: UpsertCall) => {

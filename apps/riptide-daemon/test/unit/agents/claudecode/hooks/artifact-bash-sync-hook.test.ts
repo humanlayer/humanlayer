@@ -15,7 +15,7 @@ import {
 } from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
 import { createArtifactSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
-import { createFolderSyncManager, refusedByApi } from '../../../../helpers/folder-sync-manager'
+import { createFolderSyncManager, flushFolderSyncManagers, refusedByApi } from '../../../../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
 
 // Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
@@ -53,6 +53,7 @@ async function withTaskDir<T>(fn: (ctx: { taskDir: string; cwd: string }) => Pro
 	try {
 		return await fn({ taskDir, cwd })
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(cwd, { recursive: true, force: true })
 	}
 }

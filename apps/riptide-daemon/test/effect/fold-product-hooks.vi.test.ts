@@ -32,7 +32,7 @@ import { TaskDiffServiceRegistry } from '@/effects/services/task-diff/task-diff-
 import type { ISyncManager } from '@/lib/sync-service-types'
 
 import { createUniqueTempDir } from '../helpers/concurrency'
-import { createFolderSyncManager, refusedByApi } from '../helpers/folder-sync-manager'
+import { createFolderSyncManager, flushFolderSyncManagers, refusedByApi } from '../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../helpers/recording-sync-manager'
 import { runFoldTool } from '../helpers/run-fold-tool'
 import { UnusedGitRequirements } from '../helpers/unused-repository-requirements'
@@ -81,7 +81,11 @@ const runPostToolHooks = (
 const makeTaskWithArtifactHooks = Effect.gen(function* () {
 	const cwd = yield* Effect.acquireRelease(
 		Effect.promise(() => createUniqueTempDir('fold-artifact-hooks-test')),
-		(path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+		(path) =>
+			Effect.promise(async () => {
+				await flushFolderSyncManagers()
+				await rm(path, { recursive: true, force: true })
+			}),
 	)
 	const folder = join(cwd, '.humanlayer', 'tasks', 'task-slug')
 	yield* Effect.promise(() => mkdir(folder, { recursive: true }))
