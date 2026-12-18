@@ -409,7 +409,7 @@ export function folderNotes({
 			`${listChanges(
 				'Could not read:',
 				unreadable.map((name) => name || 'the task folder'),
-			)}\nUntil HumanLayer can read all of the task folder, other files are still uploaded, but files you move or delete stay where they were in the cloud.`,
+			)}\nFiles you delete stay in the cloud while HumanLayer cannot tell whether they are in one of these. Everything else still syncs.`,
 		)
 	}
 	if (unreadableShared.length > 0) {

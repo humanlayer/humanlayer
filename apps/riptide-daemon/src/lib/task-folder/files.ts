@@ -32,7 +32,8 @@ export const hashText = ohash
 
 export interface FileOnDisk {
 	/**
-	 * Its mtime, size and inode: which file this is, and whether something wrote to it. Taken before
+	 * Its mtime, size, inode and ctime: which file this is, and whether something wrote to it. A program
+	 * can set the mtime back, but not the ctime, which also changes with a rename or chmod. Taken before
 	 * any read, so it can only be older than the content that was hashed.
 	 */
 	readonly version: string
@@ -52,7 +53,7 @@ export async function openFile(path: string): Promise<FileOnDisk | undefined> {
 	if (!stats?.isFile()) return undefined
 	const hashes = new Map<HashFormat, Promise<string>>()
 	return {
-		version: `${stats.mtimeNs}:${stats.size}:${stats.ino}`,
+		version: `${stats.mtimeNs}:${stats.size}:${stats.ino}:${stats.ctimeNs}`,
 		size: Number(stats.size),
 		mode: Number(stats.mode),
 		hash(format) {
@@ -126,6 +127,24 @@ export async function identifyFile(path: string): Promise<string | undefined> {
 	return stats && `${stats.dev}:${stats.ino}`
 }
 
+/**
+ * What a folder or file that can't be read may hold, as far as its own inode tells. Anything that puts
+ * a file in it, or in a folder inside it, changes the answer, and so does a chmod. Undefined when that
+ * tells too little: when there is no such thing to look at, or when this host can still open it, as a
+ * folder it can enter but not list, whose subfolders can get files without a change to the folder itself.
+ */
+export async function identifyUnreadable(path: string): Promise<string | undefined> {
+	const stats = await stat(path, { bigint: true }).catch(() => undefined)
+	if (!stats) return undefined
+	const canOpen = await access(path, stats.isDirectory() ? constants.X_OK : constants.R_OK).then(
+		() => true,
+		() => false,
+	)
+	return canOpen ? undefined : `${stats.dev}:${stats.ino}:${stats.birthtimeNs}:${stats.mtimeNs}:${stats.ctimeNs}`
+}
+
+const withoutCtime = (version: string) => version.slice(0, version.lastIndexOf(':'))
+
 /** Renames, or copies when the two paths are on different volumes. Replaces whatever is at the target. */
 export async function moveFile(source: string, target: string): Promise<void> {
 	await mkdir(dirname(target), { recursive: true })
@@ -163,7 +182,10 @@ export async function replaceFile(input: {
 		const written = await openFile(temporary)
 		if ((await openFile(path))?.version !== expected?.version) return undefined
 		await moveFile(temporary, path)
-		return written?.version ?? ''
+		// A rename changes only the ctime, so the file is the one written if all else matches. A copy between
+		// volumes is a new file, and the next scan hashes it once.
+		const moved = await openFile(path)
+		return written && moved && withoutCtime(moved.version) === withoutCtime(written.version) ? moved.version : ''
 	} finally {
 		if (temporary !== content) await rm(temporary, { force: true })
 	}

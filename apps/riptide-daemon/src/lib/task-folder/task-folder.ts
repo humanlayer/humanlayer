@@ -23,6 +23,7 @@ import {
 	hashFormatOf,
 	identifyFile,
 	identifyFolder,
+	identifyUnreadable,
 	moveFile,
 	moveToTrash,
 	openFile,
@@ -156,6 +157,12 @@ export class TaskFolder {
 	private readonly commands = new Map<string, Map<string, number>>()
 	/** Until an agent hears about them. Its edit would seem to be in place otherwise. */
 	private trashed: TrashedFile[] = []
+	/** How many times a comparison looked at the folder. */
+	private looks = 0
+	/** For each file, the last look that found it. */
+	private readonly lastFound = new Map<string, number>()
+	/** For each folder or file that can't be read, what it may hold, and the first look that saw it so. */
+	private unreadable = new Map<string, { readonly identity: string | undefined; readonly since: number }>()
 
 	constructor(
 		private readonly paths: TaskFolderPaths,
@@ -283,7 +290,8 @@ export class TaskFolder {
 		const atTarget = await identifyFile(this.pathOf(to))
 		if (atTarget === undefined || atTarget === (await identifyFile(this.pathOf(from)))) {
 			await moveFile(this.pathOf(from), this.pathOf(to))
-			record.set(to, entry)
+			// The cloud moved the artifact, so a move or delete that had no answer either happened or can't any more.
+			record.set(to, { ...entry, unconfirmed: undefined })
 			logger.info({ from, to }, 'Task folder: moved a file, as in the cloud')
 		} else {
 			// Another file has the name here, and the row decides what happens to it.
@@ -380,8 +388,37 @@ export class TaskFolder {
 		for (const path of comparison.unclear) this.forget(record, path)
 		for (const from of [...this.namedMoves.keys()])
 			if (comparison.versions.has(from) || !record.get(from)) this.namedMoves.delete(from)
+		await this.noteLook(record, comparison)
 		await this.shared.makeCopiesWritable([...comparison.versions.keys()].filter((path) => !record.get(path)))
 		return comparison
+	}
+
+	/** Remembers which files a look found, and since when what it couldn't read is as it is now. */
+	private async noteLook(record: FolderRecord, { versions, unreadable }: FolderComparison): Promise<void> {
+		const look = ++this.looks
+		for (const path of versions.keys()) this.lastFound.set(path, look)
+		for (const path of [...this.lastFound.keys()])
+			if (!versions.has(path) && !record.get(path)) this.lastFound.delete(path)
+		const before = this.unreadable
+		this.unreadable = new Map()
+		for (const name of unreadable) {
+			const identity = await identifyUnreadable(this.pathOf(name))
+			const seen = before.get(name)
+			const isSame = identity !== undefined && seen?.identity === identity
+			this.unreadable.set(name, { identity, since: isSame ? seen.since : look })
+		}
+	}
+
+	/**
+	 * A file that vanished can be in a folder that can't be read, or be a file that can't be read. Not if
+	 * a look found it where it was after that folder or file last changed. A look lists the files before
+	 * it looks at what it can't read, so a program that moves a file in there between the two isn't
+	 * noticed. Then the artifact is in the cloud's trash, and the file comes back as a new one once it
+	 * can be read.
+	 */
+	private mayBeUnreadable(path: string): boolean {
+		const found = this.lastFound.get(path) ?? 0
+		return [...this.unreadable.values()].some(({ since }) => since > found)
 	}
 
 	/** Follows these folders of other tasks from now on, and no others. */
@@ -447,23 +484,24 @@ export class TaskFolder {
 		this.watchVanished(context.lookAgain).catch((error: unknown) => {
 			logger.warn({ err: error }, 'Task folder: could not look again for files that vanished')
 		})
-		const isAllWaiting = [...first.vanished.keys()].every((path) => waiting.has(path))
+		// A file that may be where this host can't read stays recorded, so a later look can find it.
+		const mustWait = (path: string) => waiting.has(path) || this.mayBeUnreadable(path)
+		const isAllWaiting = [...first.vanished.keys()].every(mustWait)
 		if (first.diff.moves.length === 0 && isAllWaiting) return NOTHING_APPLIED
 		const notNow: AppliedChanges = { ...NOTHING_APPLIED, postponed: first.diff.moves.map((move) => move.to) }
-		const isIncomplete = (look: FolderComparison) => look.unreadable.length > 0 || this.isCommandRunning()
-		if (isIncomplete(first)) return notNow
+		if (this.isCommandRunning()) return notNow
 
 		await sleep(VANISHED_FOR_MS)
 		const second = await this.compare(context)
 		if (!second) return NOTHING_APPLIED
-		if (isIncomplete(second)) return notNow
+		if (this.isCommandRunning()) return notNow
 		const moves = second.diff.moves.filter(({ from, to }) =>
 			first.diff.moves.some((move) => move.from === from && move.to === to),
 		)
 		const movedAway = new Set(second.diff.moves.map((move) => move.from))
 		const gone = new Map(
 			[...second.vanished].filter(
-				([path]) => first.vanished.has(path) && !movedAway.has(path) && !waiting.has(path),
+				([path]) => first.vanished.has(path) && !movedAway.has(path) && !mustWait(path),
 			),
 		)
 		const rows = context.listRows()

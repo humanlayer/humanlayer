@@ -17,6 +17,7 @@ const recordEntrySchema = z.object({
 	/**
 	 * This host asked the cloud to move the artifact to one of these paths, or to delete it, and got no
 	 * answer. So its next row can say that this happened, even if the agent has undone it by then.
+	 * Empty when it asked only for a delete. It ends once the cloud shows what happened.
 	 */
 	unconfirmed: z.array(z.string()).optional(),
 })
@@ -70,10 +71,16 @@ export class FolderRecord {
 		return new Map(this.entries)
 	}
 
-	/** Keeps `unconfirmed`, because a later save says nothing about a move or delete that had no answer. */
+	/**
+	 * Keeps `unconfirmed`, because a later save says nothing about a move that had no answer. A delete
+	 * is different: the server skips one whose artifact has other content, and every hash recorded here
+	 * is content the cloud has. So once the content changes, a delete without an answer can't happen.
+	 */
 	set(path: string, entry: FolderRecordEntry): void {
 		const before = this.entries.get(path)
-		const unconfirmed = before?.artifactId === entry.artifactId ? before.unconfirmed : undefined
+		const isDeleteOnly = before?.unconfirmed?.length === 0
+		const isAnswered = isDeleteOnly && before.hash !== entry.hash
+		const unconfirmed = before?.artifactId === entry.artifactId && !isAnswered ? before.unconfirmed : undefined
 		this.entries.set(path, unconfirmed ? { unconfirmed, ...entry } : entry)
 		this.save()
 	}

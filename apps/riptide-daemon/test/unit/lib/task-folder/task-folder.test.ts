@@ -9,7 +9,7 @@ import type { ArtifactData } from '@/collections/types'
 import { hashText, moveFolderInto } from '@/lib/task-folder/files'
 import { TaskFolder } from '@/lib/task-folder/task-folder'
 
-import { ArtifactCloud } from '../../../helpers/artifact-cloud'
+import { ArtifactCloud, type Host } from '../../../helpers/artifact-cloud'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
 
 // Scans also look in the task's storage folder under homedir(). Keep them out of the real one.
@@ -363,6 +363,22 @@ describe('finding a file’s saved copy', () => {
 		expect(await folder.findSaved('notes.md', pathOf('notes.md'), () => undefined)).toBeDefined()
 	})
 
+	test.each([
+		['cp -p', 'printf "the PLAN" > ../other.md && touch -r plan.md ../other.md && cp -p ../other.md plan.md'],
+		['touch -r', 'cp -p plan.md ../before && printf "the PLAN" > plan.md && touch -r ../before plan.md'],
+	])('notices an edit in place that keeps the size and time, as with %s', async (_, command) => {
+		const cloud = new ArtifactCloud()
+		cloud.save('plan.md', 'the plan')
+		const host = await cloud.addHost(join(root, 'host'))
+		const before = await stat(join(host.path, 'plan.md'), { bigint: true })
+		await host.shell(command)
+		const after = await stat(join(host.path, 'plan.md'), { bigint: true })
+		expect([after.ino, after.size, after.mtimeNs]).toEqual([before.ino, before.size, before.mtimeNs])
+
+		await host.agent('ls')
+		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: the PLAN' })
+	})
+
 	test('finds nothing for a deleted artifact, so a new file with its name uploads', async () => {
 		await write('notes.md', 'v1')
 		const row = textRow('notes.md', 'v1', { is_deleted: true })
@@ -483,12 +499,20 @@ describe('looking for files that vanished', () => {
 })
 
 describe('two hosts', () => {
+	let hosts: Host[] = []
+
+	// A save on one host reaches the other, which writes its record a moment later, next to what the test deletes.
+	afterEach(async () => {
+		for (const host of hosts.splice(0)) await host.settle()
+	})
+
 	async function startTwoHosts() {
 		const cloud = new ArtifactCloud()
 		cloud.save('plan.md', 'the plan')
 		cloud.save('notes.md', 'some notes')
 		const one = await cloud.addHost(join(root, 'one'))
 		const two = await cloud.addHost(join(root, 'two'))
+		hosts = [one, two]
 		return { cloud, one, two }
 	}
 

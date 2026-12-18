@@ -156,11 +156,14 @@ describe('an agent reorganizes its files', () => {
 		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': undefined, 'docs.md': 'artifact-1: the plan grows' })
 	})
 
-	test('moves and deletes follow once a folder can be read again', async () => {
+	test('moves and deletes go through while a folder cannot be read, if none of the files can be in it', async () => {
 		await host.agent('mkdir docs && echo a > docs/a.md')
 		await chmod(join(host.path, 'docs'), 0o000)
-		await host.agent('rm plan.md && mv notes.md moved.md').finally(() => chmod(join(host.path, 'docs'), 0o755))
-		await host.scan()
+		const { changes } = await host
+			.scan()
+			.then(() => host.agent('rm plan.md && mv notes.md moved.md'))
+			.finally(() => chmod(join(host.path, 'docs'), 0o755))
+		expect(changes).toMatchObject({ moved: [{ from: 'notes.md', to: 'moved.md' }], deleted: ['plan.md'] })
 		expect(cloud.files).toEqual({ 'docs/a.md': 'artifact-3: a\n', 'moved.md': 'artifact-2: some notes' })
 	})
 
@@ -219,19 +222,44 @@ describe('nothing is deleted', () => {
 		expect(cloud.files).toEqual({ ...unchanged, 'new.md': 'artifact-3: new\n' })
 	})
 
-	test('while a folder cannot be read. Other files are uploaded, and the agent hears about it once', async () => {
+	test('of a file that a folder which cannot be read may hold. Other files sync, and the agent hears once', async () => {
 		await host.agent('mkdir docs && echo a > docs/a.md')
 		const before = cloud.files
-		await chmod(join(host.path, 'docs'), 0o000)
 		try {
-			const { unreadable } = await host.agent('rm plan.md && mv notes.md moved.md && echo new > new.md')
+			const command = 'mv plan.md docs/ && chmod 000 docs && mv notes.md moved.md && echo new > new.md'
+			const { unreadable } = await host.agent(command)
 			expect(unreadable).toEqual(['docs'])
 			expect((await host.scan()).unreadable).toBeUndefined()
 		} finally {
 			await chmod(join(host.path, 'docs'), 0o755)
 		}
-		expect(cloud.files).toEqual({ ...before, 'new.md': 'artifact-4: new\n' })
-		expect(cloud.applied).toEqual([])
+		expect(cloud.files).toEqual({
+			...before,
+			'notes.md': undefined,
+			'moved.md': 'artifact-2: some notes',
+			'new.md': 'artifact-4: new\n',
+		})
+		await host.scan()
+		expect(cloud.files).toEqual({
+			'docs/a.md': 'artifact-3: a\n',
+			'docs/plan.md': 'artifact-1: the plan',
+			'moved.md': 'artifact-2: some notes',
+			'new.md': 'artifact-4: new\n',
+		})
+	})
+
+	test.each([
+		['the file', 'mv plan.md secret.md && chmod 000 secret.md'],
+		['a folder that can take files but not be read', 'chmod 300 docs && mv plan.md docs/'],
+	])('of a file that may be %s', async (_, command) => {
+		await host.agent('mkdir docs && echo a > docs/a.md')
+		try {
+			await host.agent(command)
+			await host.scan()
+		} finally {
+			await host.shell('chmod 755 docs; chmod 644 secret.md 2>/dev/null; true')
+		}
+		expect(cloud.files).toMatchObject(unchanged)
 	})
 
 	test('when a file comes back within the scan, as when a program writes it again', async () => {
@@ -471,6 +499,33 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		await host.scan()
 		expect(cloud.files).toEqual({ 'docs.md': 'artifact-2: some notes' })
 		expect(await host.files()).toEqual({ 'docs.md': 'some notes' })
+	})
+
+	// The late change never arrives, and later the cloud shows that it never can.
+	const undoneDelete = ['rm plan.md', 'printf "the plan" > plan.md'] as const
+	test.each([
+		['delete', 'moves the artifact', ...undoneDelete, () => cloud.move('plan.md', 'docs.md')],
+		['delete', 'has a newer version', ...undoneDelete, () => cloud.save('plan.md', 'new')],
+		[
+			'move',
+			'moves the artifact',
+			'mv plan.md docs.md',
+			'mv docs.md plan.md',
+			() => cloud.move('plan.md', 'other.md'),
+		],
+	])('after an undone %s, a delete in the cloud counts once the cloud %s', async (...[, , command, undo, change]) => {
+		await host.agent(command)
+		await host.agent(undo)
+		cloud.isHanging = false
+		change()
+		await host.settle()
+		const [path = ''] = Object.keys(cloud.files).filter((name) => name !== 'notes.md')
+		cloud.delete(path)
+		await host.settle()
+		await host.scan()
+
+		expect(cloud.files).toEqual({ 'notes.md': 'artifact-2: some notes' })
+		expect(await host.files()).toEqual({ 'notes.md': 'some notes' })
 	})
 })
 
