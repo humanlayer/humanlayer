@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { folderNotes } from '@/lib/artifact-sync-utils'
+import { UNCONFIRMED_FOR_MS } from '@/lib/task-folder/task-folder'
 
 import { ArtifactCloud, type Host } from '../../../helpers/artifact-cloud'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
@@ -434,6 +435,25 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		await host.agent(undo)
 		expect(cloud.files).toEqual(unchanged)
 		expect(await host.files()).toEqual(bothFiles)
+	})
+
+	test('a delete in the cloud long after a lost one counts, though the agent undid the lost one', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		try {
+			await host.agent('rm plan.md')
+			await host.agent('printf "the plan" > plan.md')
+			cloud.isHanging = false
+			vi.setSystemTime(Date.now() + UNCONFIRMED_FOR_MS)
+
+			cloud.delete('plan.md') // as a user does in the web app
+			await host.settle()
+			await host.scan()
+
+			expect(Object.keys(cloud.files)).toEqual(['notes.md'])
+			expect(await host.files()).toEqual({ 'notes.md': 'some notes' })
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 
 	test('a move that the agent has undone and edited stays the same artifact', async () => {

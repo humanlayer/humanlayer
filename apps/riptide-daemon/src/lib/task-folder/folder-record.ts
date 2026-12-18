@@ -20,6 +20,8 @@ const recordEntrySchema = z.object({
 	 * Empty when it asked only for a delete. It ends once the cloud shows what happened.
 	 */
 	unconfirmed: z.array(z.string()).optional(),
+	/** When this host last asked, in milliseconds since 1970. A mark counts only for a while after that. */
+	unconfirmedAt: z.number().optional(),
 })
 
 const folderRecordSchema = z.record(z.string(), recordEntrySchema)
@@ -80,8 +82,13 @@ export class FolderRecord {
 		const before = this.entries.get(path)
 		const isDeleteOnly = before?.unconfirmed?.length === 0
 		const isAnswered = isDeleteOnly && before.hash !== entry.hash
-		const unconfirmed = before?.artifactId === entry.artifactId && !isAnswered ? before.unconfirmed : undefined
-		this.entries.set(path, unconfirmed ? { unconfirmed, ...entry } : entry)
+		const kept = before?.artifactId === entry.artifactId && !isAnswered ? before : undefined
+		const { unconfirmed, unconfirmedAt, ...rest } = {
+			unconfirmed: kept?.unconfirmed,
+			unconfirmedAt: kept?.unconfirmedAt,
+			...entry,
+		}
+		this.entries.set(path, unconfirmed ? { ...rest, unconfirmed, unconfirmedAt } : rest)
 		this.save()
 	}
 

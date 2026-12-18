@@ -98,6 +98,17 @@ export interface TrashedFile {
 	readonly isDeleted: boolean
 }
 
+/**
+ * How long a move or delete without an answer can still happen in the cloud. The call gives up after
+ * 30 seconds, and a server doesn't take minutes more. After that, a row that looks like it is the cloud's,
+ * such as a user's delete in the web app, and counts.
+ */
+export const UNCONFIRMED_FOR_MS = 10 * 60_000
+
+/** This host asked to move or delete the artifact, got no answer, and the cloud can still do it. */
+const isUnconfirmed = (entry: FolderRecordEntry | undefined): entry is FolderRecordEntry & { unconfirmed: string[] } =>
+	entry?.unconfirmed !== undefined && Date.now() - (entry.unconfirmedAt ?? 0) < UNCONFIRMED_FOR_MS
+
 const NOTHING_APPLIED: AppliedChanges = { moved: [], deleted: [], postponed: [] }
 
 /** A program can remove a file and write it again. One that is still gone after this long was deleted. */
@@ -279,7 +290,7 @@ export class TaskFolder {
 		this.forget(record, from)
 		const disk = await openFile(this.pathOf(from))
 		const to = row.file_name
-		if (entry.unconfirmed?.includes(to) && !record.get(to)) {
+		if (isUnconfirmed(entry) && entry.unconfirmed.includes(to) && !record.get(to)) {
 			// This host asked for the move, and the agent can have undone it since, or moved, edited or deleted
 			// the file. With the cloud's state in the record, the next scan finds out.
 			record.set(to, { artifactId: entry.artifactId, hash: entry.hash, version: '' })
@@ -533,7 +544,10 @@ export class TaskFolder {
 	}
 
 	private withLostMoves(record: FolderRecord, { moves, deletes }: CloudChanges): CloudChanges {
-		const maybeAt = (path: string) => record.get(path)?.unconfirmed
+		const maybeAt = (path: string) => {
+			const entry = record.get(path)
+			return isUnconfirmed(entry) ? entry.unconfirmed : undefined
+		}
 		return {
 			moves: moves.map((move) => ({ ...move, maybeAt: maybeAt(move.from) })),
 			deletes: deletes.map((deleted) => ({ ...deleted, maybeAt: maybeAt(deleted.path) })),
@@ -545,9 +559,9 @@ export class TaskFolder {
 		const add = (path: string, movedTo: readonly string[]) => {
 			const entry = record.get(path)
 			if (!entry) return
-			const before = entry.unconfirmed ?? []
+			const before = isUnconfirmed(entry) ? entry.unconfirmed : []
 			const unconfirmed = [...new Set([...before, ...movedTo])]
-			record.set(path, { ...entry, unconfirmed })
+			record.set(path, { ...entry, unconfirmed, unconfirmedAt: Date.now() })
 		}
 		for (const { from, to } of moves) add(from, [to])
 		for (const { path } of deletes) add(path, [])
@@ -707,7 +721,7 @@ export class TaskFolder {
 			const isItsFile = entry?.artifactId === row.id || (!entry && path === row.file_name)
 			if (!isItsFile) return
 			const disk = await openFile(this.pathOf(path))
-			if (disk && entry?.unconfirmed) {
+			if (disk && isUnconfirmed(entry)) {
 				// This host asked for the delete, and the agent has undone it since. The next scan restores the artifact.
 				this.forget(record, path)
 				return
