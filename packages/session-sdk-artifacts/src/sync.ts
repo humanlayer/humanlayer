@@ -208,8 +208,16 @@ export class ArtifactSync {
 			this.host.log(`task file ${name} skipped: .trash, or a name the server refuses`)
 			return
 		}
-		// Links aren't followed, as in a scan.
-		if ((await lstat(this.pathOf(name)).catch(() => undefined))?.isFile()) this.push(name)
+		// Links aren't followed, as in a scan: not the file, and not a folder on the way to it.
+		const file = this.pathOf(name)
+		if (!(await lstat(file).catch(() => undefined))?.isFile()) return
+		const real = await realpath(file).catch(() => undefined)
+		const inside = real && relative(roots[1] ?? this.folder, real) // roots[1]: the folder's realpath
+		if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
+			this.host.log(`task file ${name} skipped: it is reached through a link`)
+			return
+		}
+		this.push(name)
 	}
 
 	/** Queues each file whose version the ledger doesn't have. Never rejects. */

@@ -21,7 +21,8 @@ describe('artifactInstructions', () => {
 	})
 
 	it('mentions mv and rm only for a host that moves artifacts with their files', () => {
-		const sentence = 'Use mv and rm to reorganize. Comments and links follow a moved file.'
+		const sentence =
+			"Use mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind."
 		expect(artifactInstructions(folder)).not.toContain('mv')
 		expect(artifactInstructions(folder, [], true)).toContain(`\n${sentence}\n`)
 	})

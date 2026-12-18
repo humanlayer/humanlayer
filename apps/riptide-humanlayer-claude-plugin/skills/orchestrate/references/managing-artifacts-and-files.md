@@ -85,7 +85,8 @@ humanlayer --dev api artifacts delete --task-id <task id> --paths "screenshots/"
 ```
 
 - If nothing is at one of the paths, it fails and deletes nothing.
-- Deleting also removes the files from the task's folder on every host and turns off their public links, which stay off after a restore.
+- Deleting also turns off their public links, which stay off after a restore.
+- Each host moves its copy of a deleted file to `.trash/` in the task's folder. A host whose copy has an edit the cloud doesn't have keeps the file and uploads it again, which brings the artifact back.
 
 To undo a delete, pass back the `artifactIds` from its output:
 

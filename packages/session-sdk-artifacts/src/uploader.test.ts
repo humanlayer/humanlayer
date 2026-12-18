@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -8,6 +8,7 @@ import { buffer } from 'node:stream/consumers'
 import { classifyRpcError, isRetry, rpcCall } from '@humanlayer/session-sdk-base'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
+import { MAX_ARTIFACT_TEXT_BYTES } from './rules.ts'
 import { ArtifactUploader, type UploaderHost } from './uploader.ts'
 
 interface Answer {
@@ -381,6 +382,76 @@ describe('a file that changes while it is being sent', () => {
 
 		expect(await makeUploader(cloud.origin).send(file)).toMatchObject({ status: 'saved' })
 		expect(cloud.textsOf(UPSERT)).toEqual(['first', 'second version'])
+	})
+})
+
+describe('a file the uploader refuses before reading it', () => {
+	/** A sparse file: its size, without the disk space. */
+	const makeSizedFile = async (name: string, size: number) => {
+		const file = await makeFile(name, '')
+		await truncate(file.path, size)
+		return file
+	}
+
+	/** Records whether the file was read for its hash. */
+	const watchReads = () => {
+		const reads: string[] = []
+		const findSaved: UploaderHost['findSaved'] = async ({ name }, version) => {
+			reads.push(name)
+			await version.hash()
+			return undefined
+		}
+		return { reads, findSaved }
+	}
+
+	it('refuses a text file over the text limit without reading it', async () => {
+		const cloud = await startCloud()
+		const { reads, findSaved } = watchReads()
+		const file = await makeSizedFile('plan.md', MAX_ARTIFACT_TEXT_BYTES + 1)
+
+		expect(await makeUploader(cloud.origin, { findSaved }).send(file)).toEqual({
+			status: 'refused',
+			reason: 'over 10 MiB, the limit for text files',
+		})
+		expect(reads).toEqual([])
+		expect(cloud.requests).toEqual([])
+	})
+
+	it('refuses an empty binary file without reading it', async () => {
+		const cloud = await startCloud()
+		const { reads, findSaved } = watchReads()
+
+		expect(await makeUploader(cloud.origin, { findSaved }).send(await makeFile('shot.png', ''))).toEqual({
+			status: 'refused',
+			reason: 'the file is empty',
+		})
+		expect(reads).toEqual([])
+	})
+
+	it('refuses a binary file too large to read before the server saves a row for it', async () => {
+		const cloud = await startCloud()
+		const file = await makeSizedFile('huge.bin', 2 ** 31)
+		const findSaved: UploaderHost['findSaved'] = async () => undefined
+
+		expect(await makeUploader(cloud.origin, { findSaved, ...refuseOneFile }).send(file)).toEqual({
+			status: 'refused',
+			reason: 'over 2 GiB, the most a host can upload',
+		})
+		expect(cloud.requests).toEqual([])
+	}, 120_000)
+
+	it('refuses a link, and does not send what it points to', async () => {
+		const cloud = await startCloud()
+		const secret = await makeFile('secret.md', '# Not a task file')
+		const file = await makeFile('plan.md', '')
+		await rm(file.path)
+		await symlink(secret.path, file.path)
+
+		expect(await makeUploader(cloud.origin, refuseOneFile).send(file)).toEqual({
+			status: 'refused',
+			reason: 'it is a link, and links are not followed',
+		})
+		expect(cloud.requests).toEqual([])
 	})
 })
 

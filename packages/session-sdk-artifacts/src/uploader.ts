@@ -3,7 +3,7 @@
 // which errors end a file's upload.
 
 import type { Stats } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 
 import {
 	type Backoff,
@@ -26,6 +26,12 @@ import { FileStorageError } from './storage-error.ts'
 
 /** Tries per file on a 5xx or a network error. After that the file waits for the next scan. */
 const TRIES = 5
+
+/**
+ * The largest binary file sent: the PUT body is read into memory, and Node's readFile throws above
+ * this. Without the check the server would save the row and the read would fail after it.
+ */
+const MAX_UPLOAD_BYTES = 2 ** 31 - 1
 
 export interface TaskFile {
 	/** Its path in the task folder, with forward slashes. */
@@ -246,14 +252,21 @@ export class ArtifactUploader {
 		const { file, operation } = upload
 		const before = await statFile(file.path)
 		if (!before) return { status: 'missing' }
-		const { mtimeSize, size } = before
+		const { mtimeSize, size, isLink } = before
 		upload.mtimeSize = mtimeSize
 
 		const refused = this.refused.get(file.name)
 		if (refused?.mtimeSize === mtimeSize) return { status: 'refused', reason: refused.reason }
 
-		const isStale = async () => ((await statFile(file.path))?.mtimeSize ?? mtimeSize) !== mtimeSize
+		// Before anything reads the file: a read of a file this large throws, and a link can lead anywhere.
 		const isText = isTextFile(file.name)
+		if (isLink) return this.refuse(upload, 'it is a link, and links are not followed')
+		if (isText && size > MAX_ARTIFACT_TEXT_BYTES)
+			return this.refuse(upload, 'over 10 MiB, the limit for text files')
+		if (!isText && size === 0) return this.refuse(upload, 'the file is empty')
+		if (!isText && size > MAX_UPLOAD_BYTES) return this.refuse(upload, 'over 2 GiB, the most a host can upload')
+
+		const isStale = async () => ((await statFile(file.path))?.mtimeSize ?? mtimeSize) !== mtimeSize
 		let content: string | undefined
 		const readText = async () => (content ??= await readFile(file.path, 'utf8'))
 		let hash: Promise<string> | undefined
@@ -263,9 +276,6 @@ export class ArtifactUploader {
 			const saved = await this.host.findSaved(file, { mtimeSize, hash: readHash })
 			if (saved) return { status: 'unchanged', artifactId: saved.artifactId, isStale: await isStale() }
 		}
-		if (isText && size > MAX_ARTIFACT_TEXT_BYTES)
-			return this.refuse(upload, 'over 10 MiB, the limit for text files')
-		if (!isText && size === 0) return this.refuse(upload, 'the file is empty')
 
 		const version = { hash: await readHash(), mtimeSize }
 		const { isStaleCopy, ...result } = await this.host.save(file, version, async (rowSaved) =>
@@ -346,7 +356,9 @@ function rethrowUnlessRouteIsMissing(error: unknown): undefined {
  */
 export const fileVersion = (stats: Stats): string => `${stats.mtimeMs}:${stats.size}:${stats.ino}:${stats.ctimeMs}`
 
-async function statFile(path: string): Promise<{ mtimeSize: string; size: number } | undefined> {
-	const stats = await stat(path).catch(() => undefined)
-	return stats?.isFile() ? { mtimeSize: fileVersion(stats), size: stats.size } : undefined
+/** A file or a link at the path. A link is not followed: its own version is what a scan sees. */
+async function statFile(path: string): Promise<{ mtimeSize: string; size: number; isLink: boolean } | undefined> {
+	const stats = await lstat(path).catch(() => undefined)
+	if (!stats?.isFile() && !stats?.isSymbolicLink()) return undefined
+	return { mtimeSize: fileVersion(stats), size: stats.size, isLink: stats.isSymbolicLink() }
 }
