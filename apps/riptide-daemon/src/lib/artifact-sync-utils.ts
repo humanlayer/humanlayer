@@ -379,10 +379,10 @@ export function folderNotes({
 				),
 			)
 	}
-	listMoves(false, 'Moved in the cloud too, with their comments and links:')
+	listMoves(false, 'Moved in the cloud too, with their comments and history:')
 	listMoves(
 		true,
-		'Moved onto files that were in the cloud already. Each of those now has the moved content as a new version, and keeps its own comments, links and earlier versions. The comments and links of the moved files did not come along:',
+		'Moved onto files that were in the cloud already. Each of those now has the moved content as a new version, and keeps its own comments and earlier versions. The comments of the moved files did not come along:',
 	)
 	if (deleted.length > 0) {
 		notes.push(
