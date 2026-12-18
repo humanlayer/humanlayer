@@ -118,6 +118,25 @@ describe('a link in a document', () => {
 		expect(heading.scrollIntoView).toHaveBeenCalled()
 		expect(click.defaultPrevented).toBe(true)
 	})
+
+	it('scrolls to a heading in another block of the document', () => {
+		render(
+			<div>
+				<div className="ablock">
+					<Prose text="[jump](#heading-two)" documentId="plan" />
+				</div>
+				<div className="ablock">
+					<Prose text="## Heading two" documentId="plan" />
+				</div>
+			</div>,
+		)
+		const heading = screen.getByRole('heading', { name: 'Heading two' })
+		heading.scrollIntoView = vi.fn()
+		const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+		fireEvent(screen.getByRole('link', { name: 'jump' }), click)
+		expect(heading.scrollIntoView).toHaveBeenCalled()
+		expect(click.defaultPrevented).toBe(true)
+	})
 })
 
 describe('a message', () => {

@@ -129,11 +129,13 @@ function ProseLink({ href, children }: { href?: string; children?: ReactNode }) 
 
 /**
  * An anchor like `#heading-two` scrolls to the heading GitHub would give that anchor, since headings here have
- * no ids. Any other anchor, like a footnote's, is left to the browser.
+ * no ids. Any other anchor, like a footnote's, is left to the browser. A document in the side panel is one
+ * `Prose` per block, so the heading is looked for in all of the document's blocks.
  */
 function scrollToHeading(event: MouseEvent<HTMLAnchorElement>) {
-	const prose = event.currentTarget.closest('.prose')
-	const heading = prose && findAnchoredHeading(prose, event.currentTarget.getAttribute('href') ?? '')
+	const link = event.currentTarget
+	const root = link.closest('.ablock')?.parentElement ?? link.closest('.prose')
+	const heading = root && findAnchoredHeading(root, link.getAttribute('href') ?? '')
 	if (!heading) return
 	event.preventDefault()
 	heading.scrollIntoView({ block: 'start', behavior: 'smooth' })
