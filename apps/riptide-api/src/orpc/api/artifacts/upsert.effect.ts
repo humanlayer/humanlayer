@@ -37,12 +37,12 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
 
 					const taskSlug = task.slug ?? ''
+					// Someone chose this path, as with the CLI, so it is not a host's out-of-date copy.
 					const saved = yield* saveArtifact(tx, {
 						task: { ...task, slug: taskSlug },
 						path: normalizedFileName,
 						author: userId,
 						content: { text: content, frontmatter: frontmatter ?? {} },
-						isFromTaskFolder: true,
 						newId: input.id,
 						operation:
 							operationType && operationContents

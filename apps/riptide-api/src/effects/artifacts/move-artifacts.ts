@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 
 import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
 import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray, type SQL } from 'drizzle-orm'
 import { Effect } from 'effect'
 import { hash as hashText } from 'ohash'
 
@@ -48,18 +48,28 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 	{ moves, deletes, ...request }: FolderChanges,
 ) {
 	const task = yield* requireTaskEditPermission(tx, request)
-	const rows = yield* tx.query(
-		tx.client
-			.select()
-			.from(artifacts)
-			.where(and(eq(artifacts.task_id, task.id), eq(artifacts.organization_id, task.organization_id))),
-	)
+	const inThisTask = and(eq(artifacts.task_id, task.id), eq(artifacts.organization_id, task.organization_id))
+	// Text can be up to 10 MB, so only the rows that need it are read with it.
+	const rows = yield* tx.query(tx.client.select(planColumns).from(artifacts).where(inThisTask))
+	const toDelete = new Set(deletes.map(({ artifactId }) => artifactId))
+	const textToDelete = rows.filter((row) => row.storage_type !== 's3' && toDelete.has(row.id))
+	const texts = yield* readFully(tx, inThisTask, textToDelete)
+	const hostHashes = new Map(texts.map((row) => [row.id, hashText(row.content)]))
+
 	const shared = yield* listSharedFolders(tx, task)
 	const allowedMoves = moves.filter(({ to }) => !shared.some((folder) => isInSharedFolder(to, folder.name)))
-	const plan = planChanges(rows, allowedMoves, deletes)
+	const plan = planChanges(rows, allowedMoves, deletes, hostHashes)
 
+	const replaced = yield* readFully(
+		tx,
+		inThisTask,
+		plan.replacements.map(({ row }) => row),
+	)
+	const fullRows = new Map(replaced.map((row) => [row.id, row]))
 	for (const { row, onto } of plan.replacements) {
-		yield* saveArtifact(tx, { task, path: onto.file_name, author: request.userId, content: contentOf(row) })
+		const full = fullRows.get(row.id)
+		if (!full) return yield* Effect.die(new Error('A locked task lost an artifact'))
+		yield* saveArtifact(tx, { task, path: onto.file_name, author: request.userId, content: contentOf(full) })
 	}
 	const trashed = [...plan.deleted, ...plan.replacements].map(({ row }) => row.id)
 	if (trashed.length > 0) yield* deleteArtifacts(tx, { ...request, artifactIds: trashed })
@@ -75,22 +85,47 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 	}
 })
 
+/** What the plan needs of every artifact in the task. */
+const planColumns = {
+	id: artifacts.id,
+	file_name: artifacts.file_name,
+	former_names: artifacts.former_names,
+	is_deleted: artifacts.is_deleted,
+	storage_type: artifacts.storage_type,
+	content_hash: artifacts.content_hash,
+}
+type PlanRow = { [K in keyof typeof planColumns]: Artifact[K] }
+
+/** The whole rows of these artifacts. */
+function readFully(tx: PostgresTransaction, inThisTask: SQL | undefined, rows: readonly PlanRow[]) {
+	if (rows.length === 0) return Effect.succeed([])
+	const ids = rows.map(({ id }) => id)
+	return tx.query(
+		tx.client
+			.select()
+			.from(artifacts)
+			.where(and(inThisTask, inArray(artifacts.id, ids))),
+	)
+}
+
 interface Rename {
-	row: Artifact
+	row: PlanRow
 	to: string
 }
 
 function planChanges(
-	rows: readonly Artifact[],
+	rows: readonly PlanRow[],
 	moves: FolderChanges['moves'],
 	deletes: FolderChanges['deletes'],
+	/** The hash that a host has for the text of each text artifact that the host deleted. */
+	hostHashes: ReadonlyMap<string, string>,
 ): {
-	replacements: { row: Artifact; onto: Artifact }[]
+	replacements: { row: PlanRow; onto: PlanRow }[]
 	renames: Rename[]
 	/** A call whose answer was lost did these, or another host did. */
 	alreadyMoved: Rename[]
 	/** With the path that the host knows. */
-	deleted: { row: Artifact; path: string }[]
+	deleted: { row: PlanRow; path: string }[]
 } {
 	const byId = new Map(rows.map((row) => [row.id, row]))
 	const byPath = new Map(rows.map((row) => [row.file_name, row]))
@@ -114,15 +149,15 @@ function planChanges(
 		leaving.add(artifactId)
 		accepted.push({ row, to })
 	}
-	const deleted: { row: Artifact; path: string }[] = []
+	const deleted: { row: PlanRow; path: string }[] = []
 	for (const { artifactId, path, contentHash, maybeAt = [] } of deletes) {
 		const row = liveAt(artifactId, [path, ...maybeAt])
-		if (!row || leaving.has(artifactId) || contentHashOf(row) !== contentHash) continue
+		if (!row || leaving.has(artifactId) || contentHashOf(row, hostHashes) !== contentHash) continue
 		leaving.add(artifactId)
 		deleted.push({ row, path })
 	}
 
-	const replacements: { row: Artifact; onto: Artifact }[] = []
+	const replacements: { row: PlanRow; onto: PlanRow }[] = []
 	const renames: Rename[] = []
 	for (const move of accepted) {
 		const onto = byPath.get(move.to)
@@ -153,9 +188,10 @@ function freeName(path: string, taken: ReadonlySet<string>): string {
 
 /**
  * The hash that a host has for this content. The `content_hash` of an older text row can be wrong, so
- * hosts hash the text themselves.
+ * hosts hash the text themselves, and so does `applyFolderChanges` before it plans.
  */
-const contentHashOf = (row: Artifact) => (row.storage_type === 's3' ? row.content_hash : hashText(row.content))
+const contentHashOf = (row: PlanRow, hostHashes: ReadonlyMap<string, string>) =>
+	row.storage_type === 's3' ? row.content_hash : hostHashes.get(row.id)
 
 function contentOf(row: Artifact): SaveArtifactInput['content'] {
 	if (row.storage_type !== 's3')

@@ -12,8 +12,10 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { hash as hashText } from 'ohash'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
+import { createUploadApiArtifactProcedure } from '../../src/orpc/api/artifacts/create-upload.effect'
 import { getArtifactProcedure } from '../../src/orpc/api/artifacts/get.effect'
 import { restoreArtifactsProcedure } from '../../src/orpc/api/artifacts/restore.effect'
+import { upsertApiArtifactProcedure } from '../../src/orpc/api/artifacts/upsert.effect'
 import { getApiCommentsProcedure } from '../../src/orpc/api/comments/get.effect'
 import { upsertTextArtifactProcedure } from '../../src/orpc/api/uploads/upsert-text.effect'
 import { daemonApplyArtifactChangesProcedure } from '../../src/orpc/daemon/artifacts/apply-changes.effect'
@@ -463,6 +465,45 @@ describe('moves and deletes from a task folder', () => {
 				'other.md': uploaded.artifactId,
 				'plan.md': written,
 			})
+		})
+
+		test('is not what someone saves through the API, such as with the CLI', async () => {
+			const text = await saveText('plan.md', 'plan')
+			const image = await saveImage('a.png', 'picture', imageHash)
+			await apply({
+				moves: [
+					{ artifactId: text, from: 'plan.md', to: 'docs/plan.md' },
+					{ artifactId: image, from: 'a.png', to: 'shots/a.png' },
+				],
+			})
+
+			const upserted = await call(
+				bindProcedureToRuntime(upsertApiArtifactProcedure, effectRuntime),
+				{ taskId, fileName: 'plan.md', content: 'plan' },
+				apiContext(),
+			)
+			const file = {
+				taskId,
+				fileName: 'a.png',
+				contentType: 'image/png',
+				contentHash: imageHash,
+				fileSizeBytes: 7,
+			}
+			const { uploadUrl, ...uploaded } = await call(
+				bindProcedureToRuntime(createUploadApiArtifactProcedure, effectRuntime),
+				file,
+				apiContext(),
+			)
+			store.put(uploadUrl, 'picture')
+
+			expect(upserted).toMatchObject({ created: true })
+			expect(await liveFiles()).toEqual({
+				'docs/plan.md': text,
+				'shots/a.png': image,
+				'plan.md': upserted.artifactId,
+				'a.png': uploaded.artifactId,
+			})
+			expect(store.objects.get((await readRow(uploaded.artifactId)).s3_key ?? '')).toBe('picture')
 		})
 	})
 

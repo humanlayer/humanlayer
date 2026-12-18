@@ -26,12 +26,12 @@ export const createUploadApiArtifactProcedure = effectOrpcBaseOrganizationRequir
 			.transaction((tx) =>
 				Effect.gen(function* () {
 					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
+					// Someone chose this path, as with the CLI, so it is not a host's out-of-date copy.
 					const { artifactId, uploadKey } = yield* saveArtifact(tx, {
 						task,
 						path: normalizedFileName,
 						author: userId,
 						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
-						isFromTaskFolder: true,
 					})
 
 					const transactionId = yield* getTransactionId(tx)
