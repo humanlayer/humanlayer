@@ -4,7 +4,7 @@ import { MessageSquare, PanelLeft, PanelRightClose } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import { TaskDiffScope } from '@/components/diffs/TaskDiffScope'
-import { useSharedFolders } from '@/hooks/live-queries/useSharedFolders'
+import { useSharedFoldersState } from '@/hooks/live-queries/useSharedFolders'
 import { useMountEffect } from '@/hooks/useMountEffect'
 import { useSessionAccess } from '@/minimalist/lib/access'
 import { useTask, useTaskArtifacts } from '@/minimalist/lib/data'
@@ -31,7 +31,7 @@ import { WorkspaceSetup } from './WorkspaceSetup'
 export function MinimalistTaskPage({ taskId, sessionId }: { taskId: string; sessionId?: string }) {
 	const { task, sessions, isReady } = useTask(taskId)
 	const ownArtifacts = useTaskArtifacts(taskId)
-	const sharedFolders = useSharedFolders(taskId)
+	const { folders: sharedFolders, isReady: sharedFoldersReady } = useSharedFoldersState(taskId)
 	// An artifact in a shared folder opens as what it is: an artifact of the task it comes from.
 	const artifacts = useMemo(
 		() => ownArtifacts.concat(sharedFolders.flatMap((folder) => folder.artifacts)),
@@ -173,9 +173,9 @@ export function MinimalistTaskPage({ taskId, sessionId }: { taskId: string; sess
 										sessionId={source ? null : targetSessionId}
 										focus={focus?.tab === `artifact:${id}` ? focus : undefined}
 									/>
-								) : (
+								) : sharedFoldersReady ? (
 									<div className="empty pad">This artifact was deleted or isn't shared with you.</div>
-								)}
+								) : null}
 							</main>
 						)
 					})

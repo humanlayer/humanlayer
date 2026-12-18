@@ -1,5 +1,6 @@
 import type { ArtifactMetadata } from '@humanlayer/db/tables/artifacts'
 import { isAtArtifactPath } from '@humanlayer/riptide-api-contract/lib/filename-validation'
+import { ORPCError } from '@orpc/client'
 import { createCollection, type SyncConfig } from '@tanstack/db'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -132,11 +133,12 @@ describe('deleting a folder', () => {
 
 		act(() => undo?.run())
 		expect(row('screens')).toBeInTheDocument()
+		// A failed undo says why in its own toast, so the app's generic error toast stays quiet.
 		await waitFor(() =>
-			expect(api.artifacts.restore).toHaveBeenCalledWith({
-				taskId: 'task',
-				artifactIds: ['screens/a.png', 'screens/old/b.png'],
-			}),
+			expect(api.artifacts.restore).toHaveBeenCalledWith(
+				{ taskId: 'task', artifactIds: ['screens/a.png', 'screens/old/b.png'] },
+				{ context: { silent: true } },
+			),
 		)
 		await waitFor(() => expect(row('screens')).toHaveAccessibleName('screens, 2 artifacts'))
 	})
@@ -165,6 +167,24 @@ describe('deleting a folder', () => {
 		await waitFor(() => expect(row('screens')).toBeNull())
 	})
 
+	it.each([
+		[
+			'BAD_REQUEST',
+			'Could not restore screens. A folder that another task shares with this one is now at its path, so it stays deleted.',
+		],
+		['NOT_FOUND', 'Could not restore screens. It is no longer in this task.'],
+		['FORBIDDEN', "Could not restore screens. You can no longer edit this task. Ask the task's owner for access."],
+	])('says why the undo failed, without asking you to try again, on %s', async (code, message) => {
+		api.artifacts.restore.mockRejectedValue(new ORPCError(code, { message: 'The server says why' }))
+		renderTree()
+		deleteFolder('screens')
+		await waitFor(() => expect(showToast).toHaveBeenCalled())
+		const [, undo] = showToast.mock.lastCall!
+
+		act(() => undo?.run())
+		await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(message))
+	})
+
 	it('offers it only to people who can edit the task', () => {
 		app.canEditTask = false
 		renderTree()
@@ -186,12 +206,28 @@ describe('deleting one artifact', () => {
 		expect([message, undo?.label]).toEqual(['Deleted notes.md', 'Undo'])
 		act(() => undo?.run())
 		await waitFor(() =>
-			expect(api.artifacts.updateDeletionStatus).toHaveBeenLastCalledWith({
-				artifactId: 'notes.md',
-				isDeleted: false,
-			}),
+			expect(api.artifacts.updateDeletionStatus).toHaveBeenLastCalledWith(
+				{ artifactId: 'notes.md', isDeleted: false },
+				{ context: { silent: true } },
+			),
 		)
 		expect(screen.getByRole('button', { name: 'notes.md' })).toBeInTheDocument()
+	})
+
+	it('says so when the undo fails because the artifact is no longer in the task', async () => {
+		renderTree()
+		fireEvent.contextMenu(screen.getByRole('button', { name: 'notes.md' }))
+		fireEvent.click(screen.getByText('Delete'))
+		await waitFor(() => expect(showToast).toHaveBeenCalled())
+		const [, undo] = showToast.mock.lastCall!
+
+		api.artifacts.updateDeletionStatus.mockRejectedValue(
+			new ORPCError('NOT_FOUND', { data: { message: 'Artifact not found' } }),
+		)
+		act(() => undo?.run())
+		await waitFor(() =>
+			expect(showToast).toHaveBeenLastCalledWith('Could not restore notes.md. It is no longer in this task.'),
+		)
 	})
 })
 

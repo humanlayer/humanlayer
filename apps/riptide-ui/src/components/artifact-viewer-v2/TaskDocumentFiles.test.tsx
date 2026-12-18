@@ -111,10 +111,20 @@ describe('TaskDocumentFileLinks', () => {
 		expect(navigate).not.toHaveBeenCalled()
 	})
 
-	it('leaves web addresses, anchors and missing files to the browser', () => {
-		renderDocument('<a href="https://example.com">docs</a><a href="#top">top</a><a href="src/app.ts">code</a>')
-		for (const name of ['docs', 'top', 'code']) {
+	it('leaves web addresses and anchors to the browser', () => {
+		renderDocument('<a href="https://example.com" target="_blank">docs</a><a href="#top">top</a>')
+		for (const name of ['docs', 'top']) {
 			expect(clickLeftToBrowser(screen.getByRole('link', { name }))).toBe(true)
+			expect(clickLeftToBrowser(screen.getByRole('link', { name }), 'auxClick')).toBe(true)
+		}
+		expect(navigate).not.toHaveBeenCalled()
+	})
+
+	it('does not follow a path the task has no file at, which would open a page of the app', () => {
+		renderDocument('<a href="src/app.ts" target="_blank">code</a><a href="/Users/me/app/x.ts">host</a>')
+		for (const name of ['code', 'host']) {
+			expect(clickLeftToBrowser(screen.getByRole('link', { name }))).toBe(false)
+			expect(clickLeftToBrowser(screen.getByRole('link', { name }), 'auxClick')).toBe(false)
 		}
 		expect(navigate).not.toHaveBeenCalled()
 	})
@@ -139,26 +149,36 @@ describe('TaskDocumentFileLinks', () => {
 		})
 	})
 
-	it('does nothing without the app data, as on a public share link', () => {
+	it('does not follow a path to a file without the app data, as on a public share link', () => {
 		render(
 			<TaskDocumentFileLinks documentId="plan">
-				<a href="mocks/page.html">mockup</a>
+				<div className="ProseMirror">
+					<a href="mocks/page.html" target="_blank">
+						mockup
+					</a>
+					<a href="https://example.com" target="_blank">
+						docs
+					</a>
+				</div>
 			</TaskDocumentFileLinks>,
 		)
-		expect(clickLeftToBrowser(screen.getByRole('link', { name: 'mockup' }))).toBe(true)
+		expect(clickLeftToBrowser(screen.getByRole('link', { name: 'mockup' }))).toBe(false)
+		expect(clickLeftToBrowser(screen.getByRole('link', { name: 'docs' }))).toBe(true)
+		expect(navigate).not.toHaveBeenCalled()
 	})
 })
 
-/** Whether a click reaches the page with its default action intact. The test stops it there, as jsdom can't navigate. */
-function clickLeftToBrowser(link: HTMLElement): boolean {
+/** Whether a click, or a middle click, reaches the page with its default action intact. The test stops it there, as jsdom can't navigate. */
+function clickLeftToBrowser(link: HTMLElement, click: 'click' | 'auxClick' = 'click'): boolean {
+	const type = click === 'click' ? 'click' : 'auxclick'
 	let leftToBrowser = false
 	const stop = (event: Event) => {
 		leftToBrowser = !event.defaultPrevented
 		event.preventDefault()
 	}
-	window.addEventListener('click', stop)
-	fireEvent.click(link)
-	window.removeEventListener('click', stop)
+	window.addEventListener(type, stop)
+	fireEvent(link, new MouseEvent(type, { bubbles: true, cancelable: true, button: type === 'click' ? 0 : 1 }))
+	window.removeEventListener(type, stop)
 	return leftToBrowser
 }
 

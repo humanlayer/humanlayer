@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { syncedSharedFolder } from '../../../test/helpers/synced-rows'
-import { useSharedFolders } from './useSharedFolders'
+import { syncedRows, syncedSharedFolder } from '../../../test/helpers/synced-rows'
+import { useSharedFolders, useSharedFoldersState } from './useSharedFolders'
 
 const app = vi.hoisted(() => ({ collections: undefined as unknown }))
 vi.mock('@/components/providers/SyncProvider', () => ({ useSync: () => app.collections }))
@@ -68,5 +68,38 @@ describe('the folders that other tasks share with a task', () => {
 		await waitFor(() => expect(folders.current).toHaveLength(1))
 		act(() => cloud.shares.remove('share'))
 		await waitFor(() => expect(folders.current).toEqual([]))
+	})
+
+	test('are known only once the shares, the source tasks, who can open them and their files have synced', async () => {
+		const shares = syncedRows([cloud.share], { ready: false })
+		const artifacts = syncedRows<ReturnType<typeof cloud.artifact>>(
+			[cloud.artifact('colors', 'design', 'tokens/colors.md')],
+			{ ready: false },
+		)
+		app.collections = {
+			...cloud.collections,
+			sharedFoldersCollection: shares.collection,
+			artifactsMetadataCollection: artifacts.collection,
+		}
+		const state = renderHook(() => useSharedFoldersState('checkout')).result
+		await waitFor(() => expect(state.current.folders).toHaveLength(1))
+		expect(state.current.isReady).toBe(false)
+
+		act(() => shares.markReady())
+		await waitFor(() => expect(state.current.folders[0]?.sourceTask).not.toBeNull())
+		expect(state.current.isReady).toBe(false)
+
+		act(() => artifacts.markReady())
+		await waitFor(() => expect(state.current.isReady).toBe(true))
+		expect(state.current.folders[0]?.artifacts.map(({ file_name }) => file_name)).toEqual([
+			'design-tokens/colors.md',
+		])
+	})
+
+	test('are known at once for a task with none', async () => {
+		cloud.shares.remove('share')
+		const state = renderHook(() => useSharedFoldersState('checkout')).result
+		await waitFor(() => expect(state.current.isReady).toBe(true))
+		expect(state.current.folders).toEqual([])
 	})
 })

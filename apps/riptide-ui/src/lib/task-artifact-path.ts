@@ -6,6 +6,8 @@ export interface TaskArtifactReference {
 
 const TASK_SLUG_PATH = /(?:^|\/)\.humanlayer\/tasks\/([^/]+)\/(.+)$/
 const TASK_STORAGE_PATH = /(?:^|\/)\.humanlayer\/riptide\/artifacts\/([^/]+)\/(.+)$/
+/** `https://…` or `//…`: a page on the web, even one that shows a task's folder, like a file on GitHub. */
+const WEB_ADDRESS = /^(?!file:)(?:[a-z][a-z\d+.-]+:)?\/\//i
 
 const ARTIFACT_ROOT = String.raw`(?:[^\s@]*\/)?\.humanlayer\/(?:tasks|riptide\/artifacts)\/[^\s/]+\/`
 const FILE_EXTENSION = String.raw`\.[A-Za-z][A-Za-z0-9]{0,7}`
@@ -56,6 +58,7 @@ export function getArtifactDisplayName(fileName: string): string {
 
 export function parseTaskArtifactPath(path: string): TaskArtifactReference | null {
 	const trimmed = path.trim().replace(/^@/, '')
+	if (WEB_ADDRESS.test(trimmed)) return null
 
 	const slugMatch = TASK_SLUG_PATH.exec(trimmed)
 	if (slugMatch?.[1] && slugMatch[2]) return { taskSlug: slugMatch[1], fileName: slugMatch[2] }

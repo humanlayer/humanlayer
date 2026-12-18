@@ -32,6 +32,14 @@ export type SharedFolder = {
  * you can't open are left out here, even if this device has synced their names.
  */
 export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
+	return useSharedFoldersState(taskId).folders
+}
+
+/**
+ * {@link useSharedFolders}, and whether they are known yet. Until they are, a path into one of them may
+ * still turn up, so it isn't missing.
+ */
+export function useSharedFoldersState(taskId: string | undefined): { folders: SharedFolder[]; isReady: boolean } {
 	const {
 		sharedFoldersCollection,
 		tasksCollection,
@@ -42,7 +50,7 @@ export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
 	const { user } = useBrowserAuth()
 	const userId = user?.id
 
-	const { data: shares } = useLiveQuery(
+	const { data: shares, isReady: sharesReady } = useLiveQuery(
 		(q) =>
 			taskId
 				? q
@@ -88,7 +96,7 @@ export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
 		.sort()
 		.join(',')
 
-	const { data: artifacts } = useLiveQuery(
+	const { data: artifacts, isReady: artifactsReady } = useLiveQuery(
 		(q) =>
 			readableIds
 				? q
@@ -102,7 +110,8 @@ export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
 	)
 
 	const isKnown = tasks.isReady && organizationAcls.isReady && userAcls.isReady
-	return useMemo(
+	const isReady = !taskId || (sharesReady && (!sourceIds || (isKnown && (!readableIds || artifactsReady))))
+	const folders = useMemo(
 		() =>
 			(shares ?? []).map((share): SharedFolder => {
 				const sourceTask = readable.find((task) => task.id === share.source_task_id) ?? null
@@ -120,4 +129,5 @@ export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
 			}),
 		[shares, tasks.data, readableIds, artifacts, isKnown],
 	)
+	return { folders, isReady }
 }

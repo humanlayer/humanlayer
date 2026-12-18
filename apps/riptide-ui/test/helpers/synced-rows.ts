@@ -1,10 +1,13 @@
 import { type Collection, createCollection, type SyncConfig } from '@tanstack/db'
 
-/** Rows on a server, in a collection that gets every change the way Electric delivers it. */
-export function syncedRows<Row extends { id: string }>(initial: Row[]) {
+/**
+ * Rows on a server, in a collection that gets every change the way Electric delivers it. With `ready: false`
+ * the collection is still loading its first rows until `markReady`.
+ */
+export function syncedRows<Row extends { id: string }>(initial: Row[], { ready = true } = {}) {
 	type Changes = Parameters<SyncConfig<Row>['sync']>[0]
 	const rows = new Map<string, Row>()
-	let server: Pick<Changes, 'begin' | 'write' | 'commit'> | undefined
+	let server: Pick<Changes, 'begin' | 'write' | 'commit' | 'markReady'> | undefined
 	const send = (type: 'insert' | 'update' | 'delete', value: Row) => {
 		server?.begin()
 		server?.write({ type, value })
@@ -21,16 +24,16 @@ export function syncedRows<Row extends { id: string }>(initial: Row[]) {
 		rows.delete(id)
 	}
 	const sync: SyncConfig<Row>['sync'] = ({ begin, write, commit, markReady }) => {
-		server = { begin, write, commit }
+		server = { begin, write, commit, markReady }
 		for (const row of initial) put(row)
-		markReady()
+		if (ready) markReady()
 	}
 	const collection = createCollection({
 		getKey: (row: Row) => row.id,
 		startSync: true,
 		sync: { sync },
 	}) as unknown as Collection<Row>
-	return { collection, put, remove }
+	return { collection, put, remove, markReady: () => server?.markReady() }
 }
 
 type Acl = { id: string; task_id: string; permission_level: string }

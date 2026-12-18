@@ -63,7 +63,9 @@ function UnshownImage({ note, name }: { note: string; name: string }) {
 
 /**
  * Opens a task file that a link in the document names, the way an artifact chip in the conversation
- * opens it. Web addresses, anchors and paths the task doesn't have keep what the browser does with them.
+ * opens it. Web addresses and anchors keep what the browser does with them. Any other path is not
+ * an address the browser can open: followed, it would open a page of the app that isn't there, so
+ * a path the task doesn't have, or one on a page without the app's data, does nothing.
  */
 export function TaskDocumentFileLinks({
 	documentId,
@@ -73,7 +75,7 @@ export function TaskDocumentFileLinks({
 	children: ReactNode
 }) {
 	const sync = use(SyncContext)
-	if (!sync || !documentId) return children
+	if (!sync || !documentId) return <FileLinks>{children}</FileLinks>
 	return <WiredTaskDocumentFileLinks documentId={documentId}>{children}</WiredTaskDocumentFileLinks>
 }
 
@@ -81,22 +83,36 @@ function WiredTaskDocumentFileLinks({ documentId, children }: { documentId: stri
 	const files = useTaskDocumentFiles(documentId)
 	const sessionDetail = use(SessionDetailContext)
 	const navigate = useNavigate()
-	const open = (event: MouseEvent<HTMLDivElement>) => {
-		if (!(event.target instanceof Element)) return
-		const href = event.target.closest('.ProseMirror a[href]')?.getAttribute('href')
-		if (!href) return
+	const open = (href: string, event: MouseEvent<HTMLDivElement>) => {
 		const file = files.find(href)
 		const artifact = file.kind === 'task' ? file.artifact : undefined
 		const taskId = artifact?.task_id
 		if (!artifact || !taskId) return
-		event.preventDefault()
 		// The comment layer under the link would start a comment on the block.
 		event.stopPropagation()
 		if (sessionDetail?.session.task_id === taskId) sessionDetail.artifactPanel.handleArtifactClick(artifact.id)
 		else void navigate({ to: '/tasks/$taskId', params: { taskId }, search: { artifactId: artifact.id } })
 	}
+	return <FileLinks onOpen={open}>{children}</FileLinks>
+}
+
+/** Keeps the browser from following links to files, and hands a clicked one to `onOpen`. */
+function FileLinks({
+	onOpen,
+	children,
+}: {
+	onOpen?: (href: string, event: MouseEvent<HTMLDivElement>) => void
+	children: ReactNode
+}) {
+	const follow = (event: MouseEvent<HTMLDivElement>) => {
+		if (!(event.target instanceof Element)) return
+		const href = event.target.closest('.ProseMirror a[href]')?.getAttribute('href')
+		if (!href || isBrowserAddress(href)) return
+		event.preventDefault()
+		if (event.type === 'click') onOpen?.(href, event)
+	}
 	return (
-		<div className="contents" onClickCapture={open}>
+		<div className="contents" onClickCapture={follow} onAuxClickCapture={follow}>
 			{children}
 		</div>
 	)

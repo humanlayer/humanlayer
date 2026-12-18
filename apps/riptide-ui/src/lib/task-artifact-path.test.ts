@@ -24,12 +24,24 @@ describe('parseTaskArtifactPath', () => {
 		expect(parseTaskArtifactPath(path)).toEqual(expected)
 	})
 
-	test.each(['./after.png', '/tmp/shot.png', 'https://example.test/.humanlayer/tasks', 'plan.md'])(
-		'ignores %j',
-		(path) => {
-			expect(parseTaskArtifactPath(path)).toBeNull()
-		},
-	)
+	test('reads a file URL into a task folder as the path it is', () => {
+		expect(parseTaskArtifactPath('file:///home/me/repo/.humanlayer/tasks/my-task/a.png')).toEqual({
+			taskSlug: 'my-task',
+			fileName: 'a.png',
+		})
+	})
+
+	test.each([
+		'./after.png',
+		'/tmp/shot.png',
+		'https://example.test/.humanlayer/tasks',
+		'https://github.com/acme/app/blob/main/.humanlayer/tasks/eng-1/plan.md',
+		'http://localhost:3000/x/.humanlayer/riptide/artifacts/task-123/a.png',
+		'//cdn.test/.humanlayer/tasks/eng-1/a.png',
+		'plan.md',
+	])('ignores %j', (path) => {
+		expect(parseTaskArtifactPath(path)).toBeNull()
+	})
 
 	test('falls back to a file name in the current task', () => {
 		expect(toTaskArtifactReference(' mockup.html ')).toEqual({ fileName: 'mockup.html' })

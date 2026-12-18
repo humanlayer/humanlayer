@@ -109,6 +109,14 @@ describe('a link in a document', () => {
 		expect(screen.getByRole('link', { name: 'below' })).toHaveAttribute('href', '#results')
 	})
 
+	it('keeps a web address to a task folder a web link', () => {
+		const href = 'https://github.com/acme/app/blob/main/.humanlayer/tasks/login-page/mocks/page.html'
+		render(<Prose text={`[on GitHub](${href})`} documentId="plan" />)
+		const link = screen.getByRole('link', { name: 'on GitHub' })
+		expect(link).toHaveAttribute('href', href)
+		expect(link).toHaveAttribute('target', '_blank')
+	})
+
 	it('scrolls an anchor to the heading with that GitHub slug', () => {
 		render(<Prose text={'[jump](#heading-two)\n\n# Heading one\n\n## Heading two\n'} documentId="plan" />)
 		const heading = screen.getByRole('heading', { name: 'Heading two' })

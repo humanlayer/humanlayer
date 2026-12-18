@@ -1,3 +1,5 @@
+import { ORPCError } from '@orpc/client'
+
 import { createArtifactActions } from '@/actions/artifacts'
 import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
@@ -29,15 +31,15 @@ export function useArtifactDelete(taskId: string) {
 	const actions = () => createArtifactActions(artifactsMetadataCollection, api, confirmTx.artifactsMetadata)
 
 	const couldNotDelete = (name: string) => showToast(`Could not delete ${name}. It is back in the list.`)
-	const couldNotRestore = (name: string) => showToast(`Could not restore ${name}. Try again.`)
+	const couldNotRestore = (name: string) => (error: unknown) => showToast(restoreFailure(name, error))
 
 	const deleteArtifact = (artifact: TaskArtifact) => {
 		const name = artifactName(artifact.file_name)
 		const actionsForArtifact = actions()
 		const undo = () =>
 			void actionsForArtifact
-				.restoreArtifact({ artifactId: artifact.id })
-				.isPersisted.promise.catch(() => couldNotRestore(name))
+				.restoreArtifact({ artifactId: artifact.id, silent: true })
+				.isPersisted.promise.catch(couldNotRestore(name))
 		actionsForArtifact.deleteArtifact({ artifactId: artifact.id }).isPersisted.promise.then(
 			() => showToast(`Deleted ${name}`, { label: 'Undo', run: undo }),
 			() => couldNotDelete(name),
@@ -51,8 +53,8 @@ export function useArtifactDelete(taskId: string) {
 				if (!deleted) return
 				const undo = () =>
 					void actionsForFolder
-						.restoreArtifacts({ taskId, artifactIds: deleted.artifactIds })
-						.isPersisted.promise.catch(() => couldNotRestore(path))
+						.restoreArtifacts({ taskId, artifactIds: deleted.artifactIds, silent: true })
+						.isPersisted.promise.catch(couldNotRestore(path))
 				showToast(`Deleted ${path} · ${plural(deleted.artifactIds.length, 'artifact')}`, {
 					label: 'Undo',
 					run: undo,
@@ -63,4 +65,16 @@ export function useArtifactDelete(taskId: string) {
 	}
 
 	return { canEditTask, deleteArtifact, deleteFolder }
+}
+
+/** Why Undo could not bring `name` back. Only a failure that may pass on its own is worth trying again. */
+function restoreFailure(name: string, error: unknown): string {
+	const code = error instanceof ORPCError ? error.code : undefined
+	// The server refuses a path inside a folder that another task now shares with this one.
+	if (code === 'BAD_REQUEST')
+		return `Could not restore ${name}. A folder that another task shares with this one is now at its path, so it stays deleted.`
+	if (code === 'NOT_FOUND') return `Could not restore ${name}. It is no longer in this task.`
+	if (code === 'FORBIDDEN')
+		return `Could not restore ${name}. You can no longer edit this task. Ask the task's owner for access.`
+	return `Could not restore ${name}. Try again.`
 }

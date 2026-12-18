@@ -11,6 +11,9 @@ type UpdateDeletionStatusParams = RiptideApiInputs['artifacts']['updateDeletionS
 type DeletePathsParams = RiptideApiInputs['artifacts']['delete']
 type DeletedArtifacts = RiptideApiOutputs['artifacts']['delete']
 type RestoreArtifactsParams = RiptideApiInputs['artifacts']['restore']
+/** `silent` keeps the app's generic error toast quiet, for a caller that says what failed itself. */
+type Silent = { silent?: boolean }
+const SILENT = { context: { silent: true } }
 
 export function createArtifactActions(
 	artifactsMetadataCollection: ArtifactsMetadataCollection | QueryArtifactsMetadataCollection,
@@ -37,10 +40,13 @@ export function createArtifactActions(
 		},
 	})
 
-	const restoreArtifact = createOptimisticAction<Omit<UpdateDeletionStatusParams, 'isDeleted'>>({
+	const restoreArtifact = createOptimisticAction<Omit<UpdateDeletionStatusParams, 'isDeleted'> & Silent>({
 		onMutate: ({ artifactId }) => showAsRestored(artifactId),
-		mutationFn: async ({ artifactId }) => {
-			const response = await api.artifacts.updateDeletionStatus({ artifactId, isDeleted: false })
+		mutationFn: async ({ artifactId, silent }) => {
+			const input = { artifactId, isDeleted: false }
+			const response = silent
+				? await api.artifacts.updateDeletionStatus(input, SILENT)
+				: await api.artifacts.updateDeletionStatus(input)
 			await artifactsMetadataConfirmTx(response.transactionId)
 			return response
 		},
@@ -70,14 +76,14 @@ export function createArtifactActions(
 	}
 
 	/** Undoes {@link deletePaths} with the IDs it resolved to. */
-	const restoreArtifacts = createOptimisticAction<RestoreArtifactsParams>({
+	const restoreArtifacts = createOptimisticAction<RestoreArtifactsParams & Silent>({
 		onMutate: ({ artifactIds }) => {
 			for (const artifactId of artifactIds) {
 				if (artifactsMetadataCollection.get(artifactId)?.is_deleted) showAsRestored(artifactId)
 			}
 		},
-		mutationFn: async (input) => {
-			const response = await api.artifacts.restore(input)
+		mutationFn: async ({ silent, ...input }) => {
+			const response = silent ? await api.artifacts.restore(input, SILENT) : await api.artifacts.restore(input)
 			await artifactsMetadataConfirmTx(response.transactionId)
 			return response
 		},

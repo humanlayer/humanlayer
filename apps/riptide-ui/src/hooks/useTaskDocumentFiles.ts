@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
-import { useSharedFolders } from '@/hooks/live-queries/useSharedFolders'
+import { useSharedFoldersState } from '@/hooks/live-queries/useSharedFolders'
 import { documentPath, findDocumentFile, type TaskDocument } from '@/lib/document-files'
 import { useRiptideApi } from '@/orpc/client'
 
@@ -67,7 +67,8 @@ export function useTaskDocumentFiles(documentId: string | undefined) {
 		[artifactsMetadataCollection, taskId],
 	)
 	// Only folders of tasks the reader can open have artifacts here.
-	const shared = useSharedFolders(taskId).flatMap((folder) => folder.artifacts)
+	const sharedFolders = useSharedFoldersState(taskId)
+	const shared = sharedFolders.folders.flatMap((folder) => folder.artifacts)
 
 	const find = (path: string): DocumentFile => {
 		if (!document) return { kind: 'task', artifact: undefined }
@@ -87,7 +88,7 @@ export function useTaskDocumentFiles(documentId: string | undefined) {
 		return { kind: 'task', artifact }
 	}
 
-	return { find, isReady: documentReady && (!taskId || filesReady) }
+	return { find, isReady: documentReady && (!taskId || (filesReady && sharedFolders.isReady)) }
 }
 
 const DOWNLOAD_URL_STALE_TIME_MS = 4 * 60 * 60 * 1000
