@@ -168,13 +168,16 @@ describe('an agent reorganizes its files', () => {
 		expect(cloud.files).toEqual({ 'docs/a.md': 'artifact-3: a\n', 'moved.md': 'artifact-2: some notes' })
 	})
 
-	test('an old copy of a file that was moved is not reported as uploaded', async () => {
+	test('a copy that this host makes at the old path of a file it moved is a new file', async () => {
 		await host.agent('mv plan.md docs.md')
-		const { synced, failed } = await host.agent('cp docs.md plan.md')
-		expect(synced).toEqual([])
-		expect(failed).toMatchObject([{ fileName: 'plan.md', willRetry: false }])
-		expect(await host.scan()).toMatchObject({ synced: [], failed: [] })
-		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' })
+		const { failed } = await host.agent('cp docs.md plan.md')
+		expect(failed).toEqual([])
+		expect(cloud.files).toEqual({
+			'docs.md': 'artifact-1: the plan',
+			'notes.md': 'artifact-2: some notes',
+			'plan.md': 'artifact-3: the plan',
+		})
+		expect(await host.files()).toEqual({ 'docs.md': 'the plan', 'notes.md': 'some notes', 'plan.md': 'the plan' })
 	})
 
 	test('a file can be deleted before its row comes back from the cloud', async () => {

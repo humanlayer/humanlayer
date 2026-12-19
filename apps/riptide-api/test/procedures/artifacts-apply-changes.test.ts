@@ -438,6 +438,77 @@ describe('moves and deletes from a task folder', () => {
 			expect(await liveFiles()).toEqual({ 'shots/a.png': id })
 		})
 
+		/** Sends a.png through createUpload, or through requestUpload and saveUpload. */
+		const sendImage = async (route: 'createUpload' | 'saveUpload', knownMovedAway?: string[]) => {
+			const file = {
+				taskId,
+				fileName: 'a.png',
+				contentType: 'image/png',
+				contentHash: imageHash,
+				fileSizeBytes: 7,
+				knownMovedAway,
+			}
+			if (route === 'createUpload') {
+				const { uploadUrl, ...saved } = await call(daemonCreateUploadProcedure, file, daemonContext())
+				store.put(uploadUrl, 'picture')
+				return saved
+			}
+			const requestUpload = bindProcedureToRuntime(daemonRequestUploadProcedure, effectRuntime)
+			const { uploadUrl, headers } = await call(requestUpload, file, daemonContext())
+			store.put(uploadUrl, 'picture', headers)
+			return call(bindProcedureToRuntime(daemonSaveUploadProcedure, effectRuntime), file, daemonContext())
+		}
+
+		test.each(['upsert', 'createUpload', 'saveUpload'] as const)(
+			'is not what a host sends through %s when it knows that the artifact moved away',
+			async (route) => {
+				const isText = route === 'upsert'
+				const fileName = isText ? 'plan.md' : 'a.png'
+				const id = isText ? await saveText(fileName, 'plan') : await saveImage(fileName, 'picture', imageHash)
+				await apply({ moves: [{ artifactId: id, from: fileName, to: `docs/${fileName}` }] })
+				const send = (knownMovedAway?: string[]) =>
+					isText
+						? call(
+								upsertArtifactProcedure,
+								{ taskId, fileName, content: 'plan', knownMovedAway },
+								daemonContext(),
+							)
+						: sendImage(route, knownMovedAway)
+
+				expect(await send()).toMatchObject({ artifactId: id, isStaleCopy: true })
+				expect(await send([randomUUID()])).toMatchObject({ artifactId: id, isStaleCopy: true })
+				const saved = await send([id])
+
+				expect(saved).toMatchObject({ isStaleCopy: false })
+				expect(saved.artifactId).not.toBe(id)
+				expect(await liveFiles()).toEqual({ [`docs/${fileName}`]: id, [fileName]: saved.artifactId })
+				if (!isText) expect(store.objects.get((await readRow(saved.artifactId)).s3_key ?? '')).toBe('picture')
+			},
+		)
+
+		test('of another artifact that left the path is still caught', async () => {
+			const first = await saveText('plan.md', 'first plan')
+			await apply({ moves: [{ artifactId: first, from: 'plan.md', to: 'old/plan.md' }] })
+			const second = await saveText('plan.md', 'second plan')
+			await apply({ moves: [{ artifactId: second, from: 'plan.md', to: 'docs/plan.md' }] })
+			const send = (content: string) =>
+				call(
+					upsertArtifactProcedure,
+					{ taskId, fileName: 'plan.md', content, knownMovedAway: [second] },
+					daemonContext(),
+				)
+
+			expect(await send('first plan')).toMatchObject({ artifactId: first, isStaleCopy: true })
+			const saved = await send('second plan')
+
+			expect(saved).toMatchObject({ created: true, isStaleCopy: false })
+			expect(await liveFiles()).toEqual({
+				'old/plan.md': first,
+				'docs/plan.md': second,
+				'plan.md': saved.artifactId,
+			})
+		})
+
 		test('does not bring back a file that was moved and then deleted', async () => {
 			const id = await saveText('plan.md', 'plan')
 			await apply({ moves: [{ artifactId: id, from: 'plan.md', to: 'docs/plan.md' }] })

@@ -33,6 +33,7 @@ export const daemonSaveUploadProcedure = effectOrpcDaemonBase.artifacts.saveUplo
 						author: userId,
 						content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes, uploadedTo } },
 						isFromTaskFolder: true,
+						knownMovedAway: input.knownMovedAway,
 					})
 					const isStaleCopy = outcome === 'stale copy'
 					return { artifactId, isStaleCopy, transactionId: yield* getTransactionId(tx) }

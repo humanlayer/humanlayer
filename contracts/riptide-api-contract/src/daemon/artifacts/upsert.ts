@@ -30,6 +30,17 @@ export const UpsertArtifactInputSchema = z.object({
 		.describe('Parsed YAML frontmatter from the artifact content'),
 })
 
+/**
+ * For a host's save of a file in its task folder. The server refuses a file at a path that an artifact
+ * moved away from, when it has content that artifact has or had: a host that hasn't heard of the move
+ * still has the old copy. A host that has heard sends the artifact here, and the file is saved as a new one.
+ */
+export const knownMovedAwaySchema = z
+	.array(z.uuid())
+	.max(100)
+	.optional()
+	.describe('Artifacts that this host knows moved away from this path, so the file there now is a new one')
+
 export const UpsertArtifactOutputSchema = z.object({
 	artifactId: z.uuid(),
 	transactionId: z.string(),
@@ -46,5 +57,5 @@ export const UpsertArtifactOutputSchema = z.object({
 })
 
 export const upsertArtifactContract = contractBuilder
-	.input(UpsertArtifactInputSchema)
+	.input(UpsertArtifactInputSchema.extend({ knownMovedAway: knownMovedAwaySchema }))
 	.output(UpsertArtifactOutputSchema)

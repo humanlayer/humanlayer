@@ -31,6 +31,7 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 							author: userId,
 							content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
 							isFromTaskFolder: true,
+							knownMovedAway: input.knownMovedAway,
 						})
 						const { artifactId, uploadKey } = saved
 						if (!uploadKey) return yield* Effect.die(new Error('A save without bytes has no upload key'))

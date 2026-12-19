@@ -2,6 +2,7 @@ import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
 import { safeSubpathSchema } from '../../lib/filename-validation'
+import { knownMovedAwaySchema } from './upsert'
 
 export const DaemonCreateUploadInputSchema = z.object({
 	taskId: z.uuid(),
@@ -20,5 +21,5 @@ export const DaemonCreateUploadOutputSchema = z.object({
 })
 
 export const daemonCreateUploadContract = contractBuilder
-	.input(DaemonCreateUploadInputSchema)
+	.input(DaemonCreateUploadInputSchema.extend({ knownMovedAway: knownMovedAwaySchema }))
 	.output(DaemonCreateUploadOutputSchema)

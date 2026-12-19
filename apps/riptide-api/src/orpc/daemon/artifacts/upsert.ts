@@ -52,6 +52,7 @@ export const upsertArtifactProcedure = daemonBase.artifacts.upsert
 								author: userId,
 								content: { text: content, frontmatter: frontmatter ?? {} },
 								isFromTaskFolder: true,
+								knownMovedAway: input.knownMovedAway,
 								newId: clientId,
 								operation:
 									operationType && operationContents

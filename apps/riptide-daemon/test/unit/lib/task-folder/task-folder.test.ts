@@ -709,6 +709,62 @@ describe('two hosts', () => {
 		expect(await two.files()).toEqual({ 'docs.md': 'the plan', 'notes.md': 'some notes' })
 	})
 
+	test.each([
+		[
+			'one command',
+			['mv plan.md docs.md && cp docs.md plan.md'],
+			{ 'plan.md': 'artifact-1', 'docs.md': 'artifact-3' },
+		],
+		[
+			'two commands',
+			['mv plan.md docs.md', 'cp docs.md plan.md'],
+			{ 'docs.md': 'artifact-1', 'plan.md': 'artifact-3' },
+		],
+	])(
+		'a copy at the old path of a file that one host moves, in %s, is a new file on both',
+		async (_, commands, ids) => {
+			const { cloud, one, two } = await startTwoHosts()
+			for (const command of commands) await one.agent(command)
+			await two.settle()
+
+			expect(cloud.files).toEqual({
+				'docs.md': `${ids['docs.md']}: the plan`,
+				'notes.md': 'artifact-2: some notes',
+				'plan.md': `${ids['plan.md']}: the plan`,
+			})
+			const files = { 'docs.md': 'the plan', 'notes.md': 'some notes', 'plan.md': 'the plan' }
+			expect(await two.files()).toEqual(files)
+			expect(await one.files()).toEqual(files)
+		},
+	)
+
+	test('a copy at the old path on a host that followed the move is a new file on both', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		await one.agent('mv plan.md docs.md')
+		await two.settle()
+		const { failed } = await two.agent('cp docs.md plan.md')
+		await one.settle()
+
+		expect(failed).toEqual([])
+		expect(cloud.files).toMatchObject({ 'docs.md': 'artifact-1: the plan', 'plan.md': 'artifact-3: the plan' })
+		expect(await one.files()).toEqual({ 'docs.md': 'the plan', 'notes.md': 'some notes', 'plan.md': 'the plan' })
+	})
+
+	test('a host that did not hear about a move cannot save an earlier version at the old path', async () => {
+		const { cloud, one, two } = await startTwoHosts()
+		await one.agent('printf edited > plan.md')
+		await two.settle()
+		two.isOffline = true
+		await one.agent('mv plan.md docs.md')
+		const { synced, failed } = await two.agent("printf 'the plan' > plan.md")
+
+		expect(synced).toEqual([])
+		expect(failed).toMatchObject([{ fileName: 'plan.md', willRetry: false }])
+		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: edited', 'notes.md': 'artifact-2: some notes' })
+		await two.catchUp()
+		expect(await two.files()).toMatchObject({ 'docs.md': 'edited' })
+	})
+
 	test('when both move the same file, the first one counts and nothing is lost', async () => {
 		const { cloud, one, two } = await startTwoHosts()
 		two.isOffline = true

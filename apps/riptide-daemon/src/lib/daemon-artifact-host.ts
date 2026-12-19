@@ -26,9 +26,14 @@ export interface DaemonArtifactHostOptions {
 export function daemonArtifactHost(options: DaemonArtifactHostOptions): UploaderHost {
 	const { orpc, taskId, sessionId, collection, folder, backoff, serverCan } = options
 	const findRow = (fileName: string) => collection?.toArray.find((artifact) => artifact.file_name === fileName)
+	/** Read during the save, which holds the path, so it is what the folder knows when the file is sent. */
+	const withMovedAway = <Body extends { fileName: string }>(body: Body) => {
+		const knownMovedAway = folder.knownMovedAway(body.fileName)
+		return knownMovedAway.length > 0 ? { ...body, knownMovedAway } : body
+	}
 	const saveAfterUpload: SaveAfterUploadCalls = {
 		requestUpload: (body) => orpc.artifacts.requestUpload(body, { signal: callTimeout(0) }),
-		saveUpload: (body) => orpc.artifacts.saveUpload(body, { signal: callTimeout(0) }),
+		saveUpload: (body) => orpc.artifacts.saveUpload(withMovedAway(body), { signal: callTimeout(0) }),
 	}
 	return {
 		taskId,
@@ -36,8 +41,8 @@ export function daemonArtifactHost(options: DaemonArtifactHostOptions): Uploader
 		backoff,
 		inParallel: true,
 		log: (line) => logger.debug({ taskId, sessionId }, line),
-		upsert: (body) => orpc.artifacts.upsert(body, { signal: callTimeout(body.content.length) }),
-		createUpload: (body) => orpc.artifacts.createUpload(body, { signal: callTimeout(0) }),
+		upsert: (body) => orpc.artifacts.upsert(withMovedAway(body), { signal: callTimeout(body.content.length) }),
+		createUpload: (body) => orpc.artifacts.createUpload(withMovedAway(body), { signal: callTimeout(0) }),
 		saveAfterUpload: () => (serverCan?.('saveAfterUpload') ? saveAfterUpload : undefined),
 		operationFor: ({ name, path }) => ({ type: findRow(name) ? 'Edit' : 'Write', contents: { file_path: path } }),
 		findSaved: ({ name, path }) => folder.findSaved(name, path, () => findRow(name)),

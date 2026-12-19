@@ -157,6 +157,12 @@ export class TaskFolder {
 	private lastScan: Promise<unknown> = Promise.resolve()
 	/** Artifacts this host took away from a path. Their deleted rows say nothing about a file that is there now. */
 	private readonly takenAway = new Map<string, string>()
+	/**
+	 * By path, artifacts that the cloud moved away from it while this host had them there: their rows
+	 * came, or this host moved them itself and got an answer. So a file there now is a new one, not an
+	 * old copy that the server must refuse.
+	 */
+	private readonly movedAway = new Map<string, Set<string>>()
 	/** Paths of artifacts that this host deleted. If such a file vanishes again, something brought it back. */
 	private readonly deletedBefore = new Set<string>()
 	/** For each vanished file, when it was noticed, and the uploads that failed then. One of them can be that file, edited. */
@@ -261,6 +267,7 @@ export class TaskFolder {
 			}
 			if (!(await this.isClearOfLinks([path, ...formerPaths], row.id))) return 'done'
 			this.takenAway.delete(path)
+			this.movedAway.get(path)?.delete(row.id) // it is back, so a copy here can be an old one again
 			for (const former of formerPaths) await this.followMove(record, row, former)
 			const result = await this.bringUpToDate(row, content)
 			if (result === 'needs-content') this.missingFiles.set(path, { row, isDownloading: false })
@@ -293,6 +300,7 @@ export class TaskFolder {
 		const entry = record.get(from)
 		if (entry?.artifactId !== row.id) return
 		this.forget(record, from)
+		this.noteMovedAway(from, row.id)
 		const disk = await openFile(this.pathOf(from))
 		const to = row.file_name
 		if (isUnconfirmed(entry) && entry.unconfirmed.includes(to) && !record.get(to)) {
@@ -354,6 +362,11 @@ export class TaskFolder {
 	/**
 	 * A command can move files away and bring them back, which no scan can tell from a delete. So moves
 	 * and deletes wait until no command runs, and the scan after the last one applies them.
+	 *
+	 * A program a command starts in the background (`&`, `nohup`) can still change files after the command
+	 * ends, and nothing here can see when it stops. What it does then counts like an agent's own change. That
+	 * can't lose bytes: a delete needs two looks, every delete is soft, and a file that comes back brings its
+	 * artifact back. At worst an artifact is deleted and restored.
 	 */
 	commandStarted(sessionId: string, commandId: string): void {
 		const commands = this.commands.get(sessionId) ?? new Map<string, number>()
@@ -706,11 +719,26 @@ export class TaskFolder {
 			const entry = before.get(from)
 			const artifactId = artifactAt.get(to)
 			if (!entry || !artifactId) return []
+			this.noteMovedAway(from, move.artifactId)
+			this.movedAway.get(to)?.delete(move.artifactId)
 			this.missingFiles.delete(to)
 			this.saves.set(to, (this.saves.get(to) ?? []).concat(entry.hash))
 			record.set(to, { ...entry, artifactId, version: '', unconfirmed: undefined })
 			return [{ ...move, isNewVersion: artifactId !== move.artifactId }]
 		})
+	}
+
+	private noteMovedAway(path: string, artifactId: string): void {
+		this.movedAway.set(path, (this.movedAway.get(path) ?? new Set()).add(artifactId))
+	}
+
+	/**
+	 * Artifacts that moved away from this path, as far as this host knows. A save of the file there says
+	 * so, and the server saves it as a new file instead of refusing it as an old copy of them. The newest
+	 * 100, which is the most a save takes.
+	 */
+	knownMovedAway(path: string): string[] {
+		return Array.from(this.movedAway.get(path) ?? []).slice(-100)
 	}
 
 	/** Moves the file of a deleted artifact to the trash, unless it holds an edit the cloud doesn't have. */
