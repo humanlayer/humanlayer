@@ -66,7 +66,37 @@ export function isRefusedSubpath(name: string): boolean {
 	)
 }
 
-/** A task folder subpath worth sending: outside the trash, and one the server takes. */
+/** A name as a disk that ignores case may see it. The same as riptide-api's foldName. */
+export const foldFileName = (name: string): string => name.normalize('NFC').toLowerCase()
+
+/**
+ * At the root of a task folder: the folders that other tasks share with it, which the daemon keeps
+ * there. JSON, `{ "folders": [names] }`, with each name as foldFileName gives it. The daemon writes it,
+ * and removes it when there are none. It never syncs.
+ */
+export const SHARED_FOLDERS_FILE = '.humanlayer-shared-folders.json'
+
+/** The shared folder names in the list's text. None when it can't be read. */
+export function parseSharedFolders(text: string): ReadonlySet<string> {
+	try {
+		const { folders } = JSON.parse(text) as { folders?: unknown }
+		if (!Array.isArray(folders)) return new Set()
+		return new Set(folders.filter((name): name is string => typeof name === 'string').map(foldFileName))
+	} catch {
+		return new Set()
+	}
+}
+
+/** Whether a subpath is in one of these shared folders, in any spelling that a disk may treat as the same. */
+export function isInSharedFolder(subpath: string, folders: ReadonlySet<string>): boolean {
+	return folders.has(foldFileName(subpath.replaceAll('\\', '/').split('/', 1)[0] ?? ''))
+}
+
+/** A task folder subpath worth sending: outside the trash, not the daemon's list, and one the server takes. */
 export function isSyncableSubpath(subpath: string): boolean {
-	return !isReservedArtifactTrashSubpath(subpath) && !isRefusedSubpath(subpath)
+	return (
+		!isReservedArtifactTrashSubpath(subpath) &&
+		foldFileName(subpath) !== SHARED_FOLDERS_FILE &&
+		!isRefusedSubpath(subpath)
+	)
 }

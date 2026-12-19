@@ -2,8 +2,9 @@
 // through a PUT to a signed URL. A host says how it calls the API, what the cloud already has, and
 // which errors end a file's upload.
 
-import type { Stats } from 'node:fs'
-import { lstat, readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { constants, type Stats } from 'node:fs'
+import { type FileHandle, lstat, open } from 'node:fs/promises'
 
 import {
 	type Backoff,
@@ -20,7 +21,7 @@ import {
 } from '@humanlayer/session-sdk-base'
 
 import { frontmatter } from './frontmatter.ts'
-import { ohash, sha256File } from './hash.ts'
+import { ohash } from './hash.ts'
 import { getMimeType, isTextFile, MAX_ARTIFACT_TEXT_BYTES } from './rules.ts'
 import { FileStorageError } from './storage-error.ts'
 
@@ -32,6 +33,8 @@ const TRIES = 5
  * this. Without the check the server would save the row and the read would fail after it.
  */
 const MAX_UPLOAD_BYTES = 2 ** 31 - 1
+
+const LINK = 'it is a link, and links are not followed'
 
 export interface TaskFile {
 	/** Its path in the task folder, with forward slashes. */
@@ -260,31 +263,40 @@ export class ArtifactUploader {
 
 		// Before anything reads the file: a read of a file this large throws, and a link can lead anywhere.
 		const isText = isTextFile(file.name)
-		if (isLink) return this.refuse(upload, 'it is a link, and links are not followed')
+		if (isLink) return this.refuse(upload, LINK)
 		if (isText && size > MAX_ARTIFACT_TEXT_BYTES)
 			return this.refuse(upload, 'over 10 MiB, the limit for text files')
 		if (!isText && size === 0) return this.refuse(upload, 'the file is empty')
 		if (!isText && size > MAX_UPLOAD_BYTES) return this.refuse(upload, 'over 2 GiB, the most a host can upload')
 
-		const isStale = async () => ((await statFile(file.path))?.mtimeSize ?? mtimeSize) !== mtimeSize
-		let content: string | undefined
-		const readText = async () => (content ??= await readFile(file.path, 'utf8'))
-		let hash: Promise<string> | undefined
-		const readHash = () => (hash ??= isText ? readText().then(ohash) : sha256File(file.path))
+		// Every read goes through this handle: a link or another file put at the path since is never read.
+		const handle = await openChecked(file.path, before)
+		if (handle === 'link') return this.refuse(upload, LINK)
+		if (!handle) return { status: 'missing' }
+		try {
+			const isStale = async () => ((await statFile(file.path))?.mtimeSize ?? mtimeSize) !== mtimeSize
+			let content: string | undefined
+			const readText = async () => (content ??= (await readAll(handle)).toString('utf8'))
+			let hash: Promise<string> | undefined
+			const readHash = () => (hash ??= isText ? readText().then(ohash) : sha256Of(handle))
 
-		if (!operation) {
-			const saved = await this.host.findSaved(file, { mtimeSize, hash: readHash })
-			if (saved) return { status: 'unchanged', artifactId: saved.artifactId, isStale: await isStale() }
+			if (!operation) {
+				const saved = await this.host.findSaved(file, { mtimeSize, hash: readHash })
+				if (saved) return { status: 'unchanged', artifactId: saved.artifactId, isStale: await isStale() }
+			}
+
+			const version = { hash: await readHash(), mtimeSize }
+			const { isStaleCopy, ...result } = await this.host.save(file, version, async (rowSaved) =>
+				isText
+					? this.upsert(file, await readText(), operation ?? this.host.operationFor(file))
+					: this.uploadBytes(file, handle, version.hash, size, rowSaved),
+			)
+			if (isStaleCopy)
+				return { status: 'refused', reason: 'it is an old copy of a file that moved to another path' }
+			return { status: 'saved', ...result, isStale: await isStale() }
+		} finally {
+			await handle.close()
 		}
-
-		const version = { hash: await readHash(), mtimeSize }
-		const { isStaleCopy, ...result } = await this.host.save(file, version, async (rowSaved) =>
-			isText
-				? this.upsert(file, await readText(), operation ?? this.host.operationFor(file))
-				: this.uploadBytes(file, version.hash, size, rowSaved),
-		)
-		if (isStaleCopy) return { status: 'refused', reason: 'it is an old copy of a file that moved to another path' }
-		return { status: 'saved', ...result, isStale: await isStale() }
 	}
 
 	private async upsert(file: TaskFile, content: string, operation: UploadOperation): Promise<SavedUpload> {
@@ -303,6 +315,7 @@ export class ArtifactUploader {
 
 	private async uploadBytes(
 		file: TaskFile,
+		handle: FileHandle,
 		contentHash: string,
 		fileSizeBytes: number,
 		rowSaved: (artifactId: string) => Promise<void>,
@@ -312,7 +325,7 @@ export class ArtifactUploader {
 		const calls = this.host.saveAfterUpload?.()
 		const signed = await calls?.requestUpload(body).catch(rethrowUnlessRouteIsMissing)
 		if (calls && signed) {
-			await this.putBytes(file, body, signed.uploadUrl, signed.headers)
+			await this.putBytes(handle, body, signed.uploadUrl, signed.headers)
 			const saved = await calls.saveUpload(body).catch(rethrowUnlessRouteIsMissing)
 			if (saved) return { artifactId: saved.artifactId, isStaleCopy: saved.isStaleCopy }
 		}
@@ -320,18 +333,18 @@ export class ArtifactUploader {
 		const { artifactId, uploadUrl, isStaleCopy } = await this.host.createUpload(body)
 		if (isStaleCopy) return { artifactId, isStaleCopy }
 		await rowSaved(artifactId)
-		await this.putBytes(file, body, uploadUrl)
+		await this.putBytes(handle, body, uploadUrl)
 		return { artifactId }
 	}
 
 	/** Reads the bytes only now that the server accepts their size, so a huge file never fills the memory. */
 	private async putBytes(
-		file: TaskFile,
+		handle: FileHandle,
 		{ contentHash, contentType }: UploadRequest,
 		uploadUrl: string,
 		headers?: Record<string, string>,
 	): Promise<void> {
-		const bytes = await readFile(file.path)
+		const bytes = await readAll(handle)
 		if (sha256Hex(bytes) !== contentHash) throw new Error('the file changed while it was being sent')
 		const response = await fetch(uploadUrl, {
 			method: 'PUT',
@@ -356,9 +369,65 @@ function rethrowUnlessRouteIsMissing(error: unknown): undefined {
  */
 export const fileVersion = (stats: Stats): string => `${stats.mtimeMs}:${stats.size}:${stats.ino}:${stats.ctimeMs}`
 
+interface FileStat {
+	readonly mtimeSize: string
+	readonly size: number
+	readonly isLink: boolean
+	readonly dev: number
+	readonly ino: number
+}
+
 /** A file or a link at the path. A link is not followed: its own version is what a scan sees. */
-async function statFile(path: string): Promise<{ mtimeSize: string; size: number; isLink: boolean } | undefined> {
+async function statFile(path: string): Promise<FileStat | undefined> {
 	const stats = await lstat(path).catch(() => undefined)
 	if (!stats?.isFile() && !stats?.isSymbolicLink()) return undefined
-	return { mtimeSize: fileVersion(stats), size: stats.size, isLink: stats.isSymbolicLink() }
+	const { size, dev, ino } = stats
+	return { mtimeSize: fileVersion(stats), size, isLink: stats.isSymbolicLink(), dev, ino }
+}
+
+/** Where the system has it (not Windows), opening a link fails instead of following it. */
+const NO_FOLLOW = constants.O_NOFOLLOW ?? 0
+
+/**
+ * The file that statFile saw, opened. 'link' when a link is at the path now, undefined when nothing is.
+ * Rejects when another file is there, so the next try looks at that one.
+ */
+async function openChecked(path: string, seen: FileStat): Promise<FileHandle | 'link' | undefined> {
+	const handle = await open(path, constants.O_RDONLY | NO_FOLLOW).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === 'ELOOP') return 'link' as const
+		if (error.code === 'ENOENT') return undefined
+		throw error
+	})
+	if (typeof handle !== 'object') return handle
+	const stats = await handle.stat().catch(async (error: unknown) => {
+		await handle.close()
+		throw error
+	})
+	if (stats.dev === seen.dev && stats.ino === seen.ino) return handle
+	await handle.close()
+	throw new Error('the file changed while it was being opened')
+}
+
+/** Reads the file from its start in chunks, by position, so one handle serves several reads. */
+async function* chunksOf(handle: FileHandle): AsyncGenerator<Buffer> {
+	const buffer = Buffer.alloc(1024 * 1024)
+	for (let position = 0; ; ) {
+		const { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
+		if (bytesRead === 0) return
+		position += bytesRead
+		yield buffer.subarray(0, bytesRead) // the next chunk overwrites it
+	}
+}
+
+async function readAll(handle: FileHandle): Promise<Buffer> {
+	const chunks: Buffer[] = []
+	for await (const chunk of chunksOf(handle)) chunks.push(Buffer.from(chunk))
+	return Buffer.concat(chunks)
+}
+
+/** The hex SHA-256 of the file's bytes, as sha256File gives it, without reading the whole file into memory. */
+async function sha256Of(handle: FileHandle): Promise<string> {
+	const hash = createHash('sha256')
+	for await (const chunk of chunksOf(handle)) hash.update(chunk)
+	return hash.digest('hex')
 }

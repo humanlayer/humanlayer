@@ -302,6 +302,35 @@ describe('things in the way', () => {
 	})
 })
 
+describe('the list of shared folders that the plugins read', () => {
+	/** Its name and format are shared with the session SDK, which skips the folders it names. */
+	const list = () =>
+		readFile(join(host.path, '.humanlayer-shared-folders.json'), 'utf8').then(JSON.parse, () => undefined)
+
+	test('follows a share and its end, and is never sent', async () => {
+		expect(await list()).toBeUndefined()
+
+		await shareDesign()
+		expect(await list()).toEqual({ folders: ['design'] })
+		await host.restart()
+		expect(await list()).toEqual({ folders: ['design'] })
+		expect((await host.scan()).synced).toEqual([])
+		expectCloudUnchanged()
+
+		await cloud.unshare('design')
+		expect(await list()).toBeUndefined()
+		expect((await host.scan()).synced).toEqual([])
+		expect(cloud.files).toEqual(ownInCloud)
+	})
+
+	test('is written again when the whole task folder was removed', async () => {
+		await shareDesign()
+		await host.agent(`cd / && rm -rf '${host.path}'`)
+		expect(await host.files()).toEqual({ ...own, ...shared })
+		expect(await list()).toEqual({ folders: ['design'] })
+	})
+})
+
 describe('a folder in a shared folder that cannot be read', () => {
 	test('holds up nothing else, and the agent hears about it once', async () => {
 		await shareDesign()

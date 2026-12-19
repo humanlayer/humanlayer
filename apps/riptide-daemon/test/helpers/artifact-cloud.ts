@@ -3,6 +3,8 @@ import { access, mkdir, readdir, readFile, symlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-artifacts'
+
 import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
 import { type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
 import { handleSharedFile } from '@/lib/shared-folder-notes'
@@ -49,6 +51,8 @@ export class ArtifactCloud {
 	/** Tasks that get a folder from this one. */
 	private readonly sharedWith = new Set<ArtifactCloud>()
 	private readonly hosts: Host[] = []
+	/** Every content each artifact had, now or in an earlier version. */
+	private readonly contentOf = new Map<string, Set<string>>()
 	private nextId = 1
 
 	addHost(directory: string, options: { canMoveArtifacts?: boolean } = {}): Promise<Host> {
@@ -57,12 +61,18 @@ export class ArtifactCloud {
 		return host.start().then(() => host)
 	}
 
-	/** Saves a file, as another host or the web app does. */
-	save(fileName: string, content: string): Row {
+	/**
+	 * Saves a file, as another host or the web app does. A host's old copy of an artifact that moved away
+	 * from this path isn't saved, unless the host says it knows that this artifact moved.
+	 */
+	save(fileName: string, content: string, knownMovedAway: readonly string[] = []): Row {
 		const current = this.at(fileName)
 		const contentHash = hashText(content)
 		const moved = [...this.rows.values()].find(
-			(row) => row.former_names?.includes(fileName) && row.content_hash === contentHash,
+			(row) =>
+				row.former_names?.includes(fileName) &&
+				!knownMovedAway.includes(row.id) &&
+				this.contentOf.get(row.id)?.has(contentHash),
 		)
 		if (!current && moved) return moved
 		return this.commit({
@@ -122,10 +132,18 @@ export class ArtifactCloud {
 
 	readonly orpc = {
 		artifacts: {
-			upsert: async ({ fileName, content }: { fileName: string; content: string }) => {
+			upsert: async ({
+				fileName,
+				content,
+				knownMovedAway,
+			}: {
+				fileName: string
+				content: string
+				knownMovedAway?: string[]
+			}) => {
 				const refusal = this.refuseUpload(fileName)
 				if (refusal) throw refusal
-				const { id: artifactId, file_name: savedAt } = this.save(fileName, content)
+				const { id: artifactId, file_name: savedAt } = this.save(fileName, content, knownMovedAway)
 				return { artifactId, transactionId: '1', created: true, isStaleCopy: savedAt !== fileName }
 			},
 			applyChanges: async (input: ApplyChangesInput) => {
@@ -155,6 +173,7 @@ export class ArtifactCloud {
 			const row = this.rows.get(artifactId)
 			if (!row) return
 			this.rows.set(artifactId, { ...row, ...change })
+			this.remember({ ...row, ...change })
 			changed.push({ ...row, ...change })
 		}
 		const valid = moves.filter((move) => isAt(move.artifactId, [move.from, ...(move.maybeAt ?? [])]))
@@ -188,8 +207,13 @@ export class ArtifactCloud {
 
 	private commit(row: Row): Row {
 		this.rows.set(row.id, row)
+		this.remember(row)
 		this.deliver(row)
 		return row
+	}
+
+	private remember({ id, content_hash }: Row): void {
+		this.contentOf.set(id, (this.contentOf.get(id) ?? new Set()).add(content_hash))
 	}
 
 	private deliver(row: Row): void {
@@ -379,13 +403,13 @@ export class Host {
 		)
 	}
 
-	/** Every file outside the trash, with its content. */
+	/** Every file outside the trash, with its content. The daemon's list of shared folders isn't a task file. */
 	async files(): Promise<Record<string, string>> {
 		const entries = await readdir(this.path, { recursive: true, withFileTypes: true })
 		const paths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
 		const names = paths
 			.map((path) => path.slice(this.path.length + 1))
-			.filter((name) => !name.startsWith('.trash/'))
+			.filter((name) => !name.startsWith('.trash/') && name !== SHARED_FOLDERS_FILE)
 		return Object.fromEntries(
 			await Promise.all(names.sort().map(async (name) => [name, await readFile(join(this.path, name), 'utf8')])),
 		)

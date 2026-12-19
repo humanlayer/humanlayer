@@ -18,7 +18,7 @@ import {
 import { git } from '@humanlayer/session-sdk-sessions'
 
 import { artifactInstructions } from './instructions.ts'
-import { isSyncableSubpath } from './rules.ts'
+import { isInSharedFolder, isSyncableSubpath, parseSharedFolders, SHARED_FOLDERS_FILE } from './rules.ts'
 import { ArtifactUploader, fileVersion, type UploaderHost } from './uploader.ts'
 
 /** hash: what the cloud stores for the file. mtimeSize: its `fileVersion` when it was read. */
@@ -149,13 +149,21 @@ async function subpathOf(path: string, roots: string[]): Promise<string | undefi
 	return under(resolve(path)) ?? (real ? under(real) : undefined)
 }
 
+/** The folders other tasks share with this one, which the daemon lists in the folder. They are its, so nothing in them is sent. */
+async function readSharedFolders(folder: string): Promise<ReadonlySet<string>> {
+	return parseSharedFolders(await readFile(join(folder, SHARED_FOLDERS_FILE), 'utf8').catch(() => ''))
+}
+
 /** Regular files under the folder, as subpaths. Links inside it are not followed, as in the daemon's scan. */
 async function listFolder(folder: string): Promise<string[]> {
-	const entries = await readdir(folder, { recursive: true, withFileTypes: true })
+	const [entries, shared] = await Promise.all([
+		readdir(folder, { recursive: true, withFileTypes: true }),
+		readSharedFolders(folder),
+	])
 	return entries
 		.filter((e) => e.isFile())
 		.map((e) => relative(folder, join(e.parentPath, e.name)).split(sep).join('/'))
-		.filter(isSyncableSubpath)
+		.filter((name) => isSyncableSubpath(name) && !isInSharedFolder(name, shared))
 }
 
 /** The file lane: its own queue beside the event outbox, one file at a time. */
@@ -205,7 +213,11 @@ export class ArtifactSync {
 		const name = roots && (await subpathOf(path, roots))
 		if (!name) return
 		if (!isSyncableSubpath(name)) {
-			this.host.log(`task file ${name} skipped: .trash, or a name the server refuses`)
+			this.host.log(`task file ${name} skipped: .trash, the list of shared folders, or a name the server refuses`)
+			return
+		}
+		if (isInSharedFolder(name, await readSharedFolders(this.folder))) {
+			this.host.log(`task file ${name} skipped: it is in a folder shared from another task`)
 			return
 		}
 		// Links aren't followed, as in a scan: not the file, and not a folder on the way to it.

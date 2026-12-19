@@ -3,12 +3,12 @@
 // an agent does in one is undone, but its bytes are kept: an edited file goes to `.trash/`, a file
 // that was moved in goes back, and a new file stays where it is.
 
-import { chmod, lstat, mkdir, readdir, rm } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { foldName } from '@humanlayer/riptide-api-contract/lib/filename-validation'
-import { isSyncableSubpath } from '@humanlayer/session-sdk-artifacts'
+import { isSyncableSubpath, SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactData } from '@/collections/types'
 import { Sentry } from '@/instrument'
@@ -86,6 +86,8 @@ export class SharedFolders {
 	private folders = new Map<string, { folder: SharedFolder; files: ReadonlyMap<string, ArtifactData> | undefined }>()
 	/** Folded names of every folder that is shared, or was and still has files here. */
 	private names: ReadonlySet<string> = new Set()
+	/** What the list of these names at the folder's root says, as far as this host wrote it. Undefined before it did. */
+	private listed: string | undefined
 	/** Changes to the disk, one after another. */
 	private queue: Promise<unknown> = Promise.resolve()
 	/** Files that aren't here in their newest version, by path. */
@@ -119,6 +121,7 @@ export class SharedFolders {
 		)
 		this.loadedRecord = record
 		this.refreshNames()
+		await this.writeList()
 		return record
 	}
 
@@ -177,6 +180,7 @@ export class SharedFolders {
 			for (const path of record.entriesNow().keys())
 				if (!this.folders.has(topFolderOf(path))) await this.attempt(path, () => this.takeAway(record, path))
 			this.refreshNames()
+			await this.writeList()
 		})
 	}
 
@@ -481,8 +485,46 @@ export class SharedFolders {
 		this.names = names
 	}
 
+	/**
+	 * Keeps the list of shared folders at the folder's root, for the session plugins, which send what
+	 * they find there. Each change runs it first, so a plugin never finds a shared file whose folder
+	 * isn't listed. Without folders there is no list.
+	 */
+	private async writeList(): Promise<void> {
+		const folders = [...this.names].sort()
+		const text = folders.length > 0 ? `${JSON.stringify({ folders })}\n` : ''
+		const { storagePath, temporaryFolder } = this.paths
+		const path = join(storagePath, SHARED_FOLDERS_FILE)
+		try {
+			// Also written again when something removed it, as with the whole task folder.
+			if (text === this.listed && (text === '' || (await identifyFile(path)) !== undefined)) return
+			if (text === '') {
+				await rm(path, { force: true })
+			} else {
+				const temporary = join(temporaryFolder, crypto.randomUUID())
+				await Promise.all([
+					mkdir(temporaryFolder, { recursive: true }),
+					mkdir(storagePath, { recursive: true }),
+				])
+				try {
+					await writeFile(temporary, text)
+					await rename(temporary, path)
+				} finally {
+					await rm(temporary, { force: true })
+				}
+			}
+			this.listed = text
+		} catch (error) {
+			logger.warn({ err: error, path }, 'Shared folder: could not update the list of shared folders')
+		}
+	}
+
 	private inTurn<Result>(change: (record: FolderRecord) => Promise<Result>): Promise<Result> {
-		const run = async () => change(await this.record)
+		const run = async () => {
+			const record = await this.record
+			await this.writeList()
+			return change(record)
+		}
 		const next = this.queue.then(run, run)
 		this.queue = next.catch(() => undefined)
 		return next

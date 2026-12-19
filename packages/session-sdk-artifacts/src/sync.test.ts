@@ -55,4 +55,41 @@ describe('ArtifactSync', () => {
 		expect(upserted).toEqual(['plan.md'])
 		expect(logs).toContain('task file linked/secret.md skipped: it is reached through a link')
 	})
+
+	/** The daemon's list of the folders it keeps for other tasks. Its name and format are shared with the daemon. */
+	const SHARED_FOLDERS_LIST = '.humanlayer-shared-folders.json'
+
+	it('does not send a file in a folder that the daemon lists as shared, nor the list', async () => {
+		const { host, cwd, store, upserted, logs } = await makeHost()
+		await writeFile(join(store, 'plan.md'), '# Plan')
+		await mkdir(join(store, 'design', 'icons'), { recursive: true })
+		await writeFile(join(store, 'design', 'colors.md'), 'blue')
+		await writeFile(join(store, 'design', 'icons', 'close.md'), '<svg/>')
+		await mkdir(join(store, 'designs'))
+		await writeFile(join(store, 'designs', 'mine.md'), 'mine')
+		await writeFile(join(store, SHARED_FOLDERS_LIST), JSON.stringify({ folders: ['design'] }))
+
+		const folder = taskFolder(cwd, 'task')
+		const sync = new ArtifactSync(host, folder)
+		onTestFinished(() => sync.close())
+		sync.touched({ path: join(folder, 'design', 'colors.md') })
+		await sync.flush(5_000)
+		await sync.flush(5_000)
+
+		expect(upserted.sort()).toEqual(['designs/mine.md', 'plan.md'])
+		expect(logs).toContain('task file design/colors.md skipped: it is in a folder shared from another task')
+	})
+
+	it('takes a list that cannot be read as no shared folders', async () => {
+		const { host, cwd, store, upserted } = await makeHost()
+		await mkdir(join(store, 'design'))
+		await writeFile(join(store, 'design', 'colors.md'), 'blue')
+		await writeFile(join(store, SHARED_FOLDERS_LIST), '{"folders": ["design"')
+
+		const sync = new ArtifactSync(host, taskFolder(cwd, 'task'))
+		onTestFinished(() => sync.close())
+		await sync.flush(5_000)
+
+		expect(upserted).toEqual(['design/colors.md'])
+	})
 })
