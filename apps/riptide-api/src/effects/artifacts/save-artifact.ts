@@ -1,13 +1,13 @@
 import { type ArtifactOperationType, artifactOperationsLog } from '@humanlayer/db/tables/artifact-operations-log'
 import { artifactVersions } from '@humanlayer/db/tables/artifact-versions'
 import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, arrayContains, desc, eq, exists, max, or } from 'drizzle-orm'
+import { and, arrayContains, desc, eq, exists, max, notInArray, or } from 'drizzle-orm'
 import { Clock, Effect } from 'effect'
 import { hash as hashText } from 'ohash'
 
 import { buildUncheckedBlobKey } from '../../lib/s3-key-builder'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
-import { chooseBlobKeys } from './blob-storage'
+import { chooseBlobKeys, keyForVersion } from './blob-storage'
 import { refuseInSharedFolder } from './shared-folders'
 import { outOfTrash } from './trash'
 
@@ -40,6 +40,11 @@ export interface SaveArtifactInput {
 	 * moved away from this path and still has content that it had before isn't saved again.
 	 */
 	isFromTaskFolder?: boolean
+	/**
+	 * Artifacts that the host knows moved away from this path. A file there now is a new one, not an
+	 * old copy of them, so only the other artifacts that left the path can make it a stale copy.
+	 */
+	knownMovedAway?: readonly string[]
 	/** The ID for an artifact that doesn't exist yet. */
 	newId?: string
 	/** The tool call behind the save. */
@@ -88,7 +93,12 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 	const columns = 'blob' in content ? blobColumns(content.blob, keys.s3Key) : textColumns(content)
 
 	if (!existing && input.isFromTaskFolder) {
-		const moved = yield* findMovedAway(tx, { taskId: task.id, path, hash: columns.content_hash })
+		const moved = yield* findMovedAway(tx, {
+			taskId: task.id,
+			path,
+			hash: columns.content_hash,
+			knownMovedAway: input.knownMovedAway ?? [],
+		})
 		// A host that sends the bytes after this still needs somewhere to put them, which nothing reads.
 		const uploadKey = keys.uploadKey && buildUncheckedBlobKey(task.organization_id, task.id, columns.content_hash)
 		if (moved) return { artifactId: moved.id, outcome: 'stale copy', uploadKey } satisfies SavedArtifact
@@ -142,10 +152,18 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 	return saved
 })
 
-/** The artifact that had this path and this content, then or in an earlier version. */
+/**
+ * The artifact that had this path and this content, then or in an earlier version. Not one that the
+ * host knows moved away.
+ */
 const findMovedAway = Effect.fnUntraced(function* (
 	tx: PostgresTransaction,
-	{ taskId, path, hash }: { taskId: string; path: string; hash: string },
+	{
+		taskId,
+		path,
+		hash,
+		knownMovedAway,
+	}: { taskId: string; path: string; hash: string; knownMovedAway: readonly string[] },
 ) {
 	const hadContent = tx.client
 		.select({ id: artifactVersions.id })
@@ -159,6 +177,7 @@ const findMovedAway = Effect.fnUntraced(function* (
 				and(
 					eq(artifacts.task_id, taskId),
 					arrayContains(artifacts.former_names, [path]),
+					knownMovedAway.length > 0 ? notInArray(artifacts.id, [...knownMovedAway]) : undefined,
 					or(eq(artifacts.content_hash, hash), exists(hadContent)),
 				),
 			)
@@ -199,10 +218,14 @@ function keepVersion(
 	artifact: Artifact,
 	ownership: Pick<
 		typeof artifactVersions.$inferInsert,
-		'task_id' | 'task_slug' | 'resource_owner_user_id' | 'organization_id' | 'created_by'
-	>,
+		'task_slug' | 'resource_owner_user_id' | 'organization_id' | 'created_by'
+	> & { task_id: string },
 ) {
 	return Effect.gen(function* () {
+		const task = { id: ownership.task_id, organization_id: ownership.organization_id }
+		const s3Key =
+			artifact.s3_key &&
+			(yield* keyForVersion(task, { s3Key: artifact.s3_key, contentHash: artifact.content_hash }))
 		const [latest] = yield* tx.query(
 			tx.client
 				.select({ number: max(artifactVersions.version_number) })
@@ -219,7 +242,7 @@ function keepVersion(
 				version_number: versionNumber,
 				file_name: artifact.file_name,
 				storage_type: artifact.storage_type,
-				s3_key: artifact.s3_key,
+				s3_key: s3Key,
 				content_type: artifact.content_type,
 				file_size_bytes: artifact.file_size_bytes,
 			}),

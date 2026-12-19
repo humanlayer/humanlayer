@@ -18,6 +18,13 @@ export const PresignedUploadInput = Schema.Struct({
 })
 export interface PresignedUploadInput extends Schema.Schema.Type<typeof PresignedUploadInput> {}
 
+/** Within the bucket. One call copies up to 5 GB. */
+export const CopyObjectInput = Schema.Struct({
+	from: S3ObjectKey,
+	to: S3ObjectKey,
+})
+export interface CopyObjectInput extends Schema.Schema.Type<typeof CopyObjectInput> {}
+
 export const PresignedDownloadInput = Schema.Struct({
 	key: S3ObjectKey,
 	expiresInMinutes: Schema.optionalKey(Schema.Number),

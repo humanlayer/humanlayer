@@ -1,12 +1,13 @@
 import { Context, Effect } from 'effect'
 
-import { S3Service as LegacyS3Service } from '../../../lib/s3-service'
-import { S3PresignError } from './s3.errors'
-import type { PresignedDownloadInput, PresignedUploadInput } from './s3.schema'
+import { isMissingObjectError, S3Service as LegacyS3Service } from '../../../lib/s3-service'
+import { S3CopyError, S3PresignError } from './s3.errors'
+import type { CopyObjectInput, PresignedDownloadInput, PresignedUploadInput } from './s3.schema'
 
 export interface S3PresigningAdapterShape {
 	readonly presignDownload: (input: PresignedDownloadInput) => Effect.Effect<string, S3PresignError>
 	readonly presignUpload: (input: PresignedUploadInput) => Effect.Effect<string, S3PresignError>
+	readonly copyObject: (input: CopyObjectInput) => Effect.Effect<void, S3CopyError>
 }
 
 export class S3PresigningAdapter extends Context.Service<S3PresigningAdapter, S3PresigningAdapterShape>()(
@@ -23,5 +24,10 @@ export const makeLegacyS3PresigningAdapter = (legacy: LegacyS3Service): S3Presig
 		Effect.tryPromise({
 			try: () => legacy.getPresignedUploadUrl(input.key, input.contentType, input.expiresInMinutes, input.sha256),
 			catch: (cause) => new S3PresignError({ operation: 'upload', cause }),
+		}),
+	copyObject: ({ from, to }) =>
+		Effect.tryPromise({
+			try: () => legacy.copyObject(from, to),
+			catch: (cause) => new S3CopyError({ isMissingSource: isMissingObjectError(cause), cause }),
 		}),
 })

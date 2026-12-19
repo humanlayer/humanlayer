@@ -3,7 +3,7 @@ import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
 import { and, eq, ne } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { buildBlobKey, buildS3Key, buildUncheckedBlobKey, isBlobKey } from '../../lib/s3-key-builder'
+import { buildBlobKey, buildS3Key, buildUncheckedBlobKey, isBlobKey, isNameKey } from '../../lib/s3-key-builder'
 import { checksumHeaders } from '../../lib/s3-service'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
 import { S3 } from '../services/s3/s3.service'
@@ -77,6 +77,34 @@ const chooseUncheckedKey = Effect.fnUntraced(function* (
 		if (!(yield* isKeyInUse(tx, { taskId, key }))) return key
 	}
 	return buildUncheckedBlobKey(organizationId, taskId, hash)
+})
+
+/**
+ * The key for a version of these bytes, which nothing may write to again. A URL for a file's name can
+ * be signed before the save that makes the version and used for 15 minutes after it, so the bytes at a
+ * name key get a copy at a new key. A save calls this before it writes the version's row, so a row
+ * never names a copy that isn't there, and a copy that fails fails the save. Bytes that never arrived
+ * can't be copied, so their version keeps the name key, and `isKeyInUse` then refuses new URLs for it.
+ */
+export const keyForVersion = Effect.fn('artifacts.key_for_version')(function* (
+	task: { id: string; organization_id: string },
+	bytes: { s3Key: string; contentHash: string },
+) {
+	const { s3Key, contentHash } = bytes
+	if (!isNameKey(s3Key)) return s3Key
+	const s3 = yield* S3
+	const copyKey = buildUncheckedBlobKey(task.organization_id, task.id, contentHash)
+	return yield* s3.copyObject({ from: s3Key, to: copyKey }).pipe(
+		Effect.as(copyKey),
+		Effect.catchTag('S3CopyError', (error) =>
+			error.isMissingSource
+				? Effect.logWarning('A version keeps a name key, which has no bytes to copy').pipe(
+						Effect.annotateLogs({ s3Key }),
+						Effect.as(s3Key),
+					)
+				: Effect.die(new Error('Could not copy the bytes of a version', { cause: error })),
+		),
+	)
 })
 
 /** Whether writing to a key could replace bytes that something other than `exceptPath` has. */

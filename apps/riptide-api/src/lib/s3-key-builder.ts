@@ -32,4 +32,19 @@ export function isBlobKey(key: string): boolean {
 	)
 }
 
+/**
+ * Whether a signed URL can still put other bytes at this key. `buildBlobKey` and
+ * `buildUncheckedBlobKey` make keys that only ever get one file's bytes. Any other key is some file's
+ * name, as from `buildS3Key`, and an older app can get a URL for that name. (A file named like an
+ * unchecked key gets no URL while something uses that key: see `isKeyInUse`.)
+ */
+export function isNameKey(key: string): boolean {
+	const [organizationId, taskId, folder, name, ...rest] = key.split('/')
+	const isUnchecked = Boolean(organizationId && taskId && folder === 'blobs' && name && uncheckedName.test(name))
+	return !isBlobKey(key) && !(isUnchecked && !rest.length)
+}
+
+const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const uncheckedName = new RegExp(`^(?:[0-9a-f]{64}-)?${uuid}$`)
+
 const isSha256 = (hash: string) => sha256HexSchema.safeParse(hash).success

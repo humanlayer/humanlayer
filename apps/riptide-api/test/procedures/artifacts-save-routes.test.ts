@@ -428,12 +428,47 @@ describe('saving an artifact', () => {
 			expect(await readHistory(text.artifactId)).toEqual(['{}', 'bytes'])
 		})
 
-		test('keeps the bytes of an image from before images had history', async () => {
+		test('keeps the bytes of an image from before images had history, under a key of their own', async () => {
 			const artifactId = await insertLegacyImage('a.png', 'legacy')
 			await save('a.png', 'new')
 
-			expect(await readVersions(artifactId)).toMatchObject([blobStorage('legacy', nameKey('a.png'))])
+			const [version] = await readVersions(artifactId)
+			expect(version).toMatchObject(blobStorage('legacy'))
+			expect(version?.s3_key).not.toBe(nameKey('a.png'))
+			expect(version?.s3_key).not.toBe(blobKey('legacy'))
+			// An app with a URL for the name can still write there.
+			store.objects.set(nameKey('a.png'), 'replaced')
 			expect(await readHistory(artifactId)).toEqual(['legacy', 'new'])
+		})
+
+		test('keeps a version on the key of bytes that it stored, without a copy', async () => {
+			const { artifactId } = await save('a.png', 'first')
+			const { s3_key } = await readRow(artifactId)
+			await save('a.png', 'second')
+
+			expect(await readVersions(artifactId)).toMatchObject([{ s3_key }])
+			expect(store.objects.size).toBe(2)
+		})
+
+		test('keeps a name key for a version whose bytes never arrived', async () => {
+			const artifactId = await insertLegacyImage('a.png', 'legacy')
+			store.objects.delete(nameKey('a.png'))
+			await save('a.png', 'new')
+
+			expect(await readVersions(artifactId)).toMatchObject([blobStorage('legacy', nameKey('a.png'))])
+		})
+
+		test('saves nothing when storage cannot copy the bytes of a version', async () => {
+			const artifactId = await insertLegacyImage('a.png', 'legacy')
+			store.copies.refuse = true
+			try {
+				await expect(save('a.png', 'new')).rejects.toThrow()
+			} finally {
+				store.copies.refuse = false
+			}
+
+			expect(await readRow(artifactId)).toMatchObject(blobStorage('legacy', nameKey('a.png')))
+			expect(await readVersions(artifactId)).toEqual([])
 		})
 
 		test('shows an earlier image to someone who can read the task', async () => {
@@ -557,9 +592,44 @@ describe('saving an artifact', () => {
 			expect(await readHistory(artifactId)).toEqual(['first', 'second'])
 		})
 
-		test.each(blobRoutes)('is refused when %s made a version of the bytes there', async (route) => {
+		test.each(blobRoutes)('keeps the version when a URL from before %s saved replaces the bytes', async (route) => {
+			const { artifactId } = await saveBlobFromOldApp('a.png', 'first')
+			const { uploadUrl } = await call(
+				bindProcedureToRuntime(getPresignedUrlProcedure, effectRuntime),
+				{ taskId, fileName: 'a.png', contentType: 'image/png' },
+				apiContext(editor),
+			)
+			await saveBlob[route]('a.png', 'second')
+			store.put(uploadUrl, 'late')
+
+			const [version] = await readVersions(artifactId)
+			expect(version).toMatchObject(blobStorage('first'))
+			expect(version?.s3_key).not.toBe(nameKey('a.png'))
+			const { downloadUrl } = await call(
+				bindProcedureToRuntime(getArtifactVersionProcedure, effectRuntime),
+				{ artifactId, versionId: version?.id ?? '' },
+				apiContext(reader),
+			)
+			expect(store.get(downloadUrl ?? '')).toBe('first')
+			expect(await readHistory(artifactId)).toEqual(['first', 'second'])
+		})
+
+		test.each(blobRoutes)('saves again once %s moved the bytes there to a version', async (route) => {
 			const { artifactId } = await saveBlobFromOldApp('a.png', 'first')
 			await saveBlob[route]('a.png', 'second')
+			await saveBlobFromOldApp('a.png', 'third')
+
+			expect(await readHistory(artifactId)).toEqual(['first', 'second', 'third'])
+		})
+
+		test.each(blobRoutes)('is refused when a version that %s made before has the bytes there', async (route) => {
+			const { artifactId } = await saveBlobFromOldApp('a.png', 'first')
+			await saveBlob[route]('a.png', 'second')
+			// Versions from before they got keys of their own still use the name.
+			await db
+				.update(artifactVersions)
+				.set({ s3_key: nameKey('a.png') })
+				.where(eq(artifactVersions.artifact_id, artifactId))
 
 			const refusal = { code: 'BAD_REQUEST', data: { message: expect.stringContaining('earlier version') } }
 			await expect(saveBlobFromOldApp('a.png', 'third')).rejects.toMatchObject(refusal)

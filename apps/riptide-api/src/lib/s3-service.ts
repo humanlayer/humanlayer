@@ -1,4 +1,10 @@
-import { GetObjectCommand, PutObjectCommand, S3Client, type S3ClientConfig } from '@aws-sdk/client-s3'
+import {
+	CopyObjectCommand,
+	GetObjectCommand,
+	PutObjectCommand,
+	S3Client,
+	type S3ClientConfig,
+} from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 /**
@@ -17,6 +23,13 @@ const hexToBase64 = (hex: string) => Buffer.from(hex, 'hex').toString('base64')
 
 export function checksumHeaders(sha256: string) {
 	return { [CHECKSUM_HEADER]: hexToBase64(sha256) }
+}
+
+/** Whether S3 failed because the key has no object. */
+export function isMissingObjectError(error: unknown): boolean {
+	if (typeof error !== 'object' || error === null) return false
+	const { name, $metadata } = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } }
+	return name === 'NoSuchKey' || $metadata?.httpStatusCode === 404
 }
 
 /**
@@ -65,6 +78,12 @@ export class S3Service implements IS3Service {
 				unhoistableHeaders: new Set([CHECKSUM_HEADER]),
 			},
 		)
+	}
+
+	/** Copies the bytes and their type to another key in the bucket. */
+	async copyObject(from: string, to: string): Promise<void> {
+		const source = `${this.bucket}/${from.split('/').map(encodeURIComponent).join('/')}`
+		await this.client.send(new CopyObjectCommand({ Bucket: this.bucket, Key: to, CopySource: source }))
 	}
 
 	async getPresignedDownloadUrl(key: string, expiresInMinutes = 10080, contentType?: string): Promise<string> {
