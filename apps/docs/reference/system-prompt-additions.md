@@ -73,7 +73,7 @@ same name in the repository:
                  still uploads, so keep browser profiles and secrets out of it
 
 These won't fit every case. If none does, make a folder with a short, plain name.
-Use mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind.
+Use mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them.
 
 To search, use this folder as the search path, for example: rg "text" $TASK_DIR
 A search that starts at the repository root won't find these files.

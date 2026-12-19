@@ -22,7 +22,7 @@ export function artifactInstructions(
 	sharedFolders: readonly SharedFolderInstructions[] = [],
 ): string {
 	const reorganize = movesFollowFiles
-		? "\nUse mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind."
+		? "\nUse mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them."
 		: ''
 	const missing = missingFiles.length > 0 ? `\n\n${missingFilesNote(missingFiles)}` : ''
 	const shared = sharedFolders.length > 0 ? `\n\n${sharedFoldersNote(folder, sharedFolders)}` : ''
