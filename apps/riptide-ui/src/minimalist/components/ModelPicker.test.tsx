@@ -51,6 +51,25 @@ afterEach(() => {
 })
 
 describe('Codex model availability', () => {
+	it('shows the Codex week without mixing in Claude usage', () => {
+		const snapshot = (used_percent: number) => ({
+			checked_at: 1,
+			available: true,
+			subscription_type: null,
+			windows: { seven_day: { used_percent, resets_at: null } },
+		})
+		openPicker({
+			settings: { ...claude, agent: 'codelayer', model: 'gpt-5.4' },
+			onSettingsChange: vi.fn(),
+			catalog: modelCatalog(null),
+			usage: { hostName: 'Laptop', limits: { claude: snapshot(91), codex: snapshot(37) } },
+		})
+		expect(screen.getByText('Codex usage on Laptop')).toBeInTheDocument()
+		expect(screen.getByText('7-day')).toBeInTheDocument()
+		expect(screen.getByText('37%')).toBeInTheDocument()
+		expect(screen.queryByText('91%')).toBeNull()
+	})
+
 	it.each([
 		{ name: 'missing', supported_models: null },
 		{ name: 'failed', supported_models: report({ status: 'unavailable', reason: 'transport', models: [] }) },

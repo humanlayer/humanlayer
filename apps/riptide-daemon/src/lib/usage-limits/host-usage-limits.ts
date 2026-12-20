@@ -209,6 +209,7 @@ type ClaudeUsageSnapshotInput = Pick<
 export interface HostUsageLimitsService {
 	readonly current: Effect.Effect<CodingAgentUsageLimits | undefined>
 	readonly changes: Stream.Stream<CodingAgentUsageLimits>
+	readonly setCodexUsage: (snapshot: CodingAgentUsageLimits['codex']) => Effect.Effect<void>
 	readonly applyClaudeRateLimitEvent: (info: SDKRateLimitInfo) => Effect.Effect<void>
 	readonly applyClaudeUsageSnapshot: (response: ClaudeUsageSnapshotInput) => Effect.Effect<void>
 }
@@ -230,15 +231,19 @@ const collectWarnings = () => {
 export const HostUsageLimitsLive = Layer.effect(
 	HostUsageLimits,
 	Effect.gen(function* () {
-		const claude = yield* SubscriptionRef.make<ClaudeUsageLimits | undefined>(undefined)
+		const limits = yield* SubscriptionRef.make<CodingAgentUsageLimits | undefined>(undefined)
 
 		const commit = (
 			produce: (previous: ClaudeUsageLimits | undefined, warn: UsageLimitsWarn) => ClaudeUsageLimits,
 		) =>
-			SubscriptionRef.modify(claude, (previous): readonly [CommitReport, ClaudeUsageLimits | undefined] => {
+			SubscriptionRef.modify(limits, (previous): readonly [CommitReport, CodingAgentUsageLimits | undefined] => {
 				const { warn, warnings } = collectWarnings()
-				const parsed = ClaudeUsageLimitsSchema.safeParse(produce(previous, warn))
-				if (parsed.success) return [{ warnings, rejectedIssues: undefined }, parsed.data]
+				const parsed = ClaudeUsageLimitsSchema.safeParse(produce(previous?.claude, warn))
+				if (parsed.success)
+					return [
+						{ warnings, rejectedIssues: undefined },
+						{ ...previous, claude: parsed.data },
+					]
 				return [{ warnings, rejectedIssues: parsed.error.issues }, previous]
 			}).pipe(
 				Effect.flatMap(({ warnings, rejectedIssues }) =>
@@ -255,12 +260,17 @@ export const HostUsageLimitsLive = Layer.effect(
 			)
 
 		return HostUsageLimits.of({
-			current: SubscriptionRef.get(claude).pipe(Effect.map((c) => (c ? { claude: c } : undefined))),
-			changes: SubscriptionRef.changes(claude).pipe(
+			current: SubscriptionRef.get(limits),
+			changes: SubscriptionRef.changes(limits).pipe(
 				Stream.changes,
-				Stream.filter((c): c is ClaudeUsageLimits => c !== undefined),
-				Stream.map((c) => ({ claude: c })),
+				Stream.filter((c): c is CodingAgentUsageLimits => c !== undefined),
 			),
+			setCodexUsage: (codex) =>
+				SubscriptionRef.update(limits, (previous) => {
+					if (codex) return { ...previous, codex }
+					if (!previous?.codex) return previous
+					return previous.claude ? { claude: previous.claude } : undefined
+				}),
 			applyClaudeRateLimitEvent: (info) =>
 				Clock.currentTimeMillis.pipe(
 					Effect.flatMap((now) =>
