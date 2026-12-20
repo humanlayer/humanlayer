@@ -51,6 +51,7 @@ import {
 } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
+import { catalog } from './host-model-catalog'
 
 await requireExternalTestServices()
 
@@ -304,6 +305,35 @@ describe('api/tasks/create', async () => {
 		expect(response.task.organization_id).toBe(organizationId)
 		expect(response.transactionId).toBeTypeOf('string')
 		expect((await getTaskOrgAcl(response.task.id, organizationId))?.permission_level).toBe('edit')
+	})
+
+	test('accepts effort from the selected host catalog', async () => {
+		const model = 'gpt-7-nova'
+		const hostId = randomUUID()
+		await db
+			.insert(onlineHosts)
+			.values({ host_id: hostId, user_id: userId, organization_id: organizationId, supported_models: catalog })
+		const response = await call(
+			createTaskProcedure,
+			{
+				name: `Task for ${model}`,
+				firstSession: {
+					...firstSessionInput(),
+					codingAgent: 'codelayer',
+					hostId,
+					provider: 'codex',
+					model,
+					effort: 'high',
+					fastMode: false,
+					permissionsMode: 'bypass',
+				},
+			},
+			{ context: makeContext() },
+		)
+
+		expect(response.firstSessionId).toBeTypeOf('string')
+		const [session] = await db.select().from(sessions).where(eq(sessions.id, response.firstSessionId!))
+		expect(session).toMatchObject({ model, provider: 'codex', effort: 'high', fast_mode: false })
 	})
 
 	test.each(['gpt-6-sol', 'gpt-6-luna'])('atomically creates a CodeLayer Codex %s first session', async (model) => {

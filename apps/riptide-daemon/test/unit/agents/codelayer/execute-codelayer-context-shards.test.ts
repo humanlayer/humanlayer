@@ -1,3 +1,11 @@
+vi.mock('@/effects/services/host-model-catalog/host-model-catalog.service', async () => {
+	const { Effect, Option } = await import('effect')
+	return {
+		hostModelCatalogSnapshot: Effect.succeed(
+			Option.some({ codex: { status: 'ok', models: [{ value: 'gpt-7-nova', effortLevels: ['high'] }] } }),
+		),
+	}
+})
 import { startState, userMessage } from '@humanlayer/agentlayer-core'
 import type { Session } from '@humanlayer/db/tables/sessions'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -222,6 +230,30 @@ describe('executeCodelayer context shards injection', () => {
 		})
 	})
 
+	test('rejects unsupported Codex effort before starting the provider', async () => {
+		await expect(
+			executeCodelayer({
+				session: createSession({ provider: 'codex', model: 'gpt-7-nova', effort: 'max' }),
+				services: createServices(),
+				interruptState: await createInterruptState(),
+			}),
+		).rejects.toThrow('Choose a different effort')
+		expect(mockCreateCodelayerAgent).not.toHaveBeenCalled()
+	})
+	test('passes host-only Codex effort to the provider', async () => {
+		await executeCodelayer({
+			session: createSession({ provider: 'codex', model: 'gpt-7-nova', effort: 'high' }),
+			services: createServices(),
+			interruptState: await createInterruptState(),
+		})
+		expect(mockCreateCodelayerAgent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				providerOptionOverrides: expect.objectContaining({
+					codex: expect.objectContaining({ reasoningEffort: 'high' }),
+				}),
+			}),
+		)
+	})
 	test('fresh launch queries enabled shards once', async () => {
 		await executeCodelayer({
 			session: createSession({ id: 'fresh-session' }),
