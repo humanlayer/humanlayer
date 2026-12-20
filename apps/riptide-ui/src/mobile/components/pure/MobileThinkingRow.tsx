@@ -1,8 +1,9 @@
 import type { ConversationEvent } from '@humanlayer/ui/components/conversation-stream'
-import { MarkdownRenderer } from '@humanlayer/ui/components/markdown-renderer'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { ChevronDown } from 'lucide-react'
 import type { FC } from 'react'
+
+import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 
 function getThinkingText(event: ConversationEvent): string {
 	const content = event.content ?? ''
