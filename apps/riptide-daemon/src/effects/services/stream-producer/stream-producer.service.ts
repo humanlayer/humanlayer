@@ -5,7 +5,7 @@ import { uuidv7 } from 'uuidv7'
 
 import { Sentry } from '@/instrument'
 
-import { DurableStreamWriter, DurableStreamWriterLive } from './durable-stream-writer'
+import { DurableStreamWriter, DurableStreamWriterLive, type DurableStreamWriterInput } from './durable-stream-writer'
 
 export {
 	DurableStreamAppendError,
@@ -480,5 +480,5 @@ export const StreamProducerLive = Layer.effect(
 	}),
 )
 
-export const StreamProducerLiveForSession = (input: { readonly sessionId: string }) =>
+export const StreamProducerLiveForSession = (input: DurableStreamWriterInput) =>
 	Layer.fresh(StreamProducerLive.pipe(Layer.provide(DurableStreamWriterLive(input))))

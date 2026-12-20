@@ -57,8 +57,22 @@ export class DurableStreamDetachError extends Data.TaggedError('DurableStreamDet
 
 export type DurableStreamWriterError = DurableStreamAppendError | DurableStreamFlushError | DurableStreamDetachError
 
+const DEFAULT_FLUSH_TIMEOUT = Duration.seconds(2)
+const DEFAULT_DETACH_TIMEOUT = Duration.seconds(1)
+const MIN_FINALIZER_DETACH_RESERVE = Duration.millis(500)
+
+const formatFlushTimeout = (timeout: Duration.Duration): string => {
+	const ms = Duration.toMillis(timeout)
+	return ms % 1_000 === 0 ? `${ms / 1_000}s` : `${ms}ms`
+}
+
 export interface DurableStreamWriterInput {
 	readonly sessionId: string
+	/**
+	 * Optional remaining cleanup budget for finalizer flush + detach when an outer
+	 * supervisor enforces a combined stop deadline across earlier session finalizers.
+	 */
+	readonly getFinalizerBudget?: Effect.Effect<Duration.Duration>
 }
 
 export const createSessionStreamUrl = (input: { origin: string; sessionId: string }) =>
@@ -232,50 +246,55 @@ export const DurableStreamWriterLive = (input: DurableStreamWriterInput) =>
 					yield* applyNotFoundRecoveryAction(action, offset, now)
 				}
 			})
-			const flushProducer = Effect.gen(function* () {
-				const startedAt = yield* Clock.currentTimeMillis
-				const startOffset = producer.lastSuccessfulOffset
-				return yield* Effect.tryPromise({
-					try: () => producer.flush(),
+			const flushProducer = (timeout: Duration.Duration = DEFAULT_FLUSH_TIMEOUT) =>
+				Effect.gen(function* () {
+					const startedAt = yield* Clock.currentTimeMillis
+					const startOffset = producer.lastSuccessfulOffset
+					return yield* Effect.tryPromise({
+						try: () => producer.flush(),
+						catch: (cause) =>
+							new DurableStreamFlushError({ message: 'Failed to flush stream producer', cause }),
+					}).pipe(
+						Effect.interruptible,
+						Effect.timeout(timeout),
+						Effect.catchTag('TimeoutError', () =>
+							Effect.gen(function* () {
+								const endOffset = producer.lastSuccessfulOffset
+								const diagnostics: FlushTimeoutDiagnostics = {
+									classification: endOffset !== startOffset ? 'slow_drain' : 'stalled',
+									elapsedMs: (yield* Clock.currentTimeMillis) - startedAt,
+									inFlightCount: producer.inFlightCount,
+									pendingCount: producer.pendingCount,
+									nextSeq: producer.nextSeq,
+									epoch: producer.epoch,
+									startOffset,
+									endOffset,
+								}
+								return yield* Effect.fail(
+									new DurableStreamFlushError({
+										message: `Durable stream producer flush timed out after ${formatFlushTimeout(timeout)} (${diagnostics.classification})`,
+										cause: new Error('timeout'),
+										diagnostics,
+									}),
+								)
+							}),
+						),
+					)
+				})
+			const detachProducer = (timeout: Duration.Duration = DEFAULT_DETACH_TIMEOUT) =>
+				Effect.tryPromise({
+					try: () => producer.detach(),
 					catch: (cause) =>
-						new DurableStreamFlushError({ message: 'Failed to flush stream producer', cause }),
+						new DurableStreamDetachError({ message: 'Failed to detach stream producer', cause }),
 				}).pipe(
 					Effect.interruptible,
-					Effect.timeout(Duration.seconds(2)),
-					Effect.catchTag('TimeoutError', () =>
-						Effect.gen(function* () {
-							const endOffset = producer.lastSuccessfulOffset
-							const diagnostics: FlushTimeoutDiagnostics = {
-								classification: endOffset !== startOffset ? 'slow_drain' : 'stalled',
-								elapsedMs: (yield* Clock.currentTimeMillis) - startedAt,
-								inFlightCount: producer.inFlightCount,
-								pendingCount: producer.pendingCount,
-								nextSeq: producer.nextSeq,
-								epoch: producer.epoch,
-								startOffset,
-								endOffset,
-							}
-							return yield* Effect.fail(
-								new DurableStreamFlushError({
-									message: `Durable stream producer flush timed out after 2s (${diagnostics.classification})`,
-									cause: new Error('timeout'),
-									diagnostics,
-								}),
-							)
-						}),
+					Effect.timeout(timeout),
+					Effect.catchTag('TimeoutError', (cause) =>
+						Effect.fail(
+							new DurableStreamDetachError({ message: 'Stream producer detach timed out', cause }),
+						),
 					),
 				)
-			})
-			const detachProducer = Effect.tryPromise({
-				try: () => producer.detach(),
-				catch: (cause) => new DurableStreamDetachError({ message: 'Failed to detach stream producer', cause }),
-			}).pipe(
-				Effect.interruptible,
-				Effect.timeout(Duration.seconds(1)),
-				Effect.catchTag('TimeoutError', (cause) =>
-					Effect.fail(new DurableStreamDetachError({ message: 'Stream producer detach timed out', cause })),
-				),
-			)
 			const captureFinalizerFailure = (operation: 'flush' | 'detach', error: DurableStreamWriterError) =>
 				Effect.logError(`Durable stream producer finalizer ${operation} failed`, error).pipe(
 					Effect.annotateLogs({ sessionId: input.sessionId, operation, streamUrl }),
@@ -295,22 +314,59 @@ export const DurableStreamWriterLive = (input: DurableStreamWriterInput) =>
 
 			yield* Effect.addFinalizer(() =>
 				Effect.gen(function* () {
-					if (!halted) {
-						yield* flushProducer.pipe(Effect.catch((error) => captureFinalizerFailure('flush', error)))
-					}
-				}).pipe(
-					Effect.ensuring(
-						Effect.gen(function* () {
-							halted = true
-							producerAbort.abort()
-							// detach closes the SDK producer and flushes again. Never race its flush
-							// against ours; bound it even if the transport ignores cancellation.
-							yield* detachProducer.pipe(
-								Effect.catch((error) => captureFinalizerFailure('detach', error)),
+					const finalizerBudget =
+						input.getFinalizerBudget === undefined ? undefined : yield* input.getFinalizerBudget
+					const finalizerStartedAt = yield* Clock.currentTimeMillis
+					const flushTimeout =
+						finalizerBudget === undefined
+							? DEFAULT_FLUSH_TIMEOUT
+							: Duration.millis(
+									Math.min(
+										Duration.toMillis(DEFAULT_FLUSH_TIMEOUT),
+										Math.max(
+											0,
+											Duration.toMillis(finalizerBudget) -
+												Duration.toMillis(MIN_FINALIZER_DETACH_RESERVE),
+										),
+									),
+								)
+
+					yield* Effect.gen(function* () {
+						if (!halted && Duration.toMillis(flushTimeout) > 0) {
+							yield* flushProducer(flushTimeout).pipe(
+								Effect.catch((error) => captureFinalizerFailure('flush', error)),
 							)
-						}),
-					),
-				),
+						}
+					}).pipe(
+						Effect.ensuring(
+							Effect.gen(function* () {
+								halted = true
+								producerAbort.abort()
+								const detachTimeout =
+									finalizerBudget === undefined
+										? DEFAULT_DETACH_TIMEOUT
+										: Duration.millis(
+												Math.min(
+													Duration.toMillis(DEFAULT_DETACH_TIMEOUT),
+													Math.max(
+														0,
+														Duration.toMillis(finalizerBudget) -
+															Math.max(
+																0,
+																(yield* Clock.currentTimeMillis) - finalizerStartedAt,
+															),
+													),
+												),
+											)
+								// detach closes the SDK producer and flushes again. Never race its flush
+								// against ours; bound it even if the transport ignores cancellation.
+								yield* detachProducer(detachTimeout).pipe(
+									Effect.catch((error) => captureFinalizerFailure('detach', error)),
+								)
+							}),
+						),
+					)
+				}),
 			)
 
 			// Register last so scope shutdown stops recovery before draining the producer.
@@ -342,7 +398,7 @@ export const DurableStreamWriterLive = (input: DurableStreamWriterInput) =>
 									new DurableStreamAppendError({ message: 'Failed to enqueue stream event', cause }),
 							})
 				},
-				flush: () => (halted ? Effect.void : flushProducer),
+				flush: () => (halted ? Effect.void : flushProducer()),
 			}
 		}),
 	)

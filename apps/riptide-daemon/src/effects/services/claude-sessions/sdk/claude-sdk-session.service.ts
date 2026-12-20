@@ -5,7 +5,7 @@ import type {
 	SDKMessage,
 	SlashCommand,
 } from '@anthropic-ai/claude-agent-sdk'
-import { Context, type Effect, type Scope, type Stream } from 'effect'
+import { Context, type Duration, type Effect, type Scope, type Stream } from 'effect'
 
 import type { ClaudeSdkError } from './claude-sdk-error'
 
@@ -32,6 +32,8 @@ export interface ClaudeSdkSession {
 		readonly readUsage: Effect.Effect<SDKControlGetUsageResponse | undefined, ClaudeSdkError>
 	}
 	readonly markCompleted: Effect.Effect<void>
+	/** Remaining cleanup budget for downstream session finalizers after output exit begins. */
+	readonly remainingCleanupBudget?: Effect.Effect<Duration.Duration>
 }
 
 export class ClaudeSdk extends Context.Service<

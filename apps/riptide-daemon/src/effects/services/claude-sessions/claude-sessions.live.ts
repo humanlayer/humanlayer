@@ -40,8 +40,8 @@ interface ActiveRun {
 	readonly input: ExecuteClaudeSessionInput
 }
 
-// The SDK finalizer force-closes its query after two seconds. Do not let a stuck
-// session fiber consume the daemon's entire five-second shutdown budget afterward.
+// SDK interrupt/close and stream producer flush/detach share a 2.5s cleanup budget. Do not let
+// a stuck session fiber consume the daemon's entire five-second shutdown budget afterward.
 const runTerminationTimeout = Duration.seconds(3)
 
 export const makeClaudeSessionsLive = (
