@@ -8,7 +8,7 @@ import { useOpenInTask } from '@/minimalist/lib/thread-panel'
  * A file from a task's directory shown in place: an image as itself, HTML and other files
  * in a sandboxed frame. The name opens the file in its task's side panel.
  */
-export function TaskArtifactEmbed({ path }: { path: string }) {
+export function TaskArtifactEmbed({ path, alt }: { path: string; alt?: string }) {
 	const reference = toTaskArtifactReference(path)
 	const { artifact, url, isLoading, error } = useTaskArtifactUrl(reference)
 	const openInTask = useOpenInTask()
@@ -22,7 +22,11 @@ export function TaskArtifactEmbed({ path }: { path: string }) {
 					type="button"
 					className="embed-name"
 					title={`Open ${name}`}
-					onClick={() => void openInTask(taskId, { artifactId: artifact.id })}
+					onClick={(event) => {
+						// In a markdown link, this keeps the link from opening too.
+						event.preventDefault()
+						void openInTask(taskId, { artifactId: artifact.id })
+					}}
 				>
 					{name}
 				</button>
@@ -56,7 +60,7 @@ export function TaskArtifactEmbed({ path }: { path: string }) {
 		<div className="embed">
 			{head}
 			{isImageFileName(reference.fileName) ? (
-				<img className="embed-image" src={url} alt={name} />
+				<img className="embed-image" src={url} alt={alt || name} />
 			) : (
 				<iframe
 					key={artifact.last_updated_at?.toString()}

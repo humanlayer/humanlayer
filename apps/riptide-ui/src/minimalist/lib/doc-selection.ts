@@ -6,9 +6,11 @@ import type { DocPoint } from '@/minimalist/lib/doc-anchors'
  */
 export type DocSelection = { start: DocPoint; end: DocPoint; text: string }
 
-const CANDIDATES = 'p, h1, h2, h3, h4, h5, h6, pre, td, th, li, hr, img'
+// Prose renders a paragraph that holds a file image as `.para`, and the image as an `.embed` card.
+const PARAGRAPH = 'p, .para'
+const CANDIDATES = 'p, .para, h1, h2, h3, h4, h5, h6, pre, td, th, li, hr, img, .para > .embed'
 /** Inside a textblock, these hold another block's text or no document text at all. */
-const NOT_OWN_TEXT = 'ul, ol, p, button, .copy-code'
+const NOT_OWN_TEXT = 'ul, ol, p, .para, button, .copy-code, .embed'
 
 /** A rendered top-level block's textblocks and atoms, in the order `docBlocks` lists them. */
 export function renderedBlocks(top: Element): Element[] {
@@ -16,10 +18,12 @@ export function renderedBlocks(top: Element): Element[] {
 	if (!prose) return []
 	return [...prose.querySelectorAll(CANDIDATES)].filter((element) => {
 		// A loose list item's paragraphs are its textblocks; a tight one is a textblock itself.
-		if (element.tagName === 'LI') return !element.querySelector(':scope > p')
-		if (element.tagName === 'P') return !imagesOnly(element)
-		if (element.tagName === 'IMG')
-			return element.parentElement?.tagName === 'P' && imagesOnly(element.parentElement)
+		if (element.tagName === 'LI') return !element.querySelector(':scope > p, :scope > .para')
+		if (element.matches(PARAGRAPH)) return !imagesOnly(element)
+		if (element.matches('img, .embed')) {
+			const paragraph = element.parentElement
+			return paragraph !== null && paragraph.matches(PARAGRAPH) && imagesOnly(paragraph)
+		}
 		return true
 	})
 }
@@ -31,7 +35,13 @@ export function readSelection(selection: Selection | null): DocSelection | null 
 	const start = pointAt(range.startContainer, range.startOffset)
 	const end = pointAt(range.endContainer, range.endOffset)
 	const text = range.toString()
-	return start && end && text.trim() ? { start, end, text } : null
+	// A drag from a line's end into a card selects only card text and the gap between blocks.
+	const words = range.cloneContents()
+	for (const card of words.querySelectorAll('.embed')) card.remove()
+	if (!start || !end || !words.textContent?.trim()) return null
+	// Text inside a card in a paragraph maps to one point: none of the document's text is selected.
+	if (start.top === end.top && start.ordinal === end.ordinal && start.offset === end.offset) return null
+	return { start, end, text }
 }
 
 function pointAt(node: Node, offset: number): DocPoint | null {
@@ -41,7 +51,8 @@ function pointAt(node: Node, offset: number): DocPoint | null {
 	const blocks = renderedBlocks(top)
 	// The innermost one: a nested list item sits inside its parent item.
 	const block = [...blocks].reverse().find((candidate) => candidate === element || candidate.contains(element))
-	if (!block) return null
+	// An image card is an atom: its name, description and note are not document text.
+	if (!block || block.matches('.embed')) return null
 	return { top: Number(top.dataset.block), ordinal: blocks.indexOf(block), offset: offsetIn(block, node, offset) }
 }
 
@@ -125,6 +136,7 @@ function ownText(block: Element, node: Node): boolean {
 }
 
 function imagesOnly(paragraph: Element): boolean {
-	const images = paragraph.querySelectorAll('img').length
-	return images > 0 && paragraph.children.length === images && !paragraph.textContent?.trim()
+	const images = paragraph.querySelectorAll(':scope > img, :scope > .embed').length
+	const text = [...paragraph.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+	return images > 0 && paragraph.children.length === images && !text
 }
