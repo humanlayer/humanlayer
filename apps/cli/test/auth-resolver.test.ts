@@ -66,6 +66,21 @@ describe('resolveWorkOSToken', () => {
 		expect(resolved).toEqual(rotated)
 	})
 
+	it('says why an expired stored login could not be refreshed', async () => {
+		const expired = session({ expires_at: Date.now() - 1000 })
+		await expect(
+			resolveWorkOSTokenWithDeps('local', envConfig, {
+				load: async () => expired,
+				save: async () => undefined,
+				refresh: async () => {
+					throw new Error('Failed to refresh token')
+				},
+			}),
+		).rejects.toThrow(
+			'The stored login has expired and could not be refreshed (Failed to refresh token). Run `humanlayer login` first',
+		)
+	})
+
 	it('throws clear login guidance for missing non-interactive creds', async () => {
 		await expect(
 			resolveWorkOSTokenWithDeps('local', envConfig, {
