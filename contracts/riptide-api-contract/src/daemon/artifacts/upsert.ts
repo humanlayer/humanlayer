@@ -1,7 +1,7 @@
 import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
-import { safeSubpathSchema } from '../../lib/filename-validation'
+import { writableSubpathSchema } from '../../lib/filename-validation'
 
 // 10MB max content size for text artifacts (stored in PostgreSQL)
 const MAX_TEXT_CONTENT_BYTES = 10 * 1024 * 1024
@@ -14,7 +14,7 @@ export const UpsertArtifactInputSchema = z.object({
 			'Optional client-generated artifact ID (uuidv7). Server uses this if provided, otherwise generates one.',
 		),
 	taskId: z.uuid().describe('The task ID to associate this artifact with'),
-	fileName: safeSubpathSchema.describe('The file path/name of the artifact'),
+	fileName: writableSubpathSchema.describe('The file path/name of the artifact'),
 	content: z.string().max(MAX_TEXT_CONTENT_BYTES).describe('The full content of the artifact'),
 	// Note: contentHash is computed server-side using ohash, not passed by client
 	// NEW: for operations log

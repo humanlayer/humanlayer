@@ -1,12 +1,12 @@
 import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
-import { safeSubpathSchema } from '../../lib/filename-validation'
+import { writableSubpathSchema } from '../../lib/filename-validation'
 import { knownMovedAwaySchema } from './upsert'
 
 export const DaemonCreateUploadInputSchema = z.object({
 	taskId: z.uuid(),
-	fileName: safeSubpathSchema,
+	fileName: writableSubpathSchema,
 	contentType: z.string().min(1),
 	contentHash: z.string().min(1),
 	fileSizeBytes: z.number().int().positive(),

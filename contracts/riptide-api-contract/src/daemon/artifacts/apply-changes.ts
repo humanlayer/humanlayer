@@ -1,7 +1,7 @@
 import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
-import { safeSubpathSchema } from '../../lib/filename-validation'
+import { writableSubpathSchema } from '../../lib/filename-validation'
 
 /**
  * Where earlier calls asked to move the artifact, if the host never got their answer. The server may have
@@ -16,7 +16,7 @@ export const ApplyArtifactChangesInputSchema = z.object({
 		z.object({
 			artifactId: z.uuid(),
 			from: z.string().min(1),
-			to: safeSubpathSchema,
+			to: writableSubpathSchema,
 			maybeAt: maybeAtSchema,
 		}),
 	),

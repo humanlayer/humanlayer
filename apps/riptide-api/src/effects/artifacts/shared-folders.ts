@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
 import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { Data, Effect } from 'effect'
 
 import { getTransactionId, requireTaskEditPermission, requireTaskReadPermission } from '../services/postgres/helpers'
@@ -64,6 +64,15 @@ export const shareFolder = Effect.fn('folders.share')(function* (tx: PostgresTra
 	if (taken) {
 		return yield* refuse(`This task already has something called ${name}. Choose another name.`)
 	}
+	// A folder that another task shows from this one stays that, even with no files left in it.
+	const shownElsewhere = (yield* listFoldersSharedFrom(tx, task)).find((folder) =>
+		isInSharedFolder(folder.source_path, name),
+	)
+	if (shownElsewhere) {
+		return yield* refuse(
+			`Another task shows ${shownElsewhere.source_path} from this task, so a shared folder cannot go there. Choose another name.`,
+		)
+	}
 
 	const id = randomUUID()
 	yield* tx.query(
@@ -86,17 +95,16 @@ export const unshareFolder = Effect.fn('folders.unshare')(function* (
 	input: { taskId: string; name: string; userId: string; organizationId: string },
 ) {
 	const task = yield* requireTaskEditPermission(tx, input)
-	const removed = yield* tx.query(
-		tx.client
-			.delete(sharedFolders)
-			.where(and(inTask(task), eq(sharedFolders.name, input.name)))
-			.returning({ id: sharedFolders.id }),
-	)
-	if (removed.length === 0) {
+	// Any spelling that `shareFolder` counts as the same name finds the folder.
+	const ids = (yield* listSharedFolders(tx, task))
+		.filter((folder) => isInSharedFolder(input.name, folder.name))
+		.map((folder) => folder.id)
+	if (ids.length === 0) {
 		return yield* Effect.fail(
 			new SharedFolderNotFoundError({ message: `This task has no shared folder called ${input.name}.` }),
 		)
 	}
+	yield* tx.query(tx.client.delete(sharedFolders).where(and(inTask(task), inArray(sharedFolders.id, ids))))
 	return { transactionId: yield* getTransactionId(tx) }
 })
 
@@ -121,6 +129,15 @@ export const refuseInSharedFolder = Effect.fn('folders.refuse_path')(function* (
 		)
 	}
 })
+
+/** The folders of this task that other tasks show. */
+function listFoldersSharedFrom(tx: PostgresTransaction, task: TaskRef) {
+	const fromTask = and(
+		eq(sharedFolders.organization_id, task.organization_id),
+		eq(sharedFolders.source_task_id, task.id),
+	)
+	return tx.query(tx.client.select().from(sharedFolders).where(fromTask))
+}
 
 function inTask(task: TaskRef) {
 	return and(eq(sharedFolders.organization_id, task.organization_id), eq(sharedFolders.task_id, task.id))

@@ -7,6 +7,7 @@ import {
 	safeFileNameSchema,
 	safeSubpathSchema,
 	sharedFolderNameSchema,
+	writableSubpathSchema,
 } from '../src/lib/filename-validation'
 
 describe('artifact paths', () => {
@@ -163,6 +164,30 @@ describe('safeSubpathSchema', () => {
 			const maxPath = `dir/${'a'.repeat(1020)}`
 			expect(safeSubpathSchema.parse(maxPath)).toBe(maxPath)
 		})
+	})
+})
+
+describe('paths that content can be saved or moved to', () => {
+	test.each([
+		'.trash',
+		'.trash/a.md',
+		'.Trash/old/a.png',
+		'.humanlayer-shared-folders.json',
+		'.HumanLayer-Shared-Folders.json',
+	])('exclude %s, which hosts keep for themselves', (path) => {
+		expect(writableSubpathSchema.safeParse(path).success).toBe(false)
+		expect(safeSubpathSchema.safeParse(path).success).toBe(true)
+	})
+
+	test.each(['trash/a.md', '.trashed/a.md', 'docs/.trash/a.md', 'docs/.humanlayer-shared-folders.json', 'a.md'])(
+		'include %s',
+		(path) => {
+			expect(writableSubpathSchema.parse(path)).toBe(path)
+		},
+	)
+
+	test('still exclude what any path excludes', () => {
+		expect(writableSubpathSchema.safeParse('../a.md').success).toBe(false)
 	})
 })
 

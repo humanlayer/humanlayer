@@ -5,7 +5,7 @@ import { StatusCodes } from 'http-status-codes'
 import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
-import { safeSubpathSchema } from '../../lib/filename-validation'
+import { writableSubpathSchema } from '../../lib/filename-validation'
 import { TicketProviderSchema } from '../../lib/ticket-provider'
 import { CodingAgentSchema, PermissionsModeSchema } from '../sessions/launch'
 import { CreatedWithExperimentFlagsSchema } from './experiment-flags'
@@ -14,7 +14,7 @@ export const CREATE_TASK_MAX_ATTACHMENTS = 50
 export const CREATE_TASK_MAX_ATTACHMENT_SIZE_BYTES = 50 * 1024 * 1024
 
 export const CreateTaskAttachmentInputSchema = z.object({
-	fileName: safeSubpathSchema.describe('Task-relative path for the uploaded attachment'),
+	fileName: writableSubpathSchema.describe('Task-relative path for the uploaded attachment'),
 	contentType: z.string().trim().min(1).max(255).describe('MIME type of the uploaded attachment'),
 	fileSizeBytes: z.number().int().min(0).max(CREATE_TASK_MAX_ATTACHMENT_SIZE_BYTES),
 	contentHash: z

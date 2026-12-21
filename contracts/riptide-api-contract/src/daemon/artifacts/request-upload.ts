@@ -2,11 +2,11 @@ import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
 import { sha256HexSchema } from '../../lib/content-hash'
-import { safeSubpathSchema } from '../../lib/filename-validation'
+import { writableSubpathSchema } from '../../lib/filename-validation'
 
 export const DaemonUploadInputSchema = z.object({
 	taskId: z.uuid(),
-	fileName: safeSubpathSchema,
+	fileName: writableSubpathSchema,
 	contentType: z.string().min(1),
 	contentHash: sha256HexSchema,
 	fileSizeBytes: z.number().int().positive(),

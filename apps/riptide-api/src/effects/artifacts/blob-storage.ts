@@ -85,6 +85,7 @@ const chooseUncheckedKey = Effect.fnUntraced(function* (
  * name key get a copy at a new key. A save calls this before it writes the version's row, so a row
  * never names a copy that isn't there, and a copy that fails fails the save. Bytes that never arrived
  * can't be copied, so their version keeps the name key, and `isKeyInUse` then refuses new URLs for it.
+ * A move uses this too, for the bytes of an artifact that leaves its name.
  */
 export const keyForVersion = Effect.fn('artifacts.key_for_version')(function* (
 	task: { id: string; organization_id: string },

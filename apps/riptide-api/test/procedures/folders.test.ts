@@ -223,6 +223,22 @@ describe('folders shared between tasks', () => {
 				)
 		})
 
+		test('is refused under a name whose folder another task shows, even once its files are gone', async () => {
+			await share()
+			await deletePaths(sourceTaskId, ['shots/'], designer)
+			const third = await insertTask(designer)
+			await saveText(third, 'other/b.md', 'b', designer)
+
+			for (const name of ['shots', 'Shots'])
+				await expect(
+					share({ sourceTaskId: third, sourcePath: 'other', taskId: sourceTaskId, name }, designer),
+				).rejects.toMatchObject(badRequest(/Another task shows shots from this task/))
+			expect(await sharesOf(sourceTaskId)).toEqual([])
+
+			await share({ sourceTaskId: third, sourcePath: 'other', taskId: sourceTaskId, name: 'other' }, designer)
+			expect(await sharesOf(sourceTaskId)).toHaveLength(1)
+		})
+
 		test.each(['shot', 'shots/a.md', 'Shots', 'gone'])('is refused for %s, which has no files', async (path) => {
 			await saveText(sourceTaskId, 'gone/a.md', 'a', designer)
 			await deletePaths(sourceTaskId, ['gone/'], designer)
@@ -265,6 +281,12 @@ describe('folders shared between tasks', () => {
 			expect(await livePaths(sourceTaskId)).toEqual(['shots/a.md'])
 			await saveText(taskId, 'design/plan.md', 'plan')
 			expect(await livePaths(taskId)).toEqual(['design/plan.md'])
+		})
+
+		test('finds the folder by any spelling that sharing counts as the same name', async () => {
+			await share()
+			await unshare('DESIGN')
+			expect(await sharesOf(taskId)).toEqual([])
 		})
 
 		test('says when there is no such folder', async () => {

@@ -100,6 +100,24 @@ export const safeSubpathSchema = z
 		message: 'Path must be relative without empty segments or trailing slashes',
 	})
 
+/** Hosts keep these at the top of a task folder for themselves, as `isSyncableSubpath` in session-sdk-artifacts says. */
+const HOST_TRASH_FOLDER = '.trash'
+const HOST_SHARED_FOLDERS_FILE = '.humanlayer-shared-folders.json'
+
+/**
+ * Whether hosts never write a file at this path, so content saved there would reach none of them. Any
+ * spelling counts that a disk could keep as the same path.
+ */
+export function isHostReservedPath(path: string): boolean {
+	const folded = foldName(path)
+	return folded === HOST_SHARED_FOLDERS_FILE || folded.split('/', 1)[0] === HOST_TRASH_FOLDER
+}
+
+/** A path that content can be saved or moved to. Reading and deleting take any {@link safeSubpathSchema}. */
+export const writableSubpathSchema = safeSubpathSchema.refine((path) => !isHostReservedPath(path), {
+	message: `HumanLayer uses ${HOST_TRASH_FOLDER}/ and ${HOST_SHARED_FOLDERS_FILE} for itself. Choose another path`,
+})
+
 /** Where to look in a task's artifacts: one file, or everything in a folder when the path ends in `/`. */
 export const artifactPathSchema = z
 	.string()

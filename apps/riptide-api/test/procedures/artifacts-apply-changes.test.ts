@@ -13,10 +13,13 @@ import { hash as hashText } from 'ohash'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { createUploadApiArtifactProcedure } from '../../src/orpc/api/artifacts/create-upload.effect'
+import { deleteArtifactsProcedure } from '../../src/orpc/api/artifacts/delete.effect'
 import { getArtifactProcedure } from '../../src/orpc/api/artifacts/get.effect'
 import { restoreArtifactsProcedure } from '../../src/orpc/api/artifacts/restore.effect'
 import { upsertApiArtifactProcedure } from '../../src/orpc/api/artifacts/upsert.effect'
 import { getApiCommentsProcedure } from '../../src/orpc/api/comments/get.effect'
+import { createUploadProcedure } from '../../src/orpc/api/uploads/create.effect'
+import { getPresignedUrlProcedure } from '../../src/orpc/api/uploads/get-presigned-url.effect'
 import { upsertTextArtifactProcedure } from '../../src/orpc/api/uploads/upsert-text.effect'
 import { daemonApplyArtifactChangesProcedure } from '../../src/orpc/daemon/artifacts/apply-changes.effect'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
@@ -129,6 +132,8 @@ describe('moves and deletes from a task folder', () => {
 		const rows = await db.select().from(artifacts).where(eq(artifacts.task_id, taskId))
 		return Object.fromEntries(rows.filter((row) => !row.is_deleted).map((row) => [row.file_name, row.id]))
 	}
+	/** Where an older app stores a file: by its name. */
+	const nameKey = (fileName: string) => `${organizationId}/${taskId}/${fileName}`
 	const versionsOf = (artifactId: string) =>
 		db.select().from(artifactVersions).where(eq(artifactVersions.artifact_id, artifactId))
 	const open = (fileName: string) =>
@@ -191,6 +196,61 @@ describe('moves and deletes from a task folder', () => {
 		expect(store.objects.get(addedRow.s3_key ?? '')).toBe('new picture')
 	})
 
+	test('an older app with a URL for the name a file left changes neither the moved one nor its bytes', async () => {
+		const moved = await saveImage('a.png', 'old picture')
+		expect((await readRow(moved)).s3_key).toBe(nameKey('a.png'))
+		const file = { taskId, fileName: 'a.png', contentType: 'image/png' }
+		const { uploadUrl } = await call(
+			bindProcedureToRuntime(getPresignedUrlProcedure, effectRuntime),
+			file,
+			apiContext(),
+		)
+
+		await apply({ moves: [{ artifactId: moved, from: 'a.png', to: 'shots/a.png' }] })
+		store.put(uploadUrl, 'new picture')
+		const { artifactId: added } = await call(
+			bindProcedureToRuntime(createUploadProcedure, effectRuntime),
+			{ ...file, contentHash: 'new-hash', fileSizeBytes: 11 },
+			apiContext(),
+		)
+
+		expect(await liveFiles()).toEqual({ 'a.png': added, 'shots/a.png': moved })
+		const [movedRow, addedRow] = [await readRow(moved), await readRow(added)]
+		expect(movedRow.s3_key).not.toBe(addedRow.s3_key)
+		expect(store.objects.get(movedRow.s3_key ?? '')).toBe('old picture')
+		expect(store.objects.get(addedRow.s3_key ?? '')).toBe('new picture')
+	})
+
+	test('an artifact whose bytes never arrived keeps its key when it moves', async () => {
+		const file = { taskId, fileName: 'a.png', contentType: 'image/png', contentHash: 'never', fileSizeBytes: 5 }
+		const { artifactId } = await call(daemonCreateUploadProcedure, file, daemonContext())
+
+		await apply({ moves: [{ artifactId, from: 'a.png', to: 'b.png' }] })
+
+		expect(await readRow(artifactId)).toMatchObject({ file_name: 'b.png', s3_key: nameKey('a.png') })
+	})
+
+	test('refuses saves and moves to paths that hosts keep for themselves, and still reads and deletes rows there', async () => {
+		const id = await saveText('a.md', 'a')
+		for (const path of ['.trash/a.md', '.Trash/a.md', '.humanlayer-shared-folders.json']) {
+			await expect(saveText(path, 'x')).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+			await expect(apply({ moves: [{ artifactId: id, from: 'a.md', to: path }] })).rejects.toMatchObject({
+				code: 'BAD_REQUEST',
+			})
+		}
+		expect(await liveFiles()).toEqual({ 'a.md': id })
+
+		// A row from before the rule.
+		await db.update(artifacts).set({ file_name: '.trash/a.md' }).where(eq(artifacts.id, id))
+		expect(await open('.trash/a.md')).toMatchObject({ content: 'a' })
+		await call(
+			bindProcedureToRuntime(deleteArtifactsProcedure, effectRuntime),
+			{ taskId, paths: ['.trash/a.md'] },
+			apiContext(),
+		)
+		expect(await liveFiles()).toEqual({})
+	})
+
 	test('files can swap names, move in a circle, and take a name that another one leaves', async () => {
 		const ids = Object.fromEntries(
 			await Promise.all(
@@ -228,13 +288,17 @@ describe('moves and deletes from a task folder', () => {
 		const save = kind === 'text' ? saveText : saveImage
 		const onto = await save('b', 'what b had')
 		const moved = await save('a', 'what a has')
-		const { content_hash, s3_key, content } = await readRow(moved)
+		const { content_hash, content } = await readRow(moved)
 
 		const result = await apply({ moves: [{ artifactId: moved, from: 'a', to: 'b' }] })
 
 		expect(result.moved).toEqual([{ artifactId: onto, path: 'b' }])
 		expect(await liveFiles()).toEqual({ b: onto })
-		expect(await readRow(onto)).toMatchObject({ content_hash, s3_key, content })
+		const ontoRow = await readRow(onto)
+		expect(ontoRow).toMatchObject({ content_hash, content })
+		// The bytes leave a's name, which an older app may still have a URL for.
+		if (kind === 'image') expect(store.objects.get(ontoRow.s3_key ?? '')).toBe('what a has')
+		expect(ontoRow.s3_key).not.toBe(nameKey('a'))
 		expect(await versionsOf(onto)).toHaveLength(1)
 		expect(await readRow(moved)).toMatchObject({ is_deleted: true, file_name: 'a' })
 	})
