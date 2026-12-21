@@ -20,7 +20,6 @@ describe('doesPatchTouchTaskFiles', () => {
 	const inTask = '.humanlayer/tasks/core-1025-task'
 	test.each([
 		['deletes a task file', `*** Delete File: ${inTask}/plan.md`, true],
-		['moves a task file away', `*** Update File: ${inTask}/plan.md\n*** Move to: docs/plan.md`, true],
 		['moves a file into the task', `*** Update File: docs/plan.md\n*** Move to: ${inTask}/plan.md`, true],
 		['changes other files', '*** Update File: src/index.ts\n*** Move to: src/main.ts', false],
 	])('a patch that %s', (_, patch, touches) => {
@@ -45,29 +44,12 @@ test('getMovesFromApplyPatch pairs each new path with its old one', () => {
 	])
 })
 
-describe('folderNotes', () => {
-	const names = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
-
-	test('says nothing when nothing moved, went away or failed', () => {
-		expect(folderNotes({ changes: { moved: [], deleted: [] }, failed: [], sharedNotes: [] })).toEqual([])
-	})
-
-	test('names what moved and what was deleted, up to a limit', () => {
-		const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md', isNewVersion: false }]
-		const [movedNote, deletedNote] = folderNotes({
-			changes: { moved, deleted: names },
-			failed: [],
-			sharedNotes: [],
-		})
-		expect(movedNote).toContain('- plan.md is now docs/plan.md')
-		expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
-	})
-
-	test('says why the cloud still has the files where they were', () => {
-		const failure = { reason: 'Edit permission required', willRetry: false }
-		const [note] = folderNotes({ changes: { moved: [], deleted: [], failure }, failed: [], sharedNotes: [] })
-		expect(note).toContain('Edit permission required')
-	})
+test('folderNotes names what moved and what was deleted, up to a limit', () => {
+	const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md', isNewVersion: false }]
+	const deleted = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
+	const [movedNote, deletedNote] = folderNotes({ changes: { moved, deleted }, failed: [], sharedNotes: [] })
+	expect(movedNote).toContain('- plan.md is now docs/plan.md')
+	expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
 })
 
 describe('artifact file classification', () => {

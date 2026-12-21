@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { access, mkdir, readdir, readFile, symlink } from 'node:fs/promises'
+import { mkdir, readdir, readFile, symlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -8,7 +8,6 @@ import { SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
 import { type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
-import { handleSharedFile } from '@/lib/shared-folder-notes'
 import { SyncManager } from '@/lib/sync-service'
 import { hashText } from '@/lib/task-folder/files'
 import { TaskFolder } from '@/lib/task-folder/task-folder'
@@ -38,13 +37,8 @@ interface Share {
 export class ArtifactCloud {
 	readonly taskId = crypto.randomUUID()
 	readonly rows = new Map<string, Row>()
-	readonly applied: ApplyChangesInput[] = []
 	/** Makes the upload of a file fail. */
 	refuseUpload: (fileName: string) => Error | undefined = () => undefined
-	/** Makes the call that moves and deletes fail. */
-	refuseChanges: Error | undefined
-	/** Runs when a host's moves and deletes arrive, before they count. */
-	beforeChanges: () => Promise<void> = async () => {}
 	/** Hosts give up on their moves and deletes, and `applyLate` makes the server do them after all. */
 	isHanging = false
 	private readonly late: ApplyChangesInput[] = []
@@ -94,11 +88,6 @@ export class ArtifactCloud {
 		this.change({ taskId: this.taskId, moves: [{ artifactId, from, to }], deletes: [] })
 	}
 
-	delete(path: string): void {
-		const { id: artifactId, content_hash: contentHash } = this.at(path) ?? { id: '', content_hash: '' }
-		this.change({ taskId: this.taskId, moves: [], deletes: [{ artifactId, path, contentHash }] })
-	}
-
 	applyLate(): void {
 		for (const input of this.late.splice(0)) this.change(input)
 	}
@@ -145,9 +134,6 @@ export class ArtifactCloud {
 				return { artifactId, transactionId: '1', created: true, isStaleCopy: savedAt !== fileName }
 			},
 			applyChanges: async (input: ApplyChangesInput) => {
-				this.applied.push(input)
-				await this.beforeChanges()
-				if (this.refuseChanges) throw this.refuseChanges
 				if (this.isHanging) {
 					this.late.push(input)
 					throw new DOMException('The operation timed out.', 'TimeoutError')
@@ -228,16 +214,11 @@ export class ArtifactCloud {
 
 /** One host with an agent: the real sync manager and task folder, and a folder that real commands change. */
 export class Host {
-	/** Rows arrive at once, unless this is set. Then they wait for `catchUp`. */
-	isOffline = false
-	/** Whether this host's user can open the tasks that folders are shared from. */
-	canOpenSources = true
 	/** What the server's heartbeat says, for every capability. Undefined: it hasn't said yet. */
 	canMoveArtifacts: boolean | undefined = true
 	private folder: TaskFolder
 	private manager: SyncManager
 	private readonly received = new Map<string, Row>()
-	private waiting: Row[] = []
 	private applying: Promise<unknown>[] = []
 
 	constructor(
@@ -250,10 +231,6 @@ export class Host {
 	/** Where the task's files are. */
 	get path(): string {
 		return join(this.directory, 'artifacts', 'task')
-	}
-
-	get recordPath(): string {
-		return join(this.directory, 'artifact-records', 'task.json')
 	}
 
 	private get worktree(): string {
@@ -275,17 +252,9 @@ export class Host {
 		await this.settle()
 	}
 
-	/** The record and the folder are all that a daemon has left after a restart. The rows arrive again. */
-	async restart(): Promise<void> {
-		await this.folder.flush()
-		;[this.folder, this.manager] = this.open()
-		for (const row of this.cloud.rows.values()) this.deliver(row)
-		this.deliverShares()
-		await this.settle()
-	}
-
 	private open(): [TaskFolder, SyncManager] {
-		const folder = new TaskFolder({ storagePath: this.path, recordPath: this.recordPath }, () =>
+		const recordPath = join(this.directory, 'artifact-records', 'task.json')
+		const folder = new TaskFolder({ storagePath: this.path, recordPath }, () =>
 			Promise.reject(new Error('these tests have no files in S3')),
 		)
 		return [folder, this.startSession(folder)]
@@ -311,10 +280,6 @@ export class Host {
 	}
 
 	deliver(row: Row): void {
-		if (this.isOffline) {
-			this.waiting.push(row)
-			return
-		}
 		this.received.set(row.id, row)
 		if (row.file_name.startsWith('.trash/')) return
 		this.applying.push(row.is_deleted ? this.folder.applyDelete(row) : this.folder.applyRow(row))
@@ -322,7 +287,6 @@ export class Host {
 
 	/** The proxy answers with every shared folder, and with every file in it that the host's user may read. */
 	deliverShares(): void {
-		if (this.isOffline) return
 		const { shares } = this.cloud
 		const folders = shares.map(({ name, source, path }) => ({
 			name,
@@ -332,16 +296,8 @@ export class Host {
 		}))
 		this.applying.push(this.folder.setSharedFolders(folders))
 		for (const { name, source } of shares) {
-			const rows = this.canOpenSources ? [...source.rows.values()] : []
-			this.applying.push(this.folder.shared.setFiles(name, rows))
+			this.applying.push(this.folder.shared.setFiles(name, [...source.rows.values()]))
 		}
-	}
-
-	async catchUp(): Promise<void> {
-		this.isOffline = false
-		this.deliverShares()
-		for (const row of this.waiting.splice(0)) this.deliver(row)
-		await this.settle()
 	}
 
 	/** Waits for the rows that arrived, and for rows those led to. */
@@ -356,32 +312,14 @@ export class Host {
 		await run('sh', ['-c', command], { cwd: this.path })
 	}
 
-	/** What the hook after an agent's Write or Edit tool says about a file in a shared folder. */
-	writeHook(fileName: string): Promise<string | undefined> {
-		return handleSharedFile(fileName, 'write', this.manager)
-	}
-
 	/** What the hook after an agent's command does. */
-	async scan(
-		options: {
-			editedPaths?: string[]
-			movedPaths?: { from: string; to: string }[]
-			signal?: AbortSignal
-			manager?: SyncManager
-		} = {},
-	): Promise<ShellSyncResult> {
+	async scan({ manager = this.manager }: { manager?: SyncManager } = {}): Promise<ShellSyncResult> {
 		const result = await syncShellCreatedArtifacts({
-			syncManager: options.manager ?? this.manager,
+			syncManager: manager,
 			sessionId: 'session',
 			cwd: this.worktree,
 			taskId: this.cloud.taskId,
 			taskSlug: TASK_SLUG,
-			signal: options.signal,
-			editedPaths: options.editedPaths?.map((name) => join(this.link, name)),
-			movedPaths: options.movedPaths?.map(({ from, to }) => ({
-				from: join(this.link, from),
-				to: join(this.link, to),
-			})),
 		})
 		await this.settle()
 		return result
@@ -399,13 +337,6 @@ export class Host {
 	/** Another agent that works on the same task on this host. */
 	addSession(): SyncManager {
 		return this.startSession(this.folder)
-	}
-
-	exists(name: string): Promise<boolean> {
-		return access(join(this.path, name)).then(
-			() => true,
-			() => false,
-		)
 	}
 
 	/** Every file outside the trash, with its content. The daemon's list of shared folders isn't a task file. */

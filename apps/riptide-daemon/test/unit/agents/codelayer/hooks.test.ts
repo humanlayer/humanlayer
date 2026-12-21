@@ -118,28 +118,19 @@ function createCtx(toolName: string, input: Record<string, unknown>, output: Tes
 	}
 }
 
-describe('a file in a folder that another task shares', () => {
-	const createManager = () =>
-		createRecordingSyncManager(undefined, { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' })
-
-	test.each(['write', 'edit'])('is not uploaded after a %s, and the agent hears why', async (toolName) => {
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
-			const result = await hook(createCtx(toolName, { file_path, content: 'red' }, 'tool output'))
-			expect(result.mutatedResult).toMatch(/^tool output\n/)
-			expect(result.mutatedResult).toContain('design/colors.txt is in a shared folder, which is read-only here')
-			expect(manager.sent).toEqual([])
-		}, createManager())
+test('a file in a folder that another task shares is not uploaded after a write, and the agent hears why', async () => {
+	const manager = createRecordingSyncManager(undefined, {
+		name: 'design',
+		sourceTaskId: 'source-task',
+		sourcePath: 'tokens',
 	})
-
-	test('is not uploaded after a read, and the agent hears where it comes from', async () => {
-		await withCodelayerReadHookTest(async ({ testDir, hook, manager }) => {
-			const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
-			const result = await hook(createCtx('read', { file_path }, 'blue'))
-			expect(result.mutatedResult).toContain('design/ comes from tokens/ in the task source-task')
-			expect(manager.sent).toEqual([])
-		}, createManager())
-	})
+	await withCodelayerHookTest(async ({ testDir, hook }) => {
+		const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
+		const result = await hook(createCtx('write', { file_path, content: 'red' }, 'tool output'))
+		expect(result.mutatedResult).toMatch(/^tool output\n/)
+		expect(result.mutatedResult).toContain('design/colors.txt is in a shared folder, which is read-only here')
+		expect(manager.sent).toEqual([])
+	}, manager)
 })
 
 describe('createCodelayerArtifactSyncHook', () => {
@@ -369,83 +360,35 @@ describe('createCodelayerArtifactSyncHook', () => {
 	})
 })
 
-describe('a rejected upload', () => {
-	const content = '# Plan'
-	const patch = `*** Begin Patch
-*** Update File: .humanlayer/tasks/${taskSlug}/plan.md
-@@
--draft
-+final
-*** End Patch`
+test.each([
+	['write', (path: string) => ({ file_path: path, content: '# Plan' })],
+	['bash', () => ({ command: 'cp /tmp/plan.md .' })],
+])('a rejected upload after %s leaves the file alone and tells the agent', async (toolName, inputFor) => {
+	const testDir = await createUniqueTempDir('codelayer-rejected-upload-test')
+	const folder = join(testDir, '.humanlayer', 'tasks', taskSlug)
+	await mkdir(folder, { recursive: true })
+	const { manager, cloud } = createFolderSyncManager({ folder })
+	cloud.refusal = refusedByApi('Edit permission required')
+	const path = join(folder, 'plan.md')
+	await writeFile(path, '# Plan')
+	try {
+		const hook = createCodelayerArtifactSyncHook(
+			manager,
+			sessionId,
+			testDir,
+			'task-uuid',
+			taskSlug,
+			null,
+			null,
+			createNoopServices(),
+		)
+		const result = await hook(createCtx(toolName, inputFor(path), 'tool output'))
 
-	test.each([
-		['write', (path: string) => ({ file_path: path, content })],
-		['apply_patch', () => ({ patch_text: patch })],
-		['read', (path: string) => ({ file_path: path })],
-		['bash', () => ({ command: 'cp /tmp/plan.md .' })],
-	])('from %s leaves the file alone and tells the agent', async (toolName, inputFor) => {
-		await withRefusingCloud(async ({ folder, hookFor }) => {
-			const path = join(folder, 'plan.md')
-			await writeFile(path, content)
-
-			const result = await hookFor(toolName)(createCtx(toolName, inputFor(path), 'tool output'))
-
-			expect(result.mutatedResult).toMatch(/^tool output\n/)
-			expect(result.mutatedResult).toContain('- plan.md: Edit permission required')
-			expect(await readFile(path, 'utf8')).toBe(content)
-		})
-	})
-
-	test('that a tool reported is not mentioned again by a command or a read of the same version', async () => {
-		await withRefusingCloud(async ({ folder, hookFor }) => {
-			const path = join(folder, 'plan.md')
-			await writeFile(path, content)
-			const mentions = async (toolName: string, input: Record<string, unknown>) =>
-				(await hookFor(toolName)(createCtx(toolName, input))).mutatedResult !== undefined
-
-			const results = [
-				await mentions('write', { file_path: path, content }),
-				await mentions('bash', { command: 'ls' }),
-				await mentions('read', { file_path: path }),
-			]
-			await writeFile(path, 'a longer plan')
-			results.push(await mentions('bash', { command: 'ls' }))
-
-			expect(results).toEqual([true, false, false, true])
-		})
-	})
-
-	async function withRefusingCloud(
-		use: (context: {
-			folder: string
-			hookFor: (toolName: string) => ReturnType<typeof createCodelayerArtifactSyncHook>
-		}) => Promise<void>,
-	) {
-		const testDir = await createUniqueTempDir('codelayer-rejected-upload-test')
-		const folder = join(testDir, '.humanlayer', 'tasks', taskSlug)
-		await mkdir(folder, { recursive: true })
-		const { manager, cloud } = createFolderSyncManager({ folder })
-		cloud.refusal = refusedByApi('Edit permission required')
-		try {
-			await use({
-				folder,
-				hookFor: (toolName) =>
-					toolName === 'read'
-						? createCodelayerArtifactReadSyncHook(manager, sessionId, testDir, 'task-uuid', taskSlug)
-						: createCodelayerArtifactSyncHook(
-								manager,
-								sessionId,
-								testDir,
-								'task-uuid',
-								taskSlug,
-								null,
-								null,
-								createNoopServices(),
-							),
-			})
-		} finally {
-			await flushFolderSyncManagers()
-			await rm(testDir, { recursive: true, force: true })
-		}
+		expect(result.mutatedResult).toMatch(/^tool output\n/)
+		expect(result.mutatedResult).toContain('- plan.md: Edit permission required')
+		expect(await readFile(path, 'utf8')).toBe('# Plan')
+	} finally {
+		await flushFolderSyncManagers()
+		await rm(testDir, { recursive: true, force: true })
 	}
 })

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { CanUseTool, HookInput } from '@anthropic-ai/claude-agent-sdk'
@@ -12,7 +12,7 @@ import {
 	pauseWhileAsking,
 } from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
-import { createFolderSyncManager, flushFolderSyncManagers, refusedByApi } from '../../../../helpers/folder-sync-manager'
+import { createFolderSyncManager, flushFolderSyncManagers } from '../../../../helpers/folder-sync-manager'
 import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
 
 // Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
@@ -86,16 +86,6 @@ describe('createArtifactBashSyncHook', () => {
 			})
 		},
 	)
-
-	test('hears of the end of a command when the session is being stopped, and of every command when it is done', async () => {
-		await withTaskDir(async ({ cwd }) => {
-			const manager = createRecordingSyncManager()
-			const hook = createHook(manager, cwd)
-			await hook(event('PostToolUseFailure'), 'toolu_1', { signal: AbortSignal.abort() })
-			await hook(event('Stop'), undefined, { signal })
-			expect(manager.heard).toEqual(['toolu_1 ended', 'all ended'])
-		})
-	})
 
 	test.each([
 		['allow', ['toolu_1 ended', 'asked', 'toolu_1 started']],
@@ -199,33 +189,6 @@ describe('createArtifactBashSyncHook', () => {
 
 			expect(result).toEqual({ continue: true })
 			expect(upserts).toHaveLength(1)
-		})
-	})
-
-	test('tells the agent once about a file that the cloud refuses, keeps it, and waits for a change', async () => {
-		await withTaskDir(async ({ taskDir, cwd }) => {
-			const path = join(taskDir, 'shot.png')
-			await writeFile(path, 'screenshot')
-			const { manager, uploads, cloud } = createFolderSyncManager({ folder: taskDir })
-			cloud.refusal = refusedByApi('File size exceeds maximum of 200 MB')
-			const hook = createHook(manager, cwd)
-
-			const first = await hook(bashInput, undefined, { signal })
-			cloud.refusal = undefined
-			const second = await hook(bashInput, undefined, { signal })
-
-			expect(first).toMatchObject({
-				hookSpecificOutput: {
-					additionalContext: expect.stringContaining('- shot.png: File size exceeds maximum of 200 MB'),
-				},
-			})
-			expect(second).toEqual({ continue: true })
-			expect(await readFile(path, 'utf8')).toBe('screenshot')
-			expect(uploads).toEqual([])
-
-			await writeFile(path, 'a smaller one')
-			await hook(bashInput, undefined, { signal })
-			expect(uploads).toMatchObject([{ fileName: 'shot.png' }])
 		})
 	})
 

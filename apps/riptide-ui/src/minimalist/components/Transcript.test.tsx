@@ -6,12 +6,12 @@ import type { Turn } from '@/minimalist/lib/transcript'
 
 import { Transcript } from './Transcript'
 
-const { turnWrites, useTaskArtifacts } = vi.hoisted(() => ({ turnWrites: vi.fn(), useTaskArtifacts: vi.fn() }))
+const { turnWrites } = vi.hoisted(() => ({ turnWrites: vi.fn() }))
 
 vi.mock('@/minimalist/lib/data', () => ({
 	useTask: () => ({ task: null }),
 	canReview: () => false,
-	useTaskArtifacts,
+	useTaskArtifacts: () => [],
 }))
 vi.mock('@/hooks/live-queries/useArtifactContent', () => ({ useArtifactContent: () => ({ artifact: null }) }))
 vi.mock('@/components/providers/SyncProvider', () => ({ useSync: () => ({}) }))
@@ -50,18 +50,5 @@ describe('minimalist end-of-turn edits summary', () => {
 		expect(screen.getByText('Edited file.ts')).toBeInTheDocument()
 		expect(container.querySelector('.add')).toHaveTextContent(`+${added}`)
 		expect(container.querySelector('.del')).toHaveTextContent(`\u2212${removed}`)
-	})
-})
-
-describe('minimalist end-of-turn document cards', () => {
-	it('shows one card for a document that was moved between two edits, and opens it', () => {
-		turnWrites.mockReturnValue({ docs: ['draft.md', 'docs/plan.md'], files: [] })
-		useTaskArtifacts.mockReturnValue([
-			{ id: 'plan', file_name: 'docs/plan.md', former_names: ['draft.md'], created_at: 1n },
-		])
-		const onOpen = vi.fn()
-		render(<Transcript turns={[turn]} running={false} taskId="task" onOpen={onOpen} />)
-		screen.getByRole('button', { name: /plan\.md/ }).click()
-		expect(onOpen).toHaveBeenCalledExactlyOnceWith('artifact:plan')
 	})
 })

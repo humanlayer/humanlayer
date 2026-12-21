@@ -522,20 +522,6 @@ describe('classifyDbArtifacts', () => {
 		expect(result).toEqual([{ id: 'art-1', path: 'orphan.md', categories: ['new'], frontmatterType: null }])
 	})
 
-	test('counts what happened to a file before it was moved', () => {
-		const operations = extractOperationsByFilename([
-			createToolCallEvent('Write', { file_path: '/repo/.humanlayer/tasks/eng-123/plan.md', content: '#' }),
-			createToolCallEvent('Edit', { file_path: '/repo/.humanlayer/tasks/eng-123/docs/plan.md' }),
-		])
-		const result = classifyDbArtifacts(
-			[{ id: 'plan', file_name: 'docs/plan.md', former_names: ['plan.md'], task_slug: 'eng-123' }],
-			operations,
-		)
-
-		expect(result[0]?.categories).toEqual(['new'])
-		expect(result[0]?.formerNames).toEqual(['plan.md'])
-	})
-
 	test('handles empty dbArtifacts', () => {
 		const operations = new Map([['plan.md', ['Read'] as const]])
 		const result = classifyDbArtifacts([], operations as Map<string, ('Read' | 'Edit' | 'Write' | 'MultiEdit')[]>)

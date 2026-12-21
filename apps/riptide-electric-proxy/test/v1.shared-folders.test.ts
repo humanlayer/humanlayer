@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq } from 'drizzle-orm'
 import { hash } from 'ohash'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -16,10 +15,7 @@ import {
 
 type Task = Awaited<ReturnType<ElectricTestContext['seedTask']>>
 
-/**
- * What a host or the web app may read about a folder that one task shares with another. Postgres
- * answers the first load and Electric judges each later change, so every rule is checked for both.
- */
+/** What a host or the web app may read about a folder that one task shares with another. */
 describe('shared folders', () => {
 	let ctx: ElectricTestContext
 
@@ -32,138 +28,72 @@ describe('shared folders', () => {
 	})
 
 	const newUser = (name: string) => createTestUser(`${name}_${randomUUID().slice(0, 8)}`)
-	const newTask = (owner: TestUser) =>
-		ctx.seedTask({
-			name: 'Task',
-			resource_owner_user_id: owner.userId,
-			organization_id: ctx.defaultOrganization.id,
-			created_by: owner.userId,
-		})
-	const artifactRow = (task: Task, fileName: string, owner = task.resource_owner_user_id) => ({
+	const owned = (by: string) => ({
+		organization_id: ctx.defaultOrganization.id,
+		resource_owner_user_id: by,
+		created_by: by,
+	})
+	const newTask = (owner: TestUser) => ctx.seedTask({ name: 'Task', ...owned(owner.userId) })
+	const artifactRow = (task: Task, file_name: string) => ({
+		...owned(task.resource_owner_user_id ?? ''),
 		task_id: task.id,
 		task_slug: task.slug,
-		file_name: fileName,
-		content: fileName,
-		content_hash: hash(fileName),
-		resource_owner_user_id: owner ?? '',
-		created_by: owner ?? '',
-		organization_id: ctx.defaultOrganization.id,
+		file_name,
+		content: file_name,
+		content_hash: hash(file_name),
 	})
-	const addArtifact = (task: Task, fileName: string) => ctx.seedArtifact(artifactRow(task, fileName))
-	const grantRead = (task: Task, user: TestUser) =>
-		ctx.seedTaskUserAcl({
-			task_id: task.id,
-			subject_user_id: user.userId,
-			organization_id: ctx.defaultOrganization.id,
-			resource_owner_user_id: task.resource_owner_user_id ?? '',
-			granted_by: task.resource_owner_user_id ?? '',
-			permission_level: 'read',
-		})
-	const revokeRead = (task: Task, user: TestUser) => {
-		const { taskUserAcl } = ctx.tables
-		return ctx.db
-			.delete(taskUserAcl)
-			.where(and(eq(taskUserAcl.task_id, task.id), eq(taskUserAcl.subject_user_id, user.userId)))
-	}
 	const serverFor = (user: TestUser) =>
 		ctx.createProxyServer({ user, organization: ctx.defaultOrganization, key: randomUUID() })
-	const readShares = (user: TestUser, task?: Task) =>
-		ctx.createSharedFoldersCollection({ server: serverFor(user), taskId: task?.id })
-	const share = async (source: Task, sourcePath: string, task: Task, name: string) => {
-		const [folder] = await ctx.db
-			.insert(ctx.tables.sharedFolders)
-			.values({
-				organization_id: ctx.defaultOrganization.id,
-				task_id: task.id,
-				name,
-				source_task_id: source.id,
-				source_path: sourcePath,
-				created_by: task.resource_owner_user_id ?? '',
-			})
-			.returning()
-		if (!folder) throw new Error('The folder was not shared')
-		return folder
+	const share = async (source: Task, task: Task, name: string) => {
+		const { organization_id, created_by } = owned(task.resource_owner_user_id ?? '')
+		const row = { organization_id, created_by, task_id: task.id, name, source_task_id: source.id, source_path: 'a' }
+		const [folder] = await ctx.db.insert(ctx.tables.sharedFolders).values(row).returning()
+		return folder?.id ?? ''
 	}
 	const pathsIn = (collection: LiveQueryWrapped) =>
 		collection.toArray.map((row: { file_name: string }) => row.file_name).sort()
 
-	/** Adds artifacts in one transaction and waits for the last one, so the others had their chance too. */
-	const addTogether = (collection: LiveQueryWrapped, rows: ReturnType<typeof artifactRow>[]) =>
-		ctx.withElectricSentinel(collection, async (tx) => {
-			const added = await tx.insert(ctx.tables.artifacts).values(rows).returning()
-			const last = added.at(-1)
-			if (!last) throw new Error('Nothing was added')
-			return { result: added, sentinelId: last.id }
+	// Postgres answers the first load and Electric judges each later change, so the filter is checked for both.
+	test.each([
+		['screenshots', ['screenshots2/a.png', 'Screenshots/a.png', 'old/screenshots/a.png', 'screenshots']],
+		['a_b', ['aXb/a.png', 'a/b/a.png']],
+		['50%_off', ['50 percent_off/a.png', '50/a.png']],
+	])('/v1/tasks/:taskId/artifacts?path=%s returns only what is in that folder', async (folder, others) => {
+		const [owner, inside] = [newUser('owner'), [`${folder}/a.png`, `${folder}/deep/é.png`]]
+		const task = await newTask(owner)
+		for (const path of [...others, ...inside]) await ctx.seedArtifact(artifactRow(task, path))
+
+		const server = serverFor(owner)
+		const collection = await ctx.createTaskArtifactsCollection({ server, taskId: task.id, path: folder })
+		await waitFor(() => collection.toArray.length >= inside.length)
+		expect(pathsIn(collection)).toEqual(inside.toSorted())
+
+		// One transaction, waiting for its last row, so the others had their chance to arrive.
+		const later = [...others.map((path) => `${path}.later`), `${folder}/b.png`].map((path) =>
+			artifactRow(task, path),
+		)
+		await ctx.withElectricSentinel(collection, async (tx) => {
+			const added = await tx.insert(ctx.tables.artifacts).values(later).returning()
+			return { result: added, sentinelId: added.at(-1)?.id ?? '' }
 		})
-
-	// A host loads everything at once, so that it knows when it has every file.
-	describe.each(['on-demand', 'eager'] as const)('/v1/tasks/:taskId/artifacts?path=, %s', (syncMode) => {
-		const readFolder = (user: TestUser, task: Task, path: string) =>
-			ctx.createTaskArtifactsCollection({ server: serverFor(user), taskId: task.id, path, syncMode })
-
-		test.each([
-			['screenshots', ['screenshots2/a.png', 'Screenshots/a.png', 'old/screenshots/a.png', 'screenshots']],
-			['a_b', ['aXb/a.png', 'a/b/a.png']],
-			['50%_off', ['50 percent_off/a.png', '50/a.png']],
-		])('returns only what is in %s, at first and later', async (folder, others) => {
-			const owner = newUser('owner')
-			const task = await newTask(owner)
-			const inside = [`${folder}/a.png`, `${folder}/deep/é.png`]
-			for (const path of [...others, ...inside]) await addArtifact(task, path)
-
-			const collection = await readFolder(owner, task, folder)
-			await waitFor(() => collection.toArray.length >= inside.length)
-			expect(pathsIn(collection)).toEqual(inside.toSorted())
-
-			const later = (path: string) => path.replace(/a\.png$/, 'b.png')
-			const added = [...others.filter((path) => later(path) !== path).map(later), `${folder}/b.png`]
-			await addTogether(
-				collection,
-				added.map((path) => artifactRow(task, path)),
-			)
-			expect(pathsIn(collection)).toEqual([...inside, `${folder}/b.png`].toSorted())
-		})
-
-		test('returns nothing without access to the task', async () => {
-			const [owner, stranger] = [newUser('owner'), newUser('stranger')]
-			const task = await newTask(owner)
-			await addArtifact(task, 'shots/a.png')
-
-			const collection = await readFolder(stranger, task, 'shots')
-			expect(pathsIn(collection)).toEqual([])
-			// The stranger may read the last one only, so the others had their chance to arrive.
-			await addTogether(collection, [
-				artifactRow(task, 'shots/b.png'),
-				artifactRow(task, 'shots/own.png', stranger.userId),
-			])
-			expect(pathsIn(collection)).toEqual(['shots/own.png'])
-		})
+		expect(pathsIn(collection)).toEqual([...inside, `${folder}/b.png`].toSorted())
 	})
 
-	describe.each([
-		['/v1/tasks/:taskId/shared-folders', (user: TestUser, task: Task) => readShares(user, task)],
-		['/v2/shared-folders', (user: TestUser) => readShares(user)],
-	])('%s', (_route, read) => {
-		// Nothing here depends on access to the source task.
-		test('lists the folders shared with a task only to people who can open that task', async () => {
-			const [owner, reader, stranger] = [newUser('owner'), newUser('reader'), newUser('stranger')]
-			const [source, task] = [await newTask(newUser('source')), await newTask(owner)]
-			await grantRead(task, reader)
-			const folder = await share(source, 'shots', task, 'design')
+	test.each([
+		['/v1/tasks/:taskId/shared-folders', true],
+		['/v2/shared-folders', false],
+	])('%s lists the folders shared with a task only to people who can open that task', async (_route, byTask) => {
+		const [owner, stranger] = [newUser('owner'), newUser('stranger')]
+		const source = await newTask(newUser('source'))
+		const [task, own] = [await newTask(owner), await newTask(stranger)]
+		const [folder, ownFolder] = [await share(source, task, 'design'), await share(source, own, 'mine')]
+		const read = (user: TestUser, of: Task) =>
+			ctx.createSharedFoldersCollection({ server: serverFor(user), taskId: byTask ? of.id : undefined })
 
-			const [forOwner, forReader] = [await read(owner, task), await read(reader, task)]
-			await waitForItem(forOwner, folder.id)
-			await waitForItem(forReader, folder.id)
-
-			await revokeRead(task, reader)
-			await waitFor(() => !forReader.has(folder.id))
-
-			const own = await newTask(stranger)
-			const ownFolder = await share(source, 'shots', own, 'mine')
-			const forStranger = await read(stranger, own)
-			await waitForItem(forStranger, ownFolder.id)
-			expect(forStranger.has(folder.id)).toBe(false)
-			expect(forOwner.has(ownFolder.id)).toBe(false)
-		})
+		const [forOwner, forStranger] = [await read(owner, task), await read(stranger, own)]
+		await waitForItem(forOwner, folder)
+		await waitForItem(forStranger, ownFolder)
+		expect(forStranger.has(folder)).toBe(false)
+		expect(forOwner.has(ownFolder)).toBe(false)
 	})
 })

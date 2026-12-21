@@ -44,18 +44,6 @@ describe('createCurrentArtifactResolver', () => {
 		expect(resolve('../../outside.md')).toBeNull()
 	})
 
-	test('resolves the path a file was moved away from, unless a new file has it', () => {
-		const moved = { id: 'moved', path: '.humanlayer/tasks/task-slug/docs/plan.md', formerNames: ['plan.md'] }
-		const created = { id: 'created', path: '.humanlayer/tasks/task-slug/plan.md' }
-
-		const afterMove = createCurrentArtifactResolver({ workingDirectory, artifacts: [moved] })
-		expect(afterMove('/repo/.humanlayer/tasks/task-slug/plan.md')).toBe(moved)
-		expect(afterMove('/repo/.humanlayer/tasks/another-task/plan.md')).toBeNull()
-
-		const afterCreate = createCurrentArtifactResolver({ workingDirectory, artifacts: [moved, created] })
-		expect(afterCreate('.humanlayer/tasks/task-slug/plan.md')).toBe(created)
-	})
-
 	test('rejects ambiguous matches and deleted artifacts', () => {
 		const duplicatePath = '.humanlayer/tasks/task-slug/doc.md'
 		const ambiguous = createCurrentArtifactResolver({

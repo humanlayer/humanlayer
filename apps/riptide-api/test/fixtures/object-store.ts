@@ -12,8 +12,6 @@ const ORIGIN = 'https://object-store.test'
 /** Signed URLs and the objects behind them, so a test can see one upload replace another. */
 export function createInMemoryObjectStore() {
 	const objects = new Map<string, string>()
-	/** Set `refuse` to make storage fail every copy, as when it is down. */
-	const copies = { refuse: false }
 	const urlOf = (key: string, params: Record<string, string | undefined> = {}) => {
 		const url = new URL(`${ORIGIN}/${encodeURIComponent(key)}`)
 		for (const [name, value] of Object.entries(params)) if (value) url.searchParams.set(name, value)
@@ -33,7 +31,6 @@ export function createInMemoryObjectStore() {
 		uploadArtifactBytes: () => Effect.die('unused'),
 		copyObject: ({ from, to }) => {
 			const bytes = objects.get(from)
-			if (copies.refuse) return Effect.fail(new S3CopyError({ isMissingSource: false, cause: 'refused' }))
 			if (bytes === undefined) return Effect.fail(new S3CopyError({ isMissingSource: true, cause: 'NoSuchKey' }))
 			return Effect.sync(() => void objects.set(to, bytes))
 		},
@@ -41,7 +38,6 @@ export function createInMemoryObjectStore() {
 
 	return {
 		objects,
-		copies,
 		service,
 		layer,
 		/** What a client does with an upload URL. Like S3, refuses bytes that don't match a signed hash. */
@@ -55,7 +51,5 @@ export function createInMemoryObjectStore() {
 			}
 			objects.set(keyOf(url), bytes)
 		},
-		/** What a client does with a download URL. */
-		get: (url: string) => objects.get(keyOf(url)),
 	}
 }

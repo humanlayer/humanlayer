@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -103,11 +103,19 @@ describe('linking a path that something else already uses', () => {
 		await writeFile(join(storagePath, 'uploads', 'a.md'), 'synced')
 		await mkdir(join(symlinkPath, 'uploads'), { recursive: true })
 		await writeFile(join(symlinkPath, 'uploads', 'a.md'), 'written before the link')
+		// A link in the plain folder moves as a link; nothing is moved or trashed where it leads.
+		const elsewhere = await tempDir()
+		await writeFile(join(elsewhere, 'important.md'), 'not the task’s')
+		await mkdir(join(storagePath, 'linked'))
+		await writeFile(join(storagePath, 'linked', 'important.md'), 'the task’s')
+		await symlink(elsewhere, join(symlinkPath, 'linked'))
 
 		await ensureArtifactSymlink(cwd, taskId, 'plain-folder')
 
 		expect(await readFile(join(symlinkPath, 'uploads', 'a.md'), 'utf8')).toBe('written before the link')
 		expect(await readFile(join(storagePath, '.trash', 'uploads', 'a.md'), 'utf8')).toBe('synced')
+		expect(await readdir(elsewhere)).toEqual(['important.md'])
+		expect(await readFile(join(elsewhere, 'important.md'), 'utf8')).toBe('not the task’s')
 	})
 
 	test('moves a regular file to the trash', async () => {

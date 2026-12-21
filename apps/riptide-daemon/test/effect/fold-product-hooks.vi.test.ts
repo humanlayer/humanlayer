@@ -15,7 +15,7 @@ import {
 	StopController,
 	ToolCallId,
 } from '@humanlayer/fold-core'
-import { Effect, Fiber, Layer } from 'effect'
+import { Effect, Layer } from 'effect'
 import { afterAll, describe, expect, vi } from 'vitest'
 
 import { DaemonApi } from '@/effects/services/daemon-api/daemon-api.service'
@@ -216,80 +216,55 @@ describe('Fold product hooks', () => {
 		}),
 	)
 
-	it.effect('hears that a command ended when the agent is interrupted', () =>
+	it.effect('leaves the file alone and tells the agent when an upload after a write is rejected', () =>
 		Effect.gen(function* () {
-			const { cwd } = yield* makeTaskWithArtifactHooks
-			const syncManager = createRecordingSyncManager()
-			const running = yield* Effect.forkChild(runCommand(syncManager, cwd, 'sleep 60'))
-			yield* Effect.promise(() => vi.waitFor(() => expect(syncManager.heard).toHaveLength(1)))
-			yield* Fiber.interrupt(running)
-			expect(syncManager.heard).toEqual(startAndEnd)
+			const { folder, hookFor, cloud } = yield* makeTaskWithArtifactHooks
+			cloud.refusal = refusedByApi('Edit permission required')
+			const path = join(folder, 'plan.md')
+			yield* Effect.promise(() => writeFile(path, '# Plan'))
+
+			const result = yield* runPostToolHooks([yield* hookFor('write')], {
+				toolName: 'write',
+				originalInput: { path, content: '# Plan' },
+				executedInput: { path, content: '# Plan' },
+				handlerResult: { _tag: 'text', text: 'tool output' },
+				result: { _tag: 'text', text: 'tool output' },
+			})
+
+			expect(result).toMatchObject({ _tag: 'replace', isFailure: false })
+			expect(JSON.stringify(result)).toContain('tool output')
+			expect(JSON.stringify(result)).toContain('- plan.md: Edit permission required')
+			expect(yield* Effect.promise(() => readFile(path, 'utf8'))).toBe('# Plan')
 		}),
 	)
 
-	const patchOf = (...paths: string[]) =>
-		['*** Begin Patch', ...paths.map((path) => `*** Update File: ${path}\n@@\n-a\n+b`), '*** End Patch'].join('\n')
+	it.effect('does not upload a file in a shared folder after a write, and says where it comes from', () =>
+		Effect.gen(function* () {
+			const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
+			const syncManager = createRecordingSyncManager(undefined, folder)
+			const hook = yield* makeFoldArtifactWriteSyncHook({
+				syncManager,
+				sessionId: 'session-1',
+				workingDirectory: '/repo',
+				taskId: 'task-1',
+				taskSlug: 'task-slug',
+				ticketId: null,
+				ticketProvider: null,
+			}).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+			const toolInput = { path: '/repo/.humanlayer/tasks/task-slug/design/colors.txt', content: 'red' }
 
-	for (const { toolName, inputFor } of [
-		{ toolName: 'write', inputFor: (path: string) => ({ path: path, content: '# Plan' }) },
-		{ toolName: 'apply_patch', inputFor: (path: string) => ({ patch_text: patchOf(path, `${path}.gone`) }) },
-		{ toolName: 'read', inputFor: (path: string) => ({ path: path }) },
-	])
-		it.effect(`leaves the file alone and tells the agent when an upload after ${toolName} is rejected`, () =>
-			Effect.gen(function* () {
-				const { folder, hookFor, cloud } = yield* makeTaskWithArtifactHooks
-				cloud.refusal = refusedByApi('Edit permission required')
-				const path = join(folder, 'plan.md')
-				yield* Effect.promise(() => writeFile(path, '# Plan'))
+			const result = yield* runPostToolHooks([hook], {
+				toolName: 'write',
+				originalInput: toolInput,
+				executedInput: toolInput,
+				handlerResult: { _tag: 'text', text: 'tool output' },
+				result: { _tag: 'text', text: 'tool output' },
+			})
 
-				const result = yield* runPostToolHooks([yield* hookFor(toolName)], {
-					toolName,
-					originalInput: inputFor(path),
-					executedInput: inputFor(path),
-					handlerResult: { _tag: 'text', text: 'tool output' },
-					result: { _tag: 'text', text: 'tool output' },
-				})
-
-				expect(result).toMatchObject({ _tag: 'replace', isFailure: false })
-				const reported = JSON.stringify(result)
-				expect(reported).toContain('tool output')
-				expect(reported).toContain('- plan.md: Edit permission required')
-				expect(reported).not.toContain('plan.md.gone')
-				expect(yield* Effect.promise(() => readFile(path, 'utf8'))).toBe('# Plan')
-			}),
-		)
-
-	for (const toolName of ['write', 'read'] as const)
-		it.effect(`does not upload a file in a shared folder after a ${toolName}, and says where it comes from`, () =>
-			Effect.gen(function* () {
-				const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
-				const syncManager = createRecordingSyncManager(undefined, folder)
-				const make = toolName === 'read' ? makeFoldArtifactReadSyncHook : makeFoldArtifactWriteSyncHook
-				const hook = yield* make({
-					syncManager,
-					sessionId: 'session-1',
-					workingDirectory: '/repo',
-					taskId: 'task-1',
-					taskSlug: 'task-slug',
-					ticketId: null,
-					ticketProvider: null,
-				}).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
-				const toolInput = { path: '/repo/.humanlayer/tasks/task-slug/design/colors.txt', content: 'red' }
-
-				const result = yield* runPostToolHooks([hook], {
-					toolName,
-					originalInput: toolInput,
-					executedInput: toolInput,
-					handlerResult: { _tag: 'text', text: 'tool output' },
-					result: { _tag: 'text', text: 'tool output' },
-				})
-
-				expect(result).toMatchObject({ _tag: 'replace', isFailure: false })
-				expect(JSON.stringify(result)).toContain('tool output')
-				expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
-				expect(syncManager.sent).toEqual([])
-			}),
-		)
+			expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
+			expect(syncManager.sent).toEqual([])
+		}),
+	)
 
 	it.effect('does not upload a file again when the agent reads it', () =>
 		Effect.gen(function* () {

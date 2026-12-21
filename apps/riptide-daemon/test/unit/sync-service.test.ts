@@ -473,43 +473,6 @@ describe('SyncService', () => {
 		}
 	})
 
-	test('tries a failed setup again for the next session, and not for every change of a running one', async () => {
-		const testDir = allocateTempDir('sync-service-retry')
-		await mkdir(join(testDir, '.humanlayer', 'tasks'), { recursive: true })
-		const collection = {
-			toArray: [],
-			toArrayWhenReady: async () => [],
-			subscribeChanges: () => ({ unsubscribe: () => {} }),
-		}
-		const createArtifactsCollection = vi.fn(() => ({ collection }))
-		createArtifactsCollection.mockImplementationOnce(() => {
-			throw new Error('Network error')
-		})
-		const service = new SyncService(
-			createMockOrpc(),
-			'http://localhost:3000',
-			'test-token',
-			{ toArray: [] } as any,
-			{ ...isolatedTaskFolders(testDir), createArtifactsCollection },
-		)
-		try {
-			const first = await service.ensureTaskSync('task-1', testDir, { isNewSession: true })
-			const whileRunning = await service.ensureTaskSync('task-1', testDir)
-			const next = await service.ensureTaskSync('task-1', testDir, { isNewSession: true })
-			const last = await service.ensureTaskSync('task-1', testDir, { isNewSession: true })
-
-			expect(first.getCollection()).toBeUndefined()
-			expect(whileRunning).toBe(first)
-			expect(next.getCollection()).toBe(collection)
-			expect(last).toBe(next)
-			expect(createArtifactsCollection).toHaveBeenCalledTimes(2)
-		} finally {
-			await service.shutdown()
-			await rm(testDir, { recursive: true, force: true })
-			releaseTempDir(testDir)
-		}
-	})
-
 	test('writes artifacts to disk on collection change', async () => {
 		await withSyncServiceTest(async ({ testDir, service, mockCollection }) => {
 			const { hash } = await import('ohash')

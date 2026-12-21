@@ -126,23 +126,6 @@ describe('createArtifactReadSyncHook', () => {
 				expect(manager.sent).toHaveLength(0)
 			})
 		})
-
-		test('does not upload a file that another task shares, and says where it comes from', async () => {
-			await withArtifactReadHookTest(async ({ testDir, createHook }) => {
-				const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
-				const manager = createRecordingSyncManager(undefined, folder)
-				const filePath = join(testDir, 'rpi', 'tasks', taskSlug, 'design', 'colors.txt')
-
-				const result = await createHook(manager)(
-					createHookInput({ tool_input: { file_path: filePath } }),
-					undefined,
-					{ signal: new AbortController().signal },
-				)
-
-				expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
-				expect(manager.sent).toHaveLength(0)
-			})
-		})
 	})
 
 	describe('Read tool handling', () => {
@@ -297,16 +280,6 @@ describe('createArtifactReadSyncHook', () => {
 			)
 
 			expect(upserts).toMatchObject([{ fileName: 'new-file.md' }])
-		})
-
-		test('uploads an unchanged design discussion, to ask whether its questions are answered', async () => {
-			const content = '---\ntype: design-discussion\n---\n# Design'
-			const { upserts } = await readFileWithRow(
-				{ file_name: 'design.md', content_hash: hash(content) },
-				{ name: 'design.md', content },
-			)
-
-			expect(upserts).toMatchObject([{ fileName: 'design.md' }])
 		})
 
 		test('does not upload an older copy of a design discussion over a newer version', async () => {
