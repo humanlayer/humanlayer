@@ -96,6 +96,9 @@ export async function compareFolder(input: {
 	return { diff, vanished, unclear, recordedNames, versions, unreadable: [...unreadable] }
 }
 
+/** The inode in a file's version (`mtime:size:ino:ctime`, the default) or in its identity (`dev:ino`, index 1). */
+const inodeOf = (value: string | undefined, index = 2) => value?.split(':')[index] || undefined
+
 async function findVanished(input: {
 	readonly recorded: ReadonlyMap<string, FolderRecordEntry>
 	/** Names on disk that the record doesn't have, by their folded name. */
@@ -113,6 +116,11 @@ async function findVanished(input: {
 		const file = await fileAt(path)
 		if (file === undefined) {
 			vanished.set(path, entry)
+			// A disk that tells cases apart lists only the new name. It is the same file if it has the recorded inode.
+			const newCase = unrecorded.get(foldName(path))
+			const inode = inodeOf(entry.version)
+			if (newCase !== undefined && inode !== undefined && inodeOf(await fileAt(newCase), 1) === inode)
+				renamedFrom.set(newCase, path)
 			continue
 		}
 		// The disk finds the file but lists it under another name, or it is in a linked folder.

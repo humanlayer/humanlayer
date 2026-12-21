@@ -152,6 +152,8 @@ export class TaskFolder {
 	private readonly missingFiles = new Map<string, MissingFile>()
 	/** Rows that are still being applied. */
 	private readonly arriving = new Set<Promise<void>>()
+	/** Rows being written to the folder, without the downloads they start. `flush()` waits for these. */
+	private readonly applying = new Set<Promise<unknown>>()
 	/** For each artifact, where its rows that are still being applied put its file, oldest first. */
 	private readonly arrivingAt = new Map<string, readonly string[]>()
 	private lastScan: Promise<unknown> = Promise.resolve()
@@ -247,18 +249,28 @@ export class TaskFolder {
 	}
 
 	private async receive(row: ArtifactData): Promise<void> {
+		const applying = this.apply(row)
+		this.applying.add(applying)
+		const forget = () => this.applying.delete(applying)
+		applying.then(forget, forget)
+		const outcome = await applying
+		const missing = this.missingFiles.get(row.file_name)
+		if (outcome === 'needs-content' && missing?.row === row) await this.download(missing, DOWNLOAD_TRIES)
+	}
+
+	private async apply(row: ArtifactData) {
 		const path = row.file_name
 		const record = this.loadedRecord ?? (await this.record)
 		if (this.shared.contains(path)) {
 			logger.warn({ path, artifactId: row.id }, 'Task folder: ignored a row in a shared folder')
-			return
+			return 'done'
 		}
 		const whereItCanBe = this.whereItCanBe(record, row)
 		const arrivingAt = this.arrivingAt.get(row.id) ?? []
 		this.arrivingAt.set(row.id, [...arrivingAt, path])
 		this.stopDownloads(row)
 		const content = isStoredInS3(row) ? undefined : { data: Buffer.from(row.content), hash: contentHashOf(row) }
-		const outcome = await this.exclusively([path, ...whereItCanBe], async () => {
+		return this.exclusively([path, ...whereItCanBe], async () => {
 			const formerPaths = record.pathsOf(row.id).filter((recorded) => recorded !== path)
 			if (formerPaths.some((former) => !row.former_names?.includes(former))) {
 				// This host moved the file after the cloud sent the row.
@@ -277,8 +289,6 @@ export class TaskFolder {
 			if (later.length > 0) this.arrivingAt.set(row.id, later)
 			else this.arrivingAt.delete(row.id)
 		})
-		const missing = this.missingFiles.get(path)
-		if (outcome === 'needs-content' && missing?.row === row) await this.download(missing, DOWNLOAD_TRIES)
 	}
 
 	/** What a row says replaces every download for its path, and for its artifact under an earlier name. */
@@ -853,8 +863,10 @@ export class TaskFolder {
 		record.set(path, { artifactId, hash, version: this.versionToRecord(path, hash, file.version) })
 	}
 
-	/** Resolves once the record is on disk. Doesn't wait for downloads or uploads. */
+	/** Resolves once the rows being applied are written and the record is on disk. Doesn't wait for downloads or uploads. */
 	async flush(): Promise<void> {
+		// A row that came before the unsubscribe can still be writing.
+		while (this.applying.size > 0) await Promise.allSettled([...this.applying])
 		await Promise.all([(await this.record).flush(), this.shared.flush()])
 	}
 

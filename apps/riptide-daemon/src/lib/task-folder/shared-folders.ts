@@ -247,7 +247,11 @@ export class SharedFolders {
 
 	/** Resolves once every change so far is on disk, with its record. */
 	async flush(): Promise<void> {
-		await this.queue
+		// A change can be queued while an earlier one runs, as when a share ends during a shutdown.
+		for (let queue: Promise<unknown> | undefined; queue !== this.queue; ) {
+			queue = this.queue
+			await queue
+		}
 		await (await this.record).flush()
 	}
 
