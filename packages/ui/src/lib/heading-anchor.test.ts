@@ -32,4 +32,12 @@ describe('findAnchoredHeading', () => {
 		expect(findAnchoredHeading(root, '#missing')).toBeUndefined()
 		expect(findAnchoredHeading(root, '#%E0%A4%A')).toBeUndefined()
 	})
+
+	test('skips headings in excluded elements, so they neither match nor count as repeats', () => {
+		const root = page('<div class="removed"><h2>Setup</h2></div><h2>Setup</h2><h2>Setup</h2>')
+		const [removed, first, second] = root.querySelectorAll('h2')
+		expect(findAnchoredHeading(root, '#setup', { exclude: '.removed' })).toBe(first)
+		expect(findAnchoredHeading(root, '#setup-1', { exclude: '.removed' })).toBe(second)
+		expect(findAnchoredHeading(root, '#setup')).toBe(removed)
+	})
 })

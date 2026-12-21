@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncContext } from '@/components/providers/SyncContext'
 import type { SyncContextValue } from '@/components/providers/SyncProvider'
 import { SessionDetailContext } from '@/components/session-detail/session-detail-context'
-import { documentPath, findDocumentFile, type TaskDocument } from '@/lib/document-files'
+import { findDocumentPath, type TaskDocument } from '@/lib/document-files'
 
 import { TaskDocumentFileLinks, TaskDocumentImage, useTaskDocumentImageRenderer } from './TaskDocumentFiles'
 
@@ -27,11 +27,7 @@ const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 
 // The real hooks read synced data; these resolve paths the same way, over the files above.
 vi.mock('@/hooks/useTaskDocumentFiles', () => {
-	const find = (path: string) => {
-		const target = documentPath(path, document)
-		if (target.kind !== 'task') return target
-		return { kind: 'task', artifact: findDocumentFile(target, document, { own, shared, ofTask: () => [] }) }
-	}
+	const find = (path: string) => findDocumentPath(path, document, { own, shared, ofTask: () => [] })
 	return {
 		useTaskDocumentFiles: () => ({ find, isReady: true }),
 		useTaskDocumentImage: (_documentId: string, src: string) => {
@@ -101,6 +97,16 @@ describe('TaskDocumentFileLinks', () => {
 			to: '/tasks/$taskId',
 			params: { taskId: TASK },
 			search: { artifactId: 'mock' },
+		})
+	})
+
+	it('opens a file of a folder that another task shares in this task, as the file tree does', () => {
+		renderDocument('<a href="design/b.png">design</a>')
+		fireEvent.click(screen.getByRole('link', { name: 'design' }))
+		expect(navigate).toHaveBeenCalledWith({
+			to: '/tasks/$taskId',
+			params: { taskId: TASK },
+			search: { artifactId: 'source-shot' },
 		})
 	})
 

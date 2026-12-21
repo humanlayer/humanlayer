@@ -52,3 +52,25 @@ test('a page does not get them once you lose access to the source task', async (
 	act(() => cloud.organizationAcls.remove('acl'))
 	await waitFor(() => expect(html.current).toBeNull())
 })
+
+test('a page reloads for a change to a shared file it uses, not to the others in the folder', async () => {
+	const fetched: string[] = []
+	cloud.artifacts.put(cloud.artifact('styles', 'checkout', 'styles.css'))
+	vi.stubGlobal('fetch', async (url: string) => {
+		fetched.push(url)
+		return new Response(`${page}<link rel="stylesheet" href="styles.css">`)
+	})
+	const rewrites = () => fetched.filter((url) => url === 'https://files.test/styles').length
+	const html = show()
+	await waitFor(() => expect(html.current).toContain('https://files.test/logo'))
+	const before = rewrites()
+
+	act(() =>
+		cloud.artifacts.put(cloud.artifact('palette', 'design', 'tokens/img/palette.png', { last_updated_at: 2n })),
+	)
+	await new Promise((resolve) => setTimeout(resolve, 50))
+	expect(rewrites()).toBe(before)
+
+	act(() => cloud.artifacts.put(cloud.artifact('logo', 'design', 'tokens/img/logo.png', { last_updated_at: 2n })))
+	await waitFor(() => expect(rewrites()).toBe(before + 1))
+})

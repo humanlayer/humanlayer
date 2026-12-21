@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { documentPath, findDocumentFile, type TaskDocument } from '@/lib/document-files'
+import { findDocumentPath, type TaskDocument } from '@/lib/document-files'
 
 import { Prose } from './Prose'
 
 const TASK = 'aaaaaaaa-0000-4000-8000-000000000001'
+const SOURCE = 'bbbbbbbb-0000-4000-8000-000000000002'
 const document: TaskDocument = { taskId: TASK, taskSlug: 'login-page', fileName: 'notes/plan.md' }
 const artifact = (id: string, file_name: string, former_names: string[] | null = null) => ({
 	id,
@@ -22,15 +23,14 @@ const own = [
 	artifact('mock', 'mocks/page.html'),
 ]
 
+const sourceBoard = { ...artifact('board', 'boards/home.html'), task_id: SOURCE }
+const shared = [{ ...sourceBoard, file_name: 'design/home.html', sharedFrom: sourceBoard }]
+
 const { openInTask, navigate } = vi.hoisted(() => ({ openInTask: vi.fn(), navigate: vi.fn() }))
 
 // The real hooks read synced data; these resolve paths the same way, over the files above.
 vi.mock('@/hooks/useTaskDocumentFiles', () => {
-	const find = (path: string) => {
-		const target = documentPath(path, document)
-		if (target.kind !== 'task') return target
-		return { kind: 'task', artifact: findDocumentFile(target, document, { own, shared: [], ofTask: () => [] }) }
-	}
+	const find = (path: string) => findDocumentPath(path, document, { own, shared, ofTask: () => [] })
 	return {
 		useTaskDocumentFiles: () => ({ find, isReady: true }),
 		useTaskDocumentImage: (_documentId: string, src: string) => {
@@ -97,6 +97,12 @@ describe('a link in a document', () => {
 		expect(openInTask).toHaveBeenCalledWith(TASK, { artifactId: 'mock' })
 	})
 
+	it('opens a file of a folder that another task shares in this task, as the file tree does', () => {
+		render(<Prose text="See [the board](design/home.html)." documentId="plan" />)
+		fireEvent.click(screen.getByRole('link', { name: 'the board' }))
+		expect(openInTask).toHaveBeenCalledWith(TASK, { artifactId: 'board' })
+	})
+
 	it('stays text when the task has no such file', () => {
 		render(<Prose text="See [the code](src/app.ts)." documentId="plan" />)
 		expect(screen.queryByRole('link')).toBeNull()
@@ -144,6 +150,30 @@ describe('a link in a document', () => {
 		fireEvent(screen.getByRole('link', { name: 'jump' }), click)
 		expect(heading.scrollIntoView).toHaveBeenCalled()
 		expect(click.defaultPrevented).toBe(true)
+	})
+})
+
+describe('an anchor while Show changes is on', () => {
+	it('skips a heading shown as removed, which is no longer in the document', () => {
+		render(
+			<div>
+				<div className="ablock">
+					<Prose text="[jump](#setup)" documentId="plan" />
+				</div>
+				<div className="ablock removed">
+					<Prose text="## Setup" documentId="plan" />
+				</div>
+				<div className="ablock">
+					<Prose text="## Setup" documentId="plan" />
+				</div>
+			</div>,
+		)
+		const [removed, current] = screen.getAllByRole('heading', { name: 'Setup' })
+		removed.scrollIntoView = vi.fn()
+		current.scrollIntoView = vi.fn()
+		fireEvent.click(screen.getByRole('link', { name: 'jump' }))
+		expect(current.scrollIntoView).toHaveBeenCalled()
+		expect(removed.scrollIntoView).not.toHaveBeenCalled()
 	})
 })
 

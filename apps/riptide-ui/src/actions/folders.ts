@@ -5,6 +5,9 @@ import type { SharedFoldersCollection } from '@/collections/electric/shared-fold
 import type { ConfirmTxFn } from '@/components/providers/SyncProvider'
 import type { RiptideApiClient } from '@/orpc/client'
 
+/** Silent, since the caller says what failed itself and the server's message would replace it. */
+const SILENT = { context: { silent: true } }
+
 export function createSharedFolderActions(
 	sharedFoldersCollection: SharedFoldersCollection,
 	api: Pick<RiptideApiClient, 'folders'>,
@@ -15,7 +18,7 @@ export function createSharedFolderActions(
 			sharedFoldersCollection.delete(id)
 		},
 		mutationFn: async ({ taskId, name }) => {
-			const response = await api.folders.unshare({ taskId, name })
+			const response = await api.folders.unshare({ taskId, name }, SILENT)
 			await sharedFoldersConfirmTx(response.transactionId)
 			return response
 		},

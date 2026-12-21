@@ -11,9 +11,15 @@ export function headingSlug(text: string): string {
 
 /**
  * The heading under `root` that the anchor `href` (`#heading-two`) names, or undefined when none does.
- * Repeated headings are `notes`, `notes-1`, `notes-2` in page order, as on GitHub.
+ * Repeated headings are `notes`, `notes-1`, `notes-2` in page order, as on GitHub. A heading inside an
+ * element that matches `exclude`, like a block shown as removed, is not part of the document, so it
+ * neither matches nor counts as a repeat.
  */
-export function findAnchoredHeading(root: ParentNode, href: string): HTMLElement | undefined {
+export function findAnchoredHeading(
+	root: ParentNode,
+	href: string,
+	{ exclude }: { exclude?: string } = {},
+): HTMLElement | undefined {
 	let target: string
 	try {
 		target = decodeURIComponent(href.replace(/^#/, ''))
@@ -22,6 +28,7 @@ export function findAnchoredHeading(root: ParentNode, href: string): HTMLElement
 	}
 	const seen = new Map<string, number>()
 	for (const heading of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+		if (exclude && heading.closest(exclude)) continue
 		const base = headingSlug(heading.textContent ?? '')
 		let slug = base
 		while (seen.has(slug)) {

@@ -136,7 +136,10 @@ describe('stopping a share', () => {
 		stop()
 		expect(row()).toBeNull()
 		await waitFor(() => expect(showToast).toHaveBeenCalled())
-		expect(api.folders.unshare).toHaveBeenCalledWith({ taskId: 'checkout', name: 'design-tokens' })
+		expect(api.folders.unshare).toHaveBeenCalledWith(
+			{ taskId: 'checkout', name: 'design-tokens' },
+			{ context: { silent: true } },
+		)
 		const [message, undo] = showToast.mock.lastCall!
 		expect([message, undo?.label]).toEqual(['Stopped sharing design-tokens', 'Undo'])
 

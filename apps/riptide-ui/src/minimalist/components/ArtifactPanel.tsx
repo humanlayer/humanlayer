@@ -119,7 +119,11 @@ function DownloadView({ artifact, children }: { artifact: TaskArtifact; children
 	const download = useAction()
 	const name = artifactName(artifact.file_name)
 	const save = async () => {
-		const { downloadUrl } = await api.uploads.downloadUrl({ artifactId: artifact.id })
+		// Silent, because the toast below says what failed, and the server's own message would come first.
+		const { downloadUrl } = await api.uploads.downloadUrl(
+			{ artifactId: artifact.id },
+			{ context: { silent: true } },
+		)
 		const response = await fetch(downloadUrl)
 		if (!response.ok) throw new Error(`HTTP ${response.status}`)
 		// The signed link is on another origin, where browsers ignore `download` and open the file instead.

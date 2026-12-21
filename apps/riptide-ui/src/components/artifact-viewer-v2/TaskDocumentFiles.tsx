@@ -85,9 +85,8 @@ function WiredTaskDocumentFileLinks({ documentId, children }: { documentId: stri
 	const navigate = useNavigate()
 	const open = (href: string, event: MouseEvent<HTMLDivElement>) => {
 		const file = files.find(href)
-		const artifact = file.kind === 'task' ? file.artifact : undefined
-		const taskId = artifact?.task_id
-		if (!artifact || !taskId) return
+		if (file.kind !== 'task' || !file.artifact || !file.taskId) return
+		const { artifact, taskId } = file
 		// The comment layer under the link would start a comment on the block.
 		event.stopPropagation()
 		if (sessionDetail?.session.task_id === taskId) sessionDetail.artifactPanel.handleArtifactClick(artifact.id)

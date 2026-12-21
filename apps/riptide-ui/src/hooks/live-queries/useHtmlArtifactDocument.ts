@@ -1,5 +1,5 @@
 import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
-import { rewriteRelativeAssets } from '@humanlayer/ui/lib/html-artifact-assets'
+import { collectRelativeAssetReferences, rewriteRelativeAssets } from '@humanlayer/ui/lib/html-artifact-assets'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Key } from 'react'
 
@@ -36,10 +36,34 @@ export function useHtmlArtifactDocument({
 
 	const enabled = Boolean(artifactId && imageUrl && storageType === 's3' && isHtmlFile(fileName ?? ''))
 
-	const taskId = enabled && artifactId ? artifactsMetadataCollection.get(artifactId)?.task_id : null
-	const sharedAssets = useSharedFolders(taskId ?? undefined)
+	const page = enabled && artifactId ? artifactsMetadataCollection.get(artifactId) : undefined
+	const sharedAssets = useSharedFolders(page?.task_id ?? undefined)
 		.flatMap((folder) => folder.artifacts)
 		.filter((artifact) => artifact.storage_type === 's3')
+
+	const { data: html } = useQuery({
+		queryKey: ['html-artifact-source', artifactId, imageUrl, iframeRenderKey?.toString() ?? null],
+		enabled,
+		staleTime: Infinity,
+		retry: false,
+		queryFn: async (): Promise<string | null> => {
+			if (!imageUrl) return null
+			const response = await fetch(imageUrl)
+			return response.ok ? response.text() : null
+		},
+	})
+	// Only the shared files the page uses: a change to any other file in a shared folder would reload the
+	// page, and it would lose its scroll and state.
+	const usedSharedAssets =
+		html && page
+			? [
+					...new Set(
+						collectRelativeAssetReferences(html).flatMap(
+							(reference) => findHtmlAsset(sharedAssets, page, reference) ?? [],
+						),
+					),
+				]
+			: []
 
 	const { data } = useQuery({
 		queryKey: [
@@ -48,19 +72,15 @@ export function useHtmlArtifactDocument({
 			imageUrl,
 			iframeRenderKey?.toString() ?? null,
 			// The folders can arrive after the page, and the page needs them when they do.
-			...sharedAssets.map((asset) => [asset.id, asset.file_name, String(asset.last_updated_at)]),
+			...usedSharedAssets.map((asset) => [asset.id, asset.file_name, String(asset.last_updated_at)]),
 		],
-		enabled,
+		enabled: enabled && html != null,
 		staleTime: Infinity,
 		retry: false,
 		queryFn: async (): Promise<string | null> => {
-			if (!artifactId || !imageUrl) return null
+			if (!artifactId || !html) return null
 			const source = artifactsMetadataCollection.get(artifactId)
 			if (!source?.task_id) return null
-
-			const response = await fetch(imageUrl)
-			if (!response.ok) return null
-			const html = await response.text()
 
 			const siblings = artifactsMetadataCollection.toArray.filter(
 				(artifact) =>

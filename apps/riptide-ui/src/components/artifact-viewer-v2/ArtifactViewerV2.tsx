@@ -1185,6 +1185,7 @@ function RenderedArtifactBody({
 										<MarkdownViewerV2
 											editor={editor}
 											onFoldToggle={view.onFoldToggle}
+											onHeadingNavigate={view.onHeadingLinkNavigate}
 											showFocusHotkeys={view.showFocusHotkeys}
 											focusHotkeysCollapsed={view.focusHotkeysCollapsed}
 											onToggleFocusHotkeys={view.onToggleFocusHotkeys}

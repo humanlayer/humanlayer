@@ -41,7 +41,8 @@ describe('a file with no preview', () => {
 		vi.stubGlobal('fetch', async () => new Response('bytes'))
 		fireEvent.click(screen.getByRole('button', { name: 'Download' }))
 		await waitFor(() => expect(saved).toEqual(['report.pdf']))
-		expect(downloadUrl).toHaveBeenCalledWith({ artifactId: 'pdf' })
+		// The toast on failure says what failed, so the app's generic error toast stays quiet.
+		expect(downloadUrl).toHaveBeenCalledWith({ artifactId: 'pdf' }, { context: { silent: true } })
 		expect(showToast).not.toHaveBeenCalled()
 	})
 

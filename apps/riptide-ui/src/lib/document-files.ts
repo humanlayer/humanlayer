@@ -23,6 +23,8 @@ export type DocumentPath =
 	| { kind: 'task'; taskId?: string; taskSlug?: string; names: string[] }
 
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
+/** A `file:` address names a file on a computer, which a page of the app can't open. */
+const FILE_URL = /^file:/i
 
 /**
  * Reads a path the way the agent meant it. Agents write paths from the task folder's root
@@ -49,7 +51,8 @@ export function documentPath(path: string, document: TaskDocument): DocumentPath
 			? { kind: 'task', taskId: named.taskId, names }
 			: { kind: 'task', taskSlug: named.taskSlug, names }
 	}
-	if (trimmed.startsWith('/') || trimmed.startsWith('~') || trimmed.startsWith('\\')) return { kind: 'host' }
+	if (trimmed.startsWith('/') || trimmed.startsWith('~') || trimmed.startsWith('\\') || FILE_URL.test(trimmed))
+		return { kind: 'host' }
 
 	const folders = [document.fileName].concat((document.formerNames ?? []).slice().reverse())
 	const names = [...folders.map((name) => resolveArtifactSubpath(name, trimmed)), resolveArtifactSubpath('', trimmed)]
@@ -60,10 +63,18 @@ export function documentPath(path: string, document: TaskDocument): DocumentPath
 	}
 }
 
-/** Whether the browser opens `path` by itself: a web address, an anchor on the page, a data URL. */
+/**
+ * Whether the browser opens `path` by itself: a web address, an anchor on the page, a data URL. Not a
+ * `file:` address, which may name a file of a task.
+ */
 export function isBrowserAddress(path: string): boolean {
 	const trimmed = path.trim()
-	return !trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || URL_SCHEME.test(trimmed)
+	return (
+		!trimmed ||
+		trimmed.startsWith('#') ||
+		trimmed.startsWith('//') ||
+		(URL_SCHEME.test(trimmed) && !FILE_URL.test(trimmed))
+	)
 }
 
 export interface DocumentFileSources<T extends FindableArtifact> {
@@ -110,4 +121,34 @@ export function findDocumentFile<T extends FindableArtifact>(
 		if (found) return found
 	}
 	return undefined
+}
+
+/** What a path in a document stands for. */
+export type DocumentFile<T> =
+	| { kind: 'url' }
+	| { kind: 'host' }
+	/**
+	 * `artifact` is undefined when the task has no such file, or while its files are still loading. `taskId` is
+	 * the task to open it in.
+	 */
+	| { kind: 'task'; artifact: T | undefined; taskId: string | undefined }
+
+/**
+ * The file a path in `document` names, by the rules in {@link documentPath}, and the task to open it in. A
+ * file of a folder that another task shares with the document's task opens in the document's task, the way
+ * its file tree opens it. `document` is null while it loads.
+ */
+export function findDocumentPath<T extends FindableArtifact & { task_id?: string | null }>(
+	path: string,
+	document: TaskDocument | null,
+	sources: DocumentFileSources<T>,
+): DocumentFile<T> {
+	if (!document)
+		return isBrowserAddress(path) ? { kind: 'url' } : { kind: 'task', artifact: undefined, taskId: undefined }
+	const target = documentPath(path, document)
+	if (target.kind !== 'task') return target
+	const artifact = findDocumentFile(target, document, sources)
+	if (!artifact) return { kind: 'task', artifact, taskId: undefined }
+	const taskId = target.taskId === document.taskId ? document.taskId : (artifact.task_id ?? undefined)
+	return { kind: 'task', artifact, taskId }
 }

@@ -17,6 +17,11 @@ type Selection = {
 	/** The open artifact, if one is. */
 	selected: TaskArtifact | undefined
 	onOpen: (artifact: TaskArtifact) => void
+	/**
+	 * The artifact whose folders were last expanded, and which of them. A folder row mounts again when its
+	 * parent opens, and should not expand again for the same artifact after you collapsed it.
+	 */
+	revealed: { current: { artifactId: string; folders: Set<string> } | null }
 }
 
 /** A task's artifacts: documents first, then folders you can expand. Key it by task. */
@@ -29,6 +34,7 @@ export function ArtifactTree({
 	selectedId: string | undefined
 	onOpen: (artifact: TaskArtifact) => void
 }) {
+	const revealed = useRef<{ artifactId: string; folders: Set<string> } | null>(null)
 	const artifacts = useTaskArtifacts(taskId)
 	const sharedFolders = useSharedFolders(taskId)
 	const { documents, folders } = artifactTree(artifacts, sharedFolders)
@@ -39,7 +45,12 @@ export function ArtifactTree({
 	return (
 		<>
 			{isEmpty ? <div className="empty">No artifacts yet</div> : null}
-			<ArtifactRows artifacts={documents} folders={folders} depth={0} selection={{ taskId, selected, onOpen }} />
+			<ArtifactRows
+				artifacts={documents}
+				folders={folders}
+				depth={0}
+				selection={{ taskId, selected, onOpen, revealed }}
+			/>
 		</>
 	)
 }
@@ -92,7 +103,13 @@ function ArtifactFolderRow({
 	const anchor = useRef<HTMLSpanElement>(null)
 	const [menu, setMenu] = useState(false)
 	const [open, setOpen] = useRemembered(`hl-min-open-folders:${selection.taskId}`, name)
-	const { selected } = selection
+	const { selected, revealed } = selection
+	const reveal = (artifactId: string) => {
+		if (revealed.current?.artifactId !== artifactId) revealed.current = { artifactId, folders: new Set() }
+		if (revealed.current.folders.has(name)) return
+		revealed.current.folders.add(name)
+		setOpen(true)
+	}
 	const share = folder.shared?.name === folder.path ? folder.shared : undefined
 	const Icon = share ? FolderUp : Folder
 	const source = share ? sourceOf(share) : null
@@ -100,7 +117,7 @@ function ArtifactFolderRow({
 	return (
 		<>
 			{selected?.file_name.startsWith(`${folder.path}/`) ? (
-				<Reveal key={selected.id} onMount={() => setOpen(true)} />
+				<Reveal key={selected.id} onMount={() => reveal(selected.id)} />
 			) : null}
 			<button
 				type="button"
@@ -159,7 +176,7 @@ function sourceOf(share: SharedFolder): string {
 	return `Shared from ${share.sourceTask?.name || 'another task'}, read-only`
 }
 
-/** Runs once for each artifact you open in a folder, so you can still collapse the folder while it is open. */
+/** Runs each time the folder row shows with a new artifact open in it. */
 function Reveal({ onMount }: { onMount: () => void }) {
 	useMountEffect(() => onMount())
 	return null

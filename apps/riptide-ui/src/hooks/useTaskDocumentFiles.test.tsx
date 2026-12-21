@@ -26,4 +26,19 @@ describe('the files a task document names', () => {
 		await waitFor(() => expect(files.current.isReady).toBe(true))
 		expect(files.current.find('design-tokens/colors.md')).toMatchObject({ artifact: { id: 'colors' } })
 	})
+
+	test('leave web addresses to the browser before the document row arrives', () => {
+		const files = renderHook(() => useTaskDocumentFiles('not-synced-yet')).result
+		expect(files.current.find('https://example.com/logo.png')).toEqual({ kind: 'url' })
+		expect(files.current.find('plan.md')).toMatchObject({ kind: 'task', artifact: undefined })
+	})
+
+	test('open a file of a shared folder in the task the document is in', async () => {
+		const files = renderHook(() => useTaskDocumentFiles('plan')).result
+		await waitFor(() => expect(files.current.isReady).toBe(true))
+		expect(files.current.find('design-tokens/colors.md')).toMatchObject({
+			artifact: { id: 'colors', task_id: 'design' },
+			taskId: 'checkout',
+		})
+	})
 })

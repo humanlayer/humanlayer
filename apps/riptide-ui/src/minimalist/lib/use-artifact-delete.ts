@@ -30,7 +30,7 @@ export function useArtifactDelete(taskId: string) {
 	)
 	const actions = () => createArtifactActions(artifactsMetadataCollection, api, confirmTx.artifactsMetadata)
 
-	const couldNotDelete = (name: string) => showToast(`Could not delete ${name}. It is back in the list.`)
+	const couldNotDelete = (name: string) => (error: unknown) => showToast(deleteFailure(name, error))
 	const couldNotRestore = (name: string) => (error: unknown) => showToast(restoreFailure(name, error))
 
 	const deleteArtifact = (artifact: TaskArtifact) => {
@@ -40,31 +40,42 @@ export function useArtifactDelete(taskId: string) {
 			void actionsForArtifact
 				.restoreArtifact({ artifactId: artifact.id, silent: true })
 				.isPersisted.promise.catch(couldNotRestore(name))
-		actionsForArtifact.deleteArtifact({ artifactId: artifact.id }).isPersisted.promise.then(
-			() => showToast(`Deleted ${name}`, { label: 'Undo', run: undo }),
-			() => couldNotDelete(name),
-		)
+		actionsForArtifact
+			.deleteArtifact({ artifactId: artifact.id, silent: true })
+			.isPersisted.promise.then(
+				() => showToast(`Deleted ${name}`, { label: 'Undo', run: undo }),
+				couldNotDelete(name),
+			)
 	}
 
 	const deleteFolder = (path: string) => {
 		const actionsForFolder = actions()
-		void actionsForFolder.deletePaths({ taskId, paths: [`${path}/`] }).then(
-			(deleted) => {
-				if (!deleted) return
-				const undo = () =>
-					void actionsForFolder
-						.restoreArtifacts({ taskId, artifactIds: deleted.artifactIds, silent: true })
-						.isPersisted.promise.catch(couldNotRestore(path))
-				showToast(`Deleted ${path} · ${plural(deleted.artifactIds.length, 'artifact')}`, {
-					label: 'Undo',
-					run: undo,
-				})
-			},
-			() => couldNotDelete(path),
-		)
+		void actionsForFolder.deletePaths({ taskId, paths: [`${path}/`] }).then((deleted) => {
+			if (!deleted) return
+			const undo = () =>
+				void actionsForFolder
+					.restoreArtifacts({ taskId, artifactIds: deleted.artifactIds, silent: true })
+					.isPersisted.promise.catch(couldNotRestore(path))
+			showToast(`Deleted ${path} · ${plural(deleted.artifactIds.length, 'artifact')}`, {
+				label: 'Undo',
+				run: undo,
+			})
+		}, couldNotDelete(path))
 	}
 
 	return { canEditTask, deleteArtifact, deleteFolder }
+}
+
+/**
+ * Why `name` could not be deleted. It shows again unless it is gone already, as when the agent removed
+ * it first.
+ */
+export function deleteFailure(name: string, error: unknown): string {
+	const code = error instanceof ORPCError ? error.code : undefined
+	if (code === 'NOT_FOUND') return `Could not delete ${name}. It is no longer in this task.`
+	if (code === 'FORBIDDEN')
+		return `Could not delete ${name}. You can no longer edit this task. Ask the task's owner for access.`
+	return `Could not delete ${name}. It is back in the list.`
 }
 
 /** Why Undo could not bring `name` back. Only a failure that may pass on its own is worth trying again. */

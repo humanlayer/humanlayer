@@ -1,4 +1,5 @@
 import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
+import { ORPCError } from '@orpc/client'
 
 import { createSharedFolderActions } from '@/actions/folders'
 import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
@@ -32,9 +33,18 @@ export function useStopSharing() {
 			.unshareFolder({ id, taskId, name })
 			.isPersisted.promise.then(
 				() => showToast(`Stopped sharing ${name}`, undo),
-				() => showToast(`Could not stop sharing ${name}. It is back in the list.`),
+				(error: unknown) => showToast(stopSharingFailure(name, error)),
 			)
 	}
+}
+
+/** Why sharing `name` could not stop. It shows again unless someone stopped sharing it first. */
+export function stopSharingFailure(name: string, error: unknown): string {
+	const code = error instanceof ORPCError ? error.code : undefined
+	if (code === 'NOT_FOUND') return `Could not stop sharing ${name}. It is no longer shared with this task.`
+	if (code === 'FORBIDDEN')
+		return `Could not stop sharing ${name}. You can no longer edit this task. Ask the task's owner for access.`
+	return `Could not stop sharing ${name}. It is back in the list.`
 }
 
 /**

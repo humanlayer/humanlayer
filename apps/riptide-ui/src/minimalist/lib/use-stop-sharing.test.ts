@@ -1,8 +1,9 @@
+import { ORPCError } from '@orpc/client'
 import { renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
-import { shareAgainFailure, useStopSharing } from '@/minimalist/lib/use-stop-sharing'
+import { shareAgainFailure, stopSharingFailure, useStopSharing } from '@/minimalist/lib/use-stop-sharing'
 
 const { share, showToast } = vi.hoisted(() => ({
 	share: vi.fn(() =>
@@ -46,6 +47,20 @@ describe('useStopSharing', () => {
 		// The API client shows a failed call's message as a toast unless the call is silent.
 		expect(share).toHaveBeenCalledWith(expect.anything(), { context: { silent: true } })
 		expect(showToast).toHaveBeenLastCalledWith(shareAgainFailure('design', ['design']))
+	})
+})
+
+describe('stopSharingFailure', () => {
+	it('says the folder is gone when someone stopped sharing it first, rather than that it is back', () => {
+		expect(stopSharingFailure('design', new ORPCError('NOT_FOUND'))).toBe(
+			'Could not stop sharing design. It is no longer shared with this task.',
+		)
+		expect(stopSharingFailure('design', new ORPCError('FORBIDDEN'))).toBe(
+			"Could not stop sharing design. You can no longer edit this task. Ask the task's owner for access.",
+		)
+		expect(stopSharingFailure('design', new Error('offline'))).toBe(
+			'Could not stop sharing design. It is back in the list.',
+		)
 	})
 })
 

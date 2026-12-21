@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest'
 
-import { type DocumentFileSources, documentPath, findDocumentFile, type TaskDocument } from './document-files'
+import {
+	type DocumentFileSources,
+	documentPath,
+	findDocumentFile,
+	findDocumentPath,
+	isBrowserAddress,
+	type TaskDocument,
+} from './document-files'
 
 interface Row {
 	id: string
@@ -45,8 +52,16 @@ describe('documentPath', () => {
 		expect(documentPath(path, doc)).toEqual({ kind: 'url' })
 	})
 
-	test.each([['/tmp/shot.png'], ['~/Desktop/shot.png']])('marks %s as a file on the host', (path) => {
-		expect(documentPath(path, doc)).toEqual({ kind: 'host' })
+	test.each([['/tmp/shot.png'], ['~/Desktop/shot.png'], ['file:///tmp/shot.png']])(
+		'marks %s as a file on the host',
+		(path) => {
+			expect(documentPath(path, doc)).toEqual({ kind: 'host' })
+		},
+	)
+
+	test('does not leave a file: address to the browser, which a page of the app cannot open', () => {
+		expect(isBrowserAddress('file:///tmp/shot.png')).toBe(false)
+		expect(isBrowserAddress('https://example.com/a.png')).toBe(true)
 	})
 
 	test('tries the document folder, then the task root', () => {
@@ -81,6 +96,7 @@ describe('documentPath', () => {
 		['.humanlayer/tasks/login-page/screenshots/a.png'],
 		['/Users/me/code/app/.humanlayer/tasks/login-page/screenshots/a.png'],
 		[`~/.humanlayer/riptide/artifacts/${TASK}/screenshots/a.png`],
+		['file:///Users/me/code/app/.humanlayer/tasks/login-page/screenshots/a.png'],
 	])('reads %s from the root of the document task', (path) => {
 		expect(documentPath(path, doc)).toEqual({ kind: 'task', taskId: TASK, names: ['screenshots/a.png'] })
 	})
@@ -161,5 +177,35 @@ describe('findDocumentFile', () => {
 	test('leaves web addresses and host files alone', () => {
 		expect(resolve('https://example.com/a.png', sources(own))).toBe('url')
 		expect(resolve('/tmp/a.png', sources(own))).toBe('host')
+	})
+})
+
+describe('findDocumentPath', () => {
+	const original = row('source', 'screenshots/a.png', { task_id: OTHER })
+	const shared = [row('source', 'design/a.png', { sharedFrom: original, task_id: OTHER })]
+
+	test('opens a file of a shared folder in the document task, as its file tree does', () => {
+		expect(findDocumentPath('design/a.png', doc, sources([], shared))).toEqual({
+			kind: 'task',
+			artifact: original,
+			taskId: TASK,
+		})
+	})
+
+	test('opens a file that a path names in another task in that task', () => {
+		const others = [row('by-id', 'a.png', { task_id: OTHER })]
+		expect(
+			findDocumentPath(`~/.humanlayer/riptide/artifacts/${OTHER}/a.png`, doc, sources([], [], others)),
+		).toMatchObject({ artifact: { id: 'by-id' }, taskId: OTHER })
+	})
+
+	test('leaves a web address to the browser while the document loads', () => {
+		expect(findDocumentPath('https://example.com/a.png', null, sources([]))).toEqual({ kind: 'url' })
+		expect(findDocumentPath('#setup', null, sources([]))).toEqual({ kind: 'url' })
+		expect(findDocumentPath('screenshots/a.png', null, sources([]))).toEqual({
+			kind: 'task',
+			artifact: undefined,
+			taskId: undefined,
+		})
 	})
 })

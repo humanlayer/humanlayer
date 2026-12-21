@@ -31,10 +31,13 @@ export function createArtifactActions(
 		})
 	}
 
-	const deleteArtifact = createOptimisticAction<Omit<UpdateDeletionStatusParams, 'isDeleted'>>({
+	const deleteArtifact = createOptimisticAction<Omit<UpdateDeletionStatusParams, 'isDeleted'> & Silent>({
 		onMutate: ({ artifactId }) => showAsDeleted(artifactId),
-		mutationFn: async ({ artifactId }) => {
-			const response = await api.artifacts.updateDeletionStatus({ artifactId, isDeleted: true })
+		mutationFn: async ({ artifactId, silent }) => {
+			const input = { artifactId, isDeleted: true }
+			const response = silent
+				? await api.artifacts.updateDeletionStatus(input, SILENT)
+				: await api.artifacts.updateDeletionStatus(input)
 			await artifactsMetadataConfirmTx(response.transactionId)
 			return response
 		},
@@ -54,7 +57,8 @@ export function createArtifactActions(
 
 	/**
 	 * Deletes everything at the paths, where one that ends in `/` is a whole folder. Resolves to the IDs
-	 * that {@link restoreArtifacts} takes to undo it. Rejects once the rows are back.
+	 * that {@link restoreArtifacts} takes to undo it. Rejects once the rows are back. Silent, since its one
+	 * caller says what failed itself.
 	 */
 	const deletePaths = async (params: DeletePathsParams): Promise<DeletedArtifacts | undefined> => {
 		let deleted: DeletedArtifacts | undefined
@@ -66,7 +70,7 @@ export function createArtifactActions(
 				}
 			},
 			mutationFn: async (input) => {
-				deleted = await api.artifacts.delete(input)
+				deleted = await api.artifacts.delete(input, SILENT)
 				await artifactsMetadataConfirmTx(deleted.transactionId)
 				return deleted
 			},

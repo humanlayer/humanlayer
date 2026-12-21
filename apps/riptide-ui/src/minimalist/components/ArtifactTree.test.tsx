@@ -92,6 +92,17 @@ describe('artifact folders', () => {
 		expect(folder('screenshots')).toHaveAttribute('aria-expanded', 'true')
 	})
 
+	it('keeps a folder you collapsed collapsed when you close and reopen its parent', () => {
+		data.files.push('screenshots/mobile/home.png')
+		const view = render(tree())
+		view.rerender(tree('screenshots/mobile/home.png'))
+		fireEvent.click(folder('mobile'))
+		expect(folder('mobile')).toHaveAttribute('aria-expanded', 'false')
+		fireEvent.click(folder('screenshots'))
+		fireEvent.click(folder('screenshots'))
+		expect(folder('mobile')).toHaveAttribute('aria-expanded', 'false')
+	})
+
 	it('expands nothing for an open tmp artifact', () => {
 		render(tree('tmp/scratch.md'))
 		expect(rows()).toEqual(['02-design.md', 'task.md', 'experiments/query-cost', 'screenshots', 'uploads'])

@@ -13,6 +13,11 @@ export interface MarkdownViewerV2Props {
 	editor: Editor | null
 	onFoldToggle?: (headingId: string) => void
 	/**
+	 * Goes to the heading with this ID, unfolding the sections that hide it. False when it could not, and the
+	 * viewer scrolls to the heading itself.
+	 */
+	onHeadingNavigate?: (headingId: string) => boolean
+	/**
 	 * Show the small hotkey legend in the reading column's right margin, centred on
 	 * the keyboard-focused block. The composition sets this true only while a block
 	 * is focused AND the last keypress was a navigation key (h/j/k/l), so a mouse-
@@ -34,6 +39,7 @@ export interface MarkdownViewerV2Props {
 export function MarkdownViewerV2({
 	editor,
 	onFoldToggle,
+	onHeadingNavigate,
 	showFocusHotkeys,
 	focusHotkeysCollapsed = false,
 	onToggleFocusHotkeys,
@@ -53,6 +59,9 @@ export function MarkdownViewerV2({
 				event.preventDefault()
 				event.stopPropagation()
 				const heading = findAnchoredHeading(event.currentTarget, link.getAttribute('href') ?? '')
+				// A heading in a folded section is hidden, so the section opens first.
+				const headingId = heading?.dataset.headingId
+				if (headingId && onHeadingNavigate?.(headingId)) return
 				heading?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 			}}
 			onClick={(event) => {

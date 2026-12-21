@@ -127,7 +127,11 @@ describe('deleting a folder', () => {
 		expect(row('screenshots')).toBeInTheDocument()
 
 		await waitFor(() => expect(showToast).toHaveBeenCalled())
-		expect(api.artifacts.delete).toHaveBeenCalledWith({ taskId: 'task', paths: ['screens/'] })
+		// The toasts here say what failed, so the app's generic error toast stays quiet.
+		expect(api.artifacts.delete).toHaveBeenCalledWith(
+			{ taskId: 'task', paths: ['screens/'] },
+			{ context: { silent: true } },
+		)
 		const [message, undo] = showToast.mock.lastCall!
 		expect([message, undo?.label]).toEqual(['Deleted screens · 2 artifacts', 'Undo'])
 
@@ -153,6 +157,16 @@ describe('deleting a folder', () => {
 		call.fail()
 		await waitFor(() => expect(row('screens')).toBeInTheDocument())
 		expect(showToast.mock.lastCall).toEqual(['Could not delete screens. It is back in the list.'])
+	})
+
+	it.each([
+		['NOT_FOUND', 'Could not delete screens. It is no longer in this task.'],
+		['FORBIDDEN', "Could not delete screens. You can no longer edit this task. Ask the task's owner for access."],
+	])('says why the delete failed on %s, rather than that the folder is back', async (code, message) => {
+		api.artifacts.delete.mockRejectedValue(new ORPCError(code, { message: 'The server says why' }))
+		renderTree()
+		deleteFolder('screens')
+		await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(message))
 	})
 
 	it('keeps the folder deleted and says so when the undo fails', async () => {
@@ -202,6 +216,10 @@ describe('deleting one artifact', () => {
 		expect(screen.queryByRole('button', { name: 'notes.md' })).toBeNull()
 
 		await waitFor(() => expect(showToast).toHaveBeenCalled())
+		expect(api.artifacts.updateDeletionStatus).toHaveBeenCalledWith(
+			{ artifactId: 'notes.md', isDeleted: true },
+			{ context: { silent: true } },
+		)
 		const [message, undo] = showToast.mock.lastCall!
 		expect([message, undo?.label]).toEqual(['Deleted notes.md', 'Undo'])
 		act(() => undo?.run())

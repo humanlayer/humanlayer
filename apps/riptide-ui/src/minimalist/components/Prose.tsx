@@ -130,12 +130,13 @@ function ProseLink({ href, children }: { href?: string; children?: ReactNode }) 
 /**
  * An anchor like `#heading-two` scrolls to the heading GitHub would give that anchor, since headings here have
  * no ids. Any other anchor, like a footnote's, is left to the browser. A document in the side panel is one
- * `Prose` per block, so the heading is looked for in all of the document's blocks.
+ * `Prose` per block, so the heading is looked for in all of the document's blocks, except those that Show
+ * changes keeps on screen as removed.
  */
 function scrollToHeading(event: MouseEvent<HTMLAnchorElement>) {
 	const link = event.currentTarget
 	const root = link.closest('.ablock')?.parentElement ?? link.closest('.prose')
-	const heading = root && findAnchoredHeading(root, link.getAttribute('href') ?? '')
+	const heading = root && findAnchoredHeading(root, link.getAttribute('href') ?? '', { exclude: '.ablock.removed' })
 	if (!heading) return
 	event.preventDefault()
 	heading.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -153,9 +154,8 @@ function isFilePath(href: string) {
 function DocumentFileLink({ documentId, href, children }: { documentId: string; href: string; children?: ReactNode }) {
 	const openInTask = useOpenInTask()
 	const file = useTaskDocumentFiles(documentId).find(href)
-	const artifact = file.kind === 'task' ? file.artifact : undefined
-	const taskId = artifact?.task_id
-	if (!artifact || !taskId) return <span title={href}>{children}</span>
+	if (file.kind !== 'task' || !file.artifact || !file.taskId) return <span title={href}>{children}</span>
+	const { artifact, taskId } = file
 	return (
 		<a
 			href={`/tasks/${taskId}?artifactId=${artifact.id}`}

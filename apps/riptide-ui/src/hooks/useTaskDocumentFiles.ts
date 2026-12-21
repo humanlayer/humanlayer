@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useSync } from '@/components/providers/SyncProvider'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
 import { useSharedFoldersState } from '@/hooks/live-queries/useSharedFolders'
-import { documentPath, findDocumentFile, type TaskDocument } from '@/lib/document-files'
+import { findDocumentPath, type TaskDocument } from '@/lib/document-files'
 import { useRiptideApi } from '@/orpc/client'
 
 /** What a document needs to know about a file it names. */
@@ -17,13 +17,6 @@ export interface DocumentArtifact {
 	storage_type: string
 	last_updated_at: bigint | null
 }
-
-/** What a path in a document stands for. */
-export type DocumentFile =
-	| { kind: 'url' }
-	| { kind: 'host' }
-	/** `artifact` is undefined when the task has no such file, or while its files are still loading. */
-	| { kind: 'task'; artifact: DocumentArtifact | undefined }
 
 /**
  * Finds the files that a task's Markdown document names, by the rules in `documentPath`. `documentId` is the
@@ -70,11 +63,8 @@ export function useTaskDocumentFiles(documentId: string | undefined) {
 	const sharedFolders = useSharedFoldersState(taskId)
 	const shared = sharedFolders.folders.flatMap((folder) => folder.artifacts)
 
-	const find = (path: string): DocumentFile => {
-		if (!document) return { kind: 'task', artifact: undefined }
-		const target = documentPath(path, document)
-		if (target.kind !== 'task') return target
-		const artifact = findDocumentFile<DocumentArtifact>(target, document, {
+	const find = (path: string) =>
+		findDocumentPath<DocumentArtifact>(path, document, {
 			own: own ?? [],
 			shared,
 			// A path into another task is rare, so its files are read when it comes up.
@@ -85,8 +75,6 @@ export function useTaskDocumentFiles(documentId: string | undefined) {
 						(scope.taskId ? artifact.task_id === scope.taskId : artifact.task_slug === scope.taskSlug),
 				),
 		})
-		return { kind: 'task', artifact }
-	}
 
 	return { find, isReady: documentReady && (!taskId || (filesReady && sharedFolders.isReady)) }
 }
