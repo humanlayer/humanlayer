@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
+import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { organizations } from '@humanlayer/db/tables/organizations'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { tasks } from '@humanlayer/db/tables/tasks'
@@ -17,6 +18,7 @@ import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
 import { createTestDb } from '../utils/test-db'
+import { catalog } from './host-model-catalog'
 
 await requireExternalTestServices()
 
@@ -107,6 +109,29 @@ describe('automation.run.prepare', () => {
 		expect(events).toEqual([
 			expect.objectContaining({ role: 'user', content: 'Implement Event task', task_id: prepared.taskId }),
 		])
+	})
+
+	test('accepts effort from the selected host catalog', async () => {
+		const model = 'gpt-7-nova'
+		const hostId = randomUUID()
+		await db
+			.insert(onlineHosts)
+			.values({ host_id: hostId, user_id: userId, organization_id: organizationId, supported_models: catalog })
+		const prepared = await call(
+			automationRunPrepareProcedure,
+			{
+				...ensureInput(`codex-${model}-${randomUUID()}`, `Codex ${model}`),
+				hostId,
+				provider: 'codex',
+				model,
+				effort: 'high',
+				fastMode: false,
+			},
+			{ context: context() },
+		)
+
+		const [session] = await db.select().from(sessions).where(eq(sessions.id, prepared.sessionId))
+		expect(session).toMatchObject({ model, provider: 'codex', effort: 'high', fast_mode: false })
 	})
 
 	test.each(['gpt-6-sol', 'gpt-6-luna'])('prepares a CodeLayer Codex %s automation run', async (model) => {

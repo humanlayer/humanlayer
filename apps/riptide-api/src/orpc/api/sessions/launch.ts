@@ -9,6 +9,7 @@ import { and, eq } from 'drizzle-orm'
 import { createSessionForLaunch } from '../../../db/create-session-for-launch'
 import { getTxId } from '../../../db/get-tx-id'
 import { validateHostOwnership } from '../../../db/host-auth'
+import { hostModelEntry } from '../../../db/host-model'
 import { canWriteSession, checkTaskWritePermission } from '../../../db/task-auth'
 import { upsertTaskUserSettingsForSession } from '../../../db/upsert-task-user-settings-for-session'
 import { upsertWorkspaceSetupRowForTaskSession } from '../../../db/upsert-workspace-setup-row-for-task-session'
@@ -55,21 +56,29 @@ export const launchSessionProcedure = apiBaseOrgRequired.sessions.launch
 		// (it only writes rows whose title IS NULL). Same rule as sessions.v2.create.
 		const title = requestedTitle?.trim() ? requestedTitle : null
 
-		if (!isEffortSupported(codingAgent, provider, model, effort)) {
-			throw new ORPCError('BAD_REQUEST', {
-				message: `effort=${effort} not supported for ${codingAgent}/${provider}/${model}`,
-			})
-		}
-		if (!isFastModeSupported(codingAgent, provider, model, fastMode)) {
-			throw new ORPCError('BAD_REQUEST', {
-				message: `fastMode not supported for ${codingAgent}/${provider}/${model}`,
-			})
-		}
 		const organizationId = context.auth.organizationId
 		const { services } = context
 		const { db } = services
 
 		try {
+			const entry = await hostModelEntry(db, context.auth, {
+				hostId,
+				codingAgent,
+				provider,
+				model,
+				effort,
+				fastMode,
+			})
+			if (!isEffortSupported(codingAgent, provider, model, effort, entry)) {
+				throw new ORPCError('BAD_REQUEST', {
+					message: `effort=${effort} not supported for ${codingAgent}/${provider}/${model}`,
+				})
+			}
+			if (!isFastModeSupported(codingAgent, provider, model, fastMode, entry)) {
+				throw new ORPCError('BAD_REQUEST', {
+					message: `fastMode not supported for ${codingAgent}/${provider}/${model}`,
+				})
+			}
 			const txResult = await db.transaction(async (tx) => {
 				let result: typeof sessions.$inferSelect | undefined
 				let forceTaskUserWorkingDirectoryUpdate = false

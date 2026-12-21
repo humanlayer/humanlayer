@@ -5,6 +5,7 @@ import { ORPCError } from '@orpc/server'
 import { and, eq, sql } from 'drizzle-orm'
 
 import { getTxId } from '../../../db/get-tx-id'
+import { hostModelEntry } from '../../../db/host-model'
 import { tryEnsureSessionStreamHydrated } from '../../../effects/services/durable-streams/streams'
 import {
 	getSessionAccessControlLevelForClassicProcedure,
@@ -34,6 +35,7 @@ export const continueSessionProcedure = apiBaseOrgRequired.sessions.continue
 				const [session] = await tx
 					.select({
 						id: sessions.id,
+						host_id: sessions.host_id,
 						task_id: sessions.task_id,
 						resource_owner_user_id: sessions.resource_owner_user_id,
 						created_by: sessions.created_by,
@@ -78,14 +80,32 @@ export const continueSessionProcedure = apiBaseOrgRequired.sessions.continue
 				const effectiveFastMode = fastMode !== undefined ? fastMode : session.fast_mode
 
 				// Validate effort and fastMode against capability rules
-				if (!isEffortSupported(session.coding_agent, session.provider, effectiveModel, effectiveEffort)) {
+				const entry = await hostModelEntry(tx, context.auth, {
+					hostId: session.host_id,
+					codingAgent: session.coding_agent,
+					provider: session.provider,
+					model: effectiveModel,
+					effort: effectiveEffort,
+					fastMode: effectiveFastMode,
+				})
+				if (
+					!isEffortSupported(session.coding_agent, session.provider, effectiveModel, effectiveEffort, entry)
+				) {
 					throw errors.BAD_REQUEST({
 						data: {
 							message: `effort=${effectiveEffort} not supported for ${session.coding_agent}/${session.provider}/${effectiveModel}`,
 						},
 					})
 				}
-				if (!isFastModeSupported(session.coding_agent, session.provider, effectiveModel, effectiveFastMode)) {
+				if (
+					!isFastModeSupported(
+						session.coding_agent,
+						session.provider,
+						effectiveModel,
+						effectiveFastMode,
+						entry,
+					)
+				) {
 					throw errors.BAD_REQUEST({
 						data: {
 							message: `fastMode not supported for ${session.coding_agent}/${session.provider}/${effectiveModel}`,

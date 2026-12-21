@@ -5,6 +5,7 @@ import { Effect } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
 import { createSessionForLaunch } from '../../db/create-session-for-launch'
+import { hostModelEntry } from '../../db/host-model'
 import { getTaskWithEffectivePermissions } from '../../db/task-auth'
 import { lockActiveTaskSlugAllocation } from '../../db/task-slug-allocation'
 import {
@@ -22,17 +23,6 @@ const AUTOMATION_PREPARATION_LOCK_WAIT_MS = 5_000
 export const automationRunPrepareProcedure = effectOrpcBaseOrganizationRequired.automation.run.prepare
 	.use(requiresBillingEffectMiddleware)
 	.effect(function* ({ input, context, errors }) {
-		if (!isEffortSupported(input.codingAgent, input.provider, input.model, input.effort)) {
-			return yield* Effect.fail(
-				errors.BAD_REQUEST({ data: { message: 'The selected effort is not supported by this model' } }),
-			)
-		}
-		if (!isFastModeSupported(input.codingAgent, input.provider, input.model, input.fastMode)) {
-			return yield* Effect.fail(
-				errors.BAD_REQUEST({ data: { message: 'Fast mode is not supported by this model' } }),
-			)
-		}
-
 		const postgres = yield* PostgresDb
 		const { organizationId, userId } = context.auth
 		const now = BigInt(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
@@ -41,6 +31,20 @@ export const automationRunPrepareProcedure = effectOrpcBaseOrganizationRequired.
 				return Effect.fail(errors.AUTOMATION_PREPARATION_BUSY({ data: { retryAfterSeconds: 1 } }))
 			}
 			return mapPostgresErrorToResponse(error, errors)
+		}
+
+		const entry = yield* postgres
+			.run(() => hostModelEntry(postgres.client, context.auth, input))
+			.pipe(Effect.catchTags({ PostgresDbQueryError: mapPreparationError }))
+		if (!isEffortSupported(input.codingAgent, input.provider, input.model, input.effort, entry)) {
+			return yield* Effect.fail(
+				errors.BAD_REQUEST({ data: { message: 'The selected effort is not supported by this model' } }),
+			)
+		}
+		if (!isFastModeSupported(input.codingAgent, input.provider, input.model, input.fastMode, entry)) {
+			return yield* Effect.fail(
+				errors.BAD_REQUEST({ data: { message: 'Fast mode is not supported by this model' } }),
+			)
 		}
 
 		const prepared = yield* postgres
