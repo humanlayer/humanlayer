@@ -156,14 +156,29 @@ async function readSharedFolders(folder: string): Promise<ReadonlySet<string>> {
 
 /** Regular files under the folder, as subpaths. Links inside it are not followed, as in the daemon's scan. */
 async function listFolder(folder: string): Promise<string[]> {
-	const [entries, shared] = await Promise.all([
-		readdir(folder, { recursive: true, withFileTypes: true }),
-		readSharedFolders(folder),
-	])
-	return entries
-		.filter((e) => e.isFile())
-		.map((e) => relative(folder, join(e.parentPath, e.name)).split(sep).join('/'))
-		.filter((name) => isSyncableSubpath(name) && !isInSharedFolder(name, shared))
+	const [names, shared] = await Promise.all([listFiles(folder), readSharedFolders(folder)])
+	return names.filter((name) => isSyncableSubpath(name) && !isInSharedFolder(name, shared))
+}
+
+/**
+ * One folder at a time, not with readdir's `recursive`: under Bun that follows a linked folder, so it
+ * would list files from outside the task folder, and a link loop would make it throw. A folder that
+ * can't be read is left out, but the task folder itself rejects.
+ */
+async function listFiles(folder: string, prefix = ''): Promise<string[]> {
+	const entries = await readdir(prefix ? join(folder, prefix) : folder, { withFileTypes: true }).catch(
+		(error: unknown) => {
+			if (!prefix) throw error
+			return []
+		},
+	)
+	const names: string[] = []
+	for (const entry of entries) {
+		const name = `${prefix}${entry.name}`
+		if (entry.isFile()) names.push(name)
+		else if (entry.isDirectory()) names.push(...(await listFiles(folder, `${name}/`)))
+	}
+	return names
 }
 
 /** The file lane: its own queue beside the event outbox, one file at a time. */

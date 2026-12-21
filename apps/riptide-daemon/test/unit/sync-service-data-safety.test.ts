@@ -253,8 +253,11 @@ describe('a failed upload never touches the file', () => {
 		expect(await read('plan.md')).toBe('edited, never saved')
 	})
 
-	test('an image never gets a row without its bytes, when the server saves after the upload', async () => {
-		const manager = await startDaemon({ serverCan: (capability) => capability === 'saveAfterUpload' })
+	test.each([
+		['when the server saves after the upload', (capability: string) => capability === 'saveAfterUpload'],
+		['before the server has said what it can do', () => undefined],
+	])('an image never gets a row without its bytes, %s', async (_when, serverCan) => {
+		const manager = await startDaemon({ serverCan })
 		await writeLocally('shot.png', Buffer.from('local'))
 		cloud.refuseBytes = true
 		expect(await save(manager, 'shot.png')).toMatchObject({ status: 'failed' })

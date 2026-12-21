@@ -126,11 +126,15 @@ export class SyncManager implements ISyncManager {
 	}
 
 	async send(file: TaskFile, operation?: UploadOperation): Promise<UploadResult> {
-		// The hooks and scans leave these out. This is the last check before anything reaches the cloud.
+		// The hooks and scans leave these out. This is the last check before anything reaches the cloud,
+		// so it waits for the shared folders from before a restart.
+		await this.options.folder.shared.whenLoaded()
 		if (this.isInSharedFolder(file.name)) {
 			return { status: 'refused', reason: 'it is in a folder that another task shares with this one' }
 		}
-		return this.uploader.send(file, operation)
+		const result = await this.uploader.send(file, operation)
+		if (result.status === 'saved' || result.status === 'unchanged') this.notices.forget(file.name)
+		return result
 	}
 
 	async findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined> {
@@ -179,7 +183,8 @@ export class SyncManager implements ISyncManager {
 		folder.nameMoves(named)
 		try {
 			const comparison = await folder.compare(this.scanContext(listNames))
-			if (!comparison || this.canChangeCloud) return comparison
+			// Until the server says, what vanished stays in the record, and applyFolderChanges waits.
+			if (!comparison || this.canChangeCloud !== false) return comparison
 			await folder.forgetVanished(comparison)
 		} catch (error) {
 			logger.warn({ err: error, taskId, sessionId }, 'Task folder: could not compare it, so only uploading')
@@ -192,6 +197,9 @@ export class SyncManager implements ISyncManager {
 		{ listNames, failedUploads, signal }: Parameters<ISyncManager['applyFolderChanges']>[1],
 	): Promise<FolderChangesResult> {
 		const { folder, orpc, taskId, sessionId } = this.options
+		// A moved file waits too, or it would become a new artifact beside the one that should move.
+		if (this.canChangeCloud === undefined)
+			return { moved: [], deleted: [], postponed: found.diff.moves.map((move) => move.to) }
 		try {
 			const applied = await folder.applyChanges(found, {
 				...this.scanContext(listNames),
@@ -222,9 +230,14 @@ export class SyncManager implements ISyncManager {
 		}
 	}
 
-	/** Without the rows, this host can't tell whether the cloud has something newer. */
-	private get canChangeCloud(): boolean {
-		return this.options.collection !== undefined && this.options.serverCan?.('moveArtifacts') === true
+	/**
+	 * Without the rows, this host can't tell whether the cloud has something newer. Undefined until the
+	 * server's first heartbeat reply says whether it can move and delete artifacts.
+	 */
+	private get canChangeCloud(): boolean | undefined {
+		const { collection, serverCan } = this.options
+		if (collection === undefined || serverCan === undefined) return false
+		return serverCan('moveArtifacts')
 	}
 
 	private scanContext(listNames: ScanContext['listNames']): ScanContext {

@@ -297,16 +297,18 @@ export function formatUploadFailedMessage(originalOutput: string, failures: Read
 }
 
 /**
- * Whether the agent of this session hasn't heard of this failure for this version of the file. A hook
- * and the scan after the next command both try a file that the cloud refused, and only one says so.
+ * Whether the agent of this session hasn't heard of this failure. A hook and the scan after the next
+ * command both try a file that the cloud refused, and only one says so. A refusal is news for each
+ * version of the file. A failure that the next scan tries again is news only with another reason, so
+ * a file that a program keeps writing isn't mentioned after every command.
  */
 export async function isNewUploadFailure(
 	notices: UploadFailureNotices,
 	path: string,
-	{ fileName, willRetry }: UploadFailure,
+	{ fileName, reason, willRetry }: UploadFailure,
 ): Promise<boolean> {
-	const version = (await openFile(path).catch(() => undefined))?.version ?? ''
-	return notices.isNew(fileName, `${version}:${willRetry}`)
+	const version = willRetry ? '' : ((await openFile(path).catch(() => undefined))?.version ?? '')
+	return notices.isNew(fileName, `${version}:${willRetry}:${reason}`)
 }
 
 /** The note about a file that a tool used and that didn't reach the cloud, unless the agent heard of this version already. */

@@ -2,13 +2,14 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { createCollection } from '@tanstack/db'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { TasksCollection } from '@/collections/electric/tasks'
 import type { ArtifactCollectionLike, ArtifactData } from '@/collections/types'
 import type { CompleteCollection, SharedFolderRow } from '@/lib/follow-shared-folders'
-import { SyncService, type SyncServiceOptions } from '@/lib/sync-service'
+import { SyncManager, SyncService, type SyncServiceOptions } from '@/lib/sync-service'
 import { hashText } from '@/lib/task-folder/files'
+import { TaskFolder } from '@/lib/task-folder/task-folder'
 import type { ORPCClient } from '@/orpc/client'
 
 import { createUniqueTempDir } from '../helpers/concurrency'
@@ -173,6 +174,32 @@ describe('shared folders of a task', () => {
 		files.set([]) // access was taken away
 		await service.shutdown()
 		expect(await read('task', 'design/colors.txt')).toBeUndefined()
+	})
+
+	test('keep their files from being sent while the record from before a restart is still loading', async () => {
+		shares.set([share])
+		files.set([artifact('tokens/colors.txt', 'blue')])
+		await openTask()
+		await service.shutdown()
+
+		const upsert = vi.fn(async () => ({ artifactId: 'artifact-new', transactionId: '1', created: true }))
+		const folder = new TaskFolder(isolatedTaskFolders(root).taskFolderPaths('task'), () =>
+			Promise.reject(new Error('no downloads in this test')),
+		)
+		const manager = new SyncManager({
+			orpc: { artifacts: { upsert } } as unknown as ORPCClient,
+			taskId: 'task',
+			sessionId: 'session',
+			collection: undefined,
+			folder,
+		})
+		const file = { name: 'design/colors.txt', path: pathIn('task', 'design/colors.txt') }
+		expect(await manager.send(file, { type: 'Read', contents: { file_path: file.path } })).toEqual({
+			status: 'refused',
+			reason: 'it is in a folder that another task shares with this one',
+		})
+		expect(upsert).not.toHaveBeenCalled()
+		await folder.flush()
 	})
 
 	test('go away when the folder is no longer shared, and their source is not followed any more', async () => {

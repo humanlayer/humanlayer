@@ -19,8 +19,11 @@ export interface DaemonArtifactHostOptions {
 	readonly collection: ArtifactCollectionLike | undefined
 	readonly folder: TaskFolder
 	readonly backoff?: UploaderHost['backoff']
-	/** What the server's last heartbeat reply says it can do. */
-	readonly serverCan?: (capability: ServerCapability) => boolean
+	/**
+	 * What the server's heartbeat replies say it can do: undefined before the first reply. Without
+	 * this, the server can do none of it.
+	 */
+	readonly serverCan?: (capability: ServerCapability) => boolean | undefined
 }
 
 export function daemonArtifactHost(options: DaemonArtifactHostOptions): UploaderHost {
@@ -43,7 +46,8 @@ export function daemonArtifactHost(options: DaemonArtifactHostOptions): Uploader
 		log: (line) => logger.debug({ taskId, sessionId }, line),
 		upsert: (body) => orpc.artifacts.upsert(withMovedAway(body), { signal: callTimeout(body.content.length) }),
 		createUpload: (body) => orpc.artifacts.createUpload(withMovedAway(body), { signal: callTimeout(0) }),
-		saveAfterUpload: () => (serverCan?.('saveAfterUpload') ? saveAfterUpload : undefined),
+		// Until the server says, the newer calls: a server without them answers 404, and the upload takes the older way.
+		saveAfterUpload: () => ((serverCan?.('saveAfterUpload') ?? !!serverCan) ? saveAfterUpload : undefined),
 		operationFor: ({ name, path }) => ({ type: findRow(name) ? 'Edit' : 'Write', contents: { file_path: path } }),
 		findSaved: ({ name, path }) => folder.findSaved(name, path, () => findRow(name)),
 		save: ({ name }, { hash }, upload) => folder.save(name, hash, upload),

@@ -69,8 +69,8 @@ same name in the repository:
   experiments/   data and results from trying something, in one folder per experiment
   evidence/      proof that finished work behaves correctly
   uploads/       files the user attached. Don't add your own files here
-  tmp/           anything nobody needs next week. The user doesn't see this folder, but it
-                 still uploads, so keep browser profiles and secrets out of it
+  tmp/           anything nobody needs next week. Most views hide this folder from the user,
+                 but it still uploads, so keep browser profiles and secrets out of it
 
 These won't fit every case. If none does, make a folder with a short, plain name.
 Use mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them.
@@ -96,7 +96,7 @@ If other tasks share folders with the task, the block also lists them:
 Other tasks share these folders with your task. They are read-only here, and follow their source:
 - $TASK_DIR/$FOLDER_NAME/ comes from $SOURCE_PATH/ in the task "$SOURCE_TASK_NAME" ($SOURCE_TASK_ID)
 To change a file, change it in the task it comes from. To make your own version, copy it to another folder
-with cat, for example cat design/colors.md > colors.md. A copy that cp makes is read-only until that command ends.
+with cat, for example cat $TASK_DIR/design/colors.md > $TASK_DIR/colors.md. A copy that cp makes is read-only until that command ends.
 ```
 
 A folder without files also says that its source is empty, or that your user can't open that task.

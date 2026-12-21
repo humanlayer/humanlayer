@@ -2,7 +2,7 @@
 // never destroys bytes the cloud doesn't have. decide.ts holds the rules, and the folder's record
 // holds what they need to know: what this host and the cloud last agreed on for each path.
 
-import { lstat, mkdir, rm } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -20,11 +20,11 @@ import type { FolderDiff, Move } from './diff-folder'
 import { ArtifactDownloadError, type DownloadTiming, downloadFile, removeAbandonedDownloads } from './download'
 import {
 	type FileOnDisk,
+	findLink,
 	hashFormatOf,
 	identifyFile,
 	identifyFolder,
 	identifyUnreadable,
-	isMissing,
 	moveFile,
 	moveToTrash,
 	openFile,
@@ -148,11 +148,18 @@ export class TaskFolder {
 	private readonly queues = new Map<string, Promise<unknown>>()
 	/** Hashes this host saved for a path, oldest first. Rows for all but the last are echoes of saves that were replaced. */
 	private readonly saves = new Map<string, string[]>()
+	/**
+	 * By path, hashes of files in S3 whose save didn't end well. The server can have saved the row and lost
+	 * the answer, and then the row names bytes that S3 doesn't have. A row with one of them isn't agreement.
+	 */
+	private readonly unstored = new Map<string, Set<string>>()
+	/** By path, the version of a file that the server refused as an old copy of an artifact that moved away. */
+	private readonly staleCopies = new Map<string, { readonly version: string } & SavedFile>()
 	/** By path. Whatever reaches a path next takes its entry out, which also ends the download. */
 	private readonly missingFiles = new Map<string, MissingFile>()
 	/** Rows that are still being applied. */
 	private readonly arriving = new Set<Promise<void>>()
-	/** Rows being written to the folder, without the downloads they start. `flush()` waits for these. */
+	/** Rows being written to the folder or deleting from it, without the downloads they start. `flush()` waits for these. */
 	private readonly applying = new Set<Promise<unknown>>()
 	/** For each artifact, where its rows that are still being applied put its file, oldest first. */
 	private readonly arrivingAt = new Map<string, readonly string[]>()
@@ -249,11 +256,7 @@ export class TaskFolder {
 	}
 
 	private async receive(row: ArtifactData): Promise<void> {
-		const applying = this.apply(row)
-		this.applying.add(applying)
-		const forget = () => this.applying.delete(applying)
-		applying.then(forget, forget)
-		const outcome = await applying
+		const outcome = await this.trackApplying(this.apply(row))
 		const missing = this.missingFiles.get(row.file_name)
 		if (outcome === 'needs-content' && missing?.row === row) await this.download(missing, DOWNLOAD_TRIES)
 	}
@@ -291,6 +294,14 @@ export class TaskFolder {
 		})
 	}
 
+	/** `flush()` waits for these. */
+	private trackApplying<Result>(applying: Promise<Result>): Promise<Result> {
+		this.applying.add(applying)
+		const forget = () => this.applying.delete(applying)
+		applying.then(forget, forget)
+		return applying
+	}
+
 	/** What a row says replaces every download for its path, and for its artifact under an earlier name. */
 	private stopDownloads(row: ArtifactData): void {
 		for (const [path, file] of [...this.missingFiles])
@@ -316,7 +327,12 @@ export class TaskFolder {
 		if (isUnconfirmed(entry) && entry.unconfirmed.includes(to) && !record.get(to)) {
 			// This host asked for the move, and the agent can have undone it since, or moved, edited or deleted
 			// the file. With the cloud's state in the record, the next scan finds out.
-			record.set(to, { artifactId: entry.artifactId, hash: entry.hash, version: '' })
+			// The cloud still lacks bytes that it lacked before the move, so the mark goes along.
+			const { artifactId, hash, bytesMissing } = entry
+			record.set(
+				to,
+				bytesMissing ? { artifactId, hash, version: '', bytesMissing } : { artifactId, hash, version: '' },
+			)
 			if (disk) this.nameMoves([{ from: to, to: from }])
 			return
 		}
@@ -324,12 +340,15 @@ export class TaskFolder {
 		const atTarget = await identifyFile(this.pathOf(to))
 		if (atTarget === undefined || atTarget === (await identifyFile(this.pathOf(from)))) {
 			await moveFile(this.pathOf(from), this.pathOf(to))
+			this.lastFound.set(to, this.looks)
 			// The cloud moved the artifact, so a move or delete that had no answer either happened or can't any more.
 			record.set(to, { ...entry, unconfirmed: undefined })
 			logger.info({ from, to }, 'Task folder: moved a file, as in the cloud')
 		} else {
-			// Another file has the name here, and the row decides what happens to it.
-			await moveToTrash(this.paths.storagePath, from)
+			// Another file has the name here, and the row decides what happens to it. The trashed file holds the
+			// recorded content, which the cloud has, unless its bytes never reached S3.
+			const trashed = await moveToTrash(this.paths.storagePath, from)
+			if (entry.bytesMissing) this.noteTrashed(to, trashed, false)
 		}
 		await removeEmptyFolders(this.paths.storagePath, from)
 	}
@@ -562,7 +581,7 @@ export class TaskFolder {
 			const answer = hasChanges
 				? await context.send(this.withLostMoves(record, { moves, deletes }))
 				: { moved: [], deleted: [] }
-			const moved = this.recordMoves(record, moves, answer.moved)
+			const moved = this.recordMoves(record, moves, answer.moved, context.listRows())
 			for (const { artifactId, path } of deletes) this.takenAway.set(path, artifactId)
 			const deleted = answer.deleted.map(({ path }) => path)
 			// A file that is gone but wasn't deleted in the cloud comes back with its next row. If the cloud
@@ -628,11 +647,20 @@ export class TaskFolder {
 	private async startOver(record: FolderRecord, rows: readonly ArtifactData[]): Promise<void> {
 		const { storagePath } = this.paths
 		logger.warn({ storagePath }, 'Task folder: the folder was removed, so its files are downloaded again')
+		const bytesMissing = [...record.entriesNow()].filter(([, entry]) => entry.bytesMissing)
 		record.clear()
 		this.saves.clear()
 		this.noticed.clear()
+		this.staleCopies.clear()
 		await mkdir(storagePath, { recursive: true })
 		this.identity = await identifyFolder(storagePath)
+		// A file with the content whose bytes S3 never got is still the only copy, wherever this folder came from.
+		for (const [path, { artifactId, hash }] of bytesMissing) {
+			if ((await this.findLink(path)) !== undefined) continue
+			const disk = await openFile(this.pathOf(path))
+			if (disk && (await disk.hash(hashFormatOf(hash))) === hash)
+				record.set(path, { artifactId, hash, version: '', bytesMissing: true })
+		}
 		for (const row of rows) {
 			const path = row.file_name
 			if (row.is_deleted || isReservedArtifactTrashSubpath(path) || this.shared.contains(path)) continue
@@ -716,15 +744,26 @@ export class TaskFolder {
 		return this.isSameFolder()
 	}
 
-	/** Returns the moves that the server didn't skip. The scan uploads the others as new files. */
-	private recordMoves(record: FolderRecord, moves: readonly Move[], moved: ArtifactsAtPaths): AppliedMove[] {
+	/**
+	 * Returns the moves that the server didn't skip. The scan uploads the others as new files. When the
+	 * server skipped one although its artifact is still where this host saw it, the target is most likely
+	 * in a folder that another task shares with this one, which this host hasn't heard of yet. Then the
+	 * server refuses the upload too, and the file stays recorded where it was, so that the shared folder
+	 * sends it back there. If the row is old instead, the artifact's next row says where it went.
+	 */
+	private recordMoves(
+		record: FolderRecord,
+		moves: readonly Move[],
+		moved: ArtifactsAtPaths,
+		rows: readonly ArtifactData[],
+	): AppliedMove[] {
 		const artifactAt = new Map(moved.map(({ artifactId, path }) => [path, artifactId]))
 		const before = record.entriesNow()
 		for (const { artifactId, from } of moves) {
 			this.forget(record, from)
 			this.takenAway.set(from, artifactId)
 		}
-		return moves.flatMap((move) => {
+		const applied = moves.flatMap((move) => {
 			const { from, to } = move
 			const entry = before.get(from)
 			const artifactId = artifactAt.get(to)
@@ -736,6 +775,15 @@ export class TaskFolder {
 			record.set(to, { ...entry, artifactId, version: '', unconfirmed: undefined })
 			return [{ ...move, isNewVersion: artifactId !== move.artifactId }]
 		})
+		for (const { artifactId, from, to } of moves) {
+			const entry = before.get(from)
+			const row = rows.find((artifact) => artifact.id === artifactId)
+			const isStillThere = row !== undefined && !row.is_deleted && row.file_name === from
+			if (!entry || artifactAt.has(to) || !isStillThere || record.get(from)) continue
+			this.takenAway.delete(from)
+			record.set(from, { ...entry, unconfirmed: undefined }) // the answer says the move didn't happen
+		}
+		return applied
 	}
 
 	private noteMovedAway(path: string, artifactId: string): void {
@@ -752,7 +800,11 @@ export class TaskFolder {
 	}
 
 	/** Moves the file of a deleted artifact to the trash, unless it holds an edit the cloud doesn't have. */
-	async applyDelete(row: ArtifactData): Promise<void> {
+	applyDelete(row: ArtifactData): Promise<void> {
+		return this.trackApplying(this.removeFiles(row))
+	}
+
+	private async removeFiles(row: ArtifactData): Promise<void> {
 		const record = this.loadedRecord ?? (await this.record)
 		this.stopDownloads(row)
 		// This host may not have heard yet that the file was moved before it was deleted.
@@ -800,7 +852,7 @@ export class TaskFolder {
 	 * Uploads a file's content and remembers that the cloud has it. Rows for the same path wait, so
 	 * an echo can't arrive before its save is recorded. If the upload fails, nothing here changes.
 	 */
-	async save<Result extends { artifactId: string }>(
+	async save<Result extends { artifactId: string; isStaleCopy?: boolean }>(
 		path: string,
 		hash: string,
 		/** Calls `rowSaved` if the artifact row names this content before its bytes are in S3. */
@@ -811,11 +863,26 @@ export class TaskFolder {
 			const before = record.get(path)
 			const saves = this.saves.get(path) ?? []
 			if (saves.at(-1) !== hash) this.saves.set(path, [...saves, hash])
+			// Marked before the call that can save the row and lose its answer.
+			const unstored = this.unstored.get(path) ?? new Set()
+			if (hashFormatOf(hash) === 'bytes') this.unstored.set(path, unstored.add(hash))
 
 			const result = await upload(async (artifactId) => {
 				record.set(path, { artifactId, hash, version: '', bytesMissing: true })
 				await record.flush()
 			})
+			unstored.delete(hash) // the bytes are stored, or nothing was saved
+			if (unstored.size === 0) this.unstored.delete(path)
+			if (result.isStaleCopy) {
+				// The artifact is at another path, so the record doesn't say it is here too.
+				if (saves.length > 0) this.saves.set(path, saves)
+				else this.saves.delete(path)
+				const disk = await openFile(this.pathOf(path))
+				if (disk && (await disk.hash(hashFormatOf(hash))) === hash)
+					this.staleCopies.set(path, { version: disk.version, artifactId: result.artifactId, hash })
+				return result
+			}
+			this.staleCopies.delete(path)
 			this.missingFiles.delete(path)
 			await this.recordSave(record, path, { artifactId: result.artifactId, hash }, before)
 			return result
@@ -834,6 +901,9 @@ export class TaskFolder {
 		return this.exclusively([path], async () => {
 			const disk = await openFile(file)
 			if (!disk) return undefined
+			// Sending it again would only be refused again.
+			const stale = this.staleCopies.get(path)
+			if (stale?.version === disk.version && file === this.pathOf(path)) return stale
 			const record = await this.record
 			const entry = record.get(path)
 			if (entry && !entry.bytesMissing) {
@@ -848,6 +918,7 @@ export class TaskFolder {
 			// After this host took the artifact away from the path, its row here is an old one.
 			if (!row || row.is_deleted || this.takenAway.get(path) === row.id) return undefined
 			if (entry?.bytesMissing && entry.hash === row.content_hash) return undefined
+			if (this.unstored.get(path)?.has(row.content_hash)) return undefined
 			if ((await disk.hash(hashFormatOf(row.content_hash))) !== row.content_hash) return undefined
 			if (this.shouldBecomeText(path, disk, row.content_hash, row)) return undefined
 			const saved = { artifactId: row.id, hash: row.content_hash }
@@ -863,7 +934,7 @@ export class TaskFolder {
 		record.set(path, { artifactId, hash, version: this.versionToRecord(path, hash, file.version) })
 	}
 
-	/** Resolves once the rows being applied are written and the record is on disk. Doesn't wait for downloads or uploads. */
+	/** Resolves once the rows being applied are written or deleted, and the record is on disk. Doesn't wait for downloads or uploads. */
 	async flush(): Promise<void> {
 		// A row that came before the unsubscribe can still be writing.
 		while (this.applying.size > 0) await Promise.allSettled([...this.applying])
@@ -920,6 +991,10 @@ export class TaskFolder {
 			if (decision === 'record') {
 				// The row's bytes never reached S3, so this file is still the only copy.
 				if (entry?.bytesMissing && entry.hash === facts.row) return 'done'
+				if (this.unstored.get(path)?.has(facts.row)) {
+					record.set(path, { artifactId: row.id, hash: facts.row, version: '', bytesMissing: true })
+					return 'done'
+				}
 				await this.recordContent(record, row, facts.row, disk?.version ?? '')
 				return 'done'
 			}
@@ -1000,6 +1075,8 @@ export class TaskFolder {
 	private async recordContent(record: FolderRecord, row: ArtifactData, hash: string, version: string): Promise<void> {
 		const path = row.file_name
 		record.set(path, { artifactId: row.id, hash, version: this.versionToRecord(path, hash, version) })
+		// The file is there now, after the last look, so a folder that hasn't changed since can't hold it.
+		this.lastFound.set(path, this.looks)
 		await removeTrashCopies(this.paths.storagePath, path, hash)
 	}
 
@@ -1052,19 +1129,8 @@ export class TaskFolder {
 		return true
 	}
 
-	/** The first folder above `path` that is a link. */
-	private async findLink(path: string): Promise<string | undefined> {
-		const folders = path.split('/').slice(0, -1)
-		for (let depth = 1; depth <= folders.length; depth++) {
-			const folder = folders.slice(0, depth).join('/')
-			const stats = await lstat(this.pathOf(folder)).catch((error: unknown) => {
-				if (isMissing(error)) return undefined
-				throw error
-			})
-			if (!stats) return undefined // nothing below it exists either
-			if (stats.isSymbolicLink()) return folder
-		}
-		return undefined
+	private findLink(path: string): Promise<string | undefined> {
+		return findLink(this.paths.storagePath, path)
 	}
 }
 

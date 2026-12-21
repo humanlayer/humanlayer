@@ -268,16 +268,45 @@ export async function removeTrashCopies(folder: string, name: string, hash: stri
 
 /**
  * Moves every file of a plain folder into a task folder. The moved file wins its path, and a
- * different file that was there goes to the trash.
+ * different file that was there goes to the trash. A link moves as it is, and nothing is taken from
+ * where it leads: a recursive readdir follows links to folders under Bun, so each folder is read by itself.
  */
-export async function moveFolderInto(source: string, folder: string): Promise<void> {
-	const entries = await readdir(source, { recursive: true, withFileTypes: true })
-	for (const entry of entries) {
-		if (entry.isDirectory()) continue
-		const path = join(entry.parentPath, entry.name)
-		const name = relative(source, path).split(sep).join('/')
-		const target = join(folder, name)
+export function moveFolderInto(source: string, folder: string): Promise<void> {
+	return moveSubfolderInto(source, folder, '')
+}
+
+async function moveSubfolderInto(source: string, folder: string, subfolder: string): Promise<void> {
+	for (const entry of await readdir(join(source, ...subfolder.split('/')), { withFileTypes: true })) {
+		const name = subfolder ? `${subfolder}/${entry.name}` : entry.name
+		if (entry.isDirectory()) {
+			await moveSubfolderInto(source, folder, name)
+			continue
+		}
+		const path = join(source, ...name.split('/'))
+		const target = join(folder, ...name.split('/'))
+		if (entry.isSymbolicLink()) {
+			// A link isn't content. One that can't simply be renamed, or whose name is taken, goes with the folder.
+			if ((await identifyFile(target)) !== undefined) continue
+			await mkdir(dirname(target), { recursive: true })
+			await rename(path, target).catch(() => undefined)
+			continue
+		}
 		if ((await openFile(target)) && !(await haveSameContent(path, target))) await moveToTrash(folder, name)
 		await moveFile(path, target)
 	}
+}
+
+/** The first folder above `path` in `folder` that is a link. An agent can make one, and anything done through it leaves the folder. */
+export async function findLink(folder: string, path: string): Promise<string | undefined> {
+	const folders = path.split('/').slice(0, -1)
+	for (let depth = 1; depth <= folders.length; depth++) {
+		const name = folders.slice(0, depth).join('/')
+		const stats = await lstat(join(folder, ...name.split('/'))).catch((error: unknown) => {
+			if (isMissing(error)) return undefined
+			throw error
+		})
+		if (!stats) return undefined // nothing below it exists either
+		if (stats.isSymbolicLink()) return name
+	}
+	return undefined
 }

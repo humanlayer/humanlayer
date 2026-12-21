@@ -4,7 +4,8 @@
 
 import { createHash } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
-import { type FileHandle, lstat, open } from 'node:fs/promises'
+import { type FileHandle, lstat, open, realpath } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 import {
 	type Backoff,
@@ -35,6 +36,7 @@ const TRIES = 5
 const MAX_UPLOAD_BYTES = 2 ** 31 - 1
 
 const LINK = 'it is a link, and links are not followed'
+const THROUGH_LINK = 'it is reached through a link, and links are not followed'
 
 export interface TaskFile {
 	/** Its path in the task folder, with forward slashes. */
@@ -100,7 +102,10 @@ export interface UploaderHost {
 	saveAfterUpload?(): SaveAfterUploadCalls | undefined
 	/** What to log for a file that no tool call names. */
 	operationFor(file: TaskFile): UploadOperation
-	/** Whether the cloud has this content already. `hash` reads the file. */
+	/**
+	 * Whether the cloud has this content already. `hash` reads the file. It only looks at the disk and
+	 * what the host remembers, so an error here fails the file without another try until the next send.
+	 */
 	findSaved(
 		file: TaskFile,
 		version: { readonly mtimeSize: string; hash(): Promise<string> },
@@ -252,7 +257,7 @@ export class ArtifactUploader {
 
 	/** Reads the file again on every try, so a retry sends the latest version. */
 	private async tryOnce(upload: Upload): Promise<UploadResult> {
-		const { file, operation } = upload
+		const { file } = upload
 		const before = await statFile(file.path)
 		if (!before) return { status: 'missing' }
 		const { mtimeSize, size, isLink } = before
@@ -269,19 +274,35 @@ export class ArtifactUploader {
 		if (!isText && size === 0) return this.refuse(upload, 'the file is empty')
 		if (!isText && size > MAX_UPLOAD_BYTES) return this.refuse(upload, 'over 2 GiB, the most a host can upload')
 
+		try {
+			return await this.sendOpened(upload, before, isText)
+		} catch (error) {
+			// Another try in a moment would most likely fail the same way. The next scan tries again.
+			if (!(error instanceof LocalFileError)) throw error
+			const reason = this.host.describe?.(error.cause) ?? errorMessage(error.cause)
+			this.host.log(`task file ${file.name} not synced: ${reason}`)
+			return { status: 'failed', reason }
+		}
+	}
+
+	private async sendOpened(upload: Upload, before: FileStat, isText: boolean): Promise<UploadResult> {
+		const { file, operation } = upload
+		const { mtimeSize, size } = before
 		// Every read goes through this handle: a link or another file put at the path since is never read.
 		const handle = await openChecked(file.path, before)
 		if (handle === 'link') return this.refuse(upload, LINK)
 		if (!handle) return { status: 'missing' }
 		try {
+			// O_NOFOLLOW covers the file's own name only, so a linked folder on the way is checked here.
+			if (!(await readingFile(isInTaskFolder(file, before)))) return this.refuse(upload, THROUGH_LINK)
 			const isStale = async () => ((await statFile(file.path))?.mtimeSize ?? mtimeSize) !== mtimeSize
 			let content: string | undefined
-			const readText = async () => (content ??= (await readAll(handle)).toString('utf8'))
+			const readText = async () => (content ??= (await readingFile(readAll(handle))).toString('utf8'))
 			let hash: Promise<string> | undefined
-			const readHash = () => (hash ??= isText ? readText().then(ohash) : sha256Of(handle))
+			const readHash = () => (hash ??= isText ? readText().then(ohash) : readingFile(sha256Of(handle)))
 
 			if (!operation) {
-				const saved = await this.host.findSaved(file, { mtimeSize, hash: readHash })
+				const saved = await readingFile(this.host.findSaved(file, { mtimeSize, hash: readHash }))
 				if (saved) return { status: 'unchanged', artifactId: saved.artifactId, isStale: await isStale() }
 			}
 
@@ -344,8 +365,9 @@ export class ArtifactUploader {
 		uploadUrl: string,
 		headers?: Record<string, string>,
 	): Promise<void> {
-		const bytes = await readAll(handle)
-		if (sha256Hex(bytes) !== contentHash) throw new Error('the file changed while it was being sent')
+		const bytes = await readingFile(readAll(handle))
+		if (sha256Hex(bytes) !== contentHash)
+			throw new LocalFileError(new Error('the file changed while it was being sent'))
 		const response = await fetch(uploadUrl, {
 			method: 'PUT',
 			headers: new Headers({ 'content-type': contentType, ...headers }), // the URL is signed for these
@@ -356,6 +378,39 @@ export class ArtifactUploader {
 		if (!response.ok) throw await FileStorageError.from('upload', response)
 		await response.arrayBuffer().catch(() => undefined)
 	}
+}
+
+/**
+ * The file could not be read, or kept changing while it was read. The queue doesn't try again: a file
+ * that a program keeps writing, or that can't be opened, would fail every try and hold up the others.
+ */
+class LocalFileError extends Error {
+	override readonly cause: unknown
+	constructor(cause: unknown) {
+		super(errorMessage(cause))
+		this.name = 'LocalFileError'
+		this.cause = cause
+	}
+}
+
+function readingFile<T>(read: Promise<T>): Promise<T> {
+	return read.catch((error: unknown) => {
+		throw error instanceof LocalFileError ? error : new LocalFileError(error)
+	})
+}
+
+/**
+ * Whether the file that was opened is in the task folder, and not in a folder that a link inside it
+ * leads to. The task folder is the path without the file's name, and may itself be a link.
+ */
+async function isInTaskFolder(file: TaskFile, opened: Pick<FileStat, 'dev' | 'ino'>): Promise<boolean> {
+	let root = file.path
+	for (const _segment of file.name.split('/')) root = dirname(root)
+	const [realRoot, realParent] = await Promise.all([realpath(root), realpath(dirname(file.path))])
+	const inside = relative(realRoot, realParent)
+	if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return false
+	const there = await lstat(join(realParent, basename(file.path))).catch(() => undefined)
+	return there?.dev === opened.dev && there.ino === opened.ino
 }
 
 /** During a deploy, a server from before a route can answer. A task that is gone is a 404 from every route. */
@@ -390,18 +445,19 @@ const NO_FOLLOW = constants.O_NOFOLLOW ?? 0
 
 /**
  * The file that statFile saw, opened. 'link' when a link is at the path now, undefined when nothing is.
- * Rejects when another file is there, so the next try looks at that one.
+ * Rejects when another file is there, so the next try looks at that one, and with a LocalFileError
+ * when the file can't be opened, as without permission.
  */
 async function openChecked(path: string, seen: FileStat): Promise<FileHandle | 'link' | undefined> {
 	const handle = await open(path, constants.O_RDONLY | NO_FOLLOW).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === 'ELOOP') return 'link' as const
 		if (error.code === 'ENOENT') return undefined
-		throw error
+		throw new LocalFileError(error)
 	})
 	if (typeof handle !== 'object') return handle
 	const stats = await handle.stat().catch(async (error: unknown) => {
 		await handle.close()
-		throw error
+		throw new LocalFileError(error)
 	})
 	if (stats.dev === seen.dev && stats.ino === seen.ino) return handle
 	await handle.close()

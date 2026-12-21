@@ -3,7 +3,7 @@
 // an agent does in one is undone, but its bytes are kept: an edited file goes to `.trash/`, a file
 // that was moved in goes back, and a new file stays where it is.
 
-import { chmod, lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -13,11 +13,13 @@ import { isSyncableSubpath, SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-
 import type { ArtifactData } from '@/collections/types'
 import { Sentry } from '@/instrument'
 import { validateArtifactWritePath } from '@/lib/artifact-path-validation'
+import { ARTIFACT_TRASH_DIRECTORY } from '@/lib/artifact-trash'
 import logger from '@/logger'
 
 import { holdsRecorded } from './compare-folder'
 import { ArtifactDownloadError, type DownloadTiming, downloadFile } from './download'
 import {
+	findLink,
 	hashFormatOf,
 	identifyFile,
 	isMissing,
@@ -166,14 +168,18 @@ export class SharedFolders {
 	 */
 	setFolders(folders: readonly SharedFolder[], makeRoom: () => Promise<void> = async () => {}): Promise<void> {
 		const before = this.folders
+		const kept = new Set<string>()
 		this.folders = new Map(
 			folders.map((folder) => {
 				const known = before.get(folder.name)
 				const isSame =
 					known?.folder.sourceTaskId === folder.sourceTaskId && known.folder.sourcePath === folder.sourcePath
+				if (isSame) kept.add(folder.name)
 				return [folder.name, { folder, files: isSame ? known.files : undefined }]
 			}),
 		)
+		// A download for a folder that is gone, or comes from another source now, must not write its file.
+		for (const path of [...this.downloads.keys()]) if (!kept.has(topFolderOf(path))) this.downloads.delete(path)
 		this.refreshNames()
 		return this.inTurn(async (record) => {
 			await makeRoom()
@@ -282,11 +288,16 @@ export class SharedFolders {
 
 	/** Makes one file the same as its row. Without the content of an S3 file, this starts its download. */
 	private async put(record: FolderRecord, path: string, row: ArtifactData, downloaded?: Content): Promise<void> {
+		// Outside a shared folder, a scan would send the file as this task's own.
+		if (!this.folders.has(topFolderOf(path))) {
+			this.downloads.delete(path)
+			return
+		}
 		const file = this.pathOf(path)
 		const hash = contentHashOf(row)
 		const content = isStoredInS3(row) ? downloaded : { data: Buffer.from(row.content), hash }
 		for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-			await this.clearTheWay(path)
+			if (!(await this.clearTheWay(path))) return
 			const disk = await openFile(file)
 			const entry = record.get(path)
 			const isKnownVersion = disk !== undefined && entry?.version === disk.version
@@ -306,7 +317,7 @@ export class SharedFolders {
 			}
 
 			const isOlderVersion = disk !== undefined && entry !== undefined && (await holdsRecorded(disk, entry))
-			if (disk && !isOlderVersion) await this.keepInTrash(path)
+			if (disk && !isOlderVersion && !(await this.keepInTrash(path))) return
 			if (!disk && entry && !this.undone.has(path)) this.undone.set(path, { path })
 			await mkdir(dirname(file), { recursive: true })
 			const written = await replaceFile({
@@ -334,21 +345,35 @@ export class SharedFolders {
 		const disk = isInPlace ? await openFile(this.pathOf(path)) : undefined
 		if (disk && entry) {
 			if (await holdsRecorded(disk, entry)) await rm(this.pathOf(path), { force: true })
-			else await this.keepInTrash(path, true)
+			else if (!(await this.keepInTrash(path, true))) return // stays recorded, so no scan sends it
 		}
 		record.delete(path)
 		if (isInPlace) await removeEmptyFolders(this.paths.storagePath, path)
 		logger.info({ path }, 'Shared folder: a file is no longer shared')
 	}
 
-	private async keepInTrash(path: string, isGone = false): Promise<void> {
+	/** False when a link is on the way to the file or its place in the trash. Then the file stays, and the next look tries again. */
+	private async keepInTrash(path: string, isGone = false): Promise<boolean> {
 		const { storagePath } = this.paths
+		if (!(await this.isClearOfLinks([path, `${ARTIFACT_TRASH_DIRECTORY}/${path}`]))) return false
 		const target = await moveToTrash(storagePath, path)
 		const stats = await lstat(target)
 		if (stats.isFile() && (stats.mode & OWNER_CAN_WRITE) === 0) await chmod(target, stats.mode | OWNER_CAN_WRITE)
 		const trashed = relativeTrashPath(storagePath, target)
 		this.undone.set(path, isGone ? { path, trashed, isGone } : { path, trashed })
 		logger.warn({ path, trashed }, 'Shared folder: kept what an agent changed in the trash')
+		return true
+	}
+
+	/** Whether no folder on the way to these paths is a link, which an agent can make. Moving through one would leave the task's folder. */
+	private async isClearOfLinks(paths: readonly string[]): Promise<boolean> {
+		for (const path of paths) {
+			const link = await findLink(this.paths.storagePath, path)
+			if (link === undefined) continue
+			logger.warn({ path, link }, 'Shared folder: left a file alone because a link is on its way')
+			return false
+		}
+		return true
 	}
 
 	/**
@@ -369,9 +394,10 @@ export class SharedFolders {
 		return undefined
 	}
 
-	private async clearTheWay(path: string): Promise<void> {
+	/** False when something is in the way that can't go to the trash. */
+	private async clearTheWay(path: string): Promise<boolean> {
 		const obstacle = await this.findObstacle(path)
-		if (obstacle !== undefined) await this.keepInTrash(obstacle)
+		return obstacle === undefined || this.keepInTrash(obstacle)
 	}
 
 	/** Puts back this task's own files that an agent moved into a shared folder since the last report. */
@@ -396,6 +422,7 @@ export class SharedFolders {
 					sameContent.push(path)
 			const from = sameContent.find((path) => basename(path) === basename(to)) ?? sameContent[0]
 			if (from === undefined || (await identifyFile(this.pathOf(to))) !== undefined) continue
+			if (!(await this.isClearOfLinks([from, to]))) continue
 			await moveFile(this.pathOf(from), this.pathOf(to))
 			candidates.delete(from)
 			await removeEmptyFolders(this.paths.storagePath, from)
@@ -500,8 +527,9 @@ export class SharedFolders {
 		const { storagePath, temporaryFolder } = this.paths
 		const path = join(storagePath, SHARED_FOLDERS_FILE)
 		try {
-			// Also written again when something removed it, as with the whole task folder.
-			if (text === this.listed && (text === '' || (await identifyFile(path)) !== undefined)) return
+			// Also written again when something removed or changed it, as an agent can. A plugin would send
+			// the files of a folder that the list leaves out as this task's own.
+			if (text === this.listed && (text === '' || (await this.isListed(path, text)))) return
 			if (text === '') {
 				await rm(path, { force: true })
 			} else {
@@ -521,6 +549,13 @@ export class SharedFolders {
 		} catch (error) {
 			logger.warn({ err: error, path }, 'Shared folder: could not update the list of shared folders')
 		}
+	}
+
+	/** Only a plain file of the right size is read, so a pipe or a link an agent put there can't hold this up. */
+	private async isListed(path: string, text: string): Promise<boolean> {
+		const stats = await lstat(path).catch(() => undefined)
+		if (!stats?.isFile() || stats.size !== Buffer.byteLength(text)) return false
+		return (await readFile(path, 'utf8').catch(() => undefined)) === text
 	}
 
 	private inTurn<Result>(change: (record: FolderRecord) => Promise<Result>): Promise<Result> {

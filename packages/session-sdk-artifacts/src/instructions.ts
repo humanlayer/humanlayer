@@ -39,8 +39,8 @@ same name in the repository:
   experiments/   data and results from trying something, in one folder per experiment
   evidence/      proof that finished work behaves correctly
   uploads/       files the user attached. Don't add your own files here
-  tmp/           anything nobody needs next week. The user doesn't see this folder, but it
-                 still uploads, so keep browser profiles and secrets out of it
+  tmp/           anything nobody needs next week. Most views hide this folder from the user,
+                 but it still uploads, so keep browser profiles and secrets out of it
 
 These won't fit every case. If none does, make a folder with a short, plain name.${reorganize}
 
@@ -66,7 +66,7 @@ function sharedFoldersNote(folder: string, sharedFolders: readonly SharedFolderI
 	return `Other tasks share these folders with your task. They are read-only here, and follow their source:
 ${lines.join('\n')}
 To change a file, change it in the task it comes from. To make your own version, copy it to another folder
-with cat, for example cat design/colors.md > colors.md. A copy that cp makes is read-only until that command ends.`
+with cat, for example cat ${folder}/design/colors.md > ${folder}/colors.md. A copy that cp makes is read-only until that command ends.`
 }
 
 function missingFilesNote(files: readonly string[]): string {

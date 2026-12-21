@@ -1,8 +1,8 @@
-import { appendFile, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, mkdir, mkdtemp, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { buffer } from 'node:stream/consumers'
 
 import { classifyRpcError, isRetry, rpcCall } from '@humanlayer/session-sdk-base'
@@ -58,7 +58,8 @@ async function startCloud(script: Record<string, Answer[]> = {}) {
 async function makeFile(name: string, content: string | Buffer) {
 	const folder = await mkdtemp(join(tmpdir(), 'uploader-'))
 	onTestFinished(() => rm(folder, { recursive: true, force: true }))
-	const file = { name, path: join(folder, name) }
+	const file = { name, path: join(folder, ...name.split('/')) }
+	await mkdir(dirname(file.path), { recursive: true })
 	await writeFile(file.path, content)
 	return file
 }
@@ -90,6 +91,17 @@ function makeUploader(origin: string, overrides: Partial<UploaderHost> = {}) {
 	})
 	onTestFinished(() => uploader.close())
 	return uploader
+}
+
+/** Records whether the file was read for its hash. */
+const watchReads = () => {
+	const reads: string[] = []
+	const findSaved: UploaderHost['findSaved'] = async ({ name }, version) => {
+		reads.push(name)
+		await version.hash()
+		return undefined
+	}
+	return { reads, findSaved }
 }
 
 /** The daemon's rules: whatever another try can't fix refuses that one file. */
@@ -370,9 +382,27 @@ describe('a file that changes while it is being sent', () => {
 		cloud.whenRequested((path) => {
 			if (path === CREATE_UPLOAD && ++changes === 1) return writeFile(file.path, 'second version')
 		})
+		const uploader = makeUploader(cloud.origin)
 
-		expect(await makeUploader(cloud.origin).send(file)).toMatchObject({ status: 'saved', isStale: false })
+		expect(await uploader.send(file)).toEqual({
+			status: 'failed',
+			reason: 'the file changed while it was being sent',
+		})
+		expect(await uploader.send(file)).toMatchObject({ status: 'saved', isStale: false })
 		expect(cloud.bodiesOf('/storage')).toEqual(['second version'])
+	})
+
+	it('fails at once when it keeps changing, and does not hold up the files after it', async () => {
+		const cloud = await startCloud()
+		const file = await makeFile('trace.bin', 'start')
+		cloud.whenRequested((path) => (path === CREATE_UPLOAD ? appendFile(file.path, '+') : undefined))
+		const uploader = makeUploader(cloud.origin, { backoff: { initialBackoffMs: 60_000, maxBackoffMs: 60_000 } })
+
+		const changing = uploader.send(file)
+		const next = uploader.send(await makeFile('plan.md', '# Plan'))
+		expect(await changing).toEqual({ status: 'failed', reason: 'the file changed while it was being sent' })
+		expect(await next).toMatchObject({ status: 'saved' })
+		expect(cloud.requests.map(({ path }) => path)).toEqual([CREATE_UPLOAD, UPSERT])
 	})
 
 	it('sends the latest version on a retry', async () => {
@@ -391,17 +421,6 @@ describe('a file the uploader refuses before reading it', () => {
 		const file = await makeFile(name, '')
 		await truncate(file.path, size)
 		return file
-	}
-
-	/** Records whether the file was read for its hash. */
-	const watchReads = () => {
-		const reads: string[] = []
-		const findSaved: UploaderHost['findSaved'] = async ({ name }, version) => {
-			reads.push(name)
-			await version.hash()
-			return undefined
-		}
-		return { reads, findSaved }
 	}
 
 	it('refuses a text file over the text limit without reading it', async () => {
@@ -452,6 +471,49 @@ describe('a file the uploader refuses before reading it', () => {
 			reason: 'it is a link, and links are not followed',
 		})
 		expect(cloud.requests).toEqual([])
+	})
+})
+
+describe('a file the uploader cannot read', () => {
+	it.skipIf(process.getuid?.() === 0)('fails without another try, so the next send tries again', async () => {
+		const cloud = await startCloud()
+		const file = await makeFile('shot.png', 'image')
+		await chmod(file.path, 0o000)
+		const uploader = makeUploader(cloud.origin, { backoff: { initialBackoffMs: 60_000, maxBackoffMs: 60_000 } })
+
+		expect(await uploader.send(file)).toMatchObject({ status: 'failed', reason: expect.stringContaining('EACCES') })
+		expect(cloud.requests).toEqual([])
+		await chmod(file.path, 0o644)
+		expect(await uploader.send(file)).toMatchObject({ status: 'saved' })
+	})
+})
+
+describe('a file in a folder that a link leads to', () => {
+	it.each(['keys/id_rsa.md', 'keys/id_rsa'])('is refused, and not read through the link: %s', async (name) => {
+		const cloud = await startCloud()
+		const secret = await makeFile(name.split('/')[1] ?? '', 'not a task file')
+		const folder = await mkdtemp(join(tmpdir(), 'uploader-task-'))
+		onTestFinished(() => rm(folder, { recursive: true, force: true }))
+		await symlink(dirname(secret.path), join(folder, 'keys'), 'dir')
+		const { reads, findSaved } = watchReads()
+
+		expect(
+			await makeUploader(cloud.origin, { findSaved }).send({ name, path: join(folder, ...name.split('/')) }),
+		).toEqual({ status: 'refused', reason: 'it is reached through a link, and links are not followed' })
+		expect(reads).toEqual([])
+		expect(cloud.requests).toEqual([])
+	})
+
+	it('is sent when the link is the task folder itself', async () => {
+		const cloud = await startCloud()
+		const stored = await makeFile('notes/plan.md', '')
+		const store = dirname(dirname(stored.path))
+		const folder = await mkdtemp(join(tmpdir(), 'uploader-repo-'))
+		onTestFinished(() => rm(folder, { recursive: true, force: true }))
+		await symlink(store, join(folder, 'task'), 'dir')
+
+		const file = { name: 'notes/plan.md', path: join(folder, 'task', 'notes', 'plan.md') }
+		expect(await makeUploader(cloud.origin).send(file)).toMatchObject({ status: 'saved' })
 	})
 })
 

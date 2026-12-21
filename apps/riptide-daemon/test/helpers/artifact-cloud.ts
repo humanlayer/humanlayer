@@ -3,6 +3,7 @@ import { access, mkdir, readdir, readFile, symlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
@@ -143,6 +144,8 @@ export class ArtifactCloud {
 			}) => {
 				const refusal = this.refuseUpload(fileName)
 				if (refusal) throw refusal
+				if (this.isShared(fileName))
+					throw Object.assign(new Error('Could not save into a shared folder'), { status: 400 })
 				const { id: artifactId, file_name: savedAt } = this.save(fileName, content, knownMovedAway)
 				return { artifactId, transactionId: '1', created: true, isStaleCopy: savedAt !== fileName }
 			},
@@ -158,6 +161,10 @@ export class ArtifactCloud {
 			},
 		},
 	} as unknown as ORPCClient
+
+	private isShared(path: string): boolean {
+		return this.shares.some((share) => isInSharedFolder(path, share.name))
+	}
 
 	private at(fileName: string): Row | undefined {
 		return [...this.rows.values()].find((row) => row.file_name === fileName)
@@ -176,7 +183,9 @@ export class ArtifactCloud {
 			this.remember({ ...row, ...change })
 			changed.push({ ...row, ...change })
 		}
-		const valid = moves.filter((move) => isAt(move.artifactId, [move.from, ...(move.maybeAt ?? [])]))
+		const valid = moves.filter(
+			(move) => isAt(move.artifactId, [move.from, ...(move.maybeAt ?? [])]) && !this.isShared(move.to),
+		)
 		const moving = new Set(valid.map((move) => move.artifactId))
 		const holders = new Map(valid.map((move) => [move.to, this.at(move.to)]))
 		const deleted = deletes
@@ -237,7 +246,8 @@ export class Host {
 	constructor(
 		private readonly cloud: ArtifactCloud,
 		private readonly directory: string,
-		private readonly canMoveArtifacts: boolean,
+		/** What the server's heartbeat says, for every capability. Undefined: it hasn't said yet. */
+		public canMoveArtifacts: boolean | undefined,
 	) {
 		;[this.folder, this.manager] = this.open()
 	}

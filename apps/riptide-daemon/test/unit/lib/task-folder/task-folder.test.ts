@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { MAX_ARTIFACT_TEXT_BYTES } from '@humanlayer/session-sdk-artifacts'
@@ -137,6 +137,45 @@ describe('a failed upload', () => {
 		expect(await read('shot.png')).toBe(content)
 		expect(await folder.findSaved('shot.png', pathOf('shot.png'), () => row)).toBeUndefined()
 	})
+
+	test('whose answer was lost keeps the file uploadable when the row that the server saved arrives', async () => {
+		const content = 'pixels'
+		await write('shot.png', content)
+		const lostAnswer = folder.save('shot.png', sha256(content), async () => {
+			throw new DOMException('The operation timed out.', 'TimeoutError')
+		})
+		await expect(lostAnswer).rejects.toThrow('timed out')
+		const row = s3Row('shot.png', content)
+		expect(await folder.findSaved('shot.png', pathOf('shot.png'), () => row)).toBeUndefined()
+		await folder.applyRow(row)
+		await folder.flush()
+		folder = openTaskFolder() // the mark is in the record now
+
+		expect(await read('shot.png')).toBe(content)
+		expect(await folder.findSaved('shot.png', pathOf('shot.png'), () => row)).toBeUndefined()
+
+		await folder.save('shot.png', sha256(content), async (rowSaved) => {
+			await rowSaved(row.id)
+			return { artifactId: row.id }
+		})
+		expect(await folder.findSaved('shot.png', pathOf('shot.png'), () => row)).toMatchObject({ artifactId: row.id })
+	})
+
+	test('keeps the file uploadable in a folder that replaced the task folder', async () => {
+		await write('shot.png', 'pixels')
+		const bytesRefused = folder.save('shot.png', sha256('pixels'), async (rowSaved) => {
+			await rowSaved('artifact-shot.png')
+			throw new Error('HTTP 403')
+		})
+		await expect(bytesRefused).rejects.toThrow('HTTP 403')
+		await rename(storagePath(), join(root, 'old-folder'))
+		await write('shot.png', 'pixels')
+		const row = s3Row('shot.png', 'pixels')
+
+		const listNames = async () => ({ names: new Set<string>(), unreadable: [] })
+		expect(await folder.compare({ listNames, listRows: () => [row] })).toBeUndefined()
+		expect(await folder.findSaved('shot.png', pathOf('shot.png'), () => row)).toBeUndefined()
+	})
 })
 
 describe('echoes of this host’s saves', () => {
@@ -269,6 +308,19 @@ describe('a restart', () => {
 })
 
 describe('a delete', () => {
+	test('is done, with its record, before a flush resolves', async () => {
+		const row = textRow('notes.md', 'v1')
+		await folder.applyRow(row)
+		await folder.flush()
+
+		const deleting = folder.applyDelete({ ...row, is_deleted: true })
+		await folder.flush()
+
+		expect(await read('.trash/notes.md')).toBe('v1')
+		expect(JSON.parse(await readFile(recordPath(), 'utf8'))).toEqual({})
+		await deleting
+	})
+
 	test('moves a nested file to the trash with its folders', async () => {
 		const row = s3Row('uploads/b.png', 'pixels')
 		await folder.applyRow(row)
@@ -519,6 +571,39 @@ describe('moving a plain folder into the task folder', () => {
 		expect(await read('a/other.md')).toBe('other')
 		expect(await readdir(pathOf('.trash'))).toEqual(['a'])
 	})
+
+	test('moves a link as it is, and nothing from where it leads', async () => {
+		const plain = join(root, 'plain')
+		const elsewhere = join(root, 'elsewhere')
+		await mkdir(plain)
+		await mkdir(elsewhere)
+		await writeFile(join(elsewhere, 'important.md'), 'not the task’s')
+		await write('linked/important.md', 'the task’s')
+		await symlink(elsewhere, join(plain, 'linked'))
+		await writeFile(join(plain, 'a.md'), 'a')
+
+		await moveFolderInto(plain, storagePath())
+
+		expect(await readdir(elsewhere)).toEqual(['important.md'])
+		expect(await readFile(join(elsewhere, 'important.md'), 'utf8')).toBe('not the task’s')
+		expect(await read('linked/important.md')).toBe('the task’s')
+		expect(await read('a.md')).toBe('a')
+		await expect(stat(pathOf('.trash'))).rejects.toThrow()
+	})
+
+	test('moves a link to a folder where its name is free', async () => {
+		const plain = join(root, 'plain')
+		const elsewhere = join(root, 'elsewhere')
+		await mkdir(plain)
+		await mkdir(elsewhere)
+		await writeFile(join(elsewhere, 'important.md'), 'kept')
+		await symlink(elsewhere, join(plain, 'linked'))
+
+		await moveFolderInto(plain, storagePath())
+
+		expect((await lstat(pathOf('linked'))).isSymbolicLink()).toBe(true)
+		expect(await readdir(elsewhere)).toEqual(['important.md'])
+	})
 })
 
 describe('looking for files that vanished', () => {
@@ -597,6 +682,61 @@ describe('looking for files that vanished', () => {
 		expect((await compare([s3Row('shot.png', 'pixels')]))?.diff.deletes).toEqual([])
 	})
 
+	test('a move without an answer keeps the mark that the file’s bytes never reached the cloud', async () => {
+		await write('shot.png', 'pixels')
+		const bytesRefused = folder.save('shot.png', sha256('pixels'), async (rowSaved) => {
+			await rowSaved('artifact-shot.png')
+			throw new Error('HTTP 403')
+		})
+		await expect(bytesRefused).rejects.toThrow('HTTP 403')
+		await mkdir(pathOf('screens'))
+		await rename(pathOf('shot.png'), pathOf('screens/shot.png'))
+		const row = s3Row('shot.png', 'pixels')
+
+		const found = await compare([row])
+		if (!found) throw new Error('The folder is there')
+		expect(found.diff.moves).toMatchObject([{ from: 'shot.png', to: 'screens/shot.png' }])
+		const send = vi.fn(async () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')))
+		const context = { listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => [row] }
+		await expect(
+			folder.applyChanges(found, { ...context, failedUploads: new Set(), lookAgain: async () => {}, send }),
+		).rejects.toThrow('timed out')
+		// The server moved it after all.
+		const moved = { ...row, file_name: 'screens/shot.png', former_names: ['shot.png'] }
+		await folder.applyRow(moved)
+
+		expect(await read('screens/shot.png')).toBe('pixels')
+		expect(await folder.findSaved('screens/shot.png', pathOf('screens/shot.png'), () => moved)).toBeUndefined()
+	})
+
+	test('a file that a row wrote and that is gone by the next look is deleted while a folder cannot be read', async () => {
+		await writeAndSave('docs/a.md', 'a')
+		await chmod(pathOf('docs'), 0o000)
+		try {
+			await compare([])
+			const row = textRow('b.md', 'b')
+			await folder.applyRow(row)
+			await rm(pathOf('b.md'))
+
+			const found = await compare([row])
+			if (!found) throw new Error('The folder is there')
+			const send = vi.fn(async () => ({ moved: [], deleted: [{ artifactId: row.id, path: 'b.md' }] }))
+			const context = {
+				listNames: async () => ({ names: new Set<string>(), unreadable: [] }),
+				listRows: () => [row],
+			}
+			const applied = await folder.applyChanges(found, {
+				...context,
+				failedUploads: new Set(),
+				lookAgain: async () => {},
+				send,
+			})
+			expect(applied.deleted).toEqual(['b.md'])
+		} finally {
+			await chmod(pathOf('docs'), 0o755)
+		}
+	})
+
 	test.each([
 		['listed', 0o000],
 		['looked into', 0o400],
@@ -608,6 +748,36 @@ describe('looking for files that vanished', () => {
 		const found = await compare([]).finally(() => chmod(pathOf('docs'), 0o755))
 		expect(found?.unreadable).toEqual(['docs'])
 		expect([...(found?.vanished.keys() ?? [])]).toEqual(['b.md'])
+	})
+})
+
+describe('a copy that the server refuses as an old copy of a moved file', () => {
+	const compare = (rows: ArtifactData[]) =>
+		folder.compare({ listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => rows })
+
+	test('is not that artifact here, and is not sent again while it is the same', async () => {
+		const moved = textRow('docs.md', 'the plan', { id: 'artifact-plan', former_names: ['plan.md'] })
+		await folder.applyRow(moved)
+		await write('plan.md', 'the plan')
+		const upload = vi.fn(async () => ({ artifactId: 'artifact-plan', isStaleCopy: true }))
+		await folder.save('plan.md', hashText('the plan'), upload)
+		expect(await folder.findSaved('plan.md', pathOf('plan.md'), () => undefined)).toMatchObject({
+			artifactId: 'artifact-plan',
+		})
+
+		// An edit in the cloud leaves the copy alone.
+		const edited = { ...moved, content: 'edited', content_hash: hashText('edited') }
+		await folder.applyRow(edited)
+		expect([await read('plan.md'), await read('docs.md')]).toEqual(['the plan', 'edited'])
+		expect(folder.takeTrashed()).toEqual([])
+
+		// Removing the artifact's file is a delete, not a move back to the copy.
+		await rm(pathOf('docs.md'))
+		const found = await compare([edited])
+		expect(found?.diff).toMatchObject({ moves: [], deletes: [{ artifactId: 'artifact-plan', path: 'docs.md' }] })
+
+		await write('plan.md', 'changed')
+		expect(await folder.findSaved('plan.md', pathOf('plan.md'), () => undefined)).toBeUndefined()
 	})
 })
 

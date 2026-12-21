@@ -70,7 +70,7 @@ interface HeartbeatTarget {
 	readonly capabilities: HeartbeatCapabilities
 	readonly updateRequests: Queue.Enqueue<string> | undefined
 	readonly modelCatalog: HeartbeatModelCatalogSnapshot | undefined
-	readonly onServerCapabilities: ((names: readonly string[]) => void) | undefined
+	readonly onServerCapabilities: ((names: readonly string[] | undefined) => void) | undefined
 }
 
 const sendHeartbeat = (target: HeartbeatTarget, update?: HeartbeatUpdate) =>
@@ -105,7 +105,7 @@ const sendHeartbeat = (target: HeartbeatTarget, update?: HeartbeatUpdate) =>
 				Effect.fail(new HeartbeatError({ hostId: target.hostId, cause })),
 			),
 		)
-		target.onServerCapabilities?.(response.serverCapabilities ?? [])
+		target.onServerCapabilities?.(response.serverCapabilities)
 		if (response.updateRequest && target.updateRequests !== undefined) {
 			yield* Queue.offer(target.updateRequests, response.updateRequest.version)
 		}
@@ -135,7 +135,7 @@ export async function startHeartbeat(
 	capabilities: HeartbeatCapabilities,
 	updateRequests?: Queue.Enqueue<string>,
 	modelCatalog?: HeartbeatModelCatalogSnapshot,
-	onServerCapabilities?: (names: readonly string[]) => void,
+	onServerCapabilities?: (names: readonly string[] | undefined) => void,
 ): Promise<Heartbeat> {
 	const target: HeartbeatTarget = { hostId, orpc, capabilities, updateRequests, modelCatalog, onServerCapabilities }
 	await runtime.runPromise(
@@ -168,6 +168,28 @@ export async function startHeartbeat(
 			runtime.runFork(Fiber.interrupt(fiber))
 		},
 		report: (update) => runtime.runPromise(sendHeartbeat(target, update)),
+	}
+}
+
+/** What the server can do, as its heartbeat replies say. */
+export interface ServerCapabilities {
+	/** Undefined until the first reply: the server hasn't said yet. */
+	readonly can: (capability: string) => boolean | undefined
+	/** A reply's list. A reply without one comes from a server from before the list, which can do none of it. */
+	readonly update: (names: readonly string[] | undefined) => void
+}
+
+/**
+ * During a deploy, a server from before the list can answer a beat while the others have it. That
+ * says nothing new about what the API can do, so the list from before stays.
+ */
+export function serverCapabilities(): ServerCapabilities {
+	let known: readonly string[] | undefined
+	return {
+		can: (capability) => known?.includes(capability),
+		update: (names) => {
+			known = names ?? known ?? []
+		},
 	}
 }
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -54,6 +54,30 @@ describe('ArtifactSync', () => {
 
 		expect(upserted).toEqual(['plan.md'])
 		expect(logs).toContain('task file linked/secret.md skipped: it is reached through a link')
+	})
+
+	it('scans past linked folders and link loops, and past a folder it cannot read', async () => {
+		const { host, cwd, store, outside, upserted } = await makeHost()
+		await writeFile(join(store, 'plan.md'), '# Plan')
+		await mkdir(join(store, 'notes', 'deep'), { recursive: true })
+		await writeFile(join(store, 'notes', 'deep', 'idea.md'), 'idea')
+		await writeFile(join(outside, 'creds.md'), '# Not a task file')
+		await symlink(outside, join(store, 'linked'), 'dir')
+		await symlink(store, join(store, 'notes', 'loop'), 'dir')
+		await mkdir(join(store, 'locked'))
+		await writeFile(join(store, 'locked', 'hidden.md'), 'hidden')
+		await chmod(join(store, 'locked'), 0o000)
+		onTestFinished(() => chmod(join(store, 'locked'), 0o755))
+
+		const sync = new ArtifactSync(host, taskFolder(cwd, 'task'))
+		onTestFinished(() => sync.close())
+		await sync.flush(5_000)
+
+		expect(upserted.sort()).toEqual(
+			process.getuid?.() === 0
+				? ['locked/hidden.md', 'notes/deep/idea.md', 'plan.md']
+				: ['notes/deep/idea.md', 'plan.md'],
+		)
 	})
 
 	/** The daemon's list of the folders it keeps for other tasks. Its name and format are shared with the daemon. */

@@ -35,8 +35,9 @@ export function getMimeType(fileName: string): string {
 /** A task folder's trash. Files the web app moved there stay local and never sync. */
 export const ARTIFACT_TRASH_DIRECTORY = '.trash'
 
+/** Any case counts: on most disks `.Trash` is the same folder, and the server refuses every spelling. */
 export function isReservedArtifactTrashSubpath(subpath: string): boolean {
-	return subpath.replaceAll('\\', '/').split('/')[0] === ARTIFACT_TRASH_DIRECTORY
+	return foldFileName(subpath.replaceAll('\\', '/').split('/')[0] ?? '') === ARTIFACT_TRASH_DIRECTORY
 }
 
 function decoded(name: string): string {

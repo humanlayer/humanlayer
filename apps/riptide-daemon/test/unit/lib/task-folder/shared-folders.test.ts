@@ -205,6 +205,20 @@ describe('moving files in and out', () => {
 		expect((await host.agent('rm plan.md')).changes.deleted).toEqual(['plan.md'])
 	})
 
+	test('a file of this task that is moved in before this host heard of the share goes back once it has', async () => {
+		host.isOffline = true
+		await shareDesign()
+		const { changes } = await host.agent('mkdir design && mv plan.md design/plan.md')
+		expect(changes.moved).toEqual([])
+		expect(cloud.files).toEqual(ownInCloud)
+
+		await host.catchUp()
+		const { sharedNotes } = await host.scan()
+		expect(await host.files()).toEqual({ ...own, ...shared })
+		expect(sharedNotes.join('\n')).toContain('- design/plan.md is plan.md again')
+		expectCloudUnchanged()
+	})
+
 	test('a file that was edited and then moved in stays in both places', async () => {
 		await shareDesign()
 		const { changes, sharedNotes } = await host.agent('printf edited > plan.md && mv plan.md design/plan.md')
@@ -280,6 +294,32 @@ describe('things in the way', () => {
 		expect(await readFile(join(outside, 'colors.txt'), 'utf8')).toBe('theirs')
 	})
 
+	test('a link in place of the trash is not followed, and the edit stays', async () => {
+		await shareDesign()
+		const outside = join(root, 'outside')
+		await mkdir(outside)
+		await host.agent(`chmod +w design/colors.txt && printf green > design/colors.txt && ln -s '${outside}' .trash`)
+
+		expect(await readdir(outside)).toEqual([])
+		expect(await host.files()).toMatchObject({ 'design/colors.txt': 'green' })
+		await cloud.unshare('design')
+		expect(await readdir(outside)).toEqual([])
+		expect(await host.files()).toMatchObject({ 'design/colors.txt': 'green' })
+		expectCloudUnchanged()
+	})
+
+	test('a file of this task is not moved back through a link', async () => {
+		cloud.save('docs/a.md', 'a')
+		await host.settle()
+		await shareDesign()
+		const outside = join(root, 'outside')
+		await mkdir(outside)
+		await host.agent(`mv docs/a.md design/a.md && rmdir docs && ln -s '${outside}' docs`)
+
+		expect(await readdir(outside)).toEqual([])
+		expect(await host.files()).toMatchObject({ 'design/a.md': 'a' })
+	})
+
 	test('a file where a folder belongs, and a folder where a file belongs', async () => {
 		await shareDesign()
 		await host.agent(
@@ -321,6 +361,15 @@ describe('the list of shared folders that the plugins read', () => {
 		expect(await list()).toBeUndefined()
 		expect((await host.scan()).synced).toEqual([])
 		expect(cloud.files).toEqual(ownInCloud)
+	})
+
+	test.each([
+		['leaves a folder out', '{"folders":[]}'],
+		['names another folder', '{"folders":["xesign"]}\\n'],
+	])('is written again when an agent changes it so that it %s', async (_, text) => {
+		await shareDesign()
+		await host.agent(`printf '${text}' > .humanlayer-shared-folders.json`)
+		expect(await list()).toEqual({ folders: ['design'] })
 	})
 
 	test('is written again when the whole task folder was removed', async () => {
@@ -418,6 +467,8 @@ describe('what an agent hears after its Write or Edit tool', () => {
 
 describe('files in S3', () => {
 	const bucket = new Map<string, string>()
+	/** Signed URLs come once this resolves. */
+	let urlGate: Promise<void> = Promise.resolve()
 	let folder: TaskFolder
 	const storagePath = () => join(root, 'artifacts', 'task')
 	const read = (name: string) => readFile(join(storagePath(), name), 'utf8').catch(() => undefined)
@@ -438,9 +489,11 @@ describe('files in S3', () => {
 
 	beforeEach(async () => {
 		bucket.clear()
+		urlGate = Promise.resolve()
 		folder = new TaskFolder(
 			{ storagePath: storagePath(), recordPath: join(root, 'artifact-records', 'task.json') },
 			async (row) => {
+				await urlGate
 				const content = bucket.get(row.id)
 				if (content === undefined) throw new Error('no such object')
 				return `data:application/octet-stream,${encodeURIComponent(content)}`
@@ -490,6 +543,21 @@ describe('files in S3', () => {
 		await setting
 		await folder.missing(1_000)
 		expect(await read('design/logo.png')).toBeUndefined()
+		expect(await folder.missing(0)).toEqual([])
+	})
+
+	test('a download that is running when the share ends writes nothing', async () => {
+		let openGate = () => {}
+		urlGate = new Promise((resolve) => (openGate = resolve))
+		await folder.shared.setFiles('design', [image('pixels')])
+		expect(await folder.missing(0)).toEqual(['design/logo.png'])
+
+		await folder.setSharedFolders([])
+		openGate()
+		await folder.missing(1_000)
+
+		expect(await read('design/logo.png')).toBeUndefined()
+		expect(folder.shared.contains('design/logo.png')).toBe(false)
 		expect(await folder.missing(0)).toEqual([])
 	})
 })

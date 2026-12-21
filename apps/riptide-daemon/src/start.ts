@@ -27,7 +27,7 @@ import { reportEmergencyError } from './lib/emergency-error-reporter'
 import { type CommitWatcher, startCommitWatcher } from './lib/git/commit-watcher'
 import { type RepositoryObserver, startRepositoryObserver } from './lib/git/repository-observer'
 import { captureGithubIdentity } from './lib/github/github-identity'
-import { deriveHeartbeatCapabilities, startHeartbeat } from './lib/heartbeat'
+import { deriveHeartbeatCapabilities, serverCapabilities, startHeartbeat } from './lib/heartbeat'
 import { createLateSyncService } from './lib/late-sync-service'
 import { API_ORIGIN, BUILD_VERSION, SYNC_ORIGIN } from './lib/macros'
 import { orgTelemetryCache } from './lib/org-telemetry-settings'
@@ -153,11 +153,11 @@ async function startDaemonInitialized(
 				return yield* daemonCollections.current
 			}),
 		)
-		let serverCapabilities: readonly string[] = []
+		const server = serverCapabilities()
 		syncService.start(
 			new SyncService(orpc, syncOrigin, identity.token, collections.tasks, {
 				daemonRuntime,
-				serverCan: (capability) => serverCapabilities.includes(capability),
+				serverCan: server.can,
 			}),
 		)
 		logger.debug('Collections initialized')
@@ -231,9 +231,7 @@ async function startDaemonInitialized(
 			{
 				current: () => Option.getOrUndefined(daemonRuntime.runSync(modelCatalogSource.snapshot)),
 			},
-			(names) => {
-				serverCapabilities = names
-			},
+			server.update,
 		)
 		stopHeartbeat = heartbeat.stop
 

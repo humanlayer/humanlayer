@@ -51,7 +51,7 @@ describe('artifactInstructions', () => {
 
 	it('says how to copy a shared file so that the copy can be changed at once', () => {
 		const text = artifactInstructions(folder, [], true, [{ name: 'design', source: 'tokens/', isEmpty: false }])
-		expect(text).toContain('cat design/colors.md > colors.md')
+		expect(text).toContain(`cat ${folder}/design/colors.md > ${folder}/colors.md`)
 	})
 })
 
