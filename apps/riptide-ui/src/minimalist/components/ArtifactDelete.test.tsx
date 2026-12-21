@@ -1,11 +1,11 @@
 import type { ArtifactMetadata } from '@humanlayer/db/tables/artifacts'
 import { isAtArtifactPath } from '@humanlayer/riptide-api-contract/lib/filename-validation'
+import { createCollection, type SyncConfig } from '@tanstack/db'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { MinimalistPortalContext } from '@/minimalist/lib/portal'
 
-import { syncedRows } from '../../../test/helpers/synced-rows'
 import { ArtifactTree } from './ArtifactTree'
 
 // jsdom has no modal dialogs; the menu only needs them to open.
@@ -39,12 +39,24 @@ vi.mock('@/minimalist/lib/data', async () => ({
 	useTaskArtifacts: (await import('@/hooks/live-queries/useTaskArtifacts')).useTaskArtifacts,
 }))
 
-let server: ReturnType<typeof syncedRows<ArtifactMetadata>>
 /** Changes the rows on the server that match, and syncs the change as Electric does. */
-function write(matches: (row: ArtifactMetadata) => boolean, fields: Partial<ArtifactMetadata>) {
-	const changed = server.rows().filter(matches)
-	for (const row of changed) server.put({ ...row, ...fields })
-	return changed.map(({ id }) => id)
+let write: (matches: (row: ArtifactMetadata) => boolean, fields?: Partial<ArtifactMetadata>) => string[]
+
+/** A collection that gets `rows`, then every `write`. */
+function syncedArtifacts(rows: ArtifactMetadata[]) {
+	const sync: SyncConfig<ArtifactMetadata>['sync'] = ({ begin, write: send, commit, markReady }) => {
+		write = (matches, fields) => {
+			const changed = rows.filter(matches)
+			begin()
+			for (const row of changed)
+				send({ type: fields ? 'update' : 'insert', value: { ...Object.assign(row, fields) } })
+			commit()
+			return changed.map(({ id }) => id)
+		}
+		write(() => true)
+		markReady()
+	}
+	return createCollection({ getKey: (row: ArtifactMetadata) => row.id, startSync: true, sync: { sync } })
 }
 
 beforeEach(() => {
@@ -54,8 +66,7 @@ beforeEach(() => {
 	const fields = { task_id: 'task', storage_type: 'postgres', is_deleted: false }
 	const row = (file_name: string, index: number) =>
 		({ ...fields, id: file_name, file_name, last_updated_at: BigInt(index) }) as ArtifactMetadata
-	server = syncedRows(names.map(row))
-	app.collection = server.collection
+	app.collection = syncedArtifacts(names.map(row))
 	api.artifacts.delete.mockImplementation(async ({ paths }: { paths: string[] }) => {
 		const isAt = (row: ArtifactMetadata) => paths.some((path) => isAtArtifactPath(row.file_name, path))
 		return { artifactIds: write((row) => isAt(row) && !row.is_deleted, { is_deleted: true }), transactionId: '1' }

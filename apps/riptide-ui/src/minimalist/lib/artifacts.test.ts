@@ -120,3 +120,12 @@ describe('matchesArtifactQuery', () => {
 		expect(matches('tmp/scratch.md', 'tmp/other')).toBe(false)
 	})
 })
+
+describe('taskArtifactPaths', () => {
+	it('reads one path per line and skips blank lines', () => {
+		expect(taskArtifactPaths('\n /tmp/a/shot.png \n\n/tmp/a/report.html\n')).toEqual([
+			'/tmp/a/shot.png',
+			'/tmp/a/report.html',
+		])
+	})
+})
