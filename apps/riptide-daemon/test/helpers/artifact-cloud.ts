@@ -56,8 +56,8 @@ export class ArtifactCloud {
 	private readonly contentOf = new Map<string, Set<string>>()
 	private nextId = 1
 
-	addHost(directory: string, options: { canMoveArtifacts?: boolean } = {}): Promise<Host> {
-		const host = new Host(this, directory, options.canMoveArtifacts ?? true)
+	addHost(directory: string): Promise<Host> {
+		const host = new Host(this, directory)
 		this.hosts.push(host)
 		return host.start().then(() => host)
 	}
@@ -101,11 +101,6 @@ export class ArtifactCloud {
 
 	applyLate(): void {
 		for (const input of this.late.splice(0)) this.change(input)
-	}
-
-	restore(path: string): void {
-		const row = this.at(path)
-		if (row) this.commit({ ...row, is_deleted: false })
 	}
 
 	/** Shares a folder of another task with this one. */
@@ -237,6 +232,8 @@ export class Host {
 	isOffline = false
 	/** Whether this host's user can open the tasks that folders are shared from. */
 	canOpenSources = true
+	/** What the server's heartbeat says, for every capability. Undefined: it hasn't said yet. */
+	canMoveArtifacts: boolean | undefined = true
 	private folder: TaskFolder
 	private manager: SyncManager
 	private readonly received = new Map<string, Row>()
@@ -246,8 +243,6 @@ export class Host {
 	constructor(
 		private readonly cloud: ArtifactCloud,
 		private readonly directory: string,
-		/** What the server's heartbeat says, for every capability. Undefined: it hasn't said yet. */
-		public canMoveArtifacts: boolean | undefined,
 	) {
 		;[this.folder, this.manager] = this.open()
 	}

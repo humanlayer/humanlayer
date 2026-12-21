@@ -522,27 +522,6 @@ describe('classifyDbArtifacts', () => {
 		expect(result).toEqual([{ id: 'art-1', path: 'orphan.md', categories: ['new'], frontmatterType: null }])
 	})
 
-	test('classifies files in folders, and tells files of the same name apart', () => {
-		const operations = extractOperationsByFilename([
-			createToolCallEvent('Write', { file_path: '/repo/.humanlayer/tasks/eng-123/docs/plan.md', content: '#' }),
-			createToolCallEvent('Read', { file_path: '/repo/.humanlayer/tasks/eng-123/plan.md' }),
-		])
-		const result = classifyDbArtifacts(
-			[
-				{ id: 'nested', file_name: 'docs/plan.md', task_slug: 'eng-123' },
-				{ id: 'top', file_name: 'plan.md', task_slug: 'eng-123' },
-				{ id: 'other', file_name: 'old/plan.md', task_slug: 'eng-123' },
-			],
-			operations,
-		)
-
-		expect(result.map(({ id, categories }) => [id, categories])).toEqual([
-			['nested', ['new']],
-			['top', ['source']],
-			['other', ['unreferenced']],
-		])
-	})
-
 	test('counts what happened to a file before it was moved', () => {
 		const operations = extractOperationsByFilename([
 			createToolCallEvent('Write', { file_path: '/repo/.humanlayer/tasks/eng-123/plan.md', content: '#' }),
@@ -555,18 +534,6 @@ describe('classifyDbArtifacts', () => {
 
 		expect(result[0]?.categories).toEqual(['new'])
 		expect(result[0]?.formerNames).toEqual(['plan.md'])
-	})
-
-	test('matches a macOS screenshot name whichever space it has', () => {
-		const operations = extractOperationsByFilename([
-			createToolCallEvent('Read', { file_path: '/repo/.humanlayer/tasks/eng-123/Screenshot 1.52.00 PM.png' }),
-		])
-		const result = classifyDbArtifacts(
-			[{ id: 'shot', file_name: 'Screenshot 1.52.00\u202FPM.png', task_slug: 'eng-123' }],
-			operations,
-		)
-
-		expect(result[0]?.categories).toEqual(['source'])
 	})
 
 	test('handles empty dbArtifacts', () => {

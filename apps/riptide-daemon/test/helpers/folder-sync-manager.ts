@@ -45,7 +45,7 @@ export function createFolderSyncManager(input: {
 	folder: string
 	rows?: ReadonlyArray<Partial<ArtifactData> & { file_name: string; content_hash: string }>
 }) {
-	const cloud: { refusal: unknown; designQuestionsResolved?: boolean } = { refusal: undefined }
+	const cloud: { refusal: unknown } = { refusal: undefined }
 	const upserts: UpsertCall[] = []
 	const uploads: UploadCall[] = []
 	const rows = (input.rows ?? []).map(
@@ -73,13 +73,7 @@ export function createFolderSyncManager(input: {
 			upsert: async (body: UpsertCall) => {
 				if (cloud.refusal) throw cloud.refusal
 				upserts.push(body)
-				const { designQuestionsResolved } = cloud
-				return {
-					artifactId: `text-${upserts.length}`,
-					transactionId: '1',
-					created: true,
-					designQuestionsResolved,
-				}
+				return { artifactId: `text-${upserts.length}`, transactionId: '1', created: true }
 			},
 			createUpload: async (body: UploadCall) => {
 				if (cloud.refusal) throw cloud.refusal
@@ -96,7 +90,7 @@ export function createFolderSyncManager(input: {
 		folder,
 		backoff: { initialBackoffMs: 1, maxBackoffMs: 1 },
 	})
-	return { manager, upserts, uploads, cloud, folder, flush: () => folder.flush() }
+	return { manager, upserts, uploads, cloud }
 }
 
 /** The shape of an error the daemon API defines, such as the one for a file over the size limit. */

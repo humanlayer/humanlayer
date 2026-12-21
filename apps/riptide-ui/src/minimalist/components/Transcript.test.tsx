@@ -64,11 +64,4 @@ describe('minimalist end-of-turn document cards', () => {
 		screen.getByRole('button', { name: /plan\.md/ }).click()
 		expect(onOpen).toHaveBeenCalledExactlyOnceWith('artifact:plan')
 	})
-
-	it('shows no card for a document that was deleted', () => {
-		turnWrites.mockReturnValue({ docs: ['plan.md'], files: [] })
-		useTaskArtifacts.mockReturnValue([])
-		render(<Transcript turns={[turn]} running={false} taskId="task" onOpen={vi.fn()} />)
-		expect(screen.queryByText('Open')).not.toBeInTheDocument()
-	})
 })

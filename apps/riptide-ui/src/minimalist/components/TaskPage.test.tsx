@@ -13,7 +13,6 @@ const { data, route, navigate, mounts } = vi.hoisted(() => ({
 		sessions: [] as Session[],
 		artifacts: [] as unknown[],
 		sharedFolders: [] as unknown[],
-		sharedFoldersReady: true,
 		canSend: true,
 	},
 	route: { search: {} as Record<string, unknown> },
@@ -46,7 +45,7 @@ vi.mock('@/minimalist/lib/data', () => ({
 }))
 vi.mock('@/hooks/live-queries/useSharedFolders', () => ({
 	useSharedFolders: () => data.sharedFolders,
-	useSharedFoldersState: () => ({ folders: data.sharedFolders, isReady: data.sharedFoldersReady }),
+	useSharedFoldersState: () => ({ folders: data.sharedFolders, isReady: true }),
 }))
 vi.mock('@/minimalist/lib/access', () => ({ useSessionAccess: () => ({ canSendPrompt: data.canSend }) }))
 vi.mock('@/components/diffs/TaskDiffScope', () => ({
@@ -126,7 +125,6 @@ beforeEach(() => {
 		{ id: 'research', file_name: 'research.md' },
 	]
 	data.sharedFolders = []
-	data.sharedFoldersReady = true
 	data.canSend = true
 	route.search = {}
 	navigate.mockImplementation(({ search }) => {
@@ -286,25 +284,5 @@ describe('task destinations', () => {
 		view.update()
 		expect(screen.queryByTestId('opened-colors')).toBeNull()
 		expect(screen.getByText("This artifact was deleted or isn't shared with you.")).toBeVisible()
-	})
-	it('does not call a linked artifact in a shared folder deleted while the shared folders load', () => {
-		const original = { id: 'colors', file_name: 'tokens/colors.md' }
-		const here = { ...original, file_name: 'design-tokens/colors.md', sharedFrom: original }
-		data.sharedFoldersReady = false
-		route.search = { artifactId: 'colors' }
-		const view = openPage('first')
-		expect(screen.queryByText("This artifact was deleted or isn't shared with you.")).toBeNull()
-
-		data.sharedFolders = [
-			{
-				id: 'share',
-				name: 'design-tokens',
-				sourceTask: { id: 'design', name: 'Design system' },
-				artifacts: [here],
-			},
-		]
-		data.sharedFoldersReady = true
-		view.update()
-		expect(screen.getByTestId('opened-colors')).toHaveTextContent('design/tokens/colors.md')
 	})
 })

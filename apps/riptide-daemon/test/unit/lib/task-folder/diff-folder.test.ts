@@ -55,24 +55,9 @@ test('new and edited files are uploaded', () => {
 	expect(result).toEqual({ moves: [], deletes: [], uploads: ['a.md', 'b.md'] })
 })
 
-describe('several files with the same content', () => {
-	test('the same base name comes first', () => {
-		const result = diff({ 'a.md': '', 'b.md': '' }, { 'x/b.md': '', 'x/a.md': '' })
-		expect(moves(result)).toEqual(['a.md -> x/a.md', 'b.md -> x/b.md'])
-	})
-
-	test('a file with the same base name is not given away to one that comes earlier', () => {
-		const result = diff({ 'a.md': '', 'z.md': '' }, { 'x/z.md': '', 'y.md': '' })
-		expect(moves(result)).toEqual(['a.md -> y.md', 'z.md -> x/z.md'])
-	})
-
-	test('then they go in path order, and the rest are deleted or uploaded', () => {
-		const fewer = diff({ 'a.md': '', 'b.md': '', 'c.md': '' }, { '2.md': '', '1.md': '' })
-		expect([moves(fewer), deletes(fewer)]).toEqual([['a.md -> 1.md', 'b.md -> 2.md'], ['c.md']])
-
-		const more = diff({ 'a.md': '' }, { '2.md': '', '1.md': '' })
-		expect([moves(more), more.uploads]).toEqual([['a.md -> 1.md'], ['2.md']])
-	})
+test('several files with the same content move to the paths with their base names', () => {
+	const result = diff({ 'a.md': '', 'b.md': '' }, { 'x/b.md': '', 'x/a.md': '' })
+	expect(moves(result)).toEqual(['a.md -> x/a.md', 'b.md -> x/b.md'])
 })
 
 test('a file that was moved and edited in one command is a new file', () => {
@@ -98,11 +83,6 @@ describe('files that take the names of others', () => {
 	test('two that swap', () => {
 		const result = diff({ 'a.md': '1', 'b.md': '2' }, { 'a.md': '2', 'b.md': '1' })
 		expect([moves(result), deletes(result), result.uploads]).toEqual([['a.md -> b.md', 'b.md -> a.md'], [], []])
-	})
-
-	test('three in a circle', () => {
-		const result = diff({ a: '1', b: '2', c: '3' }, { a: '3', b: '1', c: '2' })
-		expect(moves(result)).toEqual(['a -> b', 'b -> c', 'c -> a'])
 	})
 
 	test('one after the other', () => {

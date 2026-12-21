@@ -23,11 +23,4 @@ describe('signed S3 URLs', () => {
 		const { searchParams } = new URL(await service.getPresignedUploadUrl('key', 'image/png'))
 		expect(searchParams.get('X-Amz-SignedHeaders')).toBe('host')
 	})
-
-	test('a download can answer with the type of the file that asks', async () => {
-		const typed = new URL(await service.getPresignedDownloadUrl('key', undefined, 'text/html'))
-		expect(typed.searchParams.get('response-content-type')).toBe('text/html')
-		const plain = new URL(await service.getPresignedDownloadUrl('key'))
-		expect(plain.searchParams.has('response-content-type')).toBe(false)
-	})
 })

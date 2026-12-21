@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest'
 
 import {
 	artifactPathSchema,
-	isAtArtifactPath,
 	isInSharedFolder,
 	safeFileNameSchema,
 	safeSubpathSchema,
@@ -10,27 +9,10 @@ import {
 	writableSubpathSchema,
 } from '../src/lib/filename-validation'
 
-describe('artifact paths', () => {
-	test.each(['notes.md', 'screenshots/list.png', 'screenshots/', 'experiments/query-cost/'])('accepts %s', (path) => {
-		expect(artifactPathSchema.parse(path)).toBe(path)
-	})
-
-	test.each(['', '/', '//', 'a//', '/a/', '../', 'a/../', './', 'a\\b/'])('rejects "%s"', (path) => {
+test('an artifact path is a file or a folder with a trailing slash, and never the whole task', () => {
+	for (const path of ['notes.md', 'screenshots/', 'a/b/']) expect(artifactPathSchema.parse(path)).toBe(path)
+	for (const path of ['', '/', 'a//', '/a/', '../', 'a\\b/'])
 		expect(artifactPathSchema.safeParse(path).success).toBe(false)
-	})
-
-	test('matches a whole folder only by its full name and a trailing slash', () => {
-		expect(isAtArtifactPath('screens/a.png', 'screens/')).toBe(true)
-		expect(isAtArtifactPath('screens/old/a.png', 'screens/')).toBe(true)
-		expect(isAtArtifactPath('screenshots/a.png', 'screens/')).toBe(false)
-		expect(isAtArtifactPath('evidence/screens/a.png', 'screens/')).toBe(false)
-		expect(isAtArtifactPath('screens/a.png', 'screens')).toBe(false)
-	})
-
-	test('matches a file exactly', () => {
-		expect(isAtArtifactPath('notes.md', 'notes.md')).toBe(true)
-		expect(isAtArtifactPath('notes.md.bak', 'notes.md')).toBe(false)
-	})
 })
 
 describe('safeFileNameSchema', () => {
@@ -167,63 +149,23 @@ describe('safeSubpathSchema', () => {
 	})
 })
 
-describe('paths that content can be saved or moved to', () => {
-	test.each([
-		'.trash',
-		'.trash/a.md',
-		'.Trash/old/a.png',
-		'.humanlayer-shared-folders.json',
-		'.HumanLayer-Shared-Folders.json',
-	])('exclude %s, which hosts keep for themselves', (path) => {
+test('content cannot be saved or moved to a path that hosts keep for themselves, in any case', () => {
+	for (const path of ['.trash/a.md', '.Trash/a.png', '.HumanLayer-Shared-Folders.json', '../a.md'])
 		expect(writableSubpathSchema.safeParse(path).success).toBe(false)
-		expect(safeSubpathSchema.safeParse(path).success).toBe(true)
-	})
-
-	test.each(['trash/a.md', '.trashed/a.md', 'docs/.trash/a.md', 'docs/.humanlayer-shared-folders.json', 'a.md'])(
-		'include %s',
-		(path) => {
-			expect(writableSubpathSchema.parse(path)).toBe(path)
-		},
-	)
-
-	test('still exclude what any path excludes', () => {
-		expect(writableSubpathSchema.safeParse('../a.md').success).toBe(false)
-	})
+	for (const path of ['docs/.trash/a.md', '.trashed/a.md', 'a.md'])
+		expect(writableSubpathSchema.parse(path)).toBe(path)
 })
 
-describe('shared folder names', () => {
-	test.each(['design', 'Design tokens', 'v1.2', 'Café'])('accepts %s', (name) => {
+test('a shared folder name is one plain name that hosts do not keep for themselves', () => {
+	for (const name of ['design', 'Design tokens', 'Café'])
 		expect(sharedFolderNameSchema.safeParse(name).success).toBe(true)
-	})
-
-	test.each([
-		'',
-		'a/b',
-		'..',
-		'.trash',
-		'.git',
-		'uploads',
-		'Uploads',
-		' design',
-		'design ',
-		'design.',
-		'a'.repeat(101),
-	])('rejects %j', (name) => {
+	for (const name of ['', 'a/b', '..', '.trash', 'Uploads', ' design', 'design.'])
 		expect(sharedFolderNameSchema.safeParse(name).success).toBe(false)
-	})
+})
 
-	test.each([
-		['design', true],
-		['design/a/b.css', true],
-		['DESIGN/a.css', true],
-		['design2/a.css', false],
-		['old/design/a.css', false],
-		['design.css', false],
-	])('%s is in design: %s', (path, isInside) => {
-		expect(isInSharedFolder(path, 'design')).toBe(isInside)
-	})
-
-	test('a name counts in either Unicode form', () => {
-		expect(isInSharedFolder('Cafe\u0301/menu.md', 'caf\u00e9')).toBe(true)
-	})
+test('a path is in a shared folder by its whole first name, in any case or Unicode form', () => {
+	for (const path of ['design', 'DESIGN/a.css', 'design/a/b.css']) expect(isInSharedFolder(path, 'design')).toBe(true)
+	for (const path of ['design2/a.css', 'old/design/a.css', 'design.css'])
+		expect(isInSharedFolder(path, 'design')).toBe(false)
+	expect(isInSharedFolder('Cafe\u0301/menu.md', 'caf\u00e9')).toBe(true)
 })

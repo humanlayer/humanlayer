@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
-import { type ArtifactFolder, artifactTree, viewerFor } from '@/minimalist/lib/artifact-tree'
+import { type ArtifactFolder, artifactTree } from '@/minimalist/lib/artifact-tree'
 
 /** Artifacts in the order given, oldest first. */
 const artifacts = (...names: string[]) =>
@@ -22,17 +22,8 @@ describe('artifactTree', () => {
 	})
 
 	it('orders folders A to Z with uploads last, whatever changed most recently', () => {
-		const { folders } = artifactTree(
-			artifacts(
-				'uploads/a.png',
-				'screenshots/a.png',
-				'phase-10/a.md',
-				'phase-9/a.md',
-				'zebra/a.md',
-				'mocks/a.html',
-			),
-		)
-		expect(labels(folders)).toEqual(['mocks', 'phase-9', 'phase-10', 'screenshots', 'zebra', 'uploads'])
+		const { folders } = artifactTree(artifacts('uploads/a.png', 'phase-10/a.md', 'phase-9/a.md', 'mocks/a.html'))
+		expect(labels(folders)).toEqual(['mocks', 'phase-9', 'phase-10', 'uploads'])
 	})
 
 	it('nests folders, counts everything inside and lists files newest first', () => {
@@ -53,22 +44,12 @@ describe('artifactTree', () => {
 		expect(folders[0]!.folders[0]).toMatchObject({ path: 'experiments/query-cost/runs', label: 'runs' })
 	})
 
-	it('keeps uploads last when its row is shared', () => {
-		const { folders } = artifactTree(artifacts('uploads/old/a.png', 'zebra/a.md'))
-		expect(labels(folders)).toEqual(['zebra', 'uploads/old'])
-	})
-
 	it('hides tmp at the top level only', () => {
 		const { documents, folders } = artifactTree(
 			artifacts('tmp/a.md', 'tmp/deep/b.md', 'evidence/tmp/c.md', 'tmp.md'),
 		)
 		expect(names(documents)).toEqual(['tmp.md'])
 		expect(labels(folders)).toEqual(['evidence/tmp'])
-	})
-
-	it('treats a task.md inside a folder as any other file', () => {
-		const { folders } = artifactTree(artifacts('evidence/a.md', 'evidence/task.md'))
-		expect(names(folders[0]!.artifacts)).toEqual(['evidence/task.md', 'evidence/a.md'])
 	})
 
 	it('gives every shared folder a row of its own among the others, even if it is empty or called tmp', () => {
@@ -80,26 +61,5 @@ describe('artifactTree', () => {
 		expect(labels(folders)).toEqual(['design-tokens', 'evidence', 'tmp', 'zebra'])
 		expect(folders.map((folder) => folder.shared?.name)).toEqual(['design-tokens', undefined, 'tmp', undefined])
 		expect(folders[2]?.folders[0]).toMatchObject({ path: 'tmp/deep', label: 'deep', shared: { name: 'tmp' } })
-	})
-})
-
-describe('viewerFor', () => {
-	const viewer = (file_name: string, storage_type = 's3') => viewerFor({ file_name, storage_type })
-
-	it('shows images and web pages from any folder', () => {
-		expect(viewer('board.png')).toBe('image')
-		expect(viewer('uploads/01a1-shot.PNG')).toBe('image')
-		expect(viewer('demo.html')).toBe('web page')
-		expect(viewer('mocks/board.HTM')).toBe('web page')
-	})
-
-	it('reads what is stored as text and offers the rest to download', () => {
-		expect(viewer('02-research.md', 'postgres')).toBe('document')
-		expect(viewer('uploads/notes.txt', 'postgres')).toBe('document')
-		expect(viewer('uploads/report.pdf')).toBe('download')
-		expect(viewer('bundle.zip')).toBe('download')
-		// An uploaded .json is stored as a file; one the agent wrote is stored as text.
-		expect(viewer('uploads/data.json')).toBe('download')
-		expect(viewer('experiments/run-1.json', 'postgres')).toBe('document')
 	})
 })

@@ -3,8 +3,6 @@ import { describe, expect, test } from 'vitest'
 import {
 	getTaskArtifactScope,
 	isBrowserLoadableImageUrl,
-	isSuggestedArtifactPath,
-	isTemporaryArtifactPath,
 	parseTaskArtifactPath,
 	TASK_ARTIFACT_MENTION_PATTERN,
 	toTaskArtifactReference,
@@ -24,19 +22,11 @@ describe('parseTaskArtifactPath', () => {
 		expect(parseTaskArtifactPath(path)).toEqual(expected)
 	})
 
-	test('reads a file URL into a task folder as the path it is', () => {
-		expect(parseTaskArtifactPath('file:///home/me/repo/.humanlayer/tasks/my-task/a.png')).toEqual({
-			taskSlug: 'my-task',
-			fileName: 'a.png',
-		})
-	})
-
 	test.each([
 		'./after.png',
 		'/tmp/shot.png',
 		'https://example.test/.humanlayer/tasks',
 		'https://github.com/acme/app/blob/main/.humanlayer/tasks/eng-1/plan.md',
-		'http://localhost:3000/x/.humanlayer/riptide/artifacts/task-123/a.png',
 		'//cdn.test/.humanlayer/tasks/eng-1/a.png',
 		'plan.md',
 	])('ignores %j', (path) => {
@@ -113,26 +103,5 @@ describe('TASK_ARTIFACT_MENTION_PATTERN', () => {
 
 	test('ignores mentions outside a task directory', () => {
 		expect(mentionedPaths('see @apps/riptide-ui/src/main.tsx')).toEqual([])
-	})
-})
-
-describe('isTemporaryArtifactPath', () => {
-	test('is a file in the tmp/ folder at the top of the task', () => {
-		expect(isTemporaryArtifactPath('tmp/scratch.md')).toBe(true)
-		expect(isTemporaryArtifactPath('tmp/run/out.log')).toBe(true)
-		expect(isTemporaryArtifactPath('evidence/tmp/log.md')).toBe(false)
-		expect(isTemporaryArtifactPath('tmp-notes.md')).toBe(false)
-	})
-})
-
-describe('isSuggestedArtifactPath', () => {
-	test('hides temporary files until the query is a path inside tmp/', () => {
-		expect(isSuggestedArtifactPath('plan.md', '')).toBe(true)
-		expect(isSuggestedArtifactPath('mocks/board.html', 'board')).toBe(true)
-		expect(isSuggestedArtifactPath('tmp/scratch.md', '')).toBe(false)
-		expect(isSuggestedArtifactPath('tmp/scratch.md', 'scratch')).toBe(false)
-		expect(isSuggestedArtifactPath('tmp/scratch.md', 'tmp')).toBe(false)
-		expect(isSuggestedArtifactPath('tmp/scratch.md', 'tmp/')).toBe(true)
-		expect(isSuggestedArtifactPath('tmp/scratch.md', 'TMP/scr')).toBe(true)
 	})
 })

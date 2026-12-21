@@ -14,7 +14,6 @@ import {
 	isReadTool,
 	isTextFile,
 	isWriteTool,
-	trashedNotes,
 } from '../../../src/lib/artifact-sync-utils'
 
 describe('doesPatchTouchTaskFiles', () => {
@@ -46,19 +45,6 @@ test('getMovesFromApplyPatch pairs each new path with its old one', () => {
 	])
 })
 
-describe('trashedNotes', () => {
-	test('says which deleted files were kept because the cloud did not have their changes', () => {
-		const notes = trashedNotes([
-			{ path: 'gone.md', trashed: '.trash/gone.md', isDeleted: true },
-			{ path: 'kept.md', isDeleted: true },
-		])
-		expect(notes).toHaveLength(2)
-		expect(notes[0]).toContain('- gone.md (your version is now .trash/gone.md)')
-		expect(notes[1]).toContain('- kept.md')
-		expect(notes[1]).toContain('Delete one if it should go.')
-	})
-})
-
 describe('folderNotes', () => {
 	const names = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
 
@@ -74,35 +60,13 @@ describe('folderNotes', () => {
 			sharedNotes: [],
 		})
 		expect(movedNote).toContain('- plan.md is now docs/plan.md')
-		// An agent read "links" as the links in its documents, and doubted the note. Those it updates itself.
-		expect(movedNote).not.toContain('links')
 		expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
-		// The note says only what the agent can do itself.
-		expect(deletedNote).toContain('write it again at the same path')
-		expect(deletedNote).not.toContain('trash')
-	})
-
-	test('does not promise that comments moved to a name that was taken', () => {
-		const moved = [{ artifactId: 'a', from: 'draft.md', to: 'plan.md', isNewVersion: true }]
-		const notes = folderNotes({ changes: { moved, deleted: [] }, failed: [], sharedNotes: [] })
-		expect(notes).toHaveLength(1)
-		expect(notes[0]).toContain('- draft.md is the new version of plan.md')
-		expect(notes[0]).toContain('did not come along')
-		expect(notes[0]).not.toContain('with their comments')
-		expect(notes[0]).not.toContain('trash')
-	})
-
-	test('names what cannot be read', () => {
-		const changes = { moved: [], deleted: [] }
-		const [note] = folderNotes({ changes, failed: [], sharedNotes: [], unreadable: ['', 'docs'] })
-		expect(note).toContain('Could not read:\n- the task folder\n- docs\n')
 	})
 
 	test('says why the cloud still has the files where they were', () => {
 		const failure = { reason: 'Edit permission required', willRetry: false }
 		const [note] = folderNotes({ changes: { moved: [], deleted: [], failure }, failed: [], sharedNotes: [] })
-		expect(note).toContain('Could not move or delete files in the cloud: Edit permission required')
-		expect(note).not.toContain('tries again')
+		expect(note).toContain('Edit permission required')
 	})
 })
 

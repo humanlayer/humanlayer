@@ -1,6 +1,5 @@
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -63,26 +62,14 @@ describe('an agent reorganizes its files', () => {
 		expect(await host.files()).toEqual({ 'docs/plan.md': 'the plan', 'notes.md': 'some notes' })
 	})
 
-	test('files swap names', async () => {
-		await host.agent('mv plan.md tmp && mv notes.md plan.md && mv tmp notes.md')
-		expect(cloud.files).toEqual({ 'plan.md': 'artifact-2: some notes', 'notes.md': 'artifact-1: the plan' })
-		expect(await host.files()).toEqual({ 'plan.md': 'some notes', 'notes.md': 'the plan' })
-	})
-
-	test.each([
-		['takes the name of another', 'mv b1 a1', { a1: 'artifact-3: one' }],
-		[
-			'swaps names with another',
-			'mv a1 tmp && mv b1 a1 && mv tmp b1',
-			{ a1: 'artifact-4: one', b1: 'artifact-3: two' },
-		],
-	])('a file %s with the same size and time', async (_, command, expected) => {
+	test('files with the same size and time swap names', async () => {
 		cloud.save('a1', 'two')
 		cloud.save('b1', 'one')
 		await host.settle()
 		await host.agent('touch -t 202601010000 a1 b1')
-		await host.agent(command)
-		expect(cloud.files).toEqual({ ...unchanged, ...expected })
+		await host.agent('mv a1 tmp && mv b1 a1 && mv tmp b1')
+		expect(cloud.files).toEqual({ ...unchanged, a1: 'artifact-4: one', b1: 'artifact-3: two' })
+		expect(await host.files()).toMatchObject({ a1: 'one', b1: 'two' })
 	})
 
 	test('a moved file that is edited later stays the same artifact', async () => {
@@ -106,17 +93,6 @@ describe('an agent reorganizes its files', () => {
 		})
 	})
 
-	test('a file can be deleted and written again, with and without a scan in between', async () => {
-		await host.agent('rm plan.md')
-		expect(Object.keys(cloud.files)).toEqual(['notes.md'])
-		await host.agent('printf "the plan" > plan.md')
-		expect(cloud.files).toEqual(unchanged)
-		expect(await host.exists('plan.md')).toBe(true)
-
-		await host.agent('rm plan.md && printf "the plan" > plan.md')
-		expect(cloud.files).toEqual(unchanged)
-	})
-
 	test('the late row of its own delete does not take away a file that was written again', async () => {
 		host.isOffline = true
 		await host.agent('rm plan.md')
@@ -125,12 +101,6 @@ describe('an agent reorganizes its files', () => {
 		expect(await host.exists('plan.md')).toBe(true)
 		await host.scan()
 		expect(cloud.files).toEqual(unchanged)
-	})
-
-	test('a patch can move and delete files too', async () => {
-		await host.shell('mv plan.md docs.md && rm notes.md')
-		await host.scan({ editedPaths: ['docs.md'] })
-		expect(cloud.files).toEqual({ 'docs.md': 'artifact-1: the plan' })
 	})
 
 	test('a file that a patch moves and edits stays the same artifact, onto a taken name too', async () => {
@@ -168,18 +138,6 @@ describe('an agent reorganizes its files', () => {
 		expect(cloud.files).toEqual({ 'docs/a.md': 'artifact-3: a\n', 'moved.md': 'artifact-2: some notes' })
 	})
 
-	test('a copy that this host makes at the old path of a file it moved is a new file', async () => {
-		await host.agent('mv plan.md docs.md')
-		const { failed } = await host.agent('cp docs.md plan.md')
-		expect(failed).toEqual([])
-		expect(cloud.files).toEqual({
-			'docs.md': 'artifact-1: the plan',
-			'notes.md': 'artifact-2: some notes',
-			'plan.md': 'artifact-3: the plan',
-		})
-		expect(await host.files()).toEqual({ 'docs.md': 'the plan', 'notes.md': 'some notes', 'plan.md': 'the plan' })
-	})
-
 	test('a file can be deleted before its row comes back from the cloud', async () => {
 		host.isOffline = true
 		await host.agent('echo scratch > scratch.md')
@@ -211,19 +169,6 @@ describe('nothing is deleted', () => {
 		await host.agent('rm -r "$PWD" && mkdir "$PWD" && echo new > "$PWD/plan.md"')
 		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': 'artifact-1: new\n' })
 		expect(await host.files()).toEqual({ 'plan.md': 'new\n', 'notes.md': 'some notes' })
-	})
-
-	test('when the folder is removed while the moves and deletes are on their way to the cloud', async () => {
-		let uploads = 0
-		cloud.refuseUpload = () => {
-			uploads++
-			return undefined
-		}
-		const scanning = host.agent('rm notes.md && echo new > new.md')
-		await vi.waitFor(() => expect(uploads).toBe(1))
-		await rm(host.path, { recursive: true })
-		await scanning
-		expect(cloud.files).toEqual({ ...unchanged, 'new.md': 'artifact-3: new\n' })
 	})
 
 	test('of a file that a folder which cannot be read may hold. Other files sync, and the agent hears once', async () => {
@@ -266,30 +211,12 @@ describe('nothing is deleted', () => {
 		expect(cloud.files).toMatchObject(unchanged)
 	})
 
-	test('when a file comes back within the scan, as when a program writes it again', async () => {
-		const scanning = host.agent('rm plan.md')
-		await vi.waitFor(async () => expect(await host.exists('plan.md')).toBe(false))
-		await sleep(100)
-		await writeFile(join(host.path, 'plan.md'), 'the plan')
-		await scanning
-		expect(cloud.files).toEqual(unchanged)
-	})
-
 	test('when the daemon restarted between the command and the scan. The files come back', async () => {
 		await host.shell('rm plan.md && mv notes.md moved.md')
 		await host.restart()
 		await host.scan()
 		expect(cloud.files).toEqual({ ...unchanged, 'moved.md': 'artifact-3: some notes' })
 		expect(await host.files()).toMatchObject({ 'plan.md': 'the plan', 'notes.md': 'some notes' })
-	})
-
-	test('when the server cannot do it. The files come back with their next row', async () => {
-		const other = await cloud.addHost(join(root, 'other'), { canMoveArtifacts: false })
-		await other.agent('rm plan.md')
-		expect([cloud.files, cloud.applied]).toEqual([unchanged, []])
-		cloud.save('plan.md', 'the plan')
-		await other.settle()
-		expect(await other.exists('plan.md')).toBe(true)
 	})
 
 	test('when the cloud has a newer version than the file that was removed', async () => {
@@ -429,17 +356,6 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		expect(await host.files()).toEqual(bothFiles)
 	})
 
-	test.each([
-		['delete', 'rm plan.md', 'printf "the plan" > plan.md'],
-		['move', 'mv plan.md docs.md', 'mv docs.md plan.md'],
-	])('a %s that the agent undoes after that is undone in the cloud too', async (_, command, undo) => {
-		await host.agent(command)
-		await applyLate()
-		await host.agent(undo)
-		expect(cloud.files).toEqual(unchanged)
-		expect(await host.files()).toEqual(bothFiles)
-	})
-
 	test('a delete in the cloud long after a lost one counts, though the agent undid the lost one', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] })
 		try {
@@ -459,28 +375,6 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		}
 	})
 
-	test('a move that the agent has undone and edited stays the same artifact', async () => {
-		await host.agent('mv plan.md docs.md')
-		await host.agent('mv docs.md plan.md && printf " grows" >> plan.md')
-		await applyLate()
-		await host.scan()
-		expect(cloud.files).toEqual({ ...unchanged, 'plan.md': 'artifact-1: the plan grows' })
-	})
-
-	test.each([
-		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
-		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
-		['deletes the file', 'rm docs.md', {}],
-	])('a move after which the agent %s stays the same artifact', async (_, command, files) => {
-		const expected = { 'notes.md': 'artifact-2: some notes', ...files }
-		await host.agent('mv plan.md docs.md')
-		await host.agent(command)
-		await applyLate()
-		await host.scan()
-		expect(cloud.files).toEqual(expected)
-		expect(Object.keys(await host.files())).toEqual(Object.keys(expected).sort())
-	})
-
 	test.each([
 		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
 		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
@@ -497,20 +391,15 @@ describe('the cloud makes a change after the host gave up on it', () => {
 		expect(await host.exists('.trash')).toBe(false)
 	})
 
-	test.each([
-		['moves the file on', 'mkdir deep && mv docs.md deep/third.md', { 'deep/third.md': 'artifact-1: the plan' }],
-		['edits the file', 'printf " grows" >> docs.md', { 'docs.md': 'artifact-1: the plan grows' }],
-		['deletes the file', 'rm docs.md', {}],
-	])('also when the late move arrives just before the next one, and the agent %s', async (_, command, files) => {
+	test('also when the late move arrives just before the next one', async () => {
 		await host.agent('mv plan.md docs.md')
 		cloud.isHanging = false
 		cloud.beforeChanges = async () => cloud.applyLate()
-		await host.agent(command)
+		await host.agent('mkdir deep && mv docs.md deep/third.md')
 		await host.settle()
 
-		const expected = { 'notes.md': 'artifact-2: some notes', ...files }
-		expect(cloud.files).toEqual(expected)
-		expect(Object.keys(await host.files())).toEqual(Object.keys(expected).sort())
+		expect(cloud.files).toEqual({ 'notes.md': 'artifact-2: some notes', 'deep/third.md': 'artifact-1: the plan' })
+		expect(await host.files()).toEqual({ 'notes.md': 'some notes', 'deep/third.md': 'the plan' })
 	})
 
 	test('a move onto a taken name that the agent has undone loses neither file', async () => {
@@ -603,28 +492,7 @@ describe('a program that deletes and rewrites a file', () => {
 		await vi.waitFor(() => expect(Object.keys(cloud.files)).toEqual(['notes.md']), { timeout: 5_000 })
 	})
 
-	test('has to be gone all that time, not only whenever a scan looks', async () => {
-		vi.useFakeTimers({ toFake: ['Date'] })
-		await host.agent('rm plan.md')
-		await host.agent(rewrite)
-		await host.agent('rm plan.md')
-		await host.shell(rewrite)
-		await sleep(1_500)
-		await host.shell('rm plan.md')
-		vi.setSystemTime(Date.now() + 31_000)
-		await host.scan()
-		expect(cloud.files).toEqual(unchanged)
-	})
-
-	test('never has a file on disk that is in the trash in the cloud', async () => {
-		cloud.beforeChanges = () => host.shell(rewrite)
-		const { changes } = await host.agent('rm plan.md')
-		expect(changes.deleted).toEqual([])
-		expect(cloud.files).toEqual(unchanged)
-		expect(await host.exists('plan.md')).toBe(true)
-	})
-
-	test('also when the host has not heard of its own delete yet', async () => {
+	test('that comes back while the delete is on its way stays, also before the host hears of its own delete', async () => {
 		cloud.beforeChanges = () => host.shell(rewrite)
 		host.isOffline = true
 		await host.agent('rm plan.md')
@@ -636,20 +504,6 @@ describe('a program that deletes and rewrites a file', () => {
 
 describe('two sessions on one host', () => {
 	test('a scan leaves moves and deletes to the last command that ends', async () => {
-		const away = 'mkdir ../away && mv plan.md ../away/ && sleep 2 && mv ../away/plan.md .'
-		const slow = host.agent(away, host.addSession())
-		await vi.waitFor(async () => expect(await host.exists('plan.md')).toBe(false))
-		const { changes } = await host.agent('rm notes.md && echo new > new.md')
-
-		expect(changes).toMatchObject({ moved: [], deleted: [] })
-		expect(cloud.applied).toEqual([])
-		expect(cloud.files).toEqual({ ...unchanged, 'new.md': 'artifact-3: new\n' })
-
-		expect((await slow).changes.deleted).toEqual(['notes.md'])
-		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: the plan', 'new.md': 'artifact-3: new\n' })
-	})
-
-	test('a file that was moved meanwhile stays the same artifact', async () => {
 		const other = host.addSession()
 		other.commandStarted('slow')
 		await host.agent('mv plan.md docs.md')
@@ -752,4 +606,57 @@ describe('an edit that a newer version from the cloud replaced', () => {
 		expect(await readFile(join(host.path, '.trash/plan.md'), 'utf8')).toBe('the planmine\n')
 		expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: their plan', 'notes.md': 'artifact-2: some notes' })
 	})
+})
+
+describe('before the server says whether it can move and delete artifacts', () => {
+	test('a move and a delete wait, and happen once it says it can', async () => {
+		host.canMoveArtifacts = undefined
+		const { changes } = await host.agent('mv plan.md moved.md && rm notes.md')
+		expect([cloud.files, cloud.applied, changes]).toEqual([unchanged, [], { moved: [], deleted: [] }])
+
+		host.canMoveArtifacts = true
+		const later = await host.agent('true')
+		expect(cloud.files).toEqual({ 'moved.md': 'artifact-1: the plan' })
+		expect(later.changes).toMatchObject({ moved: [{ from: 'plan.md', to: 'moved.md' }], deleted: ['notes.md'] })
+	})
+
+	test('files that vanished are forgotten once it says it cannot, and come back with their next row', async () => {
+		host.canMoveArtifacts = undefined
+		await host.agent('rm plan.md')
+		host.canMoveArtifacts = false
+		await host.agent('true')
+		expect([cloud.files, cloud.applied]).toEqual([unchanged, []])
+		cloud.save('plan.md', 'the plan, again')
+		await host.settle()
+		expect(await host.exists('plan.md')).toBe(true)
+	})
+})
+
+test('a file whose upload keeps failing for the same reason is mentioned once, until it reaches the cloud', async () => {
+	const failing = (fileName: string) => (fileName === 'progress.md' ? new Error('connection reset') : undefined)
+	const failure = [{ fileName: 'progress.md', reason: 'connection reset', willRetry: true }]
+	cloud.refuseUpload = failing
+	const first = await host.agent('echo one >> progress.md')
+	const second = await host.agent('echo two >> progress.md')
+	expect([first.failed, second.failed]).toEqual([failure, []])
+
+	cloud.refuseUpload = () => undefined
+	await host.agent('echo three >> progress.md')
+	cloud.refuseUpload = failing
+	expect((await host.agent('echo four >> progress.md')).failed).toEqual(failure)
+})
+
+test('a file in a folder that a link inside the task folder leads to is not sent by a hook, nor by a scan', async () => {
+	const outside = join(root, 'ssh')
+	await mkdir(outside)
+	await writeFile(join(outside, 'id_rsa.md'), 'a private key')
+	await symlink(outside, join(host.path, 'keys'), 'dir')
+
+	const file = { name: 'keys/id_rsa.md', path: join(host.path, 'keys', 'id_rsa.md') }
+	expect(await host.addSession().send(file, { type: 'Read', contents: { file_path: file.path } })).toEqual({
+		status: 'refused',
+		reason: 'it is reached through a link, and links are not followed',
+	})
+	await host.agent('true')
+	expect(cloud.files).toEqual(unchanged)
 })

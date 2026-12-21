@@ -269,7 +269,7 @@ describe('createArtifactSyncHook', () => {
 	})
 
 	describe('error handling', () => {
-		test.each(['Write', 'Edit'])('tells the agent about a rejected %s, and leaves the file alone', async (tool) => {
+		test('tells the agent about a rejected upload, and leaves the file alone', async () => {
 			await withArtifactSyncHookTest(async ({ testDir, createHook }) => {
 				const folder = join(testDir, 'rpi', 'tasks', taskSlug)
 				const filePath = join(folder, 'test.md')
@@ -280,7 +280,7 @@ describe('createArtifactSyncHook', () => {
 				const result = await createHook(manager)(
 					createHookInput({
 						tool_input: { file_path: filePath, content: 'content' },
-						tool_name: tool,
+						tool_name: 'Write',
 					} as any),
 					undefined,
 					{ signal: new AbortController().signal },

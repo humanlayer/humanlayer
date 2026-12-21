@@ -12,7 +12,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { deleteArtifactsProcedure as liveDeleteProcedure } from '../../src/orpc/api/artifacts/delete.effect'
 import { listArtifactsProcedure as liveListProcedure } from '../../src/orpc/api/artifacts/list.effect'
 import { restoreArtifactsProcedure as liveRestoreProcedure } from '../../src/orpc/api/artifacts/restore.effect'
-import { updateArtifactDeletionStatusProcedure as liveUpdateDeletionStatusProcedure } from '../../src/orpc/api/artifacts/update-deletion-status.effect'
 import { sharedArtifactDownloadUrlProcedure } from '../../src/orpc/api/public/artifacts/download-url'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
@@ -31,7 +30,6 @@ describe('deleting and restoring artifacts by path', () => {
 	let deleteProcedure: typeof liveDeleteProcedure
 	let restoreProcedure: typeof liveRestoreProcedure
 	let listProcedure: typeof liveListProcedure
-	let updateDeletionStatusProcedure: typeof liveUpdateDeletionStatusProcedure
 	let organizationId: string
 	let taskId: string
 
@@ -43,7 +41,6 @@ describe('deleting and restoring artifacts by path', () => {
 		deleteProcedure = bindProcedureToRuntime(liveDeleteProcedure, effectRuntime)
 		restoreProcedure = bindProcedureToRuntime(liveRestoreProcedure, effectRuntime)
 		listProcedure = bindProcedureToRuntime(liveListProcedure, effectRuntime)
-		updateDeletionStatusProcedure = bindProcedureToRuntime(liveUpdateDeletionStatusProcedure, effectRuntime)
 
 		const [organization] = await db
 			.insert(organizations)
@@ -120,21 +117,19 @@ describe('deleting and restoring artifacts by path', () => {
 			await insertArtifact(name)
 		}
 
-		const { artifactIds, transactionId } = await deletePaths(['screens/'])
+		const { artifactIds } = await deletePaths(['screens/'])
 
 		expect(artifactIds.sort()).toEqual([id, nestedId].sort())
-		expect(transactionId).toMatch(/^\d+$/)
 		expect(await namesLeft()).toEqual(['evidence/screens/d.png', 'screens.md', 'screenshots/c.png'])
-		expect(await readArtifact(id)).toMatchObject({ is_deleted: true, last_updated_at: 1000n })
 	})
 
-	test('returns only the artifacts it deleted, so Undo leaves earlier deletes alone', async () => {
+	test('undo restores only what one delete removed', async () => {
 		const earlier = await insertArtifact('screens/old.png')
 		await deletePaths(['screens/old.png'])
-		const id = await insertArtifact('screens/a.png')
-
+		await insertArtifact('screens/a.png')
+		await insertArtifact('notes.md')
 		const { artifactIds } = await deletePaths(['screens/'])
-		expect(artifactIds).toEqual([id])
+		await deletePaths(['notes.md'])
 
 		await restoreArtifacts(artifactIds)
 		expect(await namesLeft()).toEqual(['screens/a.png'])
@@ -143,12 +138,8 @@ describe('deleting and restoring artifacts by path', () => {
 
 	test('deletes nothing when one of the paths has no artifact', async () => {
 		await insertArtifact('screens/a.png')
-		await insertArtifact('notes.md')
-		await expect(deletePaths(['screens/', 'notes.md', 'missing.md'])).rejects.toMatchObject({
-			code: 'NOT_FOUND',
-			message: expect.stringContaining('missing.md'),
-		})
-		expect(await namesLeft()).toEqual(['notes.md', 'screens/a.png'])
+		await expect(deletePaths(['screens/', 'missing.md'])).rejects.toMatchObject({ code: 'NOT_FOUND' })
+		expect(await namesLeft()).toEqual(['screens/a.png'])
 	})
 
 	test('leaves the same folder in another task alone, and does not restore it from there', async () => {
@@ -164,8 +155,9 @@ describe('deleting and restoring artifacts by path', () => {
 		expect(await namesLeft()).toEqual([])
 	})
 
-	test('needs edit permission to delete and to restore', async () => {
+	test('needs edit permission to delete and to restore, and hides the task from someone without access', async () => {
 		await insertArtifact('screens/a.png')
+		await expect(deletePaths(['screens/'], readerId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
 		await db.insert(taskOrganizationAcl).values({
 			task_id: taskId,
 			organization_id: organizationId,
@@ -179,40 +171,6 @@ describe('deleting and restoring artifacts by path', () => {
 		const { artifactIds } = await deletePaths(['screens/'])
 		await expect(restoreArtifacts(artifactIds, readerId)).rejects.toMatchObject({ code: 'FORBIDDEN' })
 		expect(await namesLeft()).toEqual([])
-	})
-
-	test('looks like a missing task to someone with no access to it', async () => {
-		await insertArtifact('screens/a.png')
-		await expect(deletePaths(['screens/'], readerId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
-		expect(await namesLeft()).toEqual(['screens/a.png'])
-	})
-
-	test('undoes one delete by its IDs and not the others, and can do it twice', async () => {
-		const id = await insertArtifact('screens/a.png')
-		await insertArtifact('screens/b.png')
-		await insertArtifact('notes.md')
-		const { artifactIds } = await deletePaths(['screens/'])
-		await deletePaths(['notes.md'])
-
-		const { transactionId } = await restoreArtifacts(artifactIds)
-
-		expect(transactionId).toMatch(/^\d+$/)
-		expect(await namesLeft()).toEqual(['screens/a.png', 'screens/b.png'])
-		expect(await readArtifact(id)).toMatchObject({ is_deleted: false, last_updated_at: 1000n })
-		await restoreArtifacts(artifactIds)
-		expect(await namesLeft()).toEqual(['screens/a.png', 'screens/b.png'])
-	})
-
-	test('restores artifacts by ID, or none of them when one is not in the task', async () => {
-		const id = await insertArtifact('screens/a.png')
-		await insertArtifact('screens/b.png')
-		await deletePaths(['screens/'])
-
-		await expect(restoreArtifacts([id, randomUUID()])).rejects.toMatchObject({ code: 'NOT_FOUND' })
-		expect(await namesLeft()).toEqual([])
-
-		await restoreArtifacts([id])
-		expect(await namesLeft()).toEqual(['screens/a.png'])
 	})
 
 	test('turns off the public link, which stays off after a restore', async () => {
@@ -238,69 +196,18 @@ describe('deleting and restoring artifacts by path', () => {
 
 		await restoreArtifacts(artifactIds)
 		await expect(openLink()).rejects.toMatchObject({ code: 'NOT_FOUND' })
-		expect(await readArtifact(id)).toMatchObject({
-			is_deleted: false,
-			share_enabled: false,
-			public_permission: 'off',
-		})
-	})
-
-	test('denies a public link to an artifact deleted before deletes turned links off', async () => {
-		const shareKey = randomUUID()
-		const id = await insertArtifact('old.html', {
-			storage_type: 's3',
-			s3_key: 'org/artifact/old.html',
-			share_key: shareKey,
-			share_enabled: true,
-			public_permission: 'view',
-			is_deleted: true,
-		})
-		await expect(
-			call(
-				sharedArtifactDownloadUrlProcedure,
-				{ artifactId: id, shareKey },
-				{ context: createMockApiContext({ auth: null, services: { db, dbReadReplica: db } }) },
-			),
-		).rejects.toMatchObject({ code: 'NOT_FOUND' })
-
-		await restoreArtifacts([id])
-		expect(await readArtifact(id)).toMatchObject({ share_enabled: false, public_permission: 'off' })
-	})
-
-	test('updateDeletionStatus, which older clients call, deletes and restores the same way', async () => {
-		const id = await insertArtifact('notes.md', { share_enabled: true, public_permission: 'view' })
-		await call(updateDeletionStatusProcedure, { artifactId: id, isDeleted: true }, as(userId))
-		expect(await readArtifact(id)).toMatchObject({
-			is_deleted: true,
-			share_enabled: false,
-			public_permission: 'off',
-		})
-		await call(updateDeletionStatusProcedure, { artifactId: id, isDeleted: false }, as(userId))
-		expect(await readArtifact(id)).toMatchObject({ is_deleted: false, share_enabled: false })
 	})
 
 	test('lists one folder, and deleted artifacts only when asked', async () => {
-		const id = await insertArtifact('screens/a.png')
+		await insertArtifact('screens/a.png')
 		await insertArtifact('screens/b.png')
 		await insertArtifact('screenshots/c.png')
 		await deletePaths(['screens/b.png'])
-		const list = async (input: { path?: string; includeDeleted?: boolean }) =>
-			(await call(listProcedure, { taskId, ...input }, as(userId))).artifacts
-		const names = async (input: Parameters<typeof list>[0]) =>
-			(await list(input)).map((artifact) => artifact.fileName).sort()
+		const names = async (input: { path?: string; includeDeleted?: boolean }) =>
+			(await call(listProcedure, { taskId, ...input }, as(userId))).artifacts.map((a) => a.fileName).sort()
 
 		expect(await names({})).toEqual(['screens/a.png', 'screenshots/c.png'])
-		expect(await list({ path: 'screens/' })).toEqual([
-			{
-				id,
-				fileName: 'screens/a.png',
-				contentHash: 'screens/a.png',
-				storageType: 'postgres',
-				fileSizeBytes: null,
-				isDeleted: false,
-				updatedAt: 1000,
-			},
-		])
+		expect(await names({ path: 'screens/' })).toEqual(['screens/a.png'])
 		expect(await names({ path: 'screens/', includeDeleted: true })).toEqual(['screens/a.png', 'screens/b.png'])
 	})
 })

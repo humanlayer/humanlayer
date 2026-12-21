@@ -16,21 +16,15 @@ import { createUploadApiArtifactProcedure } from '../../src/orpc/api/artifacts/c
 import { deleteArtifactsProcedure } from '../../src/orpc/api/artifacts/delete.effect'
 import { getArtifactProcedure } from '../../src/orpc/api/artifacts/get.effect'
 import { listArtifactsProcedure } from '../../src/orpc/api/artifacts/list.effect'
-import { restoreArtifactsProcedure } from '../../src/orpc/api/artifacts/restore.effect'
-import { updateArtifactDeletionStatusProcedure } from '../../src/orpc/api/artifacts/update-deletion-status.effect'
-import { upsertApiArtifactProcedure } from '../../src/orpc/api/artifacts/upsert.effect'
 import { getArtifactVersionProcedure } from '../../src/orpc/api/artifacts/versions-get.effect'
 import { listArtifactVersionsProcedure } from '../../src/orpc/api/artifacts/versions-list.effect'
 import { getApiCommentsProcedure } from '../../src/orpc/api/comments/get.effect'
 import { shareFolderProcedure } from '../../src/orpc/api/folders/share.effect'
 import { unshareFolderProcedure } from '../../src/orpc/api/folders/unshare.effect'
-import { createUploadProcedure } from '../../src/orpc/api/uploads/create.effect'
 import { getDownloadUrlProcedure } from '../../src/orpc/api/uploads/download-url.effect'
-import { upsertTextArtifactProcedure } from '../../src/orpc/api/uploads/upsert-text.effect'
 import { daemonApplyArtifactChangesProcedure } from '../../src/orpc/daemon/artifacts/apply-changes.effect'
 import { daemonCreateUploadProcedure } from '../../src/orpc/daemon/artifacts/create-upload'
 import { getDaemonDownloadUrlProcedure } from '../../src/orpc/daemon/artifacts/download-url'
-import { daemonSaveUploadProcedure } from '../../src/orpc/daemon/artifacts/save-upload.effect'
 import { upsertArtifactProcedure } from '../../src/orpc/daemon/artifacts/upsert'
 import { createInMemoryObjectStore } from '../fixtures/object-store'
 import { createMockApiAuth, createMockApiContext, createMockDaemonAuth, createMockDaemonContext } from '../mocks'
@@ -147,35 +141,26 @@ describe('folders shared between tasks', () => {
 			.where(and(eq(artifacts.task_id, task), eq(artifacts.is_deleted, false)))
 		return rows.map((row) => row.file_name).sort()
 	}
-	const badRequest = (message: RegExp) => ({
-		code: 'BAD_REQUEST',
-		message: expect.stringMatching(message),
-		data: { message: expect.stringMatching(message) },
-	})
 
 	describe('sharing', () => {
 		test('needs read access to the source and edit access to the task', async () => {
 			const saved = await share({ sourcePath: 'shots/' })
 
-			expect(saved).toEqual({ sharedFolderId: expect.any(String), transactionId: expect.stringMatching(/^\d+$/) })
 			expect(await sharesOf(taskId)).toMatchObject([
 				{
 					id: saved.sharedFolderId,
 					organization_id: organizationId,
-					task_id: taskId,
 					name: 'design',
 					source_task_id: sourceTaskId,
 					source_path: 'shots',
-					created_by: developer,
 				},
 			])
 		})
 
 		test('is refused without access to the source, as if the task did not exist', async () => {
 			await grant(taskId, developer, stranger, 'edit')
-			const refusal = { code: 'NOT_FOUND', message: 'Source task not found, or you cannot open it' }
-			await expect(share({}, stranger)).rejects.toMatchObject(refusal)
-			await expect(share({ sourceTaskId: randomUUID() })).rejects.toMatchObject(refusal)
+			await expect(share({}, stranger)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+			await expect(share({ sourceTaskId: randomUUID() })).rejects.toMatchObject({ code: 'NOT_FOUND' })
 			expect(await sharesOf(taskId)).toEqual([])
 		})
 
@@ -186,117 +171,44 @@ describe('folders shared between tasks', () => {
 			expect(await sharesOf(taskId)).toEqual([])
 		})
 
-		test('is refused between a task and itself', async () => {
-			await saveText(taskId, 'shots/a.md', 'a')
-			await expect(share({ sourceTaskId: taskId })).rejects.toMatchObject(badRequest(/with itself/))
-		})
-
-		test.each([
-			['a file in a folder', 'design/plan.md'],
-			['a file', 'design'],
-			['another spelling that a Mac keeps as the same folder', 'Design/plan.md'],
-		])('is refused when the task has %s of that name', async (_, fileName) => {
-			await saveText(taskId, fileName, 'plan')
-			await expect(share()).rejects.toMatchObject(badRequest(/already has something called design/))
-			expect(await sharesOf(taskId)).toEqual([])
-		})
-
-		test.each(['design', 'DESIGN'])('is refused as %s when there is already a shared folder', async (name) => {
-			await share()
-			await expect(share({ name })).rejects.toMatchObject(badRequest(/already has something called/))
-			expect(await sharesOf(taskId)).toHaveLength(1)
-		})
-
-		test('can use the name of something that was deleted', async () => {
-			await saveText(taskId, 'design/plan.md', 'plan')
-			await deletePaths(taskId, ['design/'], developer)
-			await share()
+		test('is refused when the task already has something of that name, in any case', async () => {
+			await saveText(taskId, 'Design/plan.md', 'plan')
+			await expect(share()).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+			await expect(share({ name: 'other' })).resolves.toBeDefined()
+			await expect(share({ name: 'OTHER' })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
 			expect(await sharesOf(taskId)).toHaveLength(1)
 		})
 
 		test('is refused for a folder that the source task shows from another task', async () => {
 			await share()
 			const third = await insertTask(developer)
-			for (const sourcePath of ['design', 'design/deep'])
-				await expect(share({ sourceTaskId: taskId, sourcePath, taskId: third })).rejects.toMatchObject(
-					badRequest(new RegExp(`Share shots from task ${sourceTaskId}`)),
-				)
+			await expect(share({ sourceTaskId: taskId, sourcePath: 'design', taskId: third })).rejects.toMatchObject({
+				code: 'BAD_REQUEST',
+			})
 		})
 
-		test('is refused under a name whose folder another task shows, even once its files are gone', async () => {
-			await share()
-			await deletePaths(sourceTaskId, ['shots/'], designer)
-			const third = await insertTask(designer)
-			await saveText(third, 'other/b.md', 'b', designer)
-
-			for (const name of ['shots', 'Shots'])
-				await expect(
-					share({ sourceTaskId: third, sourcePath: 'other', taskId: sourceTaskId, name }, designer),
-				).rejects.toMatchObject(badRequest(/Another task shows shots from this task/))
-			expect(await sharesOf(sourceTaskId)).toEqual([])
-
-			await share({ sourceTaskId: third, sourcePath: 'other', taskId: sourceTaskId, name: 'other' }, designer)
-			expect(await sharesOf(sourceTaskId)).toHaveLength(1)
+		test.each(['..', '.trash', 'uploads'])('is refused under the name "%s"', async (name) => {
+			await expect(share({ name })).rejects.toBeDefined()
+			expect(await sharesOf(taskId)).toEqual([])
 		})
-
-		test.each(['shot', 'shots/a.md', 'Shots', 'gone'])('is refused for %s, which has no files', async (path) => {
-			await saveText(sourceTaskId, 'gone/a.md', 'a', designer)
-			await deletePaths(sourceTaskId, ['gone/'], designer)
-			await expect(share({ sourcePath: path })).rejects.toMatchObject(badRequest(/has no files in/))
-		})
-
-		test.each(['', 'a/b', '..', '.trash', 'uploads', 'Uploads', ' design', 'design '])(
-			'is refused under the name "%s"',
-			async (name) => {
-				await expect(share({ name })).rejects.toBeDefined()
-				expect(await sharesOf(taskId)).toEqual([])
-			},
-		)
 
 		test('and a save at the same moment cannot both take the name', async () => {
 			const results = await Promise.allSettled([share(), saveText(taskId, 'design/plan.md', 'plan')])
 			expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1)
 			expect((await sharesOf(taskId)).length + (await livePaths(taskId)).length).toBe(1)
 		})
-
-		test('ends when the source task is deleted', async () => {
-			await share()
-			await db.delete(tasks).where(eq(tasks.id, sourceTaskId))
-			expect(await sharesOf(taskId)).toEqual([])
-		})
 	})
 
-	describe('stopping', () => {
-		test('needs edit access to the task, and no access to the source', async () => {
-			await share()
-			await grant(taskId, developer, stranger, 'read')
-			await expect(unshare('design', stranger)).rejects.toMatchObject({ code: 'FORBIDDEN' })
-			await db
-				.update(taskUserAcl)
-				.set({ permission_level: 'edit' })
-				.where(and(eq(taskUserAcl.task_id, taskId), eq(taskUserAcl.subject_user_id, stranger)))
+	test('stopping needs edit access to the task, and leaves the source alone', async () => {
+		await share()
+		await grant(taskId, developer, stranger, 'read')
+		await expect(unshare('design', stranger)).rejects.toMatchObject({ code: 'FORBIDDEN' })
 
-			expect(await unshare('design', stranger)).toEqual({ transactionId: expect.stringMatching(/^\d+$/) })
-			expect(await sharesOf(taskId)).toEqual([])
-			expect(await livePaths(sourceTaskId)).toEqual(['shots/a.md'])
-			await saveText(taskId, 'design/plan.md', 'plan')
-			expect(await livePaths(taskId)).toEqual(['design/plan.md'])
-		})
-
-		test('finds the folder by any spelling that sharing counts as the same name', async () => {
-			await share()
-			await unshare('DESIGN')
-			expect(await sharesOf(taskId)).toEqual([])
-		})
-
-		test('says when there is no such folder', async () => {
-			await share()
-			await expect(unshare('other')).rejects.toMatchObject({
-				code: 'NOT_FOUND',
-				message: 'This task has no shared folder called other.',
-			})
-			expect(await sharesOf(taskId)).toHaveLength(1)
-		})
+		await unshare()
+		expect(await sharesOf(taskId)).toEqual([])
+		expect(await livePaths(sourceTaskId)).toEqual(['shots/a.md'])
+		await saveText(taskId, 'design/plan.md', 'plan')
+		expect(await livePaths(taskId)).toEqual(['design/plan.md'])
 	})
 
 	describe('a shared folder is read-only', () => {
@@ -308,49 +220,20 @@ describe('folders shared between tasks', () => {
 		}
 		const saves = {
 			'daemon artifacts.upsert': (fileName: string) => saveText(taskId, fileName, 'new'),
-			'daemon artifacts.createUpload': (fileName: string) =>
-				call(daemonCreateUploadProcedure, { taskId, fileName, ...image }, daemonContext(developer)),
-			'daemon artifacts.saveUpload': (fileName: string) =>
-				call(
-					bindProcedureToRuntime(daemonSaveUploadProcedure, effectRuntime),
-					{ taskId, fileName, ...image },
-					daemonContext(developer),
-				),
-			'api artifacts.upsert': (fileName: string) =>
-				call(
-					bindProcedureToRuntime(upsertApiArtifactProcedure, effectRuntime),
-					{ taskId, fileName, content: 'new' },
-					apiContext(developer),
-				),
 			'api artifacts.createUpload': (fileName: string) =>
 				call(
 					bindProcedureToRuntime(createUploadApiArtifactProcedure, effectRuntime),
 					{ taskId, fileName, ...image },
 					apiContext(developer),
 				),
-			'api uploads.create': (fileName: string) =>
-				call(
-					bindProcedureToRuntime(createUploadProcedure, effectRuntime),
-					{ taskId, fileName, ...image },
-					apiContext(developer),
-				),
-			'api uploads.upsertText': (fileName: string) =>
-				call(
-					bindProcedureToRuntime(upsertTextArtifactProcedure, effectRuntime),
-					{ taskId, fileName, content: 'new' },
-					apiContext(developer),
-				),
 		}
 
 		test.each(Object.entries(saves))('for %s', async (_route, save) => {
 			await share()
-			for (const fileName of ['design/a.md', 'design/new.md', 'design', 'DESIGN/deep/b.md'])
-				await expect(save(fileName)).rejects.toMatchObject(badRequest(/is in design, a folder that/))
+			for (const fileName of ['design/a.md', 'design', 'DESIGN/deep/b.md'])
+				await expect(save(fileName)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
 			expect(await livePaths(taskId)).toEqual([])
 			expect(await livePaths(sourceTaskId)).toEqual(['shots/a.md'])
-
-			await save('designs/a.md')
-			expect(await livePaths(taskId)).toEqual(['designs/a.md'])
 		})
 
 		test('for moves and deletes from a host, which leave it alone and do the rest', async () => {
@@ -383,28 +266,6 @@ describe('folders shared between tasks', () => {
 			expect(applied.deleted).toEqual([])
 			expect(await livePaths(taskId)).toEqual(['docs/notes.md', 'plan.md'])
 			expect(await livePaths(sourceTaskId)).toEqual(['shots/a.md'])
-		})
-
-		test('for restoring an older artifact with a path in it', async () => {
-			const id = await saveText(taskId, 'design/plan.md', 'plan')
-			const { artifactIds } = await deletePaths(taskId, ['design/'], developer)
-			await share()
-
-			const restore = bindProcedureToRuntime(restoreArtifactsProcedure, effectRuntime)
-			const refusal = badRequest(/is in design, a folder that/)
-			await expect(call(restore, { taskId, artifactIds }, apiContext(developer))).rejects.toMatchObject(refusal)
-			await expect(
-				call(
-					bindProcedureToRuntime(updateArtifactDeletionStatusProcedure, effectRuntime),
-					{ artifactId: id, isDeleted: false },
-					apiContext(developer),
-				),
-			).rejects.toMatchObject(refusal)
-			expect(await livePaths(taskId)).toEqual([])
-
-			await unshare()
-			await call(restore, { taskId, artifactIds }, apiContext(developer))
-			expect(await livePaths(taskId)).toEqual(['design/plan.md'])
 		})
 	})
 

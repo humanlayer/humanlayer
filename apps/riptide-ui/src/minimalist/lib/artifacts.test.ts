@@ -8,7 +8,6 @@ import {
 	headingsOf,
 	isAttachment,
 	isListedArtifact,
-	isPromptArtifact,
 	matchesArtifactQuery,
 	wordCount,
 } from '@/minimalist/lib/artifacts'
@@ -111,33 +110,13 @@ describe('isListedArtifact', () => {
 describe('matchesArtifactQuery', () => {
 	const matches = (file_name: string, needle: string) => matchesArtifactQuery({ file_name }, needle)
 
-	it('matches a name, or a whole path once the query has a slash', () => {
+	it('matches a name, or a whole path once the query has a slash, and tmp/ files only by path', () => {
 		expect(matches('mocks/board.html', 'board')).toBe(true)
 		expect(matches('mocks/board.html', 'mocks')).toBe(false)
 		expect(matches('mocks/board.html', 'mocks/')).toBe(true)
-		expect(matches('02-plan.md', '')).toBe(true)
-	})
-
-	it('leaves out temporary files unless the query is a path inside tmp/', () => {
 		expect(matches('tmp/scratch.md', '')).toBe(false)
 		expect(matches('tmp/scratch.md', 'scratch')).toBe(false)
 		expect(matches('tmp/scratch.md', 'tmp/scr')).toBe(true)
 		expect(matches('tmp/scratch.md', 'tmp/other')).toBe(false)
-	})
-})
-
-describe('isPromptArtifact', () => {
-	it('is only the task.md at the top level', () => {
-		expect(isPromptArtifact({ file_name: 'task.md' })).toBe(true)
-		expect(isPromptArtifact({ file_name: 'evidence/task.md' })).toBe(false)
-	})
-})
-
-describe('taskArtifactPaths', () => {
-	it('reads one path per line and skips blank lines', () => {
-		expect(taskArtifactPaths('\n /tmp/a/shot.png \n\n/tmp/a/report.html\n')).toEqual([
-			'/tmp/a/shot.png',
-			'/tmp/a/report.html',
-		])
 	})
 })

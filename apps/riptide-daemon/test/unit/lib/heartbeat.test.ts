@@ -230,18 +230,14 @@ describe('serverCapabilities', () => {
 		expect([server.can('moveArtifacts'), server.can('sharedFolders')]).toEqual([true, false])
 	})
 
-	test('stay as they were when a server from before the list answers during a deploy', () => {
+	test('stay as they were when a server from before the list answers, and are none if it answers first', () => {
 		const server = serverCapabilities()
 		server.update(['moveArtifacts'])
 		server.update(undefined)
 		expect(server.can('moveArtifacts')).toBe(true)
-		server.update([])
-		expect(server.can('moveArtifacts')).toBe(false)
-	})
 
-	test('are none when the first reply comes from a server from before the list', () => {
-		const server = serverCapabilities()
-		server.update(undefined)
-		expect(server.can('moveArtifacts')).toBe(false)
+		const first = serverCapabilities()
+		first.update(undefined)
+		expect(first.can('moveArtifacts')).toBe(false)
 	})
 })

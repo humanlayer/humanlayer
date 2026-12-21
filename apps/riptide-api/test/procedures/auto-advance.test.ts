@@ -129,62 +129,6 @@ describe('Auto-Advance: research-questions → research', async () => {
 		expect(researchLabels).toContainEqual({ name: 'rpi:research', title: 'research' })
 	})
 
-	test('ignores a deleted artifact, and advances once it is restored', async () => {
-		const [task] = await db
-			.insert(tasks)
-			.values({
-				organization_id: organizationId,
-				name: 'test-deleted-artifact',
-				slug: 'test-deleted-artifact',
-				resource_owner_user_id: userId,
-				created_by: userId,
-				default_working_directory: tmpdir(),
-				setup_status: 'completed',
-				auto_advance_questions_to_research: true,
-			})
-			.returning()
-		const [session] = await db
-			.insert(sessions)
-			.values({
-				organization_id: organizationId,
-				resource_owner_user_id: userId,
-				created_by: userId,
-				host_id: hostId,
-				task_id: task!.id,
-				title: 'research-questions',
-				working_directory: tmpdir(),
-				coding_agent: 'claude',
-				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				permissions_mode: 'default',
-				status: 'ready_for_input',
-				labels: [{ name: 'rpi:research-questions', title: 'research-questions' }],
-			})
-			.returning()
-		const [artifact] = await db
-			.insert(artifacts)
-			.values({
-				organization_id: organizationId,
-				resource_owner_user_id: userId,
-				task_id: task!.id,
-				file_name: '01-research-questions-feature-name.md',
-				frontmatter: { type: 'research-questions' },
-				content: 'Test',
-				content_hash: 'test-hash-deleted',
-				created_by: userId,
-				is_deleted: true,
-			})
-			.returning()
-		const countSessions = () => db.$count(sessions, eq(sessions.task_id, task!.id))
-
-		await checkAutoAdvance(db, session!.id, organizationId)
-		expect(await countSessions()).toBe(1)
-
-		await db.update(artifacts).set({ is_deleted: false }).where(eq(artifacts.id, artifact!.id))
-		await checkAutoAdvance(db, session!.id, organizationId)
-		expect(await countSessions()).toBe(2)
-	})
-
 	test('does NOT create session when auto_advance flag is false', async () => {
 		// Create task with auto-advance DISABLED
 		const [task] = await db

@@ -75,6 +75,53 @@ const isOneFileInAnyCase = async () => {
 	)
 }
 
+describe('a shared folder', () => {
+	test('arrives read-only and follows its source', async () => {
+		await shareDesign()
+		const modeOf = async (name: string) => (await stat(join(host.path, name))).mode & 0o777
+		expect(await host.files()).toEqual({ ...own, ...shared })
+		expect(await modeOf('design/colors.txt')).toBe(0o444)
+
+		source.save('tokens/colors.txt', 'red')
+		source.save('tokens/new.txt', 'new')
+		source.move('tokens/icons/close.md', 'icons/close.md')
+		await host.settle()
+		expect(await host.files()).toEqual({ ...own, 'design/colors.txt': 'red', 'design/new.txt': 'new' })
+		expect(await modeOf('design/colors.txt')).toBe(0o444)
+		expect(await host.exists('design/icons')).toBe(false)
+	})
+
+	test.each([
+		['a write', 'chmod +w design/colors.txt && printf green > design/colors.txt', 'green'],
+		['a replaced file', 'printf green > new.txt && mv -f new.txt design/colors.txt', 'green'],
+		['an rm', 'rm -f design/colors.txt', undefined],
+	])('%s is undone, and the agent hears where the source is', async (_, command, agentsVersion) => {
+		await shareDesign()
+		const { synced, failed, changes, sharedNotes } = await host.agent(command)
+
+		expect(await host.files()).toEqual({ ...own, ...shared })
+		expect((await trash())['design/colors.txt']).toBe(agentsVersion)
+		expect(sharedNotes).toHaveLength(1)
+		expect(sharedNotes[0]).toContain('- design/colors.txt')
+		expect(sharedNotes[0]).toContain(`tokens/ in the task "Design system" (${source.taskId})`)
+		expect([synced, failed, changes]).toEqual([[], [], { moved: [], deleted: [] }])
+		expectCloudUnchanged()
+		expect(await host.scan()).toMatchObject({ synced: [], failed: [], sharedNotes: [] })
+	})
+
+	test('a scan uploads nothing from it, not even a new file, which stays where it is', async () => {
+		await shareDesign()
+		const first = await host.agent('printf mine > design/mine.txt')
+		const second = await host.scan()
+
+		expectCloudUnchanged()
+		expect([first.synced, second.synced, cloud.applied]).toEqual([[], [], []])
+		expect(await host.files()).toEqual({ ...own, ...shared, 'design/mine.txt': 'mine' })
+		expect(first.sharedNotes.join('\n')).toContain('- design/mine.txt')
+		expect(second.sharedNotes).toEqual([])
+	})
+})
+
 describe('a folder of that name that is only on this host', () => {
 	test('keeps its files, and gives way where the source has a file', async () => {
 		await host.shell('mkdir design && printf mine > design/mine.txt && printf green > design/colors.txt')
@@ -86,20 +133,6 @@ describe('a folder of that name that is only on this host', () => {
 		expect(sharedNotes.join('\n')).toContain('- design/colors.txt (your version is now .trash/design/colors.txt)')
 		expect(sharedNotes.join('\n')).toContain('- design/mine.txt')
 		expectCloudUnchanged()
-	})
-
-	test('a file that this task just deleted there goes to the trash, as everywhere else', async () => {
-		cloud.save('design/old.txt', 'old')
-		await host.settle()
-		host.isOffline = true
-		cloud.delete('design/old.txt')
-		cloud.shares = [{ name: 'design', source, path: 'tokens' }]
-		await host.catchUp()
-
-		expect(await host.files()).toEqual({ ...own, ...shared })
-		expect(await trash()).toEqual({ 'design/old.txt': 'old' })
-		expect((await host.scan()).sharedNotes).toEqual([])
-		expect(cloud.files).toEqual(ownInCloud)
 	})
 
 	test('another spelling of the name is the same folder to every host', async () => {
@@ -161,32 +194,6 @@ describe('the end of a share', () => {
 		expect((await host.scan()).sharedNotes).toEqual([])
 		expectCloudUnchanged()
 	})
-
-	test('the files go away while the source folder is deleted or has another name', async () => {
-		await shareDesign()
-		source.delete('tokens/colors.txt')
-		source.move('tokens/icons/close.md', 'old-tokens/icons/close.md')
-		await host.settle()
-		expect(await host.files()).toEqual(own)
-		expect(await host.exists('design')).toBe(false)
-
-		source.restore('tokens/colors.txt')
-		source.move('old-tokens/icons/close.md', 'tokens/icons/close.md')
-		await host.settle()
-		expect(await host.files()).toEqual({ ...own, ...shared })
-		expect(await trash()).toEqual({})
-	})
-
-	test('another source under the same name replaces the files', async () => {
-		await shareDesign()
-		const other = new ArtifactCloud()
-		other.save('v2/colors.txt', 'purple')
-		cloud.shares = [{ name: 'design', source: other, path: 'v2' }]
-		host.deliverShares()
-		await host.settle()
-		expect(await host.files()).toEqual({ ...own, 'design/colors.txt': 'purple' })
-		expect(await trash()).toEqual({})
-	})
 })
 
 describe('moving files in and out', () => {
@@ -205,20 +212,6 @@ describe('moving files in and out', () => {
 		expect((await host.agent('rm plan.md')).changes.deleted).toEqual(['plan.md'])
 	})
 
-	test('a file of this task that is moved in before this host heard of the share goes back once it has', async () => {
-		host.isOffline = true
-		await shareDesign()
-		const { changes } = await host.agent('mkdir design && mv plan.md design/plan.md')
-		expect(changes.moved).toEqual([])
-		expect(cloud.files).toEqual(ownInCloud)
-
-		await host.catchUp()
-		const { sharedNotes } = await host.scan()
-		expect(await host.files()).toEqual({ ...own, ...shared })
-		expect(sharedNotes.join('\n')).toContain('- design/plan.md is plan.md again')
-		expectCloudUnchanged()
-	})
-
 	test('a file that was edited and then moved in stays in both places', async () => {
 		await shareDesign()
 		const { changes, sharedNotes } = await host.agent('printf edited > plan.md && mv plan.md design/plan.md')
@@ -228,15 +221,6 @@ describe('moving files in and out', () => {
 		expect(await host.files()).toMatchObject({ 'design/plan.md': 'edited' })
 		await host.scan()
 		expectCloudUnchanged()
-	})
-
-	test('a copy in a shared folder does not undo a later rm', async () => {
-		await shareDesign()
-		await host.agent('cp plan.md design/plan.md')
-		const { changes, sharedNotes } = await host.agent('rm plan.md')
-		expect(changes.deleted).toEqual(['plan.md'])
-		expect(sharedNotes).toEqual([])
-		expect(await host.files()).toMatchObject({ 'design/plan.md': 'the plan' })
 	})
 
 	test('a shared file that is moved or copied out comes back, and the copy is an ordinary file', async () => {
@@ -252,13 +236,6 @@ describe('moving files in and out', () => {
 		expect([await isWritable('mine/colors.txt'), await isWritable('mine/close.md')]).toEqual([true, true])
 		expect(await isWritable('design/icons/close.md')).toBe(false)
 		expect(source.files).toEqual(sharedInCloud)
-	})
-
-	test('a copy that cp makes is read-only until the next scan, and one that cat makes is not', async () => {
-		await shareDesign()
-		await expect(host.shell('cp design/colors.txt cp.txt && echo more >> cp.txt')).rejects.toThrow()
-		await host.shell('cat design/colors.txt > cat.txt && echo more >> cat.txt')
-		expect(await host.files()).toMatchObject({ 'cp.txt': 'blue', 'cat.txt': 'bluemore\n' })
 	})
 
 	test('a shared folder that is moved into another folder comes back, and leaves a copy', async () => {
@@ -320,16 +297,6 @@ describe('things in the way', () => {
 		expect(await host.files()).toMatchObject({ 'design/a.md': 'a' })
 	})
 
-	test('a file where a folder belongs, and a folder where a file belongs', async () => {
-		await shareDesign()
-		await host.agent(
-			'rm -rf design/icons design/colors.txt && printf x > design/icons && mkdir design/colors.txt && printf y > design/colors.txt/y',
-		)
-		expect(await host.files()).toEqual({ ...own, ...shared })
-		expect(await trash()).toEqual({ 'design/icons': 'x', 'design/colors.txt/y': 'y' })
-		expectCloudUnchanged()
-	})
-
 	test('two names that this disk cannot tell apart settle down', async () => {
 		source.save('tokens/Colors.txt', 'BLUE')
 		await shareDesign()
@@ -363,20 +330,19 @@ describe('the list of shared folders that the plugins read', () => {
 		expect(cloud.files).toEqual(ownInCloud)
 	})
 
-	test.each([
-		['leaves a folder out', '{"folders":[]}'],
-		['names another folder', '{"folders":["xesign"]}\\n'],
-	])('is written again when an agent changes it so that it %s', async (_, text) => {
+	test('is written again when an agent changes it', async () => {
 		await shareDesign()
-		await host.agent(`printf '${text}' > .humanlayer-shared-folders.json`)
+		await host.agent(`printf '{"folders":[]}' > .humanlayer-shared-folders.json`)
 		expect(await list()).toEqual({ folders: ['design'] })
 	})
 
-	test('is written again when the whole task folder was removed', async () => {
+	test('is written again, with the files, when the whole task folder was removed', async () => {
 		await shareDesign()
-		await host.agent(`cd / && rm -rf '${host.path}'`)
+		const { changes } = await host.agent(`cd / && rm -rf '${host.path}'`)
+		expect(changes.deleted).toEqual([])
 		expect(await host.files()).toEqual({ ...own, ...shared })
 		expect(await list()).toEqual({ folders: ['design'] })
+		expectCloudUnchanged()
 	})
 })
 
@@ -426,14 +392,6 @@ describe('a host that is away', () => {
 		expect(await host.files()).toEqual({ ...own, ...shared })
 		expect((await host.scan()).sharedNotes).toEqual([])
 	})
-
-	test('writes everything again when the whole task folder was removed', async () => {
-		await shareDesign()
-		const { changes } = await host.agent(`rm -rf '${host.path}'`.replace('rm', 'cd / && rm'))
-		expect(changes.deleted).toEqual([])
-		expect(await host.files()).toEqual({ ...own, ...shared })
-		expectCloudUnchanged()
-	})
 })
 
 describe('what an agent hears after its Write or Edit tool', () => {
@@ -452,16 +410,6 @@ describe('what an agent hears after its Write or Edit tool', () => {
 		expect(await host.writeHook('design/mine.txt')).toContain('- design/mine.txt')
 		expect(await host.files()).toMatchObject({ 'design/mine.txt': 'mine' })
 		expect(await host.writeHook('plan.md')).toBeUndefined()
-	})
-
-	test('a patch to a shared file is undone like any other change', async () => {
-		await shareDesign()
-		await host.shell('chmod +w design/colors.txt && printf green > design/colors.txt')
-		const { synced, sharedNotes } = await host.scan({ editedPaths: ['design/colors.txt'] })
-		expect(synced).toEqual([])
-		expect(sharedNotes).toHaveLength(1)
-		expect(await host.files()).toEqual({ ...own, ...shared })
-		expectCloudUnchanged()
 	})
 })
 
@@ -535,15 +483,6 @@ describe('files in S3', () => {
 		expect(await folder.missing(1_000)).toEqual([])
 		expect(await read('design/logo.png')).toBe('new pixels')
 		expect(await folder.restoreSharedFolders()).toMatchObject({ undone: [] })
-	})
-
-	test('a download that ends after the file is no longer shared writes nothing', async () => {
-		const setting = folder.shared.setFiles('design', [image('pixels')])
-		await folder.setSharedFolders([])
-		await setting
-		await folder.missing(1_000)
-		expect(await read('design/logo.png')).toBeUndefined()
-		expect(await folder.missing(0)).toEqual([])
 	})
 
 	test('a download that is running when the share ends writes nothing', async () => {

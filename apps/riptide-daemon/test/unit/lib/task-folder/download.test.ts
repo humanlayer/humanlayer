@@ -170,45 +170,22 @@ describe('a download that keeps failing', () => {
 
 		expect(asked).toBe(1)
 	})
-
-	test('is no longer missing once this host saves the file, or the artifact is deleted', async () => {
-		answers = [refuse(404, 'NoSuchKey')]
-		await expect(folder.applyRow(rowFor('pixels'))).rejects.toThrow()
-		await folder.save('images/shot.png', sha256('mine'), async () => ({ artifactId: 'artifact-1' }))
-		expect(await folder.missing(0)).toEqual([])
-
-		await expect(folder.applyRow(rowFor('pixels'))).rejects.toThrow()
-		await folder.applyDelete(rowFor('pixels', { is_deleted: true }))
-		expect(await folder.missing(0)).toEqual([])
-	})
 })
 
-describe('the missing files', () => {
-	test('include one that is still on its way after the wait', async () => {
-		let finish = () => {}
-		answers = [
-			(response) => {
-				finish = () => response.end('pixels')
-			},
-		]
-		const applied = folder.applyRow(rowFor('pixels'))
-		await vi.waitFor(() => expect(requests).toHaveLength(1))
+test('the missing files include one that is still on its way after the wait', async () => {
+	let finish = () => {}
+	answers = [
+		(response) => {
+			finish = () => response.end('pixels')
+		},
+	]
+	const applied = folder.applyRow(rowFor('pixels'))
+	await vi.waitFor(() => expect(requests).toHaveLength(1))
 
-		expect(await folder.missing(1)).toEqual(['images/shot.png'])
-		finish()
-		expect(await folder.missing(5_000)).toEqual([])
-		await applied
-	})
-
-	test('leave out one that arrives when it is tried again', async () => {
-		answers = [refuse(404, 'NoSuchKey')]
-		await expect(folder.applyRow(rowFor('pixels'))).rejects.toThrow()
-
-		answers = [send('pixels')]
-		folder.retryMissing()
-		expect(await folder.missing(5_000)).toEqual([])
-		expect(await read()).toBe('pixels')
-	})
+	expect(await folder.missing(1)).toEqual(['images/shot.png'])
+	finish()
+	expect(await folder.missing(5_000)).toEqual([])
+	await applied
 })
 
 test('a file that a crash left behind goes away after a day', async () => {

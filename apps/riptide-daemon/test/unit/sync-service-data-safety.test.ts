@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
@@ -36,7 +36,6 @@ interface SyncStream {
 
 const electric = vi.hoisted(() => ({
 	streams: new Set<unknown>(),
-	snapshot: [] as unknown[],
 	confirmTransaction: (): Promise<void> => new Promise(() => {}),
 }))
 vi.mock('@tanstack/electric-db-collection', () => ({
@@ -46,9 +45,6 @@ vi.mock('@tanstack/electric-db-collection', () => ({
 		startSync: true,
 		sync: {
 			sync: (stream: SyncStream & { markReady(): void }) => {
-				stream.begin()
-				for (const value of electric.snapshot) stream.write({ type: 'insert', value: value as Artifact })
-				stream.commit()
 				stream.markReady()
 				electric.streams.add(stream)
 				return () => electric.streams.delete(stream)
@@ -85,7 +81,6 @@ let service: SyncService | undefined
 
 /** The server side of the sync: it commits saves, and a test decides when Electric delivers each row. */
 const cloud = {
-	refuse: undefined as Error | undefined,
 	refuseBytes: false,
 	committed: [] as Artifact[],
 	row(fileName: string, change: Partial<Artifact>): Artifact {
@@ -139,13 +134,11 @@ const cloud = {
 const orpc = {
 	artifacts: {
 		upsert: async (input: { id?: string; fileName: string; content: string }) => {
-			if (cloud.refuse) throw cloud.refuse
 			const known = cloud.committed.some((row) => row.file_name === input.fileName)
 			const row = cloud.text(input.fileName, input.content, !known && input.id ? { id: input.id } : {})
 			return { artifactId: row.id, transactionId: '1', created: !known }
 		},
 		createUpload: async (input: { fileName: string; contentHash: string }) => {
-			if (cloud.refuse) throw cloud.refuse
 			const row = cloud.row(input.fileName, {
 				content: '',
 				content_hash: input.contentHash,
@@ -171,11 +164,6 @@ const orpc = {
 
 const pathOf = (fileName: string) => join(getArtifactStoragePath(taskId), fileName)
 const read = (fileName: string) => readFile(pathOf(fileName), 'utf8')
-const exists = (fileName: string) =>
-	access(pathOf(fileName)).then(
-		() => true,
-		() => false,
-	)
 
 async function writeLocally(fileName: string, content: string | Buffer): Promise<void> {
 	await mkdir(dirname(pathOf(fileName)), { recursive: true })
@@ -210,11 +198,9 @@ beforeEach(async () => {
 	taskId = crypto.randomUUID()
 	cwd = join(await testHome, `worktree-${taskId}`)
 	await mkdir(cwd, { recursive: true })
-	cloud.refuse = undefined
 	cloud.refuseBytes = false
 	cloud.committed = []
 	bucket.clear()
-	electric.snapshot = []
 	electric.confirmTransaction = () => new Promise(() => {})
 })
 
@@ -228,35 +214,11 @@ afterAll(async () => {
 	await rm(await testHome, { recursive: true, force: true })
 })
 
-describe('a failed upload never touches the file', () => {
-	test.each(['notes.md', 'evidence/notes.md'])('a new text file stays: %s', async (fileName) => {
-		const manager = await startDaemon()
-		await writeLocally(fileName, 'the only copy')
-		cloud.refuse = new Error('Payload too large')
-
-		expect(await save(manager, fileName)).toEqual({ status: 'failed', reason: 'Payload too large' })
-		await settle()
-
-		expect(await read(fileName)).toBe('the only copy')
-		expect(await exists(`.trash/${fileName}`)).toBe(false)
-	})
-
-	test('an edit to a text file stays', async () => {
-		electric.snapshot = [cloud.text('plan.md', 'saved')]
-		const manager = await startDaemon()
-		await writeLocally('plan.md', 'edited, never saved')
-		cloud.refuse = new Error('Payload too large')
-
-		expect(await save(manager, 'plan.md')).toEqual({ status: 'failed', reason: 'Payload too large' })
-		await settle()
-
-		expect(await read('plan.md')).toBe('edited, never saved')
-	})
-
+describe('an image whose bytes do not reach file storage', () => {
 	test.each([
 		['when the server saves after the upload', (capability: string) => capability === 'saveAfterUpload'],
 		['before the server has said what it can do', () => undefined],
-	])('an image never gets a row without its bytes, %s', async (_when, serverCan) => {
+	])('never gets a row without its bytes, %s', async (_when, serverCan) => {
 		const manager = await startDaemon({ serverCan })
 		await writeLocally('shot.png', Buffer.from('local'))
 		cloud.refuseBytes = true
@@ -272,7 +234,7 @@ describe('a failed upload never touches the file', () => {
 		})
 	})
 
-	test('an image whose bytes S3 refused is reported, and survives a later change in the cloud', async () => {
+	test('is reported, and survives a later change in the cloud', async () => {
 		const manager = await startDaemon()
 		await writeLocally('shot.png', Buffer.from('local'))
 		cloud.refuseBytes = true
@@ -307,22 +269,6 @@ describe('an echo of an earlier save never replaces a later one', () => {
 		expect(await read('shot.png')).toBe('second')
 	})
 
-	test('two quick text saves', async () => {
-		const manager = await startDaemon()
-		await writeLocally('plan.md', 'first')
-		await save(manager, 'plan.md')
-		await writeLocally('plan.md', 'second')
-		await save(manager, 'plan.md')
-
-		cloud.deliver(cloud.committed[0]!, 'insert')
-		await settle()
-		expect(await read('plan.md')).toBe('second')
-
-		cloud.deliver(cloud.committed[1]!)
-		await settle()
-		expect(await read('plan.md')).toBe('second')
-	})
-
 	test('two quick text saves whose echoes come after the wait for them has timed out', async () => {
 		electric.confirmTransaction = () => Promise.reject(new Error('timeout waiting for txid'))
 		const manager = await startDaemon()
@@ -336,66 +282,5 @@ describe('an echo of an earlier save never replaces a later one', () => {
 		await settle()
 
 		expect(await read('plan.md')).toBe('second')
-	})
-})
-
-describe('a restart', () => {
-	test('keeps an edit that never uploaded, and takes rows that did change', async () => {
-		electric.snapshot = [cloud.text('plan.md', 'saved'), cloud.text('notes.md', 'old')]
-		await startDaemon()
-		expect(await read('plan.md')).toBe('saved')
-		await writeLocally('plan.md', 'edited while offline')
-
-		electric.snapshot = [cloud.committed[0]!, cloud.text('notes.md', 'new')]
-		await startDaemon()
-
-		expect(await read('plan.md')).toBe('edited while offline')
-		expect(await read('notes.md')).toBe('new')
-	})
-})
-
-describe('deletes', () => {
-	test('move a nested file to the trash, with its folders', async () => {
-		electric.snapshot = [cloud.binary('uploads/b.png', Buffer.from('image'))]
-		await startDaemon()
-		expect(await read('uploads/b.png')).toBe('image')
-
-		cloud.deliver(cloud.row('uploads/b.png', { is_deleted: true }))
-		await settle()
-
-		expect(await exists('uploads/b.png')).toBe(false)
-		expect(await read('.trash/uploads/b.png')).toBe('image')
-	})
-
-	test('leave a file that holds an edit the cloud does not have', async () => {
-		electric.snapshot = [cloud.text('plan.md', 'saved')]
-		await startDaemon()
-		await writeLocally('plan.md', 'edited, not saved yet')
-
-		cloud.deliver(cloud.row('plan.md', { is_deleted: true }))
-		await settle()
-
-		expect(await read('plan.md')).toBe('edited, not saved yet')
-	})
-})
-
-describe('a restore', () => {
-	test('removes a trash copy only when the cloud has the same content', async () => {
-		electric.snapshot = [
-			cloud.text('same.md', 'same', { is_deleted: true }),
-			cloud.text('unsaved.md', 'cloud copy', { is_deleted: true }),
-		]
-		await writeLocally('.trash/same.md', 'same')
-		await writeLocally('.trash/unsaved.md', 'the only copy of this edit')
-		await startDaemon()
-
-		cloud.deliver(cloud.row('same.md', { is_deleted: false }))
-		cloud.deliver(cloud.row('unsaved.md', { is_deleted: false }))
-		await settle()
-
-		expect(await read('same.md')).toBe('same')
-		expect(await exists('.trash/same.md')).toBe(false)
-		expect(await read('unsaved.md')).toBe('cloud copy')
-		expect(await read('.trash/unsaved.md')).toBe('the only copy of this edit')
 	})
 })

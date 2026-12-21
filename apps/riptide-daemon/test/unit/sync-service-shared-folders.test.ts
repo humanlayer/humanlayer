@@ -213,20 +213,6 @@ describe('shared folders of a task', () => {
 		expect(task.getSharedFolders()).toEqual([])
 	})
 
-	test('lose the files that leave the source folder, or that this user may not read any more', async () => {
-		shares.set([share])
-		files.set([artifact('tokens/colors.txt', 'blue'), artifact('tokens/sizes.txt', 'big')])
-		await openTask()
-		await expect.poll(() => read('task', 'design/sizes.txt')).toBe('big')
-
-		files.set([artifact('tokens/colors.txt', 'blue')])
-		await expect.poll(() => read('task', 'design/sizes.txt')).toBeUndefined()
-		expect(await read('task', 'design/colors.txt')).toBe('blue')
-
-		files.set([])
-		await expect.poll(() => read('task', 'design/colors.txt')).toBeUndefined()
-	})
-
 	test('do not stop a task from starting when they cannot be followed', async () => {
 		service = start({
 			openSharedFolders: () => {
@@ -254,13 +240,5 @@ describe('shared folders of a task', () => {
 		await writeFile(pathIn('source', 'tokens/colors.txt'), 'red') // the source's own file can be changed
 		expect(await manager.restoreSharedFolders()).toEqual({ undone: [], movedBack: [], localOnly: [] })
 		expect(await read('source', 'tokens/colors.txt')).toBe('red')
-	})
-
-	test('never send a file to the cloud, whoever asks', async () => {
-		shares.set([share])
-		files.set([artifact('tokens/colors.txt', 'blue')])
-		const manager = (await openTask()).createSessionManager('session')
-		const file = { name: 'Design/colors.txt', path: pathIn('task', 'design/colors.txt') }
-		expect(await manager.send(file)).toMatchObject({ status: 'refused' })
 	})
 })

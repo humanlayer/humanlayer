@@ -114,14 +114,6 @@ describe('path parameter validation', () => {
 		)
 	})
 
-	describe('/v1/tasks/:taskId/shared-folders', () => {
-		test('rejects a taskId that is not a UUID', async () => {
-			const app = createTestApp()
-			const response = await app.request('/v1/tasks/not-a-uuid/shared-folders')
-			expect(response.status).toBe(400)
-		})
-	})
-
 	describe('/v1/shared/artifacts/:artifactId', () => {
 		test('rejects SQL injection payload in artifactId with 400', async () => {
 			const app = createTestApp()

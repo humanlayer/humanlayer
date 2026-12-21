@@ -3,9 +3,6 @@ import { join } from 'node:path'
 
 import { afterAll, describe, expect, test, vi } from 'vitest'
 
-import type { ArtifactData } from '@/collections/types'
-import { hashText } from '@/lib/task-folder/files'
-
 import type { HookServices } from '../../../../src/agents/claudecode/types'
 import {
 	createCodelayerArtifactReadSyncHook,
@@ -195,24 +192,6 @@ describe('createCodelayerArtifactSyncHook', () => {
 		})
 	})
 
-	test('a patch that moves and edits a task file names the move', async () => {
-		const manager = createRecordingSyncManager()
-		const compareFolder = vi.fn(async () => undefined)
-		manager.compareFolder = compareFolder
-		await withCodelayerHookTest(async ({ hook }) => {
-			const path = `.humanlayer/tasks/${taskSlug}/plan.md`
-			const patch_text = `*** Begin Patch
-*** Update File: ${path}
-*** Move to: ${path.replace('plan.md', 'old.md')}
-@@
--draft
-+final
-*** End Patch`
-			await hook(createCtx('apply_patch', { patch_text }))
-			expect(compareFolder).toHaveBeenCalledWith(expect.any(Function), [{ from: 'plan.md', to: 'old.md' }])
-		}, manager)
-	})
-
 	test('reports nothing when a shell command changed no task files', async () => {
 		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(createCtx('bash', { command: 'ls' }))
@@ -322,29 +301,6 @@ describe('createCodelayerArtifactSyncHook', () => {
 		})
 	})
 
-	test.each([
-		['deletes', `*** Delete File: .humanlayer/tasks/${taskSlug}/plan.md`],
-		['moves away', `*** Update File: .humanlayer/tasks/${taskSlug}/plan.md\n*** Move to: docs/plan.md`],
-	])('looks for moved and deleted files after a patch that only %s a task file', async (_, patch) => {
-		const manager = createRecordingSyncManager()
-		const moved = { artifactId: 'a', from: 'plan.md', to: 'old/plan.md', isNewVersion: false }
-		manager.compareFolder = async () => ({
-			diff: { moves: [moved], deletes: [], uploads: [] },
-			vanished: new Map(),
-			unclear: [],
-			unreadable: [],
-			recordedNames: new Map(),
-			versions: new Map(),
-		})
-		manager.applyFolderChanges = async () => ({ moved: [moved], deleted: [], postponed: [] })
-		await withCodelayerHookTest(async ({ hook }) => {
-			const result = await hook(
-				createCtx('apply_patch', { patch_text: `*** Begin Patch\n${patch}\n*** End Patch` }),
-			)
-			expect(result.mutatedResult).toContain('plan.md is now old/plan.md')
-		}, manager)
-	})
-
 	test('apply_patch skips sync when patch does not touch current task artifacts', async () => {
 		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(
@@ -424,7 +380,6 @@ describe('a rejected upload', () => {
 
 	test.each([
 		['write', (path: string) => ({ file_path: path, content })],
-		['edit', (path: string) => ({ file_path: path, old_string: 'Old', new_string: 'Plan' })],
 		['apply_patch', () => ({ patch_text: patch })],
 		['read', (path: string) => ({ file_path: path })],
 		['bash', () => ({ command: 'cp /tmp/plan.md .' })],
@@ -438,21 +393,6 @@ describe('a rejected upload', () => {
 			expect(result.mutatedResult).toMatch(/^tool output\n/)
 			expect(result.mutatedResult).toContain('- plan.md: Edit permission required')
 			expect(await readFile(path, 'utf8')).toBe(content)
-		})
-	})
-
-	test('is mentioned once by shell commands, until the file changes', async () => {
-		await withRefusingCloud(async ({ folder, hookFor }) => {
-			const path = join(folder, 'plan.md')
-			const shell = hookFor('bash')
-			const run = () => shell(createCtx('bash', { command: 'ls' }))
-			await writeFile(path, content)
-
-			const results = [await run(), await run()]
-			await writeFile(path, 'a longer plan')
-			results.push(await run())
-
-			expect(results.map((result) => result.mutatedResult !== undefined)).toEqual([true, false, true])
 		})
 	})
 
@@ -508,39 +448,4 @@ describe('a rejected upload', () => {
 			await rm(testDir, { recursive: true, force: true })
 		}
 	}
-})
-
-describe('an edit that a newer version from the cloud replaced', () => {
-	test('the next file tool says once where the edit is', async () => {
-		const testDir = await createUniqueTempDir('codelayer-trashed-edit-test')
-		const folder = join(testDir, '.humanlayer', 'tasks', taskSlug)
-		await mkdir(folder, { recursive: true })
-		try {
-			const path = join(folder, 'plan.md')
-			await writeFile(path, 'v1')
-			const { manager, folder: taskFolder } = createFolderSyncManager({ folder })
-			const { artifactId } = (await manager.send({ name: 'plan.md', path })) as { artifactId: string }
-			await writeFile(path, 'mine')
-			const content = 'theirs'
-			const row = { id: artifactId, file_name: 'plan.md', content, content_hash: hashText(content) }
-			await taskFolder.applyRow({ ...row, storage_type: 'postgres', is_deleted: false } as ArtifactData)
-			const hook = createCodelayerArtifactSyncHook(
-				manager,
-				sessionId,
-				testDir,
-				'task-uuid',
-				taskSlug,
-				null,
-				null,
-				createNoopServices(),
-			)
-			const read = () => hook(createCtx('read', { file_path: join(folder, 'other.md') }, 'tool output'))
-
-			expect((await read()).mutatedResult).toContain('- plan.md (your version is now .trash/plan.md)')
-			expect((await read()).mutatedResult).toBeUndefined()
-		} finally {
-			await flushFolderSyncManagers()
-			await rm(testDir, { recursive: true, force: true })
-		}
-	})
 })

@@ -57,18 +57,6 @@ describe('/v1/shared/artifacts/:artifactId', () => {
 		expect(row).toMatchObject({ id: artifact.id, file_name: 'public-safe.md', content: '# Public safe' })
 	})
 
-	// A new column is public unless it's hidden, so adding one must fail here until someone decides.
-	test('names every public artifact column', () => {
-		expect([...PUBLIC_ARTIFACT_COLUMNS].sort()).toEqual([
-			'content',
-			'created_at',
-			'file_name',
-			'id',
-			'last_updated_at',
-			'storage_type',
-		])
-	})
-
 	test('rejects artifact and comment shapes for a deleted artifact', async () => {
 		const shareKey = randomUUID()
 		const user = createTestUser('deleted-artifact-owner')

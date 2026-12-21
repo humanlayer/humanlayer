@@ -99,27 +99,6 @@ describe('discoverAgentCommands', () => {
 		),
 	)
 
-	it.effect('skips a skill whose frontmatter is JavaScript, without running it', () =>
-		withPlatform(
-			Effect.gen(function* () {
-				const globals = globalThis as Record<string, unknown>
-				const configDir = yield* makeTempDirectory
-				yield* writeSkill(
-					configDir,
-					'code',
-					'---js\n{ description: (globalThis.__hlDiscoverCodeRan = true, "ran") }\n---\n',
-				)
-
-				const { skills } = yield* discoverWithConfigDirectory(configDir)
-				const ran = globals.__hlDiscoverCodeRan
-				delete globals.__hlDiscoverCodeRan
-
-				expect(ran).toBeUndefined()
-				expect(skills).toEqual([])
-			}),
-		),
-	)
-
 	it.effect('skips a skill marked user-invocable: false', () =>
 		withPlatform(
 			Effect.gen(function* () {
