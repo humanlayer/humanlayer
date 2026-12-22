@@ -14,7 +14,7 @@ import { validateArtifactWritePath } from '@/lib/artifact-path-validation'
 import { ARTIFACT_TRASH_DIRECTORY, isReservedArtifactTrashSubpath } from '@/lib/artifact-trash'
 import logger from '@/logger'
 
-import { compareFolder, type FolderComparison, holdsRecorded, isIn, type NamesOnDisk } from './compare-folder'
+import { compareFolder, type FolderComparison, holdsRecorded, type NamesOnDisk } from './compare-folder'
 import { decideDelete, decideRow, type PathFacts } from './decide'
 import type { Move } from './diff-folder'
 import { ArtifactDownloadError, type DownloadTiming, downloadFile, removeAbandonedDownloads } from './download'
@@ -35,7 +35,6 @@ import {
 } from './files'
 import { FolderRecord, type FolderRecordEntry } from './folder-record'
 import { type Content, contentHashOf, isStoredInS3 } from './row-content'
-import { NOTHING_IN_SHARED_FOLDERS, type SharedFolder, type SharedFolderReport, SharedFolders } from './shared-folders'
 
 export interface TaskFolderPaths {
 	/** The task's files: ~/.humanlayer/riptide/artifacts/<taskId>/ */
@@ -123,8 +122,6 @@ interface MissingFile {
 }
 
 export class TaskFolder {
-	/** Folders of other tasks. Their files aren't this task's, so nothing else in this class touches them. */
-	readonly shared: SharedFolders
 	private readonly record: Promise<FolderRecord>
 	/** The record once it is loaded. Changes that need it can then be queued at once, in the order they came. */
 	private loadedRecord: FolderRecord | undefined
@@ -171,15 +168,6 @@ export class TaskFolder {
 		private readonly getDownloadUrl: (row: ArtifactData) => Promise<string>,
 		private readonly downloadTiming?: DownloadTiming,
 	) {
-		this.shared = new SharedFolders(
-			{
-				storagePath: paths.storagePath,
-				recordPath: paths.recordPath.replace(/\.json$/, '.shared.json'),
-				temporaryFolder: this.temporaryFolder,
-			},
-			getDownloadUrl,
-			downloadTiming,
-		)
 		this.record = this.loadRecord()
 		removeAbandonedDownloads(this.temporaryFolder).catch((error: unknown) => {
 			logger.warn({ err: error }, 'Task folder: could not remove old downloads')
@@ -208,7 +196,6 @@ export class TaskFolder {
 				if (file === undefined) record.delete(path)
 			}),
 		)
-		await this.shared.whenLoaded()
 		this.loadedRecord = record
 		return record
 	}
@@ -238,10 +225,6 @@ export class TaskFolder {
 	private async apply(row: ArtifactData) {
 		const path = row.file_name
 		const record = this.loadedRecord ?? (await this.record)
-		if (this.shared.contains(path)) {
-			logger.warn({ path, artifactId: row.id }, 'Task folder: ignored a row in a shared folder')
-			return 'done'
-		}
 		const whereItCanBe = this.whereItCanBe(record, row)
 		const arrivingAt = this.arrivingAt.get(row.id) ?? []
 		this.arrivingAt.set(row.id, [...arrivingAt, path])
@@ -331,14 +314,13 @@ export class TaskFolder {
 	 * rows that are still arriving.
 	 */
 	async missing(waitMs: number): Promise<string[]> {
-		const arrived = Promise.allSettled([...this.arriving, this.shared.arrived()])
+		const arrived = Promise.allSettled([...this.arriving])
 		await Promise.race([arrived, sleep(waitMs, undefined, { ref: false })])
-		return [...this.missingFiles.keys(), ...this.shared.missing()].sort()
+		return [...this.missingFiles.keys()].sort()
 	}
 
 	/** Tries once more to download each missing file, in the background. */
 	retryMissing(): void {
-		this.shared.retryMissing()
 		for (const file of this.missingFiles.values()) {
 			if (file.isDownloading) continue
 			this.trackArrival(this.download(file, 1)).catch((error: unknown) => {
@@ -413,55 +395,11 @@ export class TaskFolder {
 			recorded: record.entriesNow(),
 			elsewhere,
 			named: this.namedMoves,
-			isShared: (path) => this.shared.contains(path),
 		})
 		for (const path of comparison.unclear) this.forget(record, path)
 		for (const from of [...this.namedMoves.keys()])
 			if (comparison.versions.has(from) || !record.get(from)) this.namedMoves.delete(from)
-		await this.shared.makeCopiesWritable([...comparison.versions.keys()].filter((path) => !record.get(path)))
 		return comparison
-	}
-
-	/** Follows these folders of other tasks from now on, and no others. */
-	setSharedFolders(folders: readonly SharedFolder[]): Promise<void> {
-		return this.shared.setFolders(folders, () => this.leaveToSharedFolders())
-	}
-
-	/**
-	 * The server shares a folder only under a name that no file of this task uses. So a file this host
-	 * still has there was deleted in the cloud, and goes to the trash as its row would do.
-	 */
-	private async leaveToSharedFolders(): Promise<void> {
-		const record = await this.record
-		const paths = [...record.entriesNow().keys()].filter((path) => this.shared.contains(path))
-		await this.exclusively(paths, async () => {
-			for (const path of paths) {
-				const entry = record.get(path)
-				const disk = entry && (await openFile(this.pathOf(path)))
-				if (disk && (await holdsRecorded(disk, entry)) && (await this.isClearOfLinks([path], entry.artifactId)))
-					await moveToTrash(this.paths.storagePath, path)
-				this.forget(record, path)
-			}
-		})
-	}
-
-	/**
-	 * Undoes what an agent did in shared folders. With the names that a scan found, a file of this task
-	 * that was moved into one goes back.
-	 */
-	async restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport> {
-		const record = await this.record
-		if (!this.shared.isInUse) return NOTHING_IN_SHARED_FOLDERS
-		const vanished = new Map<string, FolderRecordEntry>()
-		if (listNames && (await this.isSameFolder())) {
-			const { names, unreadable } = await listNames()
-			for (const [path, entry] of record.entriesNow()) {
-				if (names.has(path) || this.shared.contains(path) || unreadable.some((name) => isIn(name, path)))
-					continue
-				if ((await identifyFile(this.pathOf(path))) === undefined) vanished.set(path, entry)
-			}
-		}
-		return this.shared.restore(vanished)
 	}
 
 	/**
@@ -503,7 +441,7 @@ export class TaskFolder {
 					return { ...move, maybeAt: isUnconfirmed(entry) ? entry.unconfirmed : undefined }
 				}),
 			)
-			return { moved: this.recordMoves(record, moves, answer.moved, context.listRows()), postponed: [] }
+			return { moved: this.recordMoves(record, moves, answer.moved), postponed: [] }
 		})
 	}
 
@@ -558,7 +496,7 @@ export class TaskFolder {
 		}
 		for (const row of rows) {
 			const path = row.file_name
-			if (row.is_deleted || isReservedArtifactTrashSubpath(path) || this.shared.contains(path)) continue
+			if (row.is_deleted || isReservedArtifactTrashSubpath(path)) continue
 			if (!validateArtifactWritePath(path, storagePath).valid) continue
 			if ((await identifyFile(this.pathOf(path))) !== undefined) continue // a new file, which this scan uploads
 			this.applyRow(row).catch((error: unknown) => {
@@ -584,25 +522,17 @@ export class TaskFolder {
 	}
 
 	/**
-	 * Returns the moves that the server didn't skip. The scan uploads the others as new files. When the
-	 * server skipped one although its artifact is still where this host saw it, the target is most likely
-	 * in a folder that another task shares with this one, which this host hasn't heard of yet. Then the
-	 * server refuses the upload too, and the file stays recorded where it was, so that the shared folder
-	 * sends it back there. If the row is old instead, the artifact's next row says where it went.
+	 * Returns the moves that the server didn't skip. It skips one whose artifact isn't where this host saw
+	 * it. The scan uploads that file as a new one, and the artifact's next row says where it went.
 	 */
-	private recordMoves(
-		record: FolderRecord,
-		moves: readonly Move[],
-		moved: ArtifactsAtPaths,
-		rows: readonly ArtifactData[],
-	): AppliedMove[] {
+	private recordMoves(record: FolderRecord, moves: readonly Move[], moved: ArtifactsAtPaths): AppliedMove[] {
 		const artifactAt = new Map(moved.map(({ artifactId, path }) => [path, artifactId]))
 		const before = record.entriesNow()
 		for (const { artifactId, from } of moves) {
 			this.forget(record, from)
 			this.takenAway.set(from, artifactId)
 		}
-		const applied = moves.flatMap((move) => {
+		return moves.flatMap((move) => {
 			const { from, to } = move
 			const entry = before.get(from)
 			const artifactId = artifactAt.get(to)
@@ -614,15 +544,6 @@ export class TaskFolder {
 			record.set(to, { ...entry, artifactId, version: '', unconfirmed: undefined })
 			return [{ ...move, isNewVersion: artifactId !== move.artifactId }]
 		})
-		for (const { artifactId, from, to } of moves) {
-			const entry = before.get(from)
-			const row = rows.find((artifact) => artifact.id === artifactId)
-			const isStillThere = row !== undefined && !row.is_deleted && row.file_name === from
-			if (!entry || artifactAt.has(to) || !isStillThere || record.get(from)) continue
-			this.takenAway.delete(from)
-			record.set(from, { ...entry, unconfirmed: undefined }) // the answer says the move didn't happen
-		}
-		return applied
 	}
 
 	private noteMovedAway(path: string, artifactId: string): void {
@@ -656,7 +577,6 @@ export class TaskFolder {
 			if (this.takenAway.get(path) === row.id) return
 			const record = await this.record
 			const entry = record.get(path)
-			if (this.shared.contains(path) && (!entry || this.shared.holds(path))) return
 			// Another artifact can have the name now. A former name counts only while the file is still there.
 			const isItsFile = entry?.artifactId === row.id || (!entry && path === row.file_name)
 			if (!isItsFile || !(await this.isClearOfLinks([path], row.id))) return
@@ -784,7 +704,7 @@ export class TaskFolder {
 		await (maxWaitMs === undefined
 			? applied()
 			: Promise.race([applied(), sleep(maxWaitMs, undefined, { ref: false })]))
-		await Promise.all([(await this.record).flush(), this.shared.flush()])
+		await (await this.record).flush()
 	}
 
 	/** Downloads don't hold the path, so an agent's save never waits for one. */

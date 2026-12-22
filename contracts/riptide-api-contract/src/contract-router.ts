@@ -73,8 +73,6 @@ import { replyDiffCommentContract } from './api/diff-comments/reply'
 import { resolveDiffCommentContract } from './api/diff-comments/resolve'
 import { resolveBatchDiffCommentsContract } from './api/diff-comments/resolve-batch'
 import { durableStreamsContract } from './api/durable-streams'
-import { shareFolderContract } from './api/folders/share'
-import { unshareFolderContract } from './api/folders/unshare'
 import { listHostAliasesContract } from './api/hosts/alias-list'
 import { upsertHostAliasContract } from './api/hosts/alias-upsert'
 import { deleteHostContract } from './api/hosts/delete'
@@ -527,10 +525,6 @@ export const RiptideApiContract = {
 		upsert: upsertApiArtifactContract,
 		createUpload: createUploadArtifactContract,
 		updateDeletionStatus: updateArtifactDeletionStatusContract,
-	},
-	folders: {
-		share: shareFolderContract,
-		unshare: unshareFolderContract,
 	},
 	taskUserSettings: {
 		upsert: upsertTaskUserSettingsContract,

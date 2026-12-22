@@ -55,7 +55,6 @@ export const createUploadProcedure = effectOrpcBaseOrganizationRequired.uploads.
 			Effect.tapError((e) => Effect.logError(e)),
 			Effect.tapError((e) => Effect.sync(() => Sentry.captureException(e))),
 			Effect.catchTags({
-				InSharedFolderError: ({ message }) => Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 				TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
 				TaskPermissionDeniedError: () =>
 					Effect.fail(errors.FORBIDDEN({ data: { message: 'Edit permission required to upload files' } })),

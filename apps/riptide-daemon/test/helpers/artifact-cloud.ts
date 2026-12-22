@@ -3,9 +3,6 @@ import { mkdir, readdir, readFile, symlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
-import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
-import { SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-artifacts'
-
 import type { ArtifactChangeMessage, ArtifactData } from '@/collections/types'
 import { type ShellSyncResult, syncShellCreatedArtifacts } from '@/lib/artifact-sync-utils'
 import { SyncManager } from '@/lib/sync-service'
@@ -23,13 +20,6 @@ interface Row extends ArtifactData {
 	former_names: string[] | null
 }
 
-/** A folder that a task gets from another one. */
-interface Share {
-	readonly name: string
-	readonly source: ArtifactCloud
-	readonly path: string
-}
-
 /**
  * The server side of a task that several hosts share. It keeps only text, and follows the same rules
  * as `saveArtifact` and `applyFolderChanges` in riptide-api, whose own tests check them.
@@ -42,9 +32,6 @@ export class ArtifactCloud {
 	/** Hosts give up on their moves, and `applyLate` makes the server do them after all. */
 	isHanging = false
 	private readonly late: ApplyChangesInput[] = []
-	shares: Share[] = []
-	/** Tasks that get a folder from this one. */
-	private readonly sharedWith = new Set<ArtifactCloud>()
 	private readonly hosts: Host[] = []
 	/** Every content each artifact had, now or in an earlier version. */
 	private readonly contentOf = new Map<string, Set<string>>()
@@ -98,23 +85,6 @@ export class ArtifactCloud {
 		for (const input of this.late.splice(0)) this.change(input)
 	}
 
-	/** Shares a folder of another task with this one. */
-	async share(name: string, source: ArtifactCloud, path: string): Promise<void> {
-		this.shares.push({ name, source, path })
-		source.sharedWith.add(this)
-		await this.settleShares()
-	}
-
-	async unshare(name: string): Promise<void> {
-		this.shares = this.shares.filter((share) => share.name !== name)
-		await this.settleShares()
-	}
-
-	private async settleShares(): Promise<void> {
-		for (const host of this.hosts) host.deliverShares()
-		for (const host of this.hosts) await host.settle()
-	}
-
 	/** The files that aren't deleted: `{ 'plan.md': 'artifact-1: what it says' }`. */
 	get files(): Record<string, string> {
 		const live = [...this.rows.values()].filter((row) => !row.is_deleted)
@@ -134,8 +104,6 @@ export class ArtifactCloud {
 			}) => {
 				const refusal = this.refuseUpload(fileName)
 				if (refusal) throw refusal
-				if (this.isShared(fileName))
-					throw Object.assign(new Error('Could not save into a shared folder'), { status: 400 })
 				const { id: artifactId, file_name: savedAt } = this.save(fileName, content, knownMovedAway)
 				return { artifactId, transactionId: '1', created: true, isStaleCopy: savedAt !== fileName }
 			},
@@ -148,10 +116,6 @@ export class ArtifactCloud {
 			},
 		},
 	} as unknown as ORPCClient
-
-	private isShared(path: string): boolean {
-		return this.shares.some((share) => isInSharedFolder(path, share.name))
-	}
 
 	private at(fileName: string): Row | undefined {
 		return [...this.rows.values()].find((row) => row.file_name === fileName)
@@ -170,9 +134,7 @@ export class ArtifactCloud {
 			this.remember({ ...row, ...change })
 			changed.push({ ...row, ...change })
 		}
-		const valid = moves.filter(
-			(move) => isAt(move.artifactId, [move.from, ...(move.maybeAt ?? [])]) && !this.isShared(move.to),
-		)
+		const valid = moves.filter((move) => isAt(move.artifactId, [move.from, ...(move.maybeAt ?? [])]))
 		const moving = new Set(valid.map((move) => move.artifactId))
 		const holders = new Map(valid.map((move) => [move.to, this.at(move.to)]))
 		const moved = valid.map(({ artifactId, to }) => {
@@ -207,7 +169,6 @@ export class ArtifactCloud {
 
 	private deliver(row: Row): void {
 		for (const host of this.hosts) host.deliver(row)
-		for (const task of this.sharedWith) for (const host of task.hosts) host.deliverShares()
 	}
 }
 
@@ -247,7 +208,6 @@ export class Host {
 		await mkdir(dirname(link), { recursive: true })
 		await symlink(this.path, link)
 		for (const row of this.cloud.rows.values()) this.deliver(row)
-		this.deliverShares()
 		await this.settle()
 	}
 
@@ -282,21 +242,6 @@ export class Host {
 		this.received.set(row.id, row)
 		if (row.file_name.startsWith('.trash/')) return
 		this.applying.push(row.is_deleted ? this.folder.applyDelete(row) : this.folder.applyRow(row))
-	}
-
-	/** The proxy answers with every shared folder, and with every file in it that the host's user may read. */
-	deliverShares(): void {
-		const { shares } = this.cloud
-		const folders = shares.map(({ name, source, path }) => ({
-			name,
-			sourceTaskId: source.taskId,
-			sourceTaskName: 'Design system',
-			sourcePath: path,
-		}))
-		this.applying.push(this.folder.setSharedFolders(folders))
-		for (const { name, source } of shares) {
-			this.applying.push(this.folder.shared.setFiles(name, [...source.rows.values()]))
-		}
 	}
 
 	/** Waits for the rows that arrived, and for rows those led to. */
@@ -338,13 +283,13 @@ export class Host {
 		return this.startSession(this.folder)
 	}
 
-	/** Every file outside the trash, with its content. The daemon's list of shared folders isn't a task file. */
+	/** Every file outside the trash, with its content. */
 	async files(): Promise<Record<string, string>> {
 		const entries = await readdir(this.path, { recursive: true, withFileTypes: true })
 		const paths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
 		const names = paths
 			.map((path) => path.slice(this.path.length + 1))
-			.filter((name) => !name.startsWith('.trash/') && name !== SHARED_FOLDERS_FILE)
+			.filter((name) => !name.startsWith('.trash/'))
 		return Object.fromEntries(
 			await Promise.all(names.sort().map(async (name) => [name, await readFile(join(this.path, name), 'utf8')])),
 		)

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 
 import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
-import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
@@ -10,7 +9,6 @@ import { getTransactionId, requireTaskEditPermission } from '../services/postgre
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
 import { keyForVersion } from './blob-storage'
 import { saveArtifact, type SaveArtifactInput } from './save-artifact'
-import { listSharedFolders } from './shared-folders'
 
 interface Move {
 	artifactId: string
@@ -41,7 +39,6 @@ const temporaryName = () => `.trash/moving-${randomUUID()}`
  *
  * A moved artifact keeps its ID, and so its comments, versions and public link. If another artifact
  * already has the name, that one gets the content as a new version and the moved one goes to the trash.
- * A move into a folder that another task shares with this one is skipped.
  */
 export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(function* (
 	tx: PostgresTransaction,
@@ -52,9 +49,7 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 	// Text can be up to 10 MB, so only the rows that need it are read with it.
 	const rows = yield* tx.query(tx.client.select(planColumns).from(artifacts).where(inThisTask))
 
-	const shared = yield* listSharedFolders(tx, task)
-	const allowedMoves = moves.filter(({ to }) => !shared.some((folder) => isInSharedFolder(to, folder.name)))
-	const plan = planMoves(rows, allowedMoves)
+	const plan = planMoves(rows, moves)
 
 	const replaced = yield* readFully(
 		tx,

@@ -40,12 +40,6 @@ describe('validateArtifactWritePath', () => {
 		}
 	})
 
-	test('refuses the name of the list of shared folders, in any case', () => {
-		expect(validateArtifactWritePath('.humanlayer-shared-folders.json', taskDir).valid).toBe(false)
-		expect(validateArtifactWritePath('.HumanLayer-Shared-Folders.JSON', taskDir).valid).toBe(false)
-		expect(validateArtifactWritePath('docs/.humanlayer-shared-folders.json', taskDir).valid).toBe(true)
-	})
-
 	test('accepts nested paths within task directory', () => {
 		const result = validateArtifactWritePath('subdir/file.txt', taskDir)
 		expect(result.valid).toBe(true)

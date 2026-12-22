@@ -2,7 +2,6 @@ import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { refuseInSharedFolder } from '../../../effects/artifacts/shared-folders'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
@@ -34,7 +33,7 @@ export const updateArtifactDeletionStatusProcedure =
 					// Permission check: requires edit access on the owning task. Missing task
 					// access fails with TaskNotFoundError (mapped to NOT_FOUND to avoid leaking
 					// existence); insufficient permission fails with TaskPermissionDeniedError.
-					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
+					yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
 
 					// Idempotency guard
 					if (artifact.is_deleted === input.isDeleted) {
@@ -42,7 +41,6 @@ export const updateArtifactDeletionStatusProcedure =
 						return { success: true, transactionId }
 					}
 
-					if (!input.isDeleted) yield* refuseInSharedFolder(tx, task, [artifact.file_name])
 					yield* tx.query(
 						tx.client
 							.update(artifacts)
@@ -63,8 +61,6 @@ export const updateArtifactDeletionStatusProcedure =
 				Effect.tapError((e) => Effect.logError(e)),
 				Effect.tapError((e) => Effect.sync(() => Sentry.captureException(e))),
 				Effect.catchTags({
-					InSharedFolderError: ({ message }) =>
-						Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } })),
 					TaskPermissionDeniedError: () =>
 						Effect.fail(

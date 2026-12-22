@@ -1,7 +1,5 @@
 import { relative, resolve, sep } from 'node:path'
 
-import { foldFileName, SHARED_FOLDERS_FILE } from '@humanlayer/session-sdk-artifacts'
-
 import { isPathWithinBoundary } from './artifact-path-validation'
 import { getArtifactStoragePath, getArtifactSymlinkPath } from './artifact-paths'
 import { isReservedArtifactTrashSubpath } from './artifact-trash'
@@ -25,12 +23,9 @@ export function getArtifactSubpathPrefixes(cwd: string, taskId: string, taskSlug
 	return prefixes
 }
 
-/** The path as a task file's name. Null outside the task folder, in its trash, and for the daemon's list of shared folders. */
 export function extractArtifactSubpath(fullPath: string, taskDirPrefixes: string[]): string | null {
 	const subpath = extractContainedArtifactSubpath(fullPath, taskDirPrefixes)
-	const isTaskFile =
-		subpath && !isReservedArtifactTrashSubpath(subpath) && foldFileName(subpath) !== SHARED_FOLDERS_FILE
-	return isTaskFile ? subpath : null
+	return subpath && !isReservedArtifactTrashSubpath(subpath) ? subpath : null
 }
 
 export function isArtifactTrashPath(fullPath: string, taskDirPrefixes: string[]): boolean {

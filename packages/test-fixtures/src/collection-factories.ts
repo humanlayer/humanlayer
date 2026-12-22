@@ -11,7 +11,6 @@ import { conversationEventSelectSchema } from '@humanlayer/db/tables/conversatio
 import { diffCommentSelectSchema } from '@humanlayer/db/tables/diff-comments'
 import { onlineHostSelectSchema } from '@humanlayer/db/tables/online-hosts'
 import { sessionSelectSchema } from '@humanlayer/db/tables/sessions'
-import { sharedFolderSelectSchema } from '@humanlayer/db/tables/shared-folders'
 import { taskOrganizationAclSelectSchema } from '@humanlayer/db/tables/task-organization-acl'
 import { taskUserAclSelectSchema } from '@humanlayer/db/tables/task-user-acl'
 import { taskUserSettingsSelectSchema } from '@humanlayer/db/tables/task-user-settings'
@@ -684,22 +683,17 @@ export function createArtifactsV2Collection(opts: CollectionFactoryOpts | Collec
 	)
 }
 
-/** Artifacts for a specific task, or only the ones in a folder of it */
+/** Artifacts for a specific task */
 export function createTaskArtifactsCollection(
-	opts: (CollectionFactoryOpts | CollectionFromServer) & {
-		taskId: string
-		path?: string
-		syncMode?: 'on-demand' | 'eager'
-	},
+	opts: (CollectionFactoryOpts | CollectionFromServer) & { taskId: string },
 ) {
 	const { proxyPort, onError } = normalizeOpts(opts)
-	const folder = opts.path === undefined ? '' : `?path=${encodeURIComponent(opts.path)}`
 
 	return createCollection(
 		electricCollectionOptions({
 			schema: artifactSelectSchema,
 			shapeOptions: {
-				url: `http://localhost:${proxyPort}/v1/tasks/${opts.taskId}/artifacts${folder}`,
+				url: `http://localhost:${proxyPort}/v1/tasks/${opts.taskId}/artifacts`,
 				subsetMethod: 'POST',
 				onError: (err) => {
 					onError?.(err)
@@ -707,7 +701,7 @@ export function createTaskArtifactsCollection(
 				},
 			},
 			getKey: (item) => item.id,
-			syncMode: opts.syncMode ?? 'on-demand',
+			syncMode: 'on-demand',
 			startSync: true,
 		}),
 	)
@@ -723,31 +717,6 @@ export function createTaskArtifactsV2Collection(
 			schema: artifactSelectSchema,
 			shapeOptions: {
 				url: `http://localhost:${proxyPort}/v2/tasks/${opts.taskId}/artifacts`,
-				subsetMethod: 'POST',
-				onError: (err) => {
-					onError?.(err)
-					return {}
-				},
-			},
-			getKey: (item) => item.id,
-			syncMode: 'on-demand',
-			startSync: true,
-		}),
-	)
-}
-
-/** The folders shared with one task (v1), or with every task the user can open (v2) */
-export function createSharedFoldersCollection(
-	opts: (CollectionFactoryOpts | CollectionFromServer) & { taskId?: string },
-) {
-	const { proxyPort, onError } = normalizeOpts(opts)
-	const path = opts.taskId === undefined ? '/v2/shared-folders' : `/v1/tasks/${opts.taskId}/shared-folders`
-
-	return createCollection(
-		electricCollectionOptions({
-			schema: sharedFolderSelectSchema,
-			shapeOptions: {
-				url: `http://localhost:${proxyPort}${path}`,
 				subsetMethod: 'POST',
 				onError: (err) => {
 					onError?.(err)

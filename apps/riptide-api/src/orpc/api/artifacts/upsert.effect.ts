@@ -63,8 +63,6 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 			)
 			.pipe(
 				Effect.catchTags({
-					InSharedFolderError: ({ message }) =>
-						Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
 					TaskPermissionDeniedError: () =>
 						Effect.fail(

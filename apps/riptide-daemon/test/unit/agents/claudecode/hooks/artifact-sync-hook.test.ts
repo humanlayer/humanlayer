@@ -102,25 +102,6 @@ describe('createArtifactSyncHook', () => {
 			expect(manager.sent).toHaveLength(0)
 		})
 
-		test.each(['Write', 'Edit'])('does not upload a %s in a folder that another task shares', async (toolName) => {
-			const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
-			const manager = createRecordingSyncManager(undefined, folder)
-			const hook = createArtifactSyncHookForTest(manager, sessionId, cwd, null, null, createNoopServices())
-
-			const result = await hook(
-				createHookInput({
-					tool_name: toolName,
-					tool_input: { file_path: `${cwd}/rpi/tasks/${taskSlug}/design/colors.txt`, content: 'red' },
-				} as Partial<HookInput>),
-				undefined,
-				{ signal: new AbortController().signal },
-			)
-
-			expect(JSON.stringify(result)).toContain('design/colors.txt is in a shared folder, which is read-only here')
-			expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
-			expect(manager.sent).toHaveLength(0)
-		})
-
 		test('skips paths not in rpi/ directory', async () => {
 			const manager = createRecordingSyncManager()
 			const hook = createArtifactSyncHookForTest(manager, sessionId, cwd, null, null, createNoopServices())

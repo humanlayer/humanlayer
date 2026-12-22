@@ -21,8 +21,3 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function isUuid(value: string): boolean {
 	return UUID_RE.test(value)
 }
-
-/** Whether a value can be the path of a folder in a task: names with one slash between them. */
-export function isFolderPath(value: string): boolean {
-	return value.length <= 1024 && !value.includes('\0') && value.split('/').every((name) => name !== '')
-}

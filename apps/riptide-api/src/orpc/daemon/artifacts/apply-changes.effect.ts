@@ -21,8 +21,6 @@ export const daemonApplyArtifactChangesProcedure = effectOrpcDaemonBase.artifact
 					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
 					TaskPermissionDeniedError: () =>
 						Effect.fail(errors.FORBIDDEN({ data: { message: 'Edit permission required' } })),
-					// Moves into a shared folder were left out, and nothing else can be in one.
-					InSharedFolderError: (error) => Effect.die(error),
 					PostgresDbQueryError: (error) => mapPostgresErrorToResponse(error, errors),
 					PostgresDbTransactionError: (error) => mapPostgresErrorToResponse(error, errors),
 				}),

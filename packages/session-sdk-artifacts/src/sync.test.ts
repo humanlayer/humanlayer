@@ -61,19 +61,4 @@ describe('ArtifactSync', () => {
 
 		expect(upserted.sort()).toEqual(['notes/idea.md', 'plan.md'])
 	})
-
-	it('does not send a file in a folder that the daemon lists as shared, nor the list', async () => {
-		const { host, cwd, store, upserted } = await makeHost()
-		await writeFile(join(store, 'plan.md'), '# Plan')
-		await mkdir(join(store, 'design'))
-		await writeFile(join(store, 'design', 'colors.md'), 'blue')
-		await mkdir(join(store, 'designs'))
-		await writeFile(join(store, 'designs', 'mine.md'), 'mine')
-		// The daemon's list of the folders it keeps for other tasks. Its name and format are shared with the daemon.
-		await writeFile(join(store, '.humanlayer-shared-folders.json'), JSON.stringify({ folders: ['design'] }))
-
-		await syncAll(host, cwd, 'design/colors.md')
-
-		expect(upserted.sort()).toEqual(['designs/mine.md', 'plan.md'])
-	})
 })

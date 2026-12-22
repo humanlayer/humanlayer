@@ -80,11 +80,6 @@ export function isBrowserAddress(path: string): boolean {
 export interface DocumentFileSources<T extends FindableArtifact> {
 	/** The artifacts of the document's task. */
 	own: readonly T[]
-	/**
-	 * The artifacts in folders that other tasks share with the document's task, as it names them, with the
-	 * original as `sharedFrom`. Only those of source tasks the reader can open.
-	 */
-	shared: readonly (T & { sharedFrom?: T })[]
 	/** The artifacts of another task that a path names. */
 	ofTask: (scope: { taskId?: string; taskSlug?: string }) => readonly T[]
 }
@@ -97,27 +92,15 @@ export function unshownImageNote(reason: 'host' | 'missing' | 'error' | 'unshare
 	return `Could not load ${path}. Reload the page to try again.`
 }
 
-/**
- * The artifact a task path stands for, or undefined when no file has that name, now or before it was moved.
- * A file in a shared folder resolves to the source task's artifact, which is the one that has the file.
- */
+/** The artifact a task path stands for, or undefined when no file has that name, now or before it was moved. */
 export function findDocumentFile<T extends FindableArtifact>(
 	path: Extract<DocumentPath, { kind: 'task' }>,
 	document: TaskDocument,
 	sources: DocumentFileSources<T>,
 ): T | undefined {
-	if (path.taskId !== document.taskId) {
-		const find = artifactFinder(sources.ofTask(path))
-		for (const name of path.names) {
-			const found = find(name)[0]
-			if (found) return found
-		}
-		return undefined
-	}
-	const findOwn = artifactFinder(sources.own)
-	const findShared = artifactFinder(sources.shared)
+	const find = artifactFinder(path.taskId === document.taskId ? sources.own : sources.ofTask(path))
 	for (const name of path.names) {
-		const found = findOwn(name)[0] ?? findShared(name)[0]?.sharedFrom
+		const found = find(name)[0]
 		if (found) return found
 	}
 	return undefined
@@ -134,9 +117,8 @@ export type DocumentFile<T> =
 	| { kind: 'task'; artifact: T | undefined; taskId: string | undefined }
 
 /**
- * The file a path in `document` names, by the rules in {@link documentPath}, and the task to open it in. A
- * file of a folder that another task shares with the document's task opens in the document's task, the way
- * its file tree opens it. `document` is null while it loads.
+ * The file a path in `document` names, by the rules in {@link documentPath}, and the task to open it in.
+ * `document` is null while it loads.
  */
 export function findDocumentPath<T extends FindableArtifact & { task_id?: string | null }>(
 	path: string,
@@ -148,7 +130,5 @@ export function findDocumentPath<T extends FindableArtifact & { task_id?: string
 	const target = documentPath(path, document)
 	if (target.kind !== 'task') return target
 	const artifact = findDocumentFile(target, document, sources)
-	if (!artifact) return { kind: 'task', artifact, taskId: undefined }
-	const taskId = target.taskId === document.taskId ? document.taskId : (artifact.task_id ?? undefined)
-	return { kind: 'task', artifact, taskId }
+	return { kind: 'task', artifact, taskId: artifact?.task_id ?? undefined }
 }

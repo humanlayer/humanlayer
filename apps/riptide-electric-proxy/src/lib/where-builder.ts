@@ -1,6 +1,5 @@
 import { artifactComments } from '@humanlayer/db/tables/artifact-comments'
 import { artifacts } from '@humanlayer/db/tables/artifacts'
-import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
 import { tasks } from '@humanlayer/db/tables/tasks'
 import { and, type SQL, sql } from 'drizzle-orm'
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core'
@@ -66,7 +65,7 @@ export function buildWhereFragmentWithAcl(
 	auth: { organizationId: string; userId: string },
 	options?: {
 		taskIdColumn?: string
-		additionalConditions?: (WhereCondition | SQL)[]
+		additionalConditions?: WhereCondition[]
 	},
 ): { fragment: string; params: unknown[] } {
 	const taskIdCol = options?.taskIdColumn ?? 'task_id'
@@ -86,8 +85,8 @@ export function buildWhereFragmentWithAcl(
 		))
 	)`
 
-	const additionalExpressions = (options?.additionalConditions ?? []).map((condition) =>
-		'column' in condition ? sql`${sql.identifier(condition.column.name)} = ${condition.value}` : condition,
+	const additionalExpressions = (options?.additionalConditions ?? []).map(
+		({ column, value }) => sql`${sql.identifier(column.name)} = ${value}`,
 	)
 
 	const queryBuilder = new QueryBuilder()
@@ -95,71 +94,6 @@ export function buildWhereFragmentWithAcl(
 		.select()
 		.from(table)
 		.where(and(orgCondition, ownershipOrAcl, ...additionalExpressions))
-		.toSQL()
-
-	const fragment = query.replace(/^SELECT .* FROM .* WHERE\s+/i, '')
-	return { fragment, params }
-}
-
-/**
- * Matches the artifacts in a folder, whatever characters its name has.
- *
- * Postgres answers a shape's first load, and Electric judges every later change itself. They disagree
- * about both ways to ask for a prefix. Electric (1.7.12) reads the backslash in `\_` as a character to
- * match, and Postgres compares text by the database's collation, not byte by byte. So Postgres uses
- * the pattern and Electric uses the range. The last condition tells them apart: it is true only where
- * a backslash doesn't escape. If Electric fixes that, the pattern alone decides there too.
- */
-export function isInFolder(column: PgColumn, folder: string): SQL {
-	const name = sql.identifier(column.name)
-	const pattern = `${folder.replace(/[\\%_]/g, (character) => `\\${character}`)}/%`
-	// `0` is the character after `/`.
-	return sql`(
-		${name} LIKE ${pattern}
-		OR (
-			${name} >= ${`${folder}/`} AND ${name} < ${`${folder}0`}
-			AND NOT (${sql.raw(String.raw`'%' LIKE '\%'`)})
-		)
-	)`
-}
-
-/**
- * The folders shared with the tasks that the user can open, or with one of those tasks. A row says
- * which task a folder comes from and its path there, and nothing about what is in it.
- */
-export function buildWhereFragmentForSharedFolders(
-	auth: { organizationId: string; userId: string },
-	taskId?: string,
-): { fragment: string; params: unknown[] } {
-	const taskIdColumn = sql.identifier('task_id')
-	const organizationColumn = sql.identifier('organization_id')
-	const canOpenTask = sql`(
-		${taskIdColumn} IN (
-			SELECT ${sql.identifier('id')} FROM ${sql.identifier('tasks')}
-			WHERE ${sql.identifier('resource_owner_user_id')} = ${auth.userId}
-			AND ${organizationColumn} = ${auth.organizationId}
-		)
-		OR ${taskIdColumn} IN (
-			SELECT ${taskIdColumn} FROM ${sql.identifier('task_user_acl')}
-			WHERE ${sql.identifier('subject_user_id')} = ${auth.userId}
-			AND ${organizationColumn} = ${auth.organizationId}
-		)
-		OR ${taskIdColumn} IN (
-			SELECT ${taskIdColumn} FROM ${sql.identifier('task_organization_acl')}
-			WHERE ${organizationColumn} = ${auth.organizationId}
-		)
-	)`
-
-	const { sql: query, params } = new QueryBuilder()
-		.select()
-		.from(sharedFolders)
-		.where(
-			and(
-				sql`${organizationColumn} = ${auth.organizationId}`,
-				canOpenTask,
-				taskId === undefined ? undefined : sql`${taskIdColumn} = ${taskId}`,
-			),
-		)
 		.toSQL()
 
 	const fragment = query.replace(/^SELECT .* FROM .* WHERE\s+/i, '')

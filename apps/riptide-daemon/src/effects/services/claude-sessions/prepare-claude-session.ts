@@ -3,7 +3,7 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { WorkspaceView } from '@humanlayer/db/utils/workspace-view'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
-import { artifactInstructions, HINT_SECTION, type SharedFolderInstructions } from '@humanlayer/session-sdk-artifacts'
+import { artifactInstructions, HINT_SECTION } from '@humanlayer/session-sdk-artifacts'
 import dedent from 'dedent'
 import { Clock, Effect, Option } from 'effect'
 import * as Path from 'effect/Path'
@@ -193,14 +193,12 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		let workspaceSetupProgress: string | null = null
 		let missingFiles: string[] = []
 		let movesFollowFiles = false
-		let sharedFolders: SharedFolderInstructions[] = []
 		if (session.task_id) {
 			const taskId = session.task_id
 			const taskSync = yield* taskSyncService.ensureTaskSync({ taskId, workingDirectory: cwd })
 			syncManager = taskSync.createSessionManager(sessionId)
 			missingFiles = yield* Effect.promise(() => taskSync.findMissingFiles())
 			movesFollowFiles = taskSync.canMoveArtifacts()
-			sharedFolders = taskSync.getSharedFolders()
 			taskRecord = currentCollections.tasks.toArray.find((task) => task.id === taskId)
 			taskSlug = taskRecord?.slug ?? taskSync.getTaskSlug()
 			ticketId = taskRecord?.ticket_id ?? null
@@ -316,7 +314,7 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		if (taskSlug) {
 			const artifactPath = getArtifactSymlinkPath(cwd, taskSlug)
 			systemPromptAdditions.push(
-				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles, sharedFolders)}\n</${HINT_SECTION}>`,
+				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles)}\n</${HINT_SECTION}>`,
 			)
 		}
 		const contextShardsBlock = yield* loadClaudeContextShards(input)

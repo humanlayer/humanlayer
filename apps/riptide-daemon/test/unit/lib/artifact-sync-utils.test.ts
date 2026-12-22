@@ -51,7 +51,7 @@ test('folderNotes names what moved, up to a limit', () => {
 		to: `shots/${index}.png`,
 		isNewVersion: false,
 	}))
-	const [note] = folderNotes({ changes: { moved }, failed: [], sharedNotes: [] })
+	const [note] = folderNotes({ changes: { moved }, failed: [] })
 	expect(note).toContain('- shot-19.png is now shots/19.png\n- and 5 more')
 })
 

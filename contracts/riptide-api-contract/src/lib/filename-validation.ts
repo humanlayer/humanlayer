@@ -100,22 +100,20 @@ export const safeSubpathSchema = z
 		message: 'Path must be relative without empty segments or trailing slashes',
 	})
 
-/** Hosts keep these at the top of a task folder for themselves, as `isSyncableSubpath` in session-sdk-artifacts says. */
+/** Hosts keep this at the top of a task folder for themselves, as `isSyncableSubpath` in session-sdk-artifacts says. */
 const HOST_TRASH_FOLDER = '.trash'
-const HOST_SHARED_FOLDERS_FILE = '.humanlayer-shared-folders.json'
 
 /**
  * Whether hosts never write a file at this path, so content saved there would reach none of them. Any
  * spelling counts that a disk could keep as the same path.
  */
 export function isHostReservedPath(path: string): boolean {
-	const folded = foldName(path)
-	return folded === HOST_SHARED_FOLDERS_FILE || folded.split('/', 1)[0] === HOST_TRASH_FOLDER
+	return foldName(path).split('/', 1)[0] === HOST_TRASH_FOLDER
 }
 
 /** A path that content can be saved or moved to. Reading and deleting take any {@link safeSubpathSchema}. */
 export const writableSubpathSchema = safeSubpathSchema.refine((path) => !isHostReservedPath(path), {
-	message: `HumanLayer uses ${HOST_TRASH_FOLDER}/ and ${HOST_SHARED_FOLDERS_FILE} for itself. Choose another path`,
+	message: `HumanLayer uses ${HOST_TRASH_FOLDER}/ for itself. Choose another path`,
 })
 
 /** Where to look in a task's artifacts: one file, or everything in a folder when the path ends in `/`. */
@@ -132,24 +130,3 @@ export function isAtArtifactPath(fileName: string, path: string): boolean {
 
 /** Names that some file systems keep as one file: `Café.md` and `café.md`, in either Unicode form. */
 export const foldName = (path: string) => path.normalize('NFC').toLowerCase()
-
-/** The app saves attachments here, so the name has to stay free in every task. */
-const ATTACHMENTS_FOLDER = 'uploads'
-
-/** What a folder from another task can be called: one folder at the top of the task, and not a hidden one. */
-export const sharedFolderNameSchema = safeFileNameSchema
-	.max(100)
-	.refine((name) => name === name.trim() && !/[.\s]$/.test(name), {
-		message: 'A folder name cannot start or end with a space, or end with a period',
-	})
-	.refine((name) => !name.startsWith('.') && foldName(name) !== ATTACHMENTS_FOLDER, {
-		message: 'HumanLayer uses that folder name. Choose another one',
-	})
-
-/**
- * Whether a path is a shared folder or something in it. Any spelling counts that one of the task's
- * hosts could keep as the same folder.
- */
-export function isInSharedFolder(path: string, folderName: string): boolean {
-	return foldName(path.split('/', 1)[0] ?? '') === foldName(folderName)
-}

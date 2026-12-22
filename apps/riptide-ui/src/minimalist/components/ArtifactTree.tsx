@@ -1,7 +1,6 @@
-import { ChevronRight, FileText, Folder, FolderUp, Image } from 'lucide-react'
+import { ChevronRight, FileText, Folder, Image } from 'lucide-react'
 import { type CSSProperties, useRef, useState } from 'react'
 
-import { type SharedFolder, useSharedFolders } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useMountEffect } from '@/hooks/useMountEffect'
 import { type ArtifactFolder, artifactTree, viewerFor } from '@/minimalist/lib/artifact-tree'
@@ -36,12 +35,9 @@ export function ArtifactTree({
 }) {
 	const revealed = useRef<{ artifactId: string; folders: Set<string> } | null>(null)
 	const artifacts = useTaskArtifacts(taskId)
-	const sharedFolders = useSharedFolders(taskId)
-	const { documents, folders } = artifactTree(artifacts, sharedFolders)
+	const { documents, folders } = artifactTree(artifacts)
 	const isEmpty = documents.length === 0 && folders.length === 0
-	const selected = artifacts
-		.concat(sharedFolders.flatMap((folder) => folder.artifacts))
-		.find((artifact) => artifact.id === selectedId)
+	const selected = artifacts.find((artifact) => artifact.id === selectedId)
 	return (
 		<>
 			{/* Before the folders' own, so that opening an artifact again expands its folders again. */}
@@ -112,10 +108,6 @@ function ArtifactFolderRow({
 		revealed.current.folders.add(name)
 		setOpen(true)
 	}
-	const share = folder.shared?.name === folder.path ? folder.shared : undefined
-	const Icon = share ? FolderUp : Folder
-	const source = share ? sourceOf(share) : null
-	const count = share?.isUnreadable ? null : folder.fileCount
 	return (
 		<>
 			{selected?.file_name.startsWith(`${folder.path}/`) ? (
@@ -126,10 +118,8 @@ function ArtifactFolderRow({
 				className={`row folder${open ? ' open' : ''}`}
 				style={indent(depth)}
 				aria-expanded={open}
-				aria-label={[folder.label, count === null ? null : plural(count, 'artifact'), source]
-					.filter((part) => part !== null)
-					.join(', ')}
-				title={source ?? folder.path}
+				aria-label={`${folder.label}, ${plural(folder.fileCount, 'artifact')}`}
+				title={folder.path}
 				onClick={() => setOpen(!open)}
 				onContextMenu={(event) => {
 					event.preventDefault()
@@ -137,18 +127,17 @@ function ArtifactFolderRow({
 				}}
 			>
 				<ChevronRight className="i chev" strokeWidth={1.6} />
-				<Icon className="i" strokeWidth={1.6} />
+				<Folder className="i" strokeWidth={1.6} />
 				<span className="t" ref={anchor}>
 					{folder.label}
 				</span>
-				<span className="meta">{count}</span>
+				<span className="meta">{folder.fileCount}</span>
 			</button>
 			{menu ? (
 				<ArtifactFolderMenu
 					anchor={anchor}
 					taskId={selection.taskId}
 					path={folder.path}
-					shared={folder.shared}
 					onClose={() => setMenu(false)}
 				/>
 			) : null}
@@ -160,22 +149,8 @@ function ArtifactFolderRow({
 					selection={selection}
 				/>
 			) : null}
-			{open && share && folder.fileCount === 0 ? (
-				<div className="empty in-folder" style={indent(depth + 1)}>
-					{share.isUnreadable
-						? "You can't open the task these artifacts are in. Ask its owner for access."
-						: share.sourceTask
-							? 'No artifacts in this folder'
-							: 'Loading…'}
-				</div>
-			) : null}
 		</>
 	)
-}
-
-/** Where a shared folder comes from. It doesn't name a task you can't open. */
-function sourceOf(share: SharedFolder): string {
-	return `Shared from ${share.sourceTask?.name || 'another task'}, read-only`
 }
 
 /** Runs each time the folder row shows with a new artifact open in it. */

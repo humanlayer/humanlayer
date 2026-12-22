@@ -133,7 +133,7 @@ describe('moves from a task folder', () => {
 		expect(store.objects.get((await readRow(created.artifactId)).s3_key ?? '')).toBe('old picture')
 	})
 
-	test.each(['.trash/a.md', '.Trash/a.md', '.humanlayer-shared-folders.json'])(
+	test.each(['.trash/a.md', '.Trash/a.md'])(
 		'refuses a save or a move to %s, which hosts keep for themselves',
 		async (path) => {
 			const id = await saveText('a.md', 'a')

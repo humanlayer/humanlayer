@@ -8,13 +8,7 @@ import { UiProvider } from '@/minimalist/lib/ui-state'
 import { MinimalistTaskPage } from './TaskPage'
 
 const { data, route, navigate, mounts } = vi.hoisted(() => ({
-	data: {
-		task: null as unknown,
-		sessions: [] as Session[],
-		artifacts: [] as unknown[],
-		sharedFolders: [] as unknown[],
-		canSend: true,
-	},
+	data: { task: null as unknown, sessions: [] as Session[], artifacts: [] as unknown[], canSend: true },
 	route: { search: {} as Record<string, unknown> },
 	navigate: vi.fn(),
 	mounts: vi.fn(),
@@ -43,10 +37,6 @@ vi.mock('@/minimalist/lib/data', () => ({
 	useTaskArtifacts: () => data.artifacts,
 	canReview: (task: { workspace_id?: string | null }) => Boolean(task.workspace_id),
 }))
-vi.mock('@/hooks/live-queries/useSharedFolders', () => ({
-	useSharedFolders: () => data.sharedFolders,
-	useSharedFoldersState: () => ({ folders: data.sharedFolders, isReady: true }),
-}))
 vi.mock('@/minimalist/lib/access', () => ({ useSessionAccess: () => ({ canSendPrompt: data.canSend }) }))
 vi.mock('@/components/diffs/TaskDiffScope', () => ({
 	TaskDiffScope: ({ children }: { children: ReactNode }) => <div data-testid="diff-scope">{children}</div>,
@@ -70,13 +60,11 @@ vi.mock('./ThreadView', () => ({
 }))
 vi.mock('./ArtifactPanel', () => ({
 	ArtifactView: ({
-		task,
 		artifact,
 		sessionId,
 		focus,
 	}: {
-		task: { id: string }
-		artifact: { id: string; file_name: string }
+		artifact: { id: string }
 		sessionId: string | null
 		focus?: { comment?: string }
 	}) => {
@@ -86,7 +74,6 @@ vi.mock('./ArtifactPanel', () => ({
 				Artifact {artifact.id}
 				<output data-testid={`target-${artifact.id}`}>{sessionId ?? 'No recipient'}</output>
 				<output>{focus?.comment}</output>
-				<output data-testid={`opened-${artifact.id}`}>{`${task.id}/${artifact.file_name}`}</output>
 				<textarea
 					aria-label={`Comment ${artifact.id}`}
 					value={draft}
@@ -124,7 +111,6 @@ beforeEach(() => {
 		{ id: 'prd', file_name: 'prd.md' },
 		{ id: 'research', file_name: 'research.md' },
 	]
-	data.sharedFolders = []
 	data.canSend = true
 	route.search = {}
 	navigate.mockImplementation(({ search }) => {
@@ -267,22 +253,5 @@ describe('task destinations', () => {
 		expect(screen.getByTestId('target-research')).toHaveTextContent('first')
 		view.click('Pull requests')
 		expect(screen.getByTestId('target-research')).toHaveTextContent('first')
-	})
-	it('opens an artifact in a shared folder as the original in its own task, until you lose access to that', () => {
-		const original = { id: 'colors', file_name: 'tokens/colors.md' }
-		const folder = { id: 'share', name: 'design-tokens', sourceTask: { id: 'design', name: 'Design system' } }
-		const here = { ...original, file_name: 'design-tokens/colors.md', sharedFrom: original }
-		data.sharedFolders = [{ ...folder, artifacts: [here] }]
-		route.search = { artifactId: 'colors', commentId: 'linked-comment' }
-		const view = openPage('first')
-		expect(screen.getByTestId('opened-colors')).toHaveTextContent('design/tokens/colors.md')
-		// Its comments are the source task's business, so no session here gets them.
-		expect(screen.getByTestId('target-colors')).toHaveTextContent('No recipient')
-		expect(screen.getByText('linked-comment')).toBeVisible()
-
-		data.sharedFolders = [{ ...folder, sourceTask: null, isUnreadable: true, artifacts: [] }]
-		view.update()
-		expect(screen.queryByTestId('opened-colors')).toBeNull()
-		expect(screen.getByText("This artifact was deleted or isn't shared with you.")).toBeVisible()
 	})
 })

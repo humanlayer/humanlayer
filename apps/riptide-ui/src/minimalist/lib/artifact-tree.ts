@@ -1,6 +1,5 @@
 import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
 
-import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { isImageFileName } from '@/lib/task-artifact-path'
 import { isPromptArtifact, isTemporaryArtifact } from '@/minimalist/lib/artifacts'
@@ -15,36 +14,24 @@ export type ArtifactFolder = {
 	fileCount: number
 	folders: ArtifactFolder[]
 	artifacts: TaskArtifact[]
-	/** The share it belongs to, when another task shares it or a folder around it. */
-	shared?: SharedFolder
 }
 
-type Directory = { folders: Map<string, Directory>; artifacts: TaskArtifact[]; shared?: SharedFolder }
+type Directory = { folders: Map<string, Directory>; artifacts: TaskArtifact[] }
 
 /**
  * What the sidebar shows for a task's artifacts. Folders are only what the file names imply, so an
  * empty one can't appear. Files are newest first with the task's prompt last; folders are A to Z
- * with `uploads/` last. Temporary files are left out. A folder that another task shares is always there,
- * on a row of its own, even when there is nothing to show in it.
+ * with `uploads/` last. Temporary files are left out.
  */
-export function artifactTree(
-	artifacts: TaskArtifact[],
-	sharedFolders: SharedFolder[] = [],
-): { documents: TaskArtifact[]; folders: ArtifactFolder[] } {
+export function artifactTree(artifacts: TaskArtifact[]): { documents: TaskArtifact[]; folders: ArtifactFolder[] } {
 	const root: Directory = { folders: new Map(), artifacts: [] }
-	for (const shared of sharedFolders) root.folders.set(shared.name, { folders: new Map(), artifacts: [], shared })
-	const newestFirst = [
-		...artifacts.filter((artifact) => !isTemporaryArtifact(artifact)),
-		...sharedFolders.flatMap((shared) => shared.artifacts),
-	].sort((a, b) => toMs(b.last_updated_at) - toMs(a.last_updated_at))
+	const newestFirst = artifacts
+		.filter((artifact) => !isTemporaryArtifact(artifact))
+		.sort((a, b) => toMs(b.last_updated_at) - toMs(a.last_updated_at))
 	for (const artifact of newestFirst) {
 		let directory = root
 		for (const name of artifact.file_name.split('/').slice(0, -1)) {
-			const next = directory.folders.get(name) ?? {
-				folders: new Map(),
-				artifacts: [],
-				shared: directory.shared,
-			}
+			const next = directory.folders.get(name) ?? { folders: new Map(), artifacts: [] }
 			directory.folders.set(name, next)
 			directory = next
 		}
@@ -68,9 +55,7 @@ function foldersIn(directory: Directory, parent: string): ArtifactFolder[] {
 
 function folderRow(directory: Directory, parent: string, label: string): ArtifactFolder {
 	const [only, second] = directory.folders
-	const isShare = parent === '' && label === directory.shared?.name
-	if (only && !second && directory.artifacts.length === 0 && !isShare)
-		return folderRow(only[1], parent, `${label}/${only[0]}`)
+	if (only && !second && directory.artifacts.length === 0) return folderRow(only[1], parent, `${label}/${only[0]}`)
 	const path = `${parent}${label}`
 	const folders = foldersIn(directory, `${path}/`)
 	return {
@@ -79,7 +64,6 @@ function folderRow(directory: Directory, parent: string, label: string): Artifac
 		fileCount: folders.reduce((count, folder) => count + folder.fileCount, directory.artifacts.length),
 		folders,
 		artifacts: directory.artifacts,
-		shared: directory.shared,
 	}
 }
 

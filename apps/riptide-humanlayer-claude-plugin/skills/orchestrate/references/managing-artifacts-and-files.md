@@ -39,22 +39,7 @@ curl -sS -f -X PUT -H "Content-Type: $type" --data-binary @"$f" "$(jq -r .upload
 - `upsert` replaces an artifact with the same name and keeps the old one as a version. Its output says `"created": false` when it replaced one.
 - The `Content-Type` header must match `--content-type`.
 
-## Share a folder with another task
-
-To use one task's files in another, share the folder instead of copying it. It shows up there as a read-only folder and follows every change to the original.
-
-```bash
-humanlayer --dev api folders share --source-task-id <from task id> --source-path screenshots --task-id <to task id> --name <folder name>
-humanlayer --dev api folders unshare --task-id <to task id> --name <folder name>
-```
-
-- You need read access to the source task and edit access to the task that gets the folder. Nobody gains access: people who can't open the source task see the folder's name and no files.
-- The name is one folder at the top of the task. It fails if the task already uses the name.
-- Change the files in the source task. Copy a file to another folder to make your own version.
-
 ## Copy to another task
-
-Copy a file to change it separately from the original.
 
 Text: read the content, then upsert it into the other task.
 

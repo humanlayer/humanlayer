@@ -14,7 +14,7 @@ Find the job, read its reference, run the commands, and report the result in a l
 | Launch a session | [launch-session.md](references/launch-session.md) |
 | List tasks and statuses | [list-tasks.md](references/list-tasks.md) |
 | Find a task's PR | [task-prs.md](references/task-prs.md) |
-| Upload, share, copy, move, or delete artifacts | [managing-artifacts-and-files.md](references/managing-artifacts-and-files.md) |
+| Upload, copy, move, or delete artifacts | [managing-artifacts-and-files.md](references/managing-artifacts-and-files.md) |
 
 Rules:
 

@@ -28,7 +28,6 @@ import { getOnlineHostsCollection } from '@/collections/electric/online-hosts'
 import { getProviderLoginRequestsCollection } from '@/collections/electric/provider-login-requests'
 import { getQueuedMessagesCollection } from '@/collections/electric/queued-messages'
 import { getSessionsCollection } from '@/collections/electric/sessions'
-import { getSharedFoldersCollection } from '@/collections/electric/shared-folders'
 import { getTaskOrganizationAclsCollection } from '@/collections/electric/task-organization-acls'
 import { getTaskUserAclsCollection } from '@/collections/electric/task-user-acls'
 import { getTaskUserSettingsCollection } from '@/collections/electric/task-user-settings'
@@ -189,7 +188,6 @@ export type SyncContextValue = {
 		| ReturnType<typeof getQueryTaskWorkspaceSetupForHostCollection>
 	queuedMessagesCollection: ReturnType<typeof getQueuedMessagesCollection> | QueryQueuedMessagesCollection
 	agentSlashCommandsCollection: ReturnType<typeof getAgentSlashCommandsCollection>
-	sharedFoldersCollection: ReturnType<typeof getSharedFoldersCollection>
 	providerLoginRequestsCollection:
 		| ReturnType<typeof getProviderLoginRequestsCollection>
 		| ReturnType<typeof getQueryProviderLoginRequestsCollection>
@@ -224,7 +222,6 @@ export type SyncInternalContextValue = {
 		workspaceSetup: ConfirmTxFn
 		queuedMessages: ConfirmTxFn
 		providerLoginRequests: ConfirmTxFn
-		sharedFolders: ConfirmTxFn
 	}
 }
 
@@ -299,17 +296,6 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
 
 	const agentSlashCommandsElectric = useMemo(() => {
 		return getAgentSlashCommandsCollection(
-			user?.id ?? null,
-			organizationId,
-			getAccessToken,
-			isLoading,
-			tracker,
-			syncVersion,
-		)
-	}, [user?.id, organizationId, getAccessToken, isLoading, syncVersion])
-
-	const sharedFoldersElectric = useMemo(() => {
-		return getSharedFoldersCollection(
 			user?.id ?? null,
 			organizationId,
 			getAccessToken,
@@ -1038,9 +1024,6 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
 					await providerLoginRequestsElectric.utils.awaitTxId(Number(txId), AWAIT_TX_TIMEOUT)
 				}
 			},
-			sharedFolders: async (txId: string | number): Promise<void> => {
-				await sharedFoldersElectric.utils.awaitTxId(Number(txId), AWAIT_TX_TIMEOUT)
-			},
 		}),
 		[
 			modes.sessions,
@@ -1071,7 +1054,6 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
 			taskWorkspaceSetupForHostElectric,
 			queuedMessagesElectric,
 			providerLoginRequestsElectric,
-			sharedFoldersElectric,
 		],
 	)
 
@@ -1094,7 +1076,6 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
 					taskWorkspaceSetupForHostCollection,
 					queuedMessagesCollection,
 					agentSlashCommandsCollection: agentSlashCommandsElectric,
-					sharedFoldersCollection: sharedFoldersElectric,
 					providerLoginRequestsCollection,
 				}}
 			>

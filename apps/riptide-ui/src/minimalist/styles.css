@@ -4419,8 +4419,7 @@
 	.task-nav .row.folder {
 		padding-left: calc(8px + var(--depth) * 18px);
 	}
-	.task-nav .row.in-folder,
-	.task-nav .empty.in-folder {
+	.task-nav .row.in-folder {
 		padding-left: calc(26px + var(--depth) * 18px);
 	}
 	.task-nav .row .chev {

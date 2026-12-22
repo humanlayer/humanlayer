@@ -8,7 +8,6 @@ import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { providerLoginRequests } from '@humanlayer/db/tables/provider-login-requests'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
-import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
 import { taskOrganizationAcl } from '@humanlayer/db/tables/task-organization-acl'
 import { taskUserAcl } from '@humanlayer/db/tables/task-user-acl'
 import { taskUserSettings } from '@humanlayer/db/tables/task-user-settings'
@@ -30,7 +29,7 @@ import {
 	buildWhereFragmentForOrgScopedTasks,
 } from '../lib/v2-where-builder'
 import { isUuid } from '../lib/validation'
-import { applyWhereToUrl, buildWhereFragment, buildWhereFragmentForSharedFolders } from '../lib/where-builder'
+import { applyWhereToUrl, buildWhereFragment } from '../lib/where-builder'
 import { createAuthMiddleware } from '../middleware'
 import { createElectricOriginMiddleware } from './electric-origin'
 
@@ -107,13 +106,6 @@ export function createV2App(config: AppConfig) {
 		c.var.electricOriginUrl.searchParams.set('table', getTableName(artifacts))
 		const { fragment, params } = buildWhereFragmentForOrgScopedRows(artifacts, c.var.authContext)
 		c.var.electricOriginUrl.searchParams.set('columns', buildArtifactMetadataColumns())
-		applyWhereToUrl(c.var.electricOriginUrl, fragment, params)
-		return proxyElectricResponseWithRuntime(config, c.var.electricOriginUrl, undefined, c.req)
-	})
-
-	app.all('/shared-folders', async (c) => {
-		c.var.electricOriginUrl.searchParams.set('table', getTableName(sharedFolders))
-		const { fragment, params } = buildWhereFragmentForSharedFolders(c.var.authContext)
 		applyWhereToUrl(c.var.electricOriginUrl, fragment, params)
 		return proxyElectricResponseWithRuntime(config, c.var.electricOriginUrl, undefined, c.req)
 	})

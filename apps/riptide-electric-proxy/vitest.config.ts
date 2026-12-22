@@ -11,7 +11,6 @@ const databaseTests = [
 	'test/v1.sessions-by-host.test.ts',
 	'test/v1.tasks.$taskId.artifacts.test.ts',
 	'test/v1.shared-artifacts.test.ts',
-	'test/v1.shared-folders.test.ts',
 	'test/v1.shared-artifact-comments.test.ts',
 	'test/v1.daemon-approvals.test.ts',
 	'test/v2.*.test.ts',

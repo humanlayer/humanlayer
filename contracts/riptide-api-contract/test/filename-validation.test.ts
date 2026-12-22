@@ -2,10 +2,8 @@ import { describe, expect, test } from 'vitest'
 
 import {
 	artifactPathSchema,
-	isInSharedFolder,
 	safeFileNameSchema,
 	safeSubpathSchema,
-	sharedFolderNameSchema,
 	writableSubpathSchema,
 } from '../src/lib/filename-validation'
 
@@ -150,22 +148,8 @@ describe('safeSubpathSchema', () => {
 })
 
 test('content cannot be saved or moved to a path that hosts keep for themselves, in any case', () => {
-	for (const path of ['.trash/a.md', '.Trash/a.png', '.HumanLayer-Shared-Folders.json', '../a.md'])
+	for (const path of ['.trash/a.md', '.Trash/a.png', '../a.md'])
 		expect(writableSubpathSchema.safeParse(path).success).toBe(false)
 	for (const path of ['docs/.trash/a.md', '.trashed/a.md', 'a.md'])
 		expect(writableSubpathSchema.parse(path)).toBe(path)
-})
-
-test('a shared folder name is one plain name that hosts do not keep for themselves', () => {
-	for (const name of ['design', 'Design tokens', 'Café'])
-		expect(sharedFolderNameSchema.safeParse(name).success).toBe(true)
-	for (const name of ['', 'a/b', '..', '.trash', 'Uploads', ' design', 'design.'])
-		expect(sharedFolderNameSchema.safeParse(name).success).toBe(false)
-})
-
-test('a path is in a shared folder by its whole first name, in any case or Unicode form', () => {
-	for (const path of ['design', 'DESIGN/a.css', 'design/a/b.css']) expect(isInSharedFolder(path, 'design')).toBe(true)
-	for (const path of ['design2/a.css', 'old/design/a.css', 'design.css'])
-		expect(isInSharedFolder(path, 'design')).toBe(false)
-	expect(isInSharedFolder('Cafe\u0301/menu.md', 'caf\u00e9')).toBe(true)
 })

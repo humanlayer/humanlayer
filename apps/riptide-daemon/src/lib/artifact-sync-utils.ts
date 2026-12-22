@@ -23,7 +23,6 @@ import { getArtifactStoragePath, getArtifactSymlinkPath } from '@/lib/artifact-p
 import { extractArtifactSubpath, getArtifactSubpathPrefixes } from '@/lib/artifact-subpath'
 import { ARTIFACT_TRASH_DIRECTORY } from '@/lib/artifact-trash'
 import { readFrontmatter, uploadFailureReason } from '@/lib/daemon-artifact-host'
-import { sharedFolderNotes } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service'
 import type { FolderChangesResult } from '@/lib/sync-service-types'
 import { openFile, readFolder } from '@/lib/task-folder/files'
@@ -369,16 +368,11 @@ function listChanges(title: string, lines: readonly string[]): string {
 export function folderNotes({
 	changes,
 	failed,
-	sharedNotes,
 	unreadable = [],
-	unreadableShared = [],
 	trashed = [],
-}: Pick<
-	ShellSyncResult,
-	'changes' | 'failed' | 'sharedNotes' | 'unreadable' | 'unreadableShared' | 'trashed'
->): string[] {
+}: Pick<ShellSyncResult, 'changes' | 'failed' | 'unreadable' | 'trashed'>): string[] {
 	const { moved, failure } = changes
-	const notes: string[] = [...trashedNotes(trashed), ...sharedNotes]
+	const notes = trashedNotes(trashed)
 	const listMoves = (isNewVersion: boolean, title: string) => {
 		const lines = moved.filter((move) => move.isNewVersion === isNewVersion)
 		const isNow = isNewVersion ? 'is the new version of' : 'is now'
@@ -407,11 +401,6 @@ export function folderNotes({
 				'Could not read:',
 				unreadable.map((name) => name || 'the task folder'),
 			)}\nHumanLayer cannot upload what is in these. Everything else still syncs.`,
-		)
-	}
-	if (unreadableShared.length > 0) {
-		notes.push(
-			`${listChanges('Could not read:', unreadableShared)}\nThese are in folders that other tasks share with this one, so HumanLayer cannot keep the files in them up to date. Everything else still syncs.`,
 		)
 	}
 	if (failed.length > 0) notes.push(uploadFailedNote(failed))
@@ -628,12 +617,8 @@ export interface ShellSyncResult {
 	readonly failed: UploadFailure[]
 	/** What was moved in the cloud, or why not if the agent hasn't heard about it. */
 	readonly changes: Pick<FolderChangesResult, 'moved' | 'failure'>
-	/** What the agent should know about folders that other tasks share with this one. */
-	readonly sharedNotes: readonly string[]
 	/** Files and folders that can't be read, if the agent hasn't heard about them. */
 	readonly unreadable?: readonly string[]
-	/** The same for folders in shared folders. Nothing in them is this task's. */
-	readonly unreadableShared?: readonly string[]
 	/** The agent's edits that rows from the cloud put in the trash. */
 	readonly trashed?: readonly TrashedFile[]
 }
@@ -683,32 +668,23 @@ export async function syncShellCreatedArtifacts(params: {
 	return syncManager.scan(async () => {
 		const synced: SyncResult[] = []
 		const failed: UploadFailure[] = []
-		if (signal?.aborted) return { synced, failed, changes: NO_CHANGES, sharedNotes: [] }
-
-		// First of all, because a file that was moved into a shared folder goes back.
-		const shared = await syncManager.restoreSharedFolders(listNames)
-		const localOnly = shared.localOnly.filter(({ path, version }) => notices.isNew(path, version))
-		const sharedNotes = sharedFolderNotes({ ...shared, localOnly }, syncManager)
+		if (signal?.aborted) return { synced, failed, changes: NO_CHANGES }
 
 		// Before any upload, because a moved file that is uploaded first becomes a new artifact.
 		const found = await syncManager.compareFolder(listNames, namedMoves)
 		const files = new Map<string, TaskArtifactFile>()
 		for (const path of editedPaths) {
 			const fileName = extractArtifactSubpath(path, subpathPrefixes)
-			if (fileName && !syncManager.isInSharedFolder(fileName)) files.set(fileName, { fileName, path })
+			if (fileName) files.set(fileName, { fileName, path })
 		}
 		const editedNames = new Set(files.keys())
 		const inFolder = await listFiles()
-		const notReadShared = inFolder.unreadable.filter((name) => syncManager.isInSharedFolder(name))
-		const notRead = found?.unreadable ?? inFolder.unreadable.filter((name) => !notReadShared.includes(name))
-		const allNotRead = [...notRead, ...notReadShared]
-		const isNews = notices.isNew(UNREADABLE, allNotRead.join('\n')) && allNotRead.length > 0
-		const unreadable = isNews && notRead.length > 0 ? notRead : undefined
-		const unreadableShared = isNews && notReadShared.length > 0 ? notReadShared : undefined
-		const listed = inFolder.files.filter(({ fileName }) => !syncManager.isInSharedFolder(fileName))
+		const notRead = found?.unreadable ?? inFolder.unreadable
+		const isNews = notices.isNew(UNREADABLE, notRead.join('\n')) && notRead.length > 0
+		const unreadable = isNews ? notRead : undefined
 		// Files that failed before go last, so they can't use up the time of the others.
-		listed.sort((a, b) => Number(notices.has(a.fileName)) - Number(notices.has(b.fileName)))
-		for (const { fileName: listedName, path } of listed) {
+		inFolder.files.sort((a, b) => Number(notices.has(a.fileName)) - Number(notices.has(b.fileName)))
+		for (const { fileName: listedName, path } of inFolder.files) {
 			const fileName = found?.recordedNames.get(listedName) ?? listedName
 			if (!files.has(fileName)) files.set(fileName, { fileName, path })
 		}
@@ -749,18 +725,16 @@ export async function syncShellCreatedArtifacts(params: {
 		// A scan that was stopped tells nobody, so the next one tells about these.
 		const notes = () => ({
 			unreadable,
-			unreadableShared,
 			trashed: signal?.aborted ? [] : syncManager.takeTrashed(),
 		})
-		if (!found || signal?.aborted || isGivingUp)
-			return { synced, failed, changes: NO_CHANGES, sharedNotes, ...notes() }
+		if (!found || signal?.aborted || isGivingUp) return { synced, failed, changes: NO_CHANGES, ...notes() }
 
 		const { postponed, failure, moved } = await syncManager.applyFolderChanges(found, { listNames, signal })
 		// A moved file can have something to upload too: an edit, or all of it if the server skipped its move.
 		await uploadAll((fileName) => movedTo.has(fileName) && !postponed.includes(fileName))
 		const isNewFailure = failure !== undefined && notices.isNew(FOLDER_CHANGES, failure.reason)
 		const changes = { moved, failure: isNewFailure ? failure : undefined }
-		return { synced, failed, changes, sharedNotes, ...notes() }
+		return { synced, failed, changes, ...notes() }
 	})
 }
 

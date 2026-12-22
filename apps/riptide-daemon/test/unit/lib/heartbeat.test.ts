@@ -227,7 +227,7 @@ describe('serverCapabilities', () => {
 		const server = serverCapabilities()
 		expect(server.can('moveArtifacts')).toBeUndefined()
 		server.update(['moveArtifacts'])
-		expect([server.can('moveArtifacts'), server.can('sharedFolders')]).toEqual([true, false])
+		expect([server.can('moveArtifacts'), server.can('saveAfterUpload')]).toEqual([true, false])
 	})
 
 	test('stay as they were when a server from before the list answers, and are none if it answers first', () => {
