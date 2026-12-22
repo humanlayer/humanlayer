@@ -15,7 +15,7 @@ export interface FolderComparison {
 	readonly diff: FolderDiff
 	/** Recorded paths whose file is gone, with what the record said. */
 	readonly vanished: ReadonlyMap<string, FolderRecordEntry>
-	/** Recorded paths that nobody can be sure about, so nothing may be moved for them. */
+	/** Recorded paths that nobody can be sure about, so nothing may be deleted for them. */
 	readonly unclear: readonly string[]
 	/** The recorded name of a file that the disk lists in another Unicode form. */
 	readonly recordedNames: ReadonlyMap<string, string>
@@ -45,10 +45,16 @@ export async function compareFolder(input: {
 	readonly elsewhere: NamesOnDisk
 	/** By the old path, where an agent said it moved a file. Such a file can have an edit too. */
 	readonly named?: ReadonlyMap<string, string>
+	/** Whether a path is in a folder of another task. Nothing in there is compared. */
+	readonly isShared?: (path: string) => boolean
 }): Promise<FolderComparison> {
-	const { folder, recorded, elsewhere, named = new Map<string, string>() } = input
-	const unreadable = new Set(elsewhere.unreadable)
-	const listed = await listFolder(folder, (name) => unreadable.add(name))
+	const { folder, elsewhere, named = new Map<string, string>(), isShared = () => false } = input
+	const recorded = new Map([...input.recorded].filter(([path]) => !isShared(path)))
+	const unreadable = new Set(elsewhere.unreadable.filter((name) => !isShared(name)))
+	const all = await listFolder(folder, (name) => {
+		if (!isShared(name)) unreadable.add(name)
+	})
+	const listed = new Map([...all].filter(([name]) => !isShared(name)))
 	const isHidden = (path: string) => [...unreadable].some((name) => isIn(name, path))
 	const pathOf = (name: string) => join(folder, ...name.split('/'))
 	const { vanished, unclear, recordedNames, renamedFrom } = await findVanished({

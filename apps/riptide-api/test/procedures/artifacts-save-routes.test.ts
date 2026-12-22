@@ -151,12 +151,15 @@ describe('saving an image', () => {
 	})
 
 	// A host moves the file of a deleted artifact to its trash, so a save that left it deleted would lose the file.
-	test('takes the artifact out of the trash', async () => {
+	test('takes the artifact out of the trash, with its public link off', async () => {
 		const { artifactId } = await save('a.png', 'first')
-		await db.update(artifacts).set({ is_deleted: true }).where(eq(artifacts.id, artifactId))
+		await db
+			.update(artifacts)
+			.set({ is_deleted: true, share_enabled: true, public_permission: 'view' })
+			.where(eq(artifacts.id, artifactId))
 
 		expect((await save('a.png', 'first')).artifactId).toBe(artifactId)
-		expect(await readRow(artifactId)).toMatchObject({ is_deleted: false })
+		expect(await readRow(artifactId)).toMatchObject({ is_deleted: false, share_enabled: false })
 	})
 
 	test('refuses someone who can only read the task, and a task that is not there', async () => {

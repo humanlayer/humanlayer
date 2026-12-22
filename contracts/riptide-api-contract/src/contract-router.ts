@@ -4,8 +4,10 @@ import { discoverWorkspaceAgentCommandsContract } from './api/agent-commands/dis
 import { generateTitleContract } from './api/ai/generate-title'
 import { resolveApprovalContract } from './api/approvals/resolve'
 import { createUploadArtifactContract } from './api/artifacts/create-upload'
+import { deleteArtifactsContract } from './api/artifacts/delete'
 import { getArtifactContract } from './api/artifacts/get'
 import { listArtifactsContract } from './api/artifacts/list'
+import { restoreArtifactsContract } from './api/artifacts/restore'
 import { updateArtifactDeletionStatusContract } from './api/artifacts/update-deletion-status'
 import { upsertApiArtifactContract } from './api/artifacts/upsert'
 import { getArtifactVersionContract, listArtifactVersionsContract } from './api/artifacts/versions'
@@ -73,6 +75,8 @@ import { replyDiffCommentContract } from './api/diff-comments/reply'
 import { resolveDiffCommentContract } from './api/diff-comments/resolve'
 import { resolveBatchDiffCommentsContract } from './api/diff-comments/resolve-batch'
 import { durableStreamsContract } from './api/durable-streams'
+import { shareFolderContract } from './api/folders/share'
+import { unshareFolderContract } from './api/folders/unshare'
 import { listHostAliasesContract } from './api/hosts/alias-list'
 import { upsertHostAliasContract } from './api/hosts/alias-upsert'
 import { deleteHostContract } from './api/hosts/delete'
@@ -524,7 +528,13 @@ export const RiptideApiContract = {
 		},
 		upsert: upsertApiArtifactContract,
 		createUpload: createUploadArtifactContract,
+		delete: deleteArtifactsContract,
+		restore: restoreArtifactsContract,
 		updateDeletionStatus: updateArtifactDeletionStatusContract,
+	},
+	folders: {
+		share: shareFolderContract,
+		unshare: unshareFolderContract,
 	},
 	taskUserSettings: {
 		upsert: upsertTaskUserSettingsContract,

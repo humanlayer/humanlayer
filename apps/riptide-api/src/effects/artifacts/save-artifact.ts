@@ -8,6 +8,8 @@ import { hash as hashText } from 'ohash'
 import { buildUncheckedBlobKey } from '../../lib/s3-key-builder'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
 import { chooseBlobKeys, keyForVersion } from './blob-storage'
+import { refuseInSharedFolder } from './shared-folders'
+import { outOfTrash } from './trash'
 
 interface TextContent {
 	text: string
@@ -62,10 +64,12 @@ export interface SavedArtifact {
 /**
  * Saves content at a path of a task, which is the only way content reaches an existing task's
  * artifacts. What the artifact held before becomes a version. Saving to a deleted name restores the
- * artifact. Callers check permission first.
+ * artifact. Fails for a path in a folder that another task shares with this one. Callers check
+ * permission first.
  */
 export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresTransaction, input: SaveArtifactInput) {
 	const { task, path, author, content } = input
+	yield* refuseInSharedFolder(tx, task, [path])
 	const ownership = {
 		task_id: task.id,
 		task_slug: task.slug,
@@ -114,7 +118,7 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 						...columns,
 						task_slug: task.slug,
 						last_updated_at: BigInt(yield* Clock.currentTimeMillis),
-						is_deleted: false,
+						...outOfTrash,
 					})
 					.where(eq(artifacts.id, existing.id))
 					.returning({ id: artifacts.id })

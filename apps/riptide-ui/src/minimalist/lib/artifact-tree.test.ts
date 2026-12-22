@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { type ArtifactFolder, artifactTree } from '@/minimalist/lib/artifact-tree'
 
@@ -23,8 +24,14 @@ describe('artifactTree', () => {
 		expect(folders[0]!.folders[0]).toMatchObject({ path: 'evidence/run', label: 'run', fileCount: 1 })
 	})
 
-	it('leaves out tmp, and gives folders that hold only one folder a single row', () => {
-		const { folders } = artifactTree(artifacts('zebra/deep/a.md', 'tmp/b.md', 'evidence/c.md'))
-		expect(labels(folders)).toEqual(['evidence', 'zebra/deep'])
+	it('gives every shared folder a row of its own among the others, even if it is empty or called tmp', () => {
+		const shared = (name: string, ...files: string[]) => ({ name, artifacts: artifacts(...files) }) as SharedFolder
+		const { folders } = artifactTree(artifacts('zebra/a.md', 'evidence/a.md'), [
+			shared('tmp', 'tmp/deep/b.md'),
+			shared('design-tokens'),
+		])
+		expect(labels(folders)).toEqual(['design-tokens', 'evidence', 'tmp', 'zebra'])
+		expect(folders.map((folder) => folder.shared?.name)).toEqual(['design-tokens', undefined, 'tmp', undefined])
+		expect(folders[2]?.folders[0]).toMatchObject({ path: 'tmp/deep', label: 'deep', shared: { name: 'tmp' } })
 	})
 })

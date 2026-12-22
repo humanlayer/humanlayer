@@ -8,6 +8,7 @@ const artifacts = ['plan.md', 'mocks/a.html'].map((file_name, index) => ({
 	file_name,
 	last_updated_at: BigInt(index),
 }))
+vi.mock('@/hooks/live-queries/useSharedFolders', () => ({ useSharedFolders: () => [] }))
 vi.mock('@/minimalist/lib/data', () => ({ useTaskArtifacts: () => artifacts }))
 vi.mock('@/minimalist/components/TaskNavMenus', () => ({
 	ArtifactFolderMenu: () => null,

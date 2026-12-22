@@ -15,9 +15,9 @@ const recordEntrySchema = z.object({
 	/** The row names this content, but its bytes never reached S3. So the local file is the only copy. */
 	bytesMissing: z.literal(true).optional(),
 	/**
-	 * This host asked the cloud to move the artifact to one of these paths, and got no answer. So its next
-	 * row can say that this happened, even if the agent has undone it by then. It ends once the cloud
-	 * shows what happened.
+	 * This host asked the cloud to move the artifact to one of these paths, or to delete it, and got no
+	 * answer. So its next row can say that this happened, even if the agent has undone it by then.
+	 * Empty when it asked only for a delete. It ends once the cloud shows what happened.
 	 */
 	unconfirmed: z.array(z.string()).optional(),
 	/** When this host last asked, in milliseconds since 1970. A mark counts only for a while after that. */
@@ -73,10 +73,16 @@ export class FolderRecord {
 		return new Map(this.entries)
 	}
 
-	/** Keeps `unconfirmed`, because a later save says nothing about a move that had no answer. */
+	/**
+	 * Keeps `unconfirmed`, because a later save says nothing about a move that had no answer. A delete
+	 * is different: the server skips one whose artifact has other content, and every hash recorded here
+	 * is content the cloud has. So once the content changes, a delete without an answer can't happen.
+	 */
 	set(path: string, entry: FolderRecordEntry): void {
 		const before = this.entries.get(path)
-		const kept = before?.artifactId === entry.artifactId ? before : undefined
+		const isDeleteOnly = before?.unconfirmed?.length === 0
+		const isAnswered = isDeleteOnly && before.hash !== entry.hash
+		const kept = before?.artifactId === entry.artifactId && !isAnswered ? before : undefined
 		const { unconfirmed, unconfirmedAt, ...rest } = {
 			unconfirmed: kept?.unconfirmed,
 			unconfirmedAt: kept?.unconfirmedAt,

@@ -1,15 +1,13 @@
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { RefObject } from 'react'
 
-import { createArtifactActions } from '@/actions/artifacts'
-import { useSync, useSyncInternal } from '@/components/providers/SyncProvider'
 import { useArtifactContent } from '@/hooks/live-queries/useArtifactContent'
+import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 import { useBrowserAuth } from '@/hooks/use-browser-auth'
 import { useLocalTaskArtifactDirectory } from '@/hooks/useLocalTaskArtifactDirectory'
-import { useTaskPermissions } from '@/hooks/useTaskPermissions'
 import { openInEditor } from '@/integrations/desktop/editor'
 import { EDITOR_OPTIONS } from '@/lib/preferences'
 import { isElectron, isTauri } from '@/lib/utils'
@@ -23,7 +21,9 @@ import { useTask } from '@/minimalist/lib/data'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { useUi } from '@/minimalist/lib/ui-state'
 import { useArchive } from '@/minimalist/lib/use-archive'
+import { useArtifactDelete } from '@/minimalist/lib/use-artifact-delete'
 import { useCopy } from '@/minimalist/lib/use-copy'
+import { useStopSharing } from '@/minimalist/lib/use-stop-sharing'
 import { useRiptideApi } from '@/orpc/client'
 import { getAuthenticatedArtifactUrl } from '@/utils/artifact-links'
 import { getSessionShareUrl } from '@/utils/sharing-links'
@@ -131,21 +131,25 @@ export function SessionRowDialog({
 
 /**
  * An artifact row's right-click menu: copy its text, link or path, open it in your editor when
- * this computer has the file, and delete it with an undo. Mounts only while open.
+ * this computer has the file, and delete it with an undo. Mounts only while open. For one in a shared
+ * folder it is about the original, which you can delete only in its own task.
  */
 export function ArtifactRowMenu({
 	anchor,
-	artifact,
+	artifact: { sharedFrom, ...listed },
 	onClose,
 }: {
 	anchor: RefObject<HTMLElement | null>
 	artifact: TaskArtifact
 	onClose: () => void
 }) {
+	const artifact = sharedFrom ?? listed
 	const copy = useCopy()
 	const isDocument = viewerFor(artifact) === 'document'
 	const content = useArtifactContent(isDocument ? artifact.id : null).artifact?.content ?? ''
-	const deletion = useArtifactDelete(artifact)
+	const { user } = useBrowserAuth()
+	const deletion = useArtifactDelete(artifact.task_id ?? '')
+	const canDelete = !sharedFrom && (deletion.canEditTask || artifact.resource_owner_user_id === user?.id)
 	const link = getAuthenticatedArtifactUrl(artifact.task_id ?? '', artifact.id)
 	const run = (action: () => void) => () => {
 		onClose()
@@ -170,10 +174,10 @@ export function ArtifactRowMenu({
 			/>
 			<MenuItem label="Open in new window" onSelect={run(() => window.open(link, '_blank', 'noopener'))} />
 			<LocalFileItems artifact={artifact} run={run} />
-			{deletion.allowed ? (
+			{canDelete ? (
 				<>
 					<MenuSeparator />
-					<MenuItem label="Delete" onSelect={run(deletion.remove)} />
+					<MenuItem label="Delete" onSelect={run(() => deletion.deleteArtifact(artifact))} />
 				</>
 			) : null}
 		</Menu>
@@ -181,18 +185,23 @@ export function ArtifactRowMenu({
 }
 
 /**
- * An artifact folder's right-click menu: copy its path. It copies the full path when this computer has
- * the task's directory, and otherwise the path from the working directory, which works on any host.
+ * An artifact folder's right-click menu: copy its path, and delete everything in it with an undo.
+ * It copies the full path when this computer has the task's directory, and otherwise the path from
+ * the working directory, which works on any host. A folder that another task shares can't be deleted here,
+ * but the task can stop showing it.
  */
 export function ArtifactFolderMenu({
 	anchor,
 	taskId,
 	path,
+	shared,
 	onClose,
 }: {
 	anchor: RefObject<HTMLElement | null>
 	taskId: string
 	path: string
+	/** The share it belongs to, when the folder or one around it is shared. */
+	shared?: SharedFolder
 	onClose: () => void
 }) {
 	const copy = useCopy()
@@ -200,6 +209,13 @@ export function ArtifactFolderMenu({
 	const directory = useLocalTaskArtifactDirectory(taskId)
 	const root = directory ? `${directory.replace(/\/+$/, '')}/` : ''
 	const target = task?.slug ? `${root}.humanlayer/tasks/${task.slug}/${path}` : path
+	const deletion = useArtifactDelete(taskId)
+	const stopSharing = useStopSharing()
+	const change = !shared
+		? { label: 'Delete folder', apply: () => deletion.deleteFolder(path) }
+		: shared.name === path
+			? { label: 'Stop sharing', apply: () => stopSharing(shared) }
+			: null
 	const run = (action: () => void) => () => {
 		onClose()
 		action()
@@ -210,6 +226,12 @@ export function ArtifactFolderMenu({
 				label="Copy path"
 				onSelect={run(() => copy(target, 'Path copied', 'Could not copy the path. Try again.'))}
 			/>
+			{deletion.canEditTask && change ? (
+				<>
+					<MenuSeparator />
+					<MenuItem label={change.label} onSelect={run(change.apply)} />
+				</>
+			) : null}
 		</Menu>
 	)
 }
@@ -249,36 +271,4 @@ function LocalFileItems({ artifact, run }: { artifact: TaskArtifact; run: (actio
 			/>
 		</>
 	)
-}
-
-/** Whether you may delete the artifact (you edit the task, or it's yours), and the delete itself with an undo toast. */
-function useArtifactDelete(artifact: TaskArtifact) {
-	const { client: api } = useRiptideApi()
-	const { artifactsMetadataCollection, taskOrganizationAclsCollection, taskUserAclsCollection } = useSync()
-	const { confirmTx } = useSyncInternal()
-	const { user } = useBrowserAuth()
-	const { showToast } = useUi()
-	const { task } = useTask(artifact.task_id ?? '')
-	const { canEditTask } = useTaskPermissions(
-		task ?? undefined,
-		user?.id,
-		taskOrganizationAclsCollection,
-		taskUserAclsCollection,
-	)
-	const name = artifactName(artifact.file_name)
-	const remove = () => {
-		const actions = createArtifactActions(artifactsMetadataCollection, api, confirmTx.artifactsMetadata)
-		actions.deleteArtifact({ artifactId: artifact.id }).isPersisted.promise.then(
-			() =>
-				showToast(`Deleted ${name}`, {
-					label: 'Undo',
-					run: () =>
-						void actions
-							.restoreArtifact({ artifactId: artifact.id })
-							.isPersisted.promise.catch(() => showToast(`Could not restore ${name}. Try again.`)),
-				}),
-			() => showToast(`Could not delete ${name}. It is back in the list.`),
-		)
-	}
-	return { allowed: canEditTask || artifact.resource_owner_user_id === user?.id, remove }
 }

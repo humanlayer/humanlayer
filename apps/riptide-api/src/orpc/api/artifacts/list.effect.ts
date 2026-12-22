@@ -15,7 +15,7 @@ export const listArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifac
 }) {
 	const postgres = yield* PostgresDb
 	const { userId, organizationId } = context.auth
-	const { taskId, path } = input
+	const { taskId, path, includeDeleted } = input
 
 	return yield* postgres
 		.transaction((tx) =>
@@ -30,6 +30,7 @@ export const listArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifac
 							contentHash: artifacts.content_hash,
 							storageType: artifacts.storage_type,
 							fileSizeBytes: artifacts.file_size_bytes,
+							isDeleted: artifacts.is_deleted,
 							updatedAt: artifacts.last_updated_at,
 						})
 						.from(artifacts)
@@ -37,7 +38,7 @@ export const listArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifac
 							and(
 								eq(artifacts.task_id, taskId),
 								eq(artifacts.organization_id, organizationId),
-								eq(artifacts.is_deleted, false),
+								includeDeleted ? undefined : eq(artifacts.is_deleted, false),
 							),
 						),
 				)
@@ -51,6 +52,7 @@ export const listArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifac
 							contentHash: row.contentHash,
 							storageType: (row.storageType === 's3' ? 's3' : 'postgres') as 's3' | 'postgres',
 							fileSizeBytes: row.fileSizeBytes == null ? null : Number(row.fileSizeBytes),
+							isDeleted: row.isDeleted,
 							updatedAt: Number(row.updatedAt),
 						})),
 				}

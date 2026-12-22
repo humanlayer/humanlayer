@@ -14,6 +14,7 @@ interface Row {
 	former_names?: string[] | null
 	created_at?: bigint
 	task_id?: string
+	sharedFrom?: Row
 }
 
 const TASK = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -21,7 +22,7 @@ const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
 const doc: TaskDocument = { taskId: TASK, taskSlug: 'login-page', fileName: 'notes/plan.md', formerNames: null }
 
 const row = (id: string, file_name: string, extra: Partial<Row> = {}): Row => ({ id, file_name, ...extra })
-const sources = (own: Row[], ofTask: Row[] = []): DocumentFileSources<Row> => ({ own, ofTask: () => ofTask })
+const sources = (own: Row[], shared: Row[] = []): DocumentFileSources<Row> => ({ own, shared, ofTask: () => [] })
 
 describe('a link in a task document', () => {
 	test('leaves web addresses to the browser and marks paths outside a task folder as on the host', () => {
@@ -42,12 +43,15 @@ describe('a link in a task document', () => {
 		expect(find('../../../evidence/a.png')).toBeUndefined()
 	})
 
-	test('opens a file of another task in that task', () => {
-		const theirs = row('theirs', 'shots/a.png', { task_id: OTHER })
-		expect(findDocumentPath('.humanlayer/tasks/other/shots/a.png', doc, sources([], [theirs]))).toEqual({
+	test('opens a file of a shared folder as its source artifact, in the document task', () => {
+		const original = row('source', 'screenshots/a.png', { task_id: OTHER })
+		const shared = [row('source', 'design/a.png', { sharedFrom: original, task_id: OTHER })]
+		expect(findDocumentPath('design/a.png', doc, sources([], shared))).toEqual({
 			kind: 'task',
-			artifact: theirs,
-			taskId: OTHER,
+			artifact: original,
+			taskId: TASK,
 		})
+		// Someone who cannot open the source task has no artifacts in the folder.
+		expect(findDocumentPath('design/a.png', doc, sources([], []))).toMatchObject({ artifact: undefined })
 	})
 })

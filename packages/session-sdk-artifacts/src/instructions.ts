@@ -1,20 +1,31 @@
 /** More would only fill the prompt. */
 const MAX_LISTED_FILES = 50
 
+/** A folder of another task that this one can read. */
+export interface SharedFolderInstructions {
+	readonly name: string
+	/** Where its files come from, for example `screenshots/ in the task "Login page"`. */
+	readonly source: string
+	readonly isEmpty: boolean
+}
+
 /**
  * What every agent is told about its task's artifacts. `folder` is the path the agent should use, and
  * `missingFiles` names the files that couldn't be downloaded to this host. Set `movesFollowFiles` only
- * when the host moves artifacts with their files. The plugins only upload.
+ * when the host moves and deletes artifacts with their files. The plugins only upload, and know nothing
+ * about `sharedFolders`.
  */
 export function artifactInstructions(
 	folder: string,
 	missingFiles: readonly string[] = [],
 	movesFollowFiles = false,
+	sharedFolders: readonly SharedFolderInstructions[] = [],
 ): string {
 	const reorganize = movesFollowFiles
-		? "\nUse mv to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them. Removing a file here doesn't delete it for the user."
+		? "\nUse mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them."
 		: ''
 	const missing = missingFiles.length > 0 ? `\n\n${missingFilesNote(missingFiles)}` : ''
+	const shared = sharedFolders.length > 0 ? `\n\n${sharedFoldersNote(folder, sharedFolders)}` : ''
 	return `Your task's artifacts are in ${folder}.
 
 If the user requests an rpi: skill, or asks you to continue work on a task, and doesn't mention a file, look here first.
@@ -42,7 +53,20 @@ ${folder}/mocks/page.html
 \`\`\`
 Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
 Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
-Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${folder}/screenshots/image.png). Images elsewhere, like /tmp, won't display.${missing}`
+Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${folder}/screenshots/image.png). Images elsewhere, like /tmp, won't display.${shared}${missing}`
+}
+
+function sharedFoldersNote(folder: string, sharedFolders: readonly SharedFolderInstructions[]): string {
+	const lines = sharedFolders.map(({ name, source, isEmpty }) => {
+		const empty = isEmpty
+			? '. It has no files here: either the source folder is empty, or your user cannot open that task'
+			: ''
+		return `- ${folder}/${name}/ comes from ${source}${empty}`
+	})
+	return `Other tasks share these folders with your task. They are read-only here, and follow their source:
+${lines.join('\n')}
+To change a file, change it in the task it comes from. To make your own version, copy it to another folder
+with cat, for example cat ${folder}/design/colors.md > ${folder}/colors.md. A copy that cp makes is read-only until that command ends.`
 }
 
 function missingFilesNote(files: readonly string[]): string {

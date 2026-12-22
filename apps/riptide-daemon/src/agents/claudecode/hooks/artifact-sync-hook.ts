@@ -15,6 +15,7 @@ import {
 	takeTrashedNote,
 } from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
+import { handleSharedFile } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
@@ -131,6 +132,14 @@ export function createArtifactSyncHook(
 					'Artifact path did not resolve to a task subpath',
 				)
 				return { continue: true }
+			}
+
+			const sharedNote = await handleSharedFile(fileName, 'write', syncManager)
+			if (sharedNote !== undefined) {
+				return {
+					continue: true,
+					hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: sharedNote },
+				}
 			}
 
 			let operationType: 'Write' | 'Edit' | 'MultiEdit'

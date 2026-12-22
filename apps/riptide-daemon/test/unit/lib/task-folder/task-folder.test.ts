@@ -89,6 +89,9 @@ async function saveWithoutBytes(name: string, content: string): Promise<void> {
 	await expect(upload).rejects.toThrow('HTTP 403')
 }
 
+const compare = (rows: ArtifactData[]) =>
+	folder.compare({ listNames: async () => ({ names: new Set<string>(), unreadable: [] }), listRows: () => rows })
+
 beforeEach(async () => {
 	root = await createUniqueTempDir('task-folder-test')
 	await mkdir(storagePath(), { recursive: true })
@@ -111,6 +114,14 @@ describe('bytes the cloud does not have', () => {
 
 		expect(await read('shot.png')).toBe('pixels')
 		expect(await folder.findSaved('shot.png', pathOf('shot.png'), () => row)).toBeUndefined()
+	})
+
+	test('are not deleted in the cloud when the file is removed here', async () => {
+		await write('shot.png', 'pixels')
+		await saveWithoutBytes('shot.png', 'pixels')
+		await rm(pathOf('shot.png'))
+
+		expect((await compare([s3Row('shot.png', 'pixels')]))?.diff.deletes).toEqual([])
 	})
 
 	test('an edit that failed to upload is not replaced by an older row after a restart', async () => {
@@ -271,10 +282,10 @@ describe('two hosts', () => {
 		expect(cloud.files).toMatchObject({ 'docs.md': 'artifact-1: the plan', 'plan.md': 'artifact-3: edited' })
 	})
 
-	test('a delete in the cloud and an edit on a host keep the edit', async () => {
+	test('a delete on one host and an edit on the other keep the edit', async () => {
 		const { cloud, one, two } = await startTwoHosts()
 		await two.shell('printf edited > plan.md')
-		cloud.delete('plan.md')
+		await one.agent('rm plan.md')
 		await two.settle()
 		await two.scan()
 		await one.settle()

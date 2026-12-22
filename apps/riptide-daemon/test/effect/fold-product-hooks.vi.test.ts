@@ -238,6 +238,34 @@ describe('Fold product hooks', () => {
 		}),
 	)
 
+	it.effect('does not upload a file in a shared folder after a write, and says where it comes from', () =>
+		Effect.gen(function* () {
+			const folder = { name: 'design', sourceTaskId: 'source-task', sourcePath: 'tokens' }
+			const syncManager = createRecordingSyncManager(undefined, folder)
+			const hook = yield* makeFoldArtifactWriteSyncHook({
+				syncManager,
+				sessionId: 'session-1',
+				workingDirectory: '/repo',
+				taskId: 'task-1',
+				taskSlug: 'task-slug',
+				ticketId: null,
+				ticketProvider: null,
+			}).pipe(Effect.provideService(DaemonApi, makeMockDaemonApi()))
+			const toolInput = { path: '/repo/.humanlayer/tasks/task-slug/design/colors.txt', content: 'red' }
+
+			const result = yield* runPostToolHooks([hook], {
+				toolName: 'write',
+				originalInput: toolInput,
+				executedInput: toolInput,
+				handlerResult: { _tag: 'text', text: 'tool output' },
+				result: { _tag: 'text', text: 'tool output' },
+			})
+
+			expect(JSON.stringify(result)).toContain('design/ comes from tokens/ in the task source-task')
+			expect(syncManager.sent).toEqual([])
+		}),
+	)
+
 	it.effect('does not upload a file again when the agent reads it', () =>
 		Effect.gen(function* () {
 			const { folder, hookFor, upserts } = yield* makeTaskWithArtifactHooks

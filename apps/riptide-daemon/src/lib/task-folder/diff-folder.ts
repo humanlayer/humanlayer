@@ -25,11 +25,13 @@ export interface Move {
 export interface FolderDiff {
 	/** Artifacts whose content is at another path now. A path can be in two, when files took each other's names. */
 	readonly moves: readonly Move[]
+	/** Artifacts whose file is gone. */
+	readonly deletes: readonly { readonly artifactId: string; readonly path: string }[]
 	/** Files with content to save under their own name. */
 	readonly uploads: readonly string[]
 }
 
-type Record = ReadonlyMap<string, Pick<FolderRecordEntry, 'artifactId' | 'hash'>>
+type Record = ReadonlyMap<string, Pick<FolderRecordEntry, 'artifactId' | 'hash' | 'bytesMissing'>>
 
 /**
  * A file that vanished moved to wherever its content is now. Of several such files, the one with the
@@ -88,7 +90,16 @@ export function diffFolder(record: Record, scan: FolderScan): FolderDiff {
 	}
 	for (const [from, to] of findCircles(record, changed, contentNow)) addMove(from, to)
 
-	return { moves, uploads: [...changed.keys()].filter((path) => !taken.has(path)).sort() }
+	const isVanished = new Set(vanished)
+	return {
+		moves,
+		deletes: [...unmatched].flatMap((path) => {
+			const entry = record.get(path)
+			// With bytesMissing, the cloud never got this file, so it says nothing about the artifact there.
+			return entry && isVanished.has(path) && !entry.bytesMissing ? [{ artifactId: entry.artifactId, path }] : []
+		}),
+		uploads: [...changed.keys()].filter((path) => !taken.has(path)).sort(),
+	}
 }
 
 const byPath = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) => (a < b ? -1 : Number(a > b))

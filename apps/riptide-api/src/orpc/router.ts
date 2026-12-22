@@ -6,8 +6,10 @@ import { discoverWorkspaceAgentCommandsProcedure } from './api/agent-commands/di
 import { generateTitleProcedure } from './api/ai/generate-title'
 import { resolveApprovalEffectProcedure } from './api/approvals/resolve.effect'
 import { createUploadApiArtifactProcedure } from './api/artifacts/create-upload.effect'
+import { deleteArtifactsProcedure } from './api/artifacts/delete.effect'
 import { getArtifactProcedure } from './api/artifacts/get.effect'
 import { listArtifactsProcedure } from './api/artifacts/list.effect'
+import { restoreArtifactsProcedure } from './api/artifacts/restore.effect'
 import { updateArtifactDeletionStatusProcedure } from './api/artifacts/update-deletion-status.effect'
 import { upsertApiArtifactProcedure } from './api/artifacts/upsert.effect'
 import { getArtifactVersionProcedure } from './api/artifacts/versions-get.effect'
@@ -74,6 +76,8 @@ import { replyDiffCommentProcedure } from './api/diff-comments/reply.effect'
 import { resolveBatchDiffCommentsProcedure } from './api/diff-comments/resolve-batch.effect'
 import { resolveDiffCommentProcedure } from './api/diff-comments/resolve.effect'
 import { getOrHydrateDurableStreamSessionsProcedure } from './api/durable-streams/sessions'
+import { shareFolderProcedure } from './api/folders/share.effect'
+import { unshareFolderProcedure } from './api/folders/unshare.effect'
 import { listHostAliasesEffectProcedure } from './api/hosts/alias-list.effect'
 import { upsertHostAliasEffectProcedure } from './api/hosts/alias-upsert.effect'
 import { deleteHostEffectProcedure } from './api/hosts/delete.effect'
@@ -524,7 +528,13 @@ export const apiRouter = os.router({
 		},
 		upsert: upsertApiArtifactProcedure,
 		createUpload: createUploadApiArtifactProcedure,
+		delete: deleteArtifactsProcedure,
+		restore: restoreArtifactsProcedure,
 		updateDeletionStatus: updateArtifactDeletionStatusProcedure,
+	},
+	folders: {
+		share: shareFolderProcedure,
+		unshare: unshareFolderProcedure,
 	},
 	taskUserSettings: {
 		upsert: upsertTaskUserSettingsProcedure,

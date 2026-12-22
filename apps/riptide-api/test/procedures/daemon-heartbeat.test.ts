@@ -294,7 +294,7 @@ describe('daemon/hosts/heartbeat', async () => {
 		)
 
 		expect(result).toMatchObject({ updateRequest: { version: '0.31.4' } })
-		expect(result.serverCapabilities).toEqual(['saveAfterUpload', 'moveArtifacts'])
+		expect(result.serverCapabilities).toEqual(['saveAfterUpload', 'moveArtifacts', 'sharedFolders'])
 	})
 
 	test('stops returning the request once the daemon reports it is installing', async () => {

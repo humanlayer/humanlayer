@@ -14,9 +14,9 @@ import { validateArtifactWritePath } from '@/lib/artifact-path-validation'
 import { ARTIFACT_TRASH_DIRECTORY, isReservedArtifactTrashSubpath } from '@/lib/artifact-trash'
 import logger from '@/logger'
 
-import { compareFolder, type FolderComparison, holdsRecorded, type NamesOnDisk } from './compare-folder'
+import { compareFolder, type FolderComparison, holdsRecorded, isIn, type NamesOnDisk } from './compare-folder'
 import { decideDelete, decideRow, type PathFacts } from './decide'
-import type { Move } from './diff-folder'
+import type { FolderDiff, Move } from './diff-folder'
 import { ArtifactDownloadError, type DownloadTiming, downloadFile, removeAbandonedDownloads } from './download'
 import {
 	type FileOnDisk,
@@ -24,6 +24,7 @@ import {
 	hashFormatOf,
 	identifyFile,
 	identifyFolder,
+	identifyUnreadable,
 	isUtf8File,
 	moveFile,
 	moveToTrash,
@@ -35,6 +36,7 @@ import {
 } from './files'
 import { FolderRecord, type FolderRecordEntry } from './folder-record'
 import { type Content, contentHashOf, isStoredInS3 } from './row-content'
+import { NOTHING_IN_SHARED_FOLDERS, type SharedFolder, type SharedFolderReport, SharedFolders } from './shared-folders'
 
 export interface TaskFolderPaths {
 	/** The task's files: ~/.humanlayer/riptide/artifacts/<taskId>/ */
@@ -63,6 +65,12 @@ interface LostMoves {
 	readonly maybeAt?: string[]
 }
 
+interface CloudChanges {
+	readonly moves: readonly (Move & LostMoves)[]
+	/** The server skips one whose artifact has other content by now, which this host may not know about. */
+	readonly deletes: readonly (FolderDiff['deletes'][number] & LostMoves & { readonly contentHash: string })[]
+}
+
 interface AppliedMove extends Move {
 	/**
 	 * The path already had an artifact, which got the file as its new version. The one that moved there
@@ -75,6 +83,7 @@ type ArtifactsAtPaths = readonly { readonly artifactId: string; readonly path: s
 
 export interface AppliedChanges {
 	readonly moved: readonly AppliedMove[]
+	readonly deleted: readonly string[]
 	/** Moved files that the next scan looks at again. Saving one now would make a new artifact of it. */
 	readonly postponed: readonly string[]
 }
@@ -92,19 +101,26 @@ export interface TrashedFile {
 }
 
 /**
- * How long a move without an answer can still happen in the cloud. The call gives up after
- * 30 seconds, and a server doesn't take minutes more. After that, a row that looks like it is the cloud's.
+ * How long a move or delete without an answer can still happen in the cloud. The call gives up after
+ * 30 seconds, and a server doesn't take minutes more. After that, a row that looks like it is the cloud's,
+ * such as a user's delete in the web app, and counts.
  */
 export const UNCONFIRMED_FOR_MS = 10 * 60_000
 
-/** This host asked to move the artifact, got no answer, and the cloud can still do it. */
+/** This host asked to move or delete the artifact, got no answer, and the cloud can still do it. */
 const isUnconfirmed = (entry: FolderRecordEntry | undefined): entry is FolderRecordEntry & { unconfirmed: string[] } =>
 	entry?.unconfirmed !== undefined && Date.now() - (entry.unconfirmedAt ?? 0) < UNCONFIRMED_FOR_MS
 
-const NOTHING_APPLIED: AppliedChanges = { moved: [], postponed: [] }
+const NOTHING_APPLIED: AppliedChanges = { moved: [], deleted: [], postponed: [] }
 
-/** A program can remove a file and write it again. One that is still gone after this long moved away. */
+/** A program can remove a file and write it again. One that is still gone after this long was deleted. */
 const VANISHED_FOR_MS = 500
+
+/** A program that rewrites one file again and again would look like a delete each time. */
+const VANISHED_AGAIN_FOR_MS = 30_000
+
+/** How often to look whether such a file is back. */
+const LOOK_FOR_VANISHED_MS = 1_000
 
 /** Claude stops a command after 10 minutes. If one seems to run for longer than this, nobody heard that it ended. */
 const MAX_COMMAND_MS = 15 * 60_000
@@ -122,6 +138,8 @@ interface MissingFile {
 }
 
 export class TaskFolder {
+	/** Folders of other tasks. Their files aren't this task's, so nothing else in this class touches them. */
+	readonly shared: SharedFolders
 	private readonly record: Promise<FolderRecord>
 	/** The record once it is loaded. Changes that need it can then be queued at once, in the order they came. */
 	private loadedRecord: FolderRecord | undefined
@@ -155,12 +173,24 @@ export class TaskFolder {
 	 * old copy that the server must refuse.
 	 */
 	private readonly movedAway = new Map<string, Set<string>>()
+	/** Paths of artifacts that this host deleted. If such a file vanishes again, something brought it back. */
+	private readonly deletedBefore = new Set<string>()
+	/** For each vanished file, when it was noticed, and the uploads that failed then. One of them can be that file, edited. */
+	private readonly noticed = new Map<string, { readonly at: number; readonly failedUploads: readonly string[] }>()
+	private failedUploads: ReadonlySet<string> = new Set()
+	private isWatchingVanished = false
 	/** By the old path, where a file went. Known from a patch, from a move in the cloud that the agent undid, or from an earlier scan. */
 	private readonly namedMoves = new Map<string, string>()
 	/** For each session, its commands that are running, and when they started. */
 	private readonly commands = new Map<string, Map<string, number>>()
 	/** Until an agent hears about them. Its edit would seem to be in place otherwise. */
 	private trashed: TrashedFile[] = []
+	/** How many times a comparison looked at the folder. */
+	private looks = 0
+	/** For each file, the last look that found it. */
+	private readonly lastFound = new Map<string, number>()
+	/** For each folder or file that can't be read, what it may hold, and the first look that saw it so. */
+	private unreadable = new Map<string, { readonly identity: string | undefined; readonly since: number }>()
 
 	constructor(
 		private readonly paths: TaskFolderPaths,
@@ -168,6 +198,15 @@ export class TaskFolder {
 		private readonly getDownloadUrl: (row: ArtifactData) => Promise<string>,
 		private readonly downloadTiming?: DownloadTiming,
 	) {
+		this.shared = new SharedFolders(
+			{
+				storagePath: paths.storagePath,
+				recordPath: paths.recordPath.replace(/\.json$/, '.shared.json'),
+				temporaryFolder: this.temporaryFolder,
+			},
+			getDownloadUrl,
+			downloadTiming,
+		)
 		this.record = this.loadRecord()
 		removeAbandonedDownloads(this.temporaryFolder).catch((error: unknown) => {
 			logger.warn({ err: error }, 'Task folder: could not remove old downloads')
@@ -175,10 +214,10 @@ export class TaskFolder {
 	}
 
 	/**
-	 * The record starts with only the files that are there now, so one that went missing while no daemon
-	 * ran comes back with its row. A file that this host asked the cloud to move without an answer stays
-	 * recorded, as it would without a restart: the next scan asks again, and a late row of that change
-	 * finds what the cloud had.
+	 * A scan takes a recorded file that isn't there as deleted. So the record starts with only the files
+	 * that are there now: one that went missing while no daemon ran comes back with its row. A file that
+	 * this host asked the cloud to move or delete without an answer stays recorded, as it would without a
+	 * restart: the next scan asks again, and a late row of that change finds what the cloud had.
 	 */
 	private async loadRecord(): Promise<FolderRecord> {
 		const { recordPath, storagePath } = this.paths
@@ -196,6 +235,7 @@ export class TaskFolder {
 				if (file === undefined) record.delete(path)
 			}),
 		)
+		await this.shared.whenLoaded()
 		this.loadedRecord = record
 		return record
 	}
@@ -225,6 +265,10 @@ export class TaskFolder {
 	private async apply(row: ArtifactData) {
 		const path = row.file_name
 		const record = this.loadedRecord ?? (await this.record)
+		if (this.shared.contains(path)) {
+			logger.warn({ path, artifactId: row.id }, 'Task folder: ignored a row in a shared folder')
+			return 'done'
+		}
 		const whereItCanBe = this.whereItCanBe(record, row)
 		const arrivingAt = this.arrivingAt.get(row.id) ?? []
 		this.arrivingAt.set(row.id, [...arrivingAt, path])
@@ -297,7 +341,8 @@ export class TaskFolder {
 		const atTarget = await identifyFile(this.pathOf(to))
 		if (atTarget === undefined || atTarget === (await identifyFile(this.pathOf(from)))) {
 			await moveFile(this.pathOf(from), this.pathOf(to))
-			// The cloud moved the artifact, so a move that had no answer either happened or can't any more.
+			this.lastFound.set(to, this.looks)
+			// The cloud moved the artifact, so a move or delete that had no answer either happened or can't any more.
 			record.set(to, { ...entry, unconfirmed: undefined })
 			logger.info({ from, to }, 'Task folder: moved a file, as in the cloud')
 		} else {
@@ -314,13 +359,14 @@ export class TaskFolder {
 	 * rows that are still arriving.
 	 */
 	async missing(waitMs: number): Promise<string[]> {
-		const arrived = Promise.allSettled([...this.arriving])
+		const arrived = Promise.allSettled([...this.arriving, this.shared.arrived()])
 		await Promise.race([arrived, sleep(waitMs, undefined, { ref: false })])
-		return [...this.missingFiles.keys()].sort()
+		return [...this.missingFiles.keys(), ...this.shared.missing()].sort()
 	}
 
 	/** Tries once more to download each missing file, in the background. */
 	retryMissing(): void {
+		this.shared.retryMissing()
 		for (const file of this.missingFiles.values()) {
 			if (file.isDownloading) continue
 			this.trackArrival(this.download(file, 1)).catch((error: unknown) => {
@@ -344,11 +390,13 @@ export class TaskFolder {
 	}
 
 	/**
-	 * A command can move files away and bring them back. So moves wait until no command runs, and the scan
-	 * after the last one applies them.
+	 * A command can move files away and bring them back, which no scan can tell from a delete. So moves
+	 * and deletes wait until no command runs, and the scan after the last one applies them.
 	 *
 	 * A program a command starts in the background (`&`, `nohup`) can still change files after the command
-	 * ends, and nothing here can see when it stops. What it does then counts like an agent's own change.
+	 * ends, and nothing here can see when it stops. What it does then counts like an agent's own change. That
+	 * can't lose bytes: a delete needs two looks, every delete is soft, and a file that comes back brings its
+	 * artifact back. At worst an artifact is deleted and restored.
 	 */
 	commandStarted(sessionId: string, commandId: string): void {
 		const commands = this.commands.get(sessionId) ?? new Map<string, number>()
@@ -395,28 +443,113 @@ export class TaskFolder {
 			recorded: record.entriesNow(),
 			elsewhere,
 			named: this.namedMoves,
+			isShared: (path) => this.shared.contains(path),
 		})
 		for (const path of comparison.unclear) this.forget(record, path)
 		for (const from of [...this.namedMoves.keys()])
 			if (comparison.versions.has(from) || !record.get(from)) this.namedMoves.delete(from)
+		await this.noteLook(record, comparison)
+		await this.shared.makeCopiesWritable([...comparison.versions.keys()].filter((path) => !record.get(path)))
 		return comparison
 	}
 
+	/** Remembers which files a look found, and since when what it couldn't read is as it is now. */
+	private async noteLook(record: FolderRecord, { versions, unreadable }: FolderComparison): Promise<void> {
+		const look = ++this.looks
+		for (const path of versions.keys()) this.lastFound.set(path, look)
+		for (const path of [...this.lastFound.keys()])
+			if (!versions.has(path) && !record.get(path)) this.lastFound.delete(path)
+		const before = this.unreadable
+		this.unreadable = new Map()
+		for (const name of unreadable) {
+			const identity = await identifyUnreadable(this.pathOf(name))
+			const seen = before.get(name)
+			const isSame = identity !== undefined && seen?.identity === identity
+			this.unreadable.set(name, { identity, since: isSame ? seen.since : look })
+		}
+	}
+
 	/**
-	 * Sends the moves that `first` found, if a second look finds them too. They go in one call, and their
-	 * paths wait until the record has the answer. Rejects if the call does, and then the next scan finds
-	 * the same moves. A file that is just gone stays in the cloud, and in the record, so that it still
-	 * counts as moved if it turns up at another path later.
+	 * A file that vanished can be in a folder that can't be read, or be a file that can't be read. Not if
+	 * a look found it where it was after that folder or file last changed. A look lists the files before
+	 * it looks at what it can't read, so a program that moves a file in there between the two isn't
+	 * noticed. Then the artifact is in the cloud's trash, and the file comes back as a new one once it
+	 * can be read.
 	 */
-	async applyMoves(
+	private mayBeUnreadable(path: string): boolean {
+		const found = this.lastFound.get(path) ?? 0
+		return [...this.unreadable.values()].some(({ since }) => since > found)
+	}
+
+	/** Follows these folders of other tasks from now on, and no others. */
+	setSharedFolders(folders: readonly SharedFolder[]): Promise<void> {
+		return this.shared.setFolders(folders, () => this.leaveToSharedFolders())
+	}
+
+	/**
+	 * The server shares a folder only under a name that no file of this task uses. So a file this host
+	 * still has there was deleted in the cloud, and goes to the trash as its row would do.
+	 */
+	private async leaveToSharedFolders(): Promise<void> {
+		const record = await this.record
+		const paths = [...record.entriesNow().keys()].filter((path) => this.shared.contains(path))
+		await this.exclusively(paths, async () => {
+			for (const path of paths) {
+				const entry = record.get(path)
+				const disk = entry && (await openFile(this.pathOf(path)))
+				if (disk && (await holdsRecorded(disk, entry)) && (await this.isClearOfLinks([path], entry.artifactId)))
+					await moveToTrash(this.paths.storagePath, path)
+				this.forget(record, path)
+			}
+		})
+	}
+
+	/**
+	 * Undoes what an agent did in shared folders. With the names that a scan found, a file of this task
+	 * that was moved into one goes back, before a comparison could take it for deleted.
+	 */
+	async restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport> {
+		const record = await this.record
+		if (!this.shared.isInUse) return NOTHING_IN_SHARED_FOLDERS
+		const vanished = new Map<string, FolderRecordEntry>()
+		if (listNames && (await this.isSameFolder())) {
+			const { names, unreadable } = await listNames()
+			for (const [path, entry] of record.entriesNow()) {
+				if (names.has(path) || this.shared.contains(path) || unreadable.some((name) => isIn(name, path)))
+					continue
+				if ((await identifyFile(this.pathOf(path))) === undefined) vanished.set(path, entry)
+			}
+		}
+		return this.shared.restore(vanished)
+	}
+
+	/**
+	 * Sends the moves and deletes that `first` found, if a second look finds them too. They go in one
+	 * call, and their paths wait until the record has the answer. Rejects if the call does, and then the
+	 * next scan finds the same changes.
+	 */
+	async applyChanges(
 		first: FolderComparison,
 		context: ScanContext & {
+			/** Files this scan couldn't save. */
+			readonly failedUploads: ReadonlySet<string>
 			readonly signal?: AbortSignal
-			readonly send: (moves: readonly (Move & LostMoves)[]) => Promise<{ readonly moved: ArtifactsAtPaths }>
+			/** Does another scan for the files that aren't gone for long enough yet, because no command may follow. */
+			readonly lookAgain: () => Promise<void>
+			readonly send: (
+				changes: CloudChanges,
+			) => Promise<{ readonly moved: ArtifactsAtPaths; readonly deleted: ArtifactsAtPaths }>
 		},
 	): Promise<AppliedChanges> {
-		if (first.diff.moves.length === 0) return NOTHING_APPLIED
-		const notNow: AppliedChanges = { moved: [], postponed: first.diff.moves.map((move) => move.to) }
+		const waiting = this.findWaitingDeletes(first.vanished, context.failedUploads)
+		this.watchVanished(context.lookAgain).catch((error: unknown) => {
+			logger.warn({ err: error }, 'Task folder: could not look again for files that vanished')
+		})
+		// A file that may be where this host can't read stays recorded, so a later look can find it.
+		const mustWait = (path: string) => waiting.has(path) || this.mayBeUnreadable(path)
+		const isAllWaiting = [...first.vanished.keys()].every(mustWait)
+		if (first.diff.moves.length === 0 && isAllWaiting) return NOTHING_APPLIED
+		const notNow: AppliedChanges = { ...NOTHING_APPLIED, postponed: first.diff.moves.map((move) => move.to) }
 		if (this.isCommandRunning()) return notNow
 
 		await sleep(VANISHED_FOR_MS)
@@ -426,39 +559,73 @@ export class TaskFolder {
 		const moves = second.diff.moves.filter(({ from, to }) =>
 			first.diff.moves.some((move) => move.from === from && move.to === to),
 		)
-		if (moves.length === 0) return NOTHING_APPLIED
+		const movedAway = new Set(second.diff.moves.map((move) => move.from))
+		const gone = new Map(
+			[...second.vanished].filter(
+				([path]) => first.vanished.has(path) && !movedAway.has(path) && !mustWait(path),
+			),
+		)
+		const rows = context.listRows()
+		const deletes = second.diff.deletes.flatMap((deleted) => {
+			const entry = gone.get(deleted.path)
+			if (!entry || !this.isNewestVersion(deleted.path, entry, rows)) return []
+			return [{ ...deleted, contentHash: entry.hash }]
+		})
 
-		const paths = moves.flatMap(({ from, to }) => [from, to])
+		const paths = [...moves.flatMap(({ from, to }) => [from, to]), ...gone.keys()]
 		return this.exclusively(paths, async () => {
 			const record = await this.record
-			const isStillTrue = await this.isStillTrue(record, second, moves)
+			const isStillTrue = await this.isStillTrue(record, second, { moves, deletes })
 			if (context.signal?.aborted || !isStillTrue) return notNow
-			await this.recordUnconfirmed(record, moves)
+			const hasChanges = moves.length > 0 || deletes.length > 0
+			if (hasChanges) await this.recordUnconfirmed(record, { moves, deletes })
 			this.nameMoves(moves) // if the call fails, the agent can edit a moved file before the next one
-			const answer = await context.send(
-				moves.map((move) => {
-					const entry = record.get(move.from)
-					return { ...move, maybeAt: isUnconfirmed(entry) ? entry.unconfirmed : undefined }
-				}),
-			)
-			return { moved: this.recordMoves(record, moves, answer.moved), postponed: [] }
+			const answer = hasChanges
+				? await context.send(this.withLostMoves(record, { moves, deletes }))
+				: { moved: [], deleted: [] }
+			const moved = this.recordMoves(record, moves, answer.moved, context.listRows())
+			for (const { artifactId, path } of deletes) this.takenAway.set(path, artifactId)
+			const deleted = answer.deleted.map(({ path }) => path)
+			// A file that is gone but wasn't deleted in the cloud comes back with its next row. If the cloud
+			// has a newer version that is downloading, the agent deleted one it hadn't seen, and that one lands.
+			for (const path of gone.keys()) {
+				const download = this.missingFiles.get(path)
+				this.forget(record, path)
+				if (download && !deleted.includes(path)) this.missingFiles.set(path, download)
+			}
+			for (const path of deleted) this.deletedBefore.add(path)
+			return { moved, deleted, postponed: [] }
 		})
 	}
 
-	/** Done before the call, so it counts too if the daemon stops before the answer. An answer removes it again. */
-	private async recordUnconfirmed(record: FolderRecord, moves: readonly Move[]): Promise<void> {
-		for (const { from, to } of moves) {
-			const entry = record.get(from)
-			if (!entry) continue
-			const before = isUnconfirmed(entry) ? entry.unconfirmed : []
-			record.set(from, { ...entry, unconfirmed: [...new Set([...before, to])], unconfirmedAt: Date.now() })
+	private withLostMoves(record: FolderRecord, { moves, deletes }: CloudChanges): CloudChanges {
+		const maybeAt = (path: string) => {
+			const entry = record.get(path)
+			return isUnconfirmed(entry) ? entry.unconfirmed : undefined
 		}
+		return {
+			moves: moves.map((move) => ({ ...move, maybeAt: maybeAt(move.from) })),
+			deletes: deletes.map((deleted) => ({ ...deleted, maybeAt: maybeAt(deleted.path) })),
+		}
+	}
+
+	/** Done before the call, so it counts too if the daemon stops before the answer. An answer removes it again. */
+	private async recordUnconfirmed(record: FolderRecord, { moves, deletes }: CloudChanges): Promise<void> {
+		const add = (path: string, movedTo: readonly string[]) => {
+			const entry = record.get(path)
+			if (!entry) return
+			const before = isUnconfirmed(entry) ? entry.unconfirmed : []
+			const unconfirmed = [...new Set([...before, ...movedTo])]
+			record.set(path, { ...entry, unconfirmed, unconfirmedAt: Date.now() })
+		}
+		for (const { from, to } of moves) add(from, [to])
+		for (const { path } of deletes) add(path, [])
 		await record.flush()
 	}
 
 	/**
-	 * Forgets files that vanished, when the server can't move them. They come back with their next row, and
-	 * no later scan takes them for new moves.
+	 * Forgets files that vanished, when the server can't move or delete them. They come back with their
+	 * next row, and no later scan takes them for new deletes.
 	 */
 	async forgetVanished({ vanished }: FolderComparison): Promise<void> {
 		const record = await this.record
@@ -471,6 +638,7 @@ export class TaskFolder {
 		record.delete(path)
 		this.saves.delete(path)
 		this.missingFiles.delete(path)
+		this.noticed.delete(path)
 	}
 
 	private async isSameFolder(): Promise<boolean> {
@@ -484,6 +652,7 @@ export class TaskFolder {
 		const bytesMissing = [...record.entriesNow()].filter(([, entry]) => entry.bytesMissing)
 		record.clear()
 		this.saves.clear()
+		this.noticed.clear()
 		this.staleCopies.clear()
 		await mkdir(storagePath, { recursive: true })
 		this.identity = await identifyFolder(storagePath)
@@ -496,7 +665,7 @@ export class TaskFolder {
 		}
 		for (const row of rows) {
 			const path = row.file_name
-			if (row.is_deleted || isReservedArtifactTrashSubpath(path)) continue
+			if (row.is_deleted || isReservedArtifactTrashSubpath(path) || this.shared.contains(path)) continue
 			if (!validateArtifactWritePath(path, storagePath).valid) continue
 			if ((await identifyFile(this.pathOf(path))) !== undefined) continue // a new file, which this scan uploads
 			this.applyRow(row).catch((error: unknown) => {
@@ -506,33 +675,97 @@ export class TaskFolder {
 		}
 	}
 
+	/**
+	 * Deletes that must wait. A file that failed to upload in the same scan can be the deleted one after
+	 * an edit, and then the cloud would have neither. Files that already failed before don't count. A
+	 * file that came back after an earlier delete must be gone for longer.
+	 */
+	private findWaitingDeletes(
+		vanished: ReadonlyMap<string, FolderRecordEntry>,
+		failed: ReadonlySet<string>,
+	): ReadonlySet<string> {
+		const newlyFailed = [...failed].filter((path) => !this.failedUploads.has(path))
+		this.failedUploads = new Set(failed)
+		for (const path of [...this.noticed.keys()]) if (!vanished.has(path)) this.noticed.delete(path)
+		for (const path of vanished.keys())
+			if (!this.noticed.has(path)) this.noticed.set(path, { at: Date.now(), failedUploads: newlyFailed })
+		const waiting = new Set(this.tooEarlyToDelete())
+		for (const [path, { failedUploads }] of this.noticed)
+			if (failedUploads.some((upload) => failed.has(upload))) waiting.add(path)
+		return waiting
+	}
+
+	private tooEarlyToDelete(): string[] {
+		const latest = Date.now() - VANISHED_AGAIN_FOR_MS
+		return [...this.noticed].flatMap(([path, { at }]) =>
+			this.deletedBefore.has(path) && at > latest ? [path] : [],
+		)
+	}
+
+	/** Keeps looking at the files that it is too early to delete. One that comes back meanwhile wasn't deleted. */
+	private async watchVanished(lookAgain: () => Promise<void>): Promise<void> {
+		if (this.isWatchingVanished) return
+		const watched = new Set<string>()
+		this.isWatchingVanished = true
+		try {
+			for (let early = this.tooEarlyToDelete(); early.length > 0; early = this.tooEarlyToDelete()) {
+				for (const path of early) watched.add(path)
+				await sleep(LOOK_FOR_VANISHED_MS, undefined, { ref: false })
+				for (const path of watched)
+					if ((await identifyFile(this.pathOf(path))) !== undefined) this.noticed.delete(path)
+			}
+		} finally {
+			this.isWatchingVanished = false
+		}
+		if ([...watched].some((path) => this.noticed.has(path))) await lookAgain()
+	}
+
+	/** Whether the cloud has nothing newer than the file that was deleted here. */
+	private isNewestVersion(path: string, entry: FolderRecordEntry, rows: readonly ArtifactData[]): boolean {
+		const row = rows.find((artifact) => artifact.id === entry.artifactId)
+		const saves = this.saves.get(path) ?? []
+		if (!row) return saves.includes(entry.hash) // saved here a moment ago, and the row isn't back yet
+		if (row.is_deleted || row.file_name !== path) return false
+		const hash = contentHashOf(row)
+		return hash === entry.hash || saves.includes(hash)
+	}
+
 	/** The last look before the cloud changes. Nothing else in this class can touch these paths now. */
-	private async isStillTrue(record: FolderRecord, seen: FolderComparison, moves: readonly Move[]): Promise<boolean> {
-		const targets = new Set(moves.map((move) => move.to))
+	private async isStillTrue(record: FolderRecord, seen: FolderComparison, changes: CloudChanges): Promise<boolean> {
+		const targets = new Set(changes.moves.map((move) => move.to))
 		const fileAt = (path: string) => identifyFile(this.pathOf(path))
 		const isGone = async (path: string) =>
 			isSameEntry(record.get(path), seen.vanished.get(path)) && (await fileAt(path)) === undefined
-		for (const { from, to } of moves) {
+		for (const { from, to } of changes.moves) {
 			if ((await openFile(this.pathOf(to)))?.version !== seen.versions.get(to)) return false
 			// Another file took this one's place, or only the case of its name changed.
 			if (targets.has(from) || (await fileAt(from)) === (await fileAt(to))) continue
 			if (!(await isGone(from))) return false
 		}
+		for (const { path } of changes.deletes) if (!(await isGone(path))) return false
 		return this.isSameFolder()
 	}
 
 	/**
-	 * Returns the moves that the server didn't skip. It skips one whose artifact isn't where this host saw
-	 * it. The scan uploads that file as a new one, and the artifact's next row says where it went.
+	 * Returns the moves that the server didn't skip. The scan uploads the others as new files. When the
+	 * server skipped one although its artifact is still where this host saw it, the target is most likely
+	 * in a folder that another task shares with this one, which this host hasn't heard of yet. Then the
+	 * server refuses the upload too, and the file stays recorded where it was, so that the shared folder
+	 * sends it back there. If the row is old instead, the artifact's next row says where it went.
 	 */
-	private recordMoves(record: FolderRecord, moves: readonly Move[], moved: ArtifactsAtPaths): AppliedMove[] {
+	private recordMoves(
+		record: FolderRecord,
+		moves: readonly Move[],
+		moved: ArtifactsAtPaths,
+		rows: readonly ArtifactData[],
+	): AppliedMove[] {
 		const artifactAt = new Map(moved.map(({ artifactId, path }) => [path, artifactId]))
 		const before = record.entriesNow()
 		for (const { artifactId, from } of moves) {
 			this.forget(record, from)
 			this.takenAway.set(from, artifactId)
 		}
-		return moves.flatMap((move) => {
+		const applied = moves.flatMap((move) => {
 			const { from, to } = move
 			const entry = before.get(from)
 			const artifactId = artifactAt.get(to)
@@ -544,6 +777,15 @@ export class TaskFolder {
 			record.set(to, { ...entry, artifactId, version: '', unconfirmed: undefined })
 			return [{ ...move, isNewVersion: artifactId !== move.artifactId }]
 		})
+		for (const { artifactId, from, to } of moves) {
+			const entry = before.get(from)
+			const row = rows.find((artifact) => artifact.id === artifactId)
+			const isStillThere = row !== undefined && !row.is_deleted && row.file_name === from
+			if (!entry || artifactAt.has(to) || !isStillThere || record.get(from)) continue
+			this.takenAway.delete(from)
+			record.set(from, { ...entry, unconfirmed: undefined }) // the answer says the move didn't happen
+		}
+		return applied
 	}
 
 	private noteMovedAway(path: string, artifactId: string): void {
@@ -577,10 +819,16 @@ export class TaskFolder {
 			if (this.takenAway.get(path) === row.id) return
 			const record = await this.record
 			const entry = record.get(path)
+			if (this.shared.contains(path) && (!entry || this.shared.holds(path))) return
 			// Another artifact can have the name now. A former name counts only while the file is still there.
 			const isItsFile = entry?.artifactId === row.id || (!entry && path === row.file_name)
 			if (!isItsFile || !(await this.isClearOfLinks([path], row.id))) return
 			const disk = await openFile(this.pathOf(path))
+			if (disk && isUnconfirmed(entry)) {
+				// This host asked for the delete, and the agent has undone it since. The next scan restores the artifact.
+				this.forget(record, path)
+				return
+			}
 			const facts = await this.factsAbout(row, path, disk, entry)
 			const decision = decideDelete({ ...facts, hasRecords: record.existed })
 			logger.debug({ path, decision }, 'Task folder: artifact deleted')
@@ -704,7 +952,7 @@ export class TaskFolder {
 		await (maxWaitMs === undefined
 			? applied()
 			: Promise.race([applied(), sleep(maxWaitMs, undefined, { ref: false })]))
-		await (await this.record).flush()
+		await Promise.all([(await this.record).flush(), this.shared.flush()])
 	}
 
 	/** Downloads don't hold the path, so an agent's save never waits for one. */
@@ -844,6 +1092,8 @@ export class TaskFolder {
 	private async recordContent(record: FolderRecord, row: ArtifactData, hash: string, version: string): Promise<void> {
 		const path = row.file_name
 		record.set(path, { artifactId: row.id, hash, version: this.versionToRecord(path, hash, version) })
+		// The file is there now, after the last look, so a folder that hasn't changed since can't hold it.
+		this.lastFound.set(path, this.looks)
 		await removeTrashCopies(this.paths.storagePath, path, hash)
 	}
 

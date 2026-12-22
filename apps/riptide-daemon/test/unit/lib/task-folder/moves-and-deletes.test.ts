@@ -13,7 +13,7 @@ const testHome = vi.hoisted(async () => {
 	const { mkdtemp } = await import('node:fs/promises')
 	const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
 	const { join } = await import('node:path')
-	return mkdtemp(join(tmpdir(), 'moves-home-'))
+	return mkdtemp(join(tmpdir(), 'moves-and-deletes-home-'))
 })
 vi.mock('node:os', async (importOriginal) => {
 	const os = await importOriginal<typeof import('node:os')>()
@@ -27,7 +27,7 @@ let cloud: ArtifactCloud
 let host: Host
 
 beforeEach(async () => {
-	root = await createUniqueTempDir('moves-test')
+	root = await createUniqueTempDir('moves-and-deletes-test')
 	cloud = new ArtifactCloud()
 	cloud.save('plan.md', 'the plan')
 	cloud.save('notes.md', 'some notes')
@@ -41,16 +41,12 @@ afterEach(async () => {
 
 const unchanged = { 'plan.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' }
 
-test('a moved file keeps its artifact, and a removed one stays in the cloud', async () => {
+test('a moved file keeps its artifact, and a removed one is deleted in the cloud', async () => {
 	cloud.save('old.md', 'old')
 	const { changes } = await host.agent('mkdir docs && mv plan.md docs/ && rm old.md')
 
-	expect(changes.moved).toMatchObject([{ from: 'plan.md', to: 'docs/plan.md' }])
-	expect(cloud.files).toEqual({
-		'docs/plan.md': 'artifact-1: the plan',
-		'notes.md': 'artifact-2: some notes',
-		'old.md': 'artifact-3: old',
-	})
+	expect(changes).toMatchObject({ moved: [{ from: 'plan.md', to: 'docs/plan.md' }], deleted: ['old.md'] })
+	expect(cloud.files).toEqual({ 'docs/plan.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' })
 	expect(await host.files()).toEqual({ 'docs/plan.md': 'the plan', 'notes.md': 'some notes' })
 })
 
@@ -59,10 +55,24 @@ test('a new case for a name is a move of the same artifact, even with an edit', 
 	expect(cloud.files).toEqual({ 'Plan.md': 'artifact-1: the plan grows', 'notes.md': 'artifact-2: some notes' })
 })
 
-test('after the whole task folder was removed, the files come back', async () => {
+test('removing the whole task folder deletes nothing, and the files come back', async () => {
 	await host.agent('rm -r "$PWD"')
 	expect(cloud.files).toEqual(unchanged)
 	expect(await host.files()).toEqual({ 'plan.md': 'the plan', 'notes.md': 'some notes' })
+})
+
+test('a file is not deleted while the edited copy that replaces it cannot be uploaded', async () => {
+	cloud.refuseUpload = (fileName) =>
+		fileName === 'edited.md' ? Object.assign(new Error('no'), { status: 403 }) : undefined
+	await host.agent('mv plan.md edited.md && echo more >> edited.md')
+	expect(cloud.files).toEqual(unchanged)
+
+	cloud.refuseUpload = () => undefined
+	await host.agent('echo more >> edited.md')
+	expect(cloud.files).toEqual({
+		'edited.md': 'artifact-3: the planmore\nmore\n',
+		'notes.md': 'artifact-2: some notes',
+	})
 })
 
 test('an edit that a newer version from the cloud replaced is in the trash, and the next agent hears where', async () => {
@@ -77,21 +87,21 @@ test('an edit that a newer version from the cloud replaced is in the trash, and 
 	expect(cloud.files).toEqual({ 'plan.md': 'artifact-1: their plan', 'notes.md': 'artifact-2: some notes' })
 })
 
-test('moves wait until the server says that it can do them', async () => {
+test('moves and deletes wait until the server says that it can do them', async () => {
 	host.canMoveArtifacts = undefined
-	await host.agent('mv plan.md moved.md')
+	await host.agent('mv plan.md moved.md && rm notes.md')
 	expect(cloud.files).toEqual(unchanged)
 
 	host.canMoveArtifacts = true
 	await host.agent('true')
-	expect(cloud.files).toEqual({ 'moved.md': 'artifact-1: the plan', 'notes.md': 'artifact-2: some notes' })
+	expect(cloud.files).toEqual({ 'moved.md': 'artifact-1: the plan' })
 })
 
-test('a move whose answer was lost, and that the agent undid, is undone in the cloud too', async () => {
+test('a delete whose answer was lost, and that the agent undid, is undone in the cloud too', async () => {
 	cloud.isHanging = true
-	const { changes } = await host.agent('mv plan.md docs.md')
+	const { changes } = await host.agent('rm plan.md')
 	expect(changes.failure?.willRetry).toBe(true)
-	await host.agent('mv docs.md plan.md')
+	await host.agent('printf "the plan" > plan.md')
 
 	cloud.isHanging = false
 	cloud.applyLate() // the request that timed out arrives after all
@@ -102,7 +112,7 @@ test('a move whose answer was lost, and that the agent undid, is undone in the c
 	expect(await host.files()).toEqual({ 'plan.md': 'the plan', 'notes.md': 'some notes' })
 })
 
-test('moves wait for the last running command on the host to end', async () => {
+test('moves and deletes wait for the last running command on the host to end', async () => {
 	const other = host.addSession()
 	other.commandStarted('slow')
 	await host.agent('mv plan.md docs.md')

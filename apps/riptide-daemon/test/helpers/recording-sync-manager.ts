@@ -1,6 +1,7 @@
 import type { TaskFile, UploadOperation, UploadResult } from '@humanlayer/session-sdk-artifacts'
 
 import type { ISyncManager, ITaskSyncContext } from '@/lib/sync-service'
+import type { SharedFolder } from '@/lib/task-folder/shared-folders'
 import { createUploadFailureNotices } from '@/lib/upload-failure-notices'
 
 type SentFile = TaskFile & { operation: UploadOperation | undefined }
@@ -12,10 +13,14 @@ export function createRecordingSyncManager(
 		artifactId: 'mock-artifact-id',
 		isStale: false,
 	}),
+	/** A folder of another task. An agent's change to any file in it is undone. */
+	sharedFolder?: SharedFolder,
 ): ISyncManager & { sent: SentFile[]; heard: string[] } {
 	const sent: SentFile[] = []
 	/** The commands that started and ended, and the scans, in order. */
 	const heard: string[] = []
+	const isInSharedFolder = (fileName: string) =>
+		sharedFolder !== undefined && fileName.startsWith(`${sharedFolder.name}/`)
 	return {
 		sent,
 		heard,
@@ -32,8 +37,11 @@ export function createRecordingSyncManager(
 			heard.push('scan')
 			return run()
 		},
+		isInSharedFolder,
+		sharedFolderOf: (fileName) => (isInSharedFolder(fileName) ? sharedFolder : undefined),
+		restoreSharedFolders: async () => ({ undone: [], movedBack: [], localOnly: [] }),
 		compareFolder: async () => undefined,
-		applyFolderChanges: async () => ({ moved: [], postponed: [] }),
+		applyFolderChanges: async () => ({ moved: [], deleted: [], postponed: [] }),
 		getCollection: () => undefined,
 		notices: createUploadFailureNotices(),
 		takeTrashed: () => [],
@@ -46,6 +54,7 @@ export function createEmptyTaskSync(manager: ISyncManager = createRecordingSyncM
 		createSessionManager: () => manager,
 		findMissingFiles: async () => [],
 		canMoveArtifacts: () => false,
+		getSharedFolders: () => [],
 		getCollection: () => undefined,
 		getTaskSlug: () => null,
 	}

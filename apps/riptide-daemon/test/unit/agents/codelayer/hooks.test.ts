@@ -118,6 +118,21 @@ function createCtx(toolName: string, input: Record<string, unknown>, output: Tes
 	}
 }
 
+test('a file in a folder that another task shares is not uploaded after a write, and the agent hears why', async () => {
+	const manager = createRecordingSyncManager(undefined, {
+		name: 'design',
+		sourceTaskId: 'source-task',
+		sourcePath: 'tokens',
+	})
+	await withCodelayerHookTest(async ({ testDir, hook }) => {
+		const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
+		const result = await hook(createCtx('write', { file_path, content: 'red' }, 'tool output'))
+		expect(result.mutatedResult).toMatch(/^tool output\n/)
+		expect(result.mutatedResult).toContain('design/colors.txt is in a shared folder, which is read-only here')
+		expect(manager.sent).toEqual([])
+	}, manager)
+})
+
 describe('createCodelayerArtifactSyncHook', () => {
 	test.each(['write', 'edit'])('reports and skips a %s in the task trash root', async (toolName) => {
 		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {

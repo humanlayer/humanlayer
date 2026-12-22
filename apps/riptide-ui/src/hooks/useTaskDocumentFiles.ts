@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/live-queries/artifact-download-url-query'
+import { useSharedFoldersState } from '@/hooks/live-queries/useSharedFolders'
 import { findDocumentPath, type TaskDocument } from '@/lib/document-files'
 import { useRiptideApi } from '@/orpc/client'
 
@@ -19,7 +20,8 @@ export interface DocumentArtifact {
 
 /**
  * Finds the files that a task's Markdown document names, by the rules in `documentPath`. `documentId` is the
- * document's artifact ID: its task and path come from there.
+ * document's artifact ID: its task and path come from there, so a document from a shared folder reads paths
+ * in the task it comes from.
  */
 export function useTaskDocumentFiles(documentId: string | undefined) {
 	const { artifactsMetadataCollection } = useSync()
@@ -57,10 +59,14 @@ export function useTaskDocumentFiles(documentId: string | undefined) {
 				: undefined,
 		[artifactsMetadataCollection, taskId],
 	)
+	// Only folders of tasks the reader can open have artifacts here.
+	const sharedFolders = useSharedFoldersState(taskId)
+	const shared = sharedFolders.folders.flatMap((folder) => folder.artifacts)
 
 	const find = (path: string) =>
 		findDocumentPath<DocumentArtifact>(path, document, {
 			own: own ?? [],
+			shared,
 			// A path into another task is rare, so its files are read when it comes up.
 			ofTask: (scope) =>
 				artifactsMetadataCollection.toArray.filter(
@@ -70,7 +76,7 @@ export function useTaskDocumentFiles(documentId: string | undefined) {
 				),
 		})
 
-	return { find, isReady: documentReady && (!taskId || filesReady) }
+	return { find, isReady: documentReady && (!taskId || (filesReady && sharedFolders.isReady)) }
 }
 
 const DOWNLOAD_URL_STALE_TIME_MS = 4 * 60 * 60 * 1000

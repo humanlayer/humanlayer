@@ -4,6 +4,7 @@ import { MessageSquare, PanelLeft, PanelRightClose } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import { TaskDiffScope } from '@/components/diffs/TaskDiffScope'
+import { useSharedFoldersState } from '@/hooks/live-queries/useSharedFolders'
 import { useMountEffect } from '@/hooks/useMountEffect'
 import { useSessionAccess } from '@/minimalist/lib/access'
 import { useTask, useTaskArtifacts } from '@/minimalist/lib/data'
@@ -29,7 +30,13 @@ import { WorkspaceSetup } from './WorkspaceSetup'
 
 export function MinimalistTaskPage({ taskId, sessionId }: { taskId: string; sessionId?: string }) {
 	const { task, sessions, isReady } = useTask(taskId)
-	const artifacts = useTaskArtifacts(taskId)
+	const ownArtifacts = useTaskArtifacts(taskId)
+	const { folders: sharedFolders, isReady: sharedFoldersReady } = useSharedFoldersState(taskId)
+	// An artifact in a shared folder opens as what it is: an artifact of the task it comes from.
+	const artifacts = useMemo(
+		() => ownArtifacts.concat(sharedFolders.flatMap((folder) => folder.artifacts)),
+		[ownArtifacts, sharedFolders],
+	)
 	const session = chooseTaskSession(sessions, sessionId, rememberedSession(taskId))
 	const { canSendPrompt } = useSessionAccess(session ?? undefined)
 	const targetSessionId = session && !session.archived && canSendPrompt ? session.id : null
@@ -148,6 +155,9 @@ export function MinimalistTaskPage({ taskId, sessionId }: { taskId: string; sess
 			{task
 				? visited.map((id) => {
 						const artifact = artifacts.find((entry) => entry.id === id)
+						const source = artifact?.sharedFrom
+							? sharedFolders.find((folder) => folder.artifacts.includes(artifact))?.sourceTask
+							: null
 						return (
 							<main
 								key={id}
@@ -158,16 +168,14 @@ export function MinimalistTaskPage({ taskId, sessionId }: { taskId: string; sess
 							>
 								{artifact ? (
 									<ArtifactView
-										task={task}
-										artifact={artifact}
-										sessionId={targetSessionId}
+										task={source ?? task}
+										artifact={artifact.sharedFrom ?? artifact}
+										sessionId={source ? null : targetSessionId}
 										focus={focus?.tab === `artifact:${id}` ? focus : undefined}
 									/>
-								) : (
-									<div className="empty pad">
-										This artifact doesn't exist or isn't shared with you.
-									</div>
-								)}
+								) : sharedFoldersReady ? (
+									<div className="empty pad">This artifact was deleted or isn't shared with you.</div>
+								) : null}
 							</main>
 						)
 					})

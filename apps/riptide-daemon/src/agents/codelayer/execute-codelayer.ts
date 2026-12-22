@@ -18,7 +18,7 @@ import type { Task } from '@humanlayer/db/tables/tasks'
 import type { WorkspaceView } from '@humanlayer/db/utils/workspace-view'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
 import { findHostModelCatalogEntry } from '@humanlayer/schemas/zod/model-catalog'
-import { artifactInstructions, HINT_SECTION } from '@humanlayer/session-sdk-artifacts'
+import { artifactInstructions, HINT_SECTION, type SharedFolderInstructions } from '@humanlayer/session-sdk-artifacts'
 import { modelMessageSchema, type LanguageModel } from 'ai'
 import dedent from 'dedent'
 import { Effect, Option } from 'effect'
@@ -208,10 +208,12 @@ export async function executeCodelayer(
 	let workspaceSetupProgress: string | null = null
 	let missingFiles: string[] = []
 	let movesFollowFiles = false
+	let sharedFolders: SharedFolderInstructions[] = []
 	if (session.task_id) {
 		const taskSync = await services.syncService.ensureTaskSync(session.task_id, cwd, { isNewSession: true })
 		missingFiles = await taskSync.findMissingFiles()
 		movesFollowFiles = taskSync.canMoveArtifacts()
+		sharedFolders = taskSync.getSharedFolders()
 		artifactSync = { manager: taskSync.createSessionManager(session.id), taskId: session.task_id }
 
 		// Resolve task metadata from the tasks collection
@@ -270,7 +272,7 @@ export async function executeCodelayer(
 	if (taskSlug) {
 		const artifactPath = getArtifactSymlinkPath(cwd, taskSlug)
 		systemPromptAdditions.push(
-			`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles)}\n</${HINT_SECTION}>`,
+			`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles, sharedFolders)}\n</${HINT_SECTION}>`,
 		)
 	}
 

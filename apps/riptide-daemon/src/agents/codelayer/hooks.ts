@@ -49,6 +49,7 @@ import {
 	toUploadFailure,
 } from '@/lib/artifact-sync-utils'
 import { formatArtifactTrashSkipMessage } from '@/lib/artifact-trash'
+import { handleSharedFile } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
@@ -181,6 +182,12 @@ function reportFolderSync(
 	const isWorthMentioning = synced.length > 0 || folderNotes(result).length > 0
 	if (!isWorthMentioning || isMultimodalOutput(ctx.output)) return ctx.done()
 	return ctx.done(formatFolderNotes(formatMultiSyncMessage(toolOutputToString(ctx.output), synced), result))
+}
+
+/** The tool's own output, with a note about the shared folder that the file is in. */
+function sharedFileResult(ctx: Pick<PostToolUseHookContext, 'output' | 'done'>, note: string): DoneResult {
+	if (isMultimodalOutput(ctx.output)) return ctx.done()
+	return ctx.done(`${toolOutputToString(ctx.output)}\n\n<system-reminder>\n${note}\n</system-reminder>`)
 }
 
 /** The tool's own output, with a note that the file didn't reach the cloud, unless the agent heard of this version. */
@@ -316,6 +323,10 @@ export function createCodelayerArtifactSyncHook(
 		logger.info({ sessionId, filePath, toolName, operationType }, 'Artifact sync triggered')
 
 		try {
+			const fileName = extractArtifactSubpath(resolvedFilePath, artifactSubpathPrefixes)
+			const sharedNote = fileName ? await handleSharedFile(fileName, 'write', syncManager) : undefined
+			if (sharedNote !== undefined) return sharedFileResult(ctx, sharedNote)
+
 			if (isWriteTool(toolName) && typeof (ctx.input as { content?: unknown }).content !== 'string') {
 				logger.warn({ sessionId, filePath }, 'Write tool missing content')
 				return ctx.done()
@@ -455,6 +466,9 @@ export function createCodelayerArtifactReadSyncHook(
 				)
 				return ctx.done()
 			}
+
+			const sharedNote = await handleSharedFile(fileName, 'read', syncManager)
+			if (sharedNote !== undefined) return sharedFileResult(ctx, sharedNote)
 
 			const result = await syncFileOnRead(resolvedFilePath, fileName, syncManager, sessionId)
 			// Don't mutate multimodal outputs (e.g., image data) - can't append text to binary content

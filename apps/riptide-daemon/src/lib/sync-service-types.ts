@@ -1,13 +1,19 @@
-import type { TaskFile, UploadOperation, UploadResult } from '@humanlayer/session-sdk-artifacts'
+import type {
+	SharedFolderInstructions,
+	TaskFile,
+	UploadOperation,
+	UploadResult,
+} from '@humanlayer/session-sdk-artifacts'
 
 import type { ArtifactCollectionLike } from '@/collections/types'
 
 import type { FolderComparison } from './task-folder/compare-folder'
 import type { Move } from './task-folder/diff-folder'
+import type { SharedFolder, SharedFolderReport } from './task-folder/shared-folders'
 import type { AppliedChanges, ScanContext, TrashedFile } from './task-folder/task-folder'
 import type { UploadFailureNotices } from './upload-failure-notices'
 
-/** What a scan did to match the agent's moves. */
+/** What a scan did to match the agent's moves and deletes. */
 export interface FolderChangesResult extends AppliedChanges {
 	/** Why the cloud still has the files as they were. */
 	readonly failure?: { readonly reason: string; readonly willRetry: boolean }
@@ -27,7 +33,7 @@ export interface ISyncManager {
 	findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined>
 	/**
 	 * Says that the agent runs a command, under any ID that its tool calls don't share. No scan of the
-	 * task's folder moves anything in the cloud until it ended.
+	 * task's folder moves or deletes anything in the cloud until it ended.
 	 */
 	commandStarted(id: string): void
 	/** Say this before the scan that follows the command, however the command ended. Returns whether it was still running. */
@@ -36,18 +42,28 @@ export interface ISyncManager {
 	allCommandsEnded(): void
 	/** Runs a scan of the task's folder after those before it, and tries again to download missing files. */
 	scan<Result>(run: () => Promise<Result>): Promise<Result>
+	/** Whether a file is in a folder of another task. It is read-only here, and never uploaded. */
+	isInSharedFolder(fileName: string): boolean
+	/** The folder that such a file is in. Undefined until the cloud said where it comes from. */
+	sharedFolderOf(fileName: string): SharedFolder | undefined
 	/**
-	 * What the agent moved in the task's folder. Undefined when nobody can say, and then the
+	 * Undoes what agents did in shared folders, and says what that was. A scan passes its names, and then
+	 * this task's files that were moved into one go back too. Never rejects.
+	 */
+	restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport>
+	/**
+	 * What the agent moved and deleted in the task's folder. Undefined when nobody can say, and then the
 	 * scan only uploads. A move that the agent named counts even if it edited the file too. Never rejects.
 	 */
 	compareFolder(
 		listNames: ScanContext['listNames'],
 		named?: readonly Pick<Move, 'from' | 'to'>[],
 	): Promise<FolderComparison | undefined>
-	/** Makes the same moves in the cloud, after the scan uploaded the other files. Never rejects. */
+	/** Makes the same moves and deletes in the cloud, after the scan uploaded the other files. Never rejects. */
 	applyFolderChanges(
 		found: FolderComparison,
 		scan: Pick<ScanContext, 'listNames'> & {
+			readonly failedUploads: ReadonlySet<string>
 			readonly signal?: AbortSignal
 		},
 	): Promise<FolderChangesResult>
@@ -75,6 +91,8 @@ export interface ITaskSyncContext {
 	 * that just started, and tries the ones that failed before again in the background.
 	 */
 	findMissingFiles(): Promise<string[]>
+	/** The folders that other tasks share with this one, as far as this host knows them. */
+	getSharedFolders(): SharedFolderInstructions[]
 	/** Whether comments and links follow a file that an agent moves. */
 	canMoveArtifacts(): boolean
 	getCollection(): ArtifactCollectionLike | undefined

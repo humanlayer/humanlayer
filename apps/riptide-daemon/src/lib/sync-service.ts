@@ -1,12 +1,14 @@
 import {
 	ArtifactUploader,
 	FileStorageError,
+	type SharedFolderInstructions,
 	type TaskFile,
 	type UploadOperation,
 	type UploadResult,
 } from '@humanlayer/session-sdk-artifacts'
 
 import { createArtifactsCollection } from '@/collections/electric/artifacts'
+import { createFolderArtifactsCollection, createSharedFoldersCollection } from '@/collections/electric/shared-folders'
 import type { TasksCollection } from '@/collections/electric/tasks'
 import type { ArtifactCollectionLike, ArtifactData } from '@/collections/types'
 import type { DaemonRuntime } from '@/effects/runtime'
@@ -23,6 +25,8 @@ import {
 	daemonArtifactHost,
 	uploadFailureReason,
 } from './daemon-artifact-host'
+import { type CompleteCollection, followSharedFolders, type SharedFolderRow } from './follow-shared-folders'
+import { sharedFolderSource } from './shared-folder-notes'
 import type {
 	FolderChangesResult,
 	ISyncManager,
@@ -32,6 +36,7 @@ import type {
 } from './sync-service-types'
 import type { FolderComparison } from './task-folder/compare-folder'
 import { ArtifactDownloadError, type DownloadTiming } from './task-folder/download'
+import { NOTHING_IN_SHARED_FOLDERS, type SharedFolder, type SharedFolderReport } from './task-folder/shared-folders'
 import { type ScanContext, TaskFolder, type TaskFolderPaths, type TrashedFile } from './task-folder/task-folder'
 import { createUploadFailureNotices } from './upload-failure-notices'
 
@@ -62,6 +67,9 @@ export interface SyncServiceOptions {
 		collection: ArtifactCollectionLike
 		cleanup?: () => Promise<void>
 	}
+	/** The folders that other tasks share with this one, and the files in such a folder. */
+	openSharedFolders?: (taskId: string) => CompleteCollection<SharedFolderRow>
+	openSharedFiles?: (sourceTaskId: string, sourcePath: string) => CompleteCollection<ArtifactData>
 	setupArtifactPaths?: (
 		cwd: string,
 		taskId: string,
@@ -121,6 +129,12 @@ export class SyncManager implements ISyncManager {
 	}
 
 	async send(file: TaskFile, operation?: UploadOperation): Promise<UploadResult> {
+		// The hooks and scans leave these out. This is the last check before anything reaches the cloud,
+		// so it waits for the shared folders from before a restart.
+		await this.options.folder.shared.whenLoaded()
+		if (this.isInSharedFolder(file.name)) {
+			return { status: 'refused', reason: 'it is in a folder that another task shares with this one' }
+		}
 		const result = await this.uploader.send(file, operation)
 		if (result.status === 'saved' || result.status === 'unchanged') this.notices.forget(file.name)
 		return result
@@ -148,6 +162,25 @@ export class SyncManager implements ISyncManager {
 		return this.options.folder.scan(run)
 	}
 
+	isInSharedFolder(fileName: string): boolean {
+		return this.options.folder.shared.contains(fileName)
+	}
+
+	sharedFolderOf(fileName: string): SharedFolder | undefined {
+		return this.options.folder.shared.folderOf(fileName)
+	}
+
+	async restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport> {
+		const { folder, taskId, sessionId } = this.options
+		try {
+			return await folder.restoreSharedFolders(listNames)
+		} catch (error) {
+			logger.error({ err: error, taskId, sessionId }, 'Task folder: could not restore its shared folders')
+			Sentry.captureException(error, { tags: { error_type: 'shared_folder_restore', task_id: taskId } })
+			return NOTHING_IN_SHARED_FOLDERS
+		}
+	}
+
 	async compareFolder(...[listNames, named = []]: Parameters<ISyncManager['compareFolder']>) {
 		const { folder, taskId, sessionId } = this.options
 		folder.nameMoves(named)
@@ -164,35 +197,45 @@ export class SyncManager implements ISyncManager {
 
 	async applyFolderChanges(
 		found: FolderComparison,
-		{ listNames, signal }: Parameters<ISyncManager['applyFolderChanges']>[1],
+		{ listNames, failedUploads, signal }: Parameters<ISyncManager['applyFolderChanges']>[1],
 	): Promise<FolderChangesResult> {
 		const { folder, orpc, taskId, sessionId } = this.options
 		// A moved file waits too, or it would become a new artifact beside the one that should move.
-		if (this.canChangeCloud === undefined) return { moved: [], postponed: found.diff.moves.map((move) => move.to) }
+		if (this.canChangeCloud === undefined)
+			return { moved: [], deleted: [], postponed: found.diff.moves.map((move) => move.to) }
 		try {
-			const applied = await folder.applyMoves(found, {
+			const applied = await folder.applyChanges(found, {
 				...this.scanContext(listNames),
+				failedUploads,
 				signal,
-				send: (moves) =>
+				lookAgain: () =>
+					folder.scan(async () => {
+						const later = await this.compareFolder(listNames)
+						// A new file can be the one that vanished, edited. Only a command's scan uploads it, so that goes first.
+						if (!later || later.diff.uploads.length > 0) return
+						await this.applyFolderChanges(later, { listNames, failedUploads })
+					}),
+				send: ({ moves, deletes }) =>
 					orpc.artifacts.applyChanges(
-						{ taskId, sessionId, moves: [...moves] },
+						{ taskId, sessionId, moves: [...moves], deletes: [...deletes] },
 						{ signal: AbortSignal.timeout(APPLY_CHANGES_TIMEOUT_MS) },
 					),
 			})
-			if (applied.moved.length > 0) logger.info({ taskId, sessionId, ...applied }, 'Task folder: moved artifacts')
+			if (applied.moved.length + applied.deleted.length > 0)
+				logger.info({ taskId, sessionId, ...applied }, 'Task folder: moved and deleted artifacts')
 			return applied
 		} catch (error) {
 			const willRetry = classifyUploadError(error).kind !== 'skip'
 			logger.warn({ err: error, taskId, sessionId, willRetry }, 'Task folder: could not change the cloud')
 			if (!willRetry) await folder.forgetVanished(found)
 			const postponed = willRetry ? found.diff.moves.map((move) => move.to) : []
-			return { moved: [], postponed, failure: { reason: uploadFailureReason(error), willRetry } }
+			return { moved: [], deleted: [], postponed, failure: { reason: uploadFailureReason(error), willRetry } }
 		}
 	}
 
 	/**
 	 * Without the rows, this host can't tell whether the cloud has something newer. Undefined until the
-	 * server's first heartbeat reply says whether it can move artifacts.
+	 * server's first heartbeat reply says whether it can move and delete artifacts.
 	 */
 	private get canChangeCloud(): boolean | undefined {
 		const { collection, serverCan } = this.options
@@ -245,6 +288,12 @@ export class TaskSyncContext implements ITaskSyncContext {
 		return this.folder.missing(MISSING_FILES_WAIT_MS)
 	}
 
+	getSharedFolders(): SharedFolderInstructions[] {
+		return this.folder.shared
+			.list()
+			.map(({ folder, isEmpty }) => ({ name: folder.name, source: sharedFolderSource(folder), isEmpty }))
+	}
+
 	getCollection(): ArtifactCollectionLike | undefined {
 		return this.collection
 	}
@@ -268,6 +317,8 @@ export class SyncService implements ISyncService {
 	private readonly token: string
 	private readonly orpc: ORPCClient
 	private readonly createArtifactsCollectionImpl: NonNullable<SyncServiceOptions['createArtifactsCollection']>
+	private readonly openSharedFolders: NonNullable<SyncServiceOptions['openSharedFolders']>
+	private readonly openSharedFiles: NonNullable<SyncServiceOptions['openSharedFiles']>
 	private readonly setupArtifactPaths: NonNullable<SyncServiceOptions['setupArtifactPaths']>
 	private readonly taskFolderPaths: NonNullable<SyncServiceOptions['taskFolderPaths']>
 	private readonly readyTimeoutMs: number
@@ -285,6 +336,9 @@ export class SyncService implements ISyncService {
 	/** One for each task, so a context without a collection still remembers what it uploaded. */
 	private taskFolders = new Map<string, TaskFolder>()
 
+	/** For each task, its shared folders and how long the first session waits for them. */
+	private readonly followedFolders = new Map<string, { stop: () => Promise<void>; firstLook: Promise<unknown> }>()
+
 	private readonly tasksCollection: TasksCollection
 
 	constructor(
@@ -299,6 +353,11 @@ export class SyncService implements ISyncService {
 		this.token = token
 		this.tasksCollection = tasksCollection
 		this.createArtifactsCollectionImpl = options.createArtifactsCollection ?? createArtifactsCollection
+		this.openSharedFolders =
+			options.openSharedFolders ?? ((taskId) => createSharedFoldersCollection(syncOrigin, token, taskId))
+		this.openSharedFiles =
+			options.openSharedFiles ??
+			((taskId, path) => createFolderArtifactsCollection(syncOrigin, token, taskId, path))
 		this.setupArtifactPaths =
 			options.setupArtifactPaths ??
 			((cwd, taskId, taskSlug) => {
@@ -332,7 +391,10 @@ export class SyncService implements ISyncService {
 	): Promise<ITaskSyncContext> {
 		// Check if context already exists
 		const existing = this.taskContexts.get(taskId)
-		if (existing && !(isNewSession && this.failedTaskIds.has(taskId))) return existing
+		if (existing && !(isNewSession && this.failedTaskIds.has(taskId))) {
+			await this.followFoldersOf(taskId)
+			return existing
+		}
 
 		// Concurrent setup in progress — wait for it
 		const pending = this.pendingTaskSetup.get(taskId)
@@ -343,7 +405,7 @@ export class SyncService implements ISyncService {
 		this.pendingTaskSetup.set(taskId, setupPromise)
 
 		try {
-			const context = await setupPromise
+			const [context] = await Promise.all([setupPromise, this.followFoldersOf(taskId)])
 			this.taskContexts.set(taskId, context)
 			this.failedTaskIds.delete(taskId)
 			return context
@@ -388,6 +450,15 @@ export class SyncService implements ISyncService {
 				})
 			}
 		}
+		for (const [taskId, { stop }] of this.followedFolders) {
+			await stop().catch((error: unknown) => {
+				logger.error({ err: error, taskId }, 'Error stopping the sync of shared folders')
+				Sentry.captureException(error, {
+					tags: { error_type: 'sync_service_shared_folders', task_id: taskId },
+				})
+			})
+		}
+		this.followedFolders.clear()
 		await Promise.all([...this.taskFolders.values()].map((folder) => folder.flush(SHUTDOWN_WAIT_MS)))
 		this.taskFolders.clear()
 		this.taskRegistry.clear()
@@ -419,6 +490,34 @@ export class SyncService implements ISyncService {
 			this.taskFolders.set(taskId, folder)
 		}
 		return folder
+	}
+
+	/**
+	 * Starts to follow the folders that are shared with a task, and waits for their files the first time.
+	 * Never rejects, because a task works without them. A server that can't share folders is asked again
+	 * with the next session.
+	 */
+	private async followFoldersOf(taskId: string): Promise<void> {
+		if (!this.uploadOptions.serverCan?.('sharedFolders')) return
+		let followed = this.followedFolders.get(taskId)
+		if (!followed) {
+			try {
+				const { ready, stop } = followSharedFolders({
+					taskId,
+					folder: this.folderFor(taskId),
+					openFolders: () => this.openSharedFolders(taskId),
+					openFiles: this.openSharedFiles,
+					nameOfTask: (id) => this.tasksCollection.toArray.find((task) => task.id === id)?.name ?? undefined,
+				})
+				followed = { stop, firstLook: withTimeout(ready, this.readyTimeoutMs) }
+				this.followedFolders.set(taskId, followed)
+			} catch (error) {
+				logger.error({ err: error, taskId }, 'Could not follow the shared folders of a task')
+				Sentry.captureException(error, { tags: { error_type: 'shared_folder_sync', task_id: taskId } })
+				return
+			}
+		}
+		await followed.firstLook
 	}
 
 	private createContext(taskId: string, collection: ArtifactCollectionLike | undefined): TaskSyncContext {

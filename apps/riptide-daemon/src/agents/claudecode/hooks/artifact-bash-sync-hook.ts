@@ -50,7 +50,7 @@ export function createArtifactBashSyncHook(
 		if (input.hook_event_name === 'Stop') syncManager.allCommandsEnded()
 		if (input.hook_event_name === 'PostToolBatch') {
 			// Another hook or a deny rule can refuse a command after it "started", and only this event names it
-			// then. Scans that ran beside it held back their moves, so look again.
+			// then. Scans that ran beside it held back their moves and deletes, so look again.
 			const refused = input.tool_calls.filter((call) => syncManager.commandEnded(call.tool_use_id))
 			if (refused.length === 0) return { continue: true }
 		} else if (input.hook_event_name === 'PostToolUse' || input.hook_event_name === 'PostToolUseFailure') {
