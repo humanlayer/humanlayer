@@ -46,6 +46,8 @@ These won't fit every case. If none does, make a folder with a short, plain name
 
 To search, use this folder as the search path, for example: rg "text" ${folder}
 A search that starts at the repository root won't find these files.
+The folder can be a symlink. To list it, end its path with a slash, for example: find ${folder}/ -type f
+Without the slash, find and ls -l show it as empty.
 
 When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
 \`\`\`task-artifact
