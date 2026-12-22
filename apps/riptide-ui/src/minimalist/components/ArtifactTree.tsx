@@ -44,6 +44,8 @@ export function ArtifactTree({
 		.find((artifact) => artifact.id === selectedId)
 	return (
 		<>
+			{/* Before the folders' own, so that opening an artifact again expands its folders again. */}
+			<Reveal key={selected?.id} onMount={() => void (revealed.current = null)} />
 			{isEmpty ? <div className="empty">No artifacts yet</div> : null}
 			<ArtifactRows
 				artifacts={documents}
@@ -178,7 +180,9 @@ function sourceOf(share: SharedFolder): string {
 
 /** Runs each time the folder row shows with a new artifact open in it. */
 function Reveal({ onMount }: { onMount: () => void }) {
-	useMountEffect(() => onMount())
+	useMountEffect(() => {
+		onMount()
+	})
 	return null
 }
 

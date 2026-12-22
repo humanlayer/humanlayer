@@ -367,6 +367,7 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 			commandHooks = {
 				PreToolUse: [bashHook],
 				PostToolUseFailure: [bashHook],
+				PostToolBatch: [{ timeout: 60, hooks: [artifactBashSyncHook] }],
 				Stop: [{ hooks: [artifactBashSyncHook] }],
 			}
 		}

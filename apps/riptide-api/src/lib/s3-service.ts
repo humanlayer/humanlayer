@@ -25,11 +25,14 @@ export function checksumHeaders(sha256: string) {
 	return { [CHECKSUM_HEADER]: hexToBase64(sha256) }
 }
 
-/** Whether S3 failed because the key has no object. */
+/**
+ * Whether S3 failed because the key has no object. Without permission to list the bucket, which the API doesn't
+ * need otherwise, S3 answers 403 instead of 404.
+ */
 export function isMissingObjectError(error: unknown): boolean {
 	if (typeof error !== 'object' || error === null) return false
 	const { name, $metadata } = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } }
-	return name === 'NoSuchKey' || $metadata?.httpStatusCode === 404
+	return name === 'NoSuchKey' || $metadata?.httpStatusCode === 404 || $metadata?.httpStatusCode === 403
 }
 
 /**

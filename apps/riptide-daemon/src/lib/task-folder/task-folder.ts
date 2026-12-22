@@ -25,6 +25,7 @@ import {
 	identifyFile,
 	identifyFolder,
 	identifyUnreadable,
+	isUtf8File,
 	moveFile,
 	moveToTrash,
 	openFile,
@@ -402,8 +403,9 @@ export class TaskFolder {
 		this.commands.set(sessionId, commands.set(commandId, Date.now()))
 	}
 
-	commandEnded(sessionId: string, commandId: string): void {
-		this.commands.get(sessionId)?.delete(commandId)
+	/** Whether nobody had said so before. */
+	commandEnded(sessionId: string, commandId: string): boolean {
+		return this.commands.get(sessionId)?.delete(commandId) ?? false
 	}
 
 	allCommandsEnded(sessionId: string): void {
@@ -917,6 +919,9 @@ export class TaskFolder {
 			const row = findRow()
 			// After this host took the artifact away from the path, its row here is an old one.
 			if (!row || row.is_deleted || this.takenAway.get(path) === row.id) return undefined
+			// The row is from before this host's last save. A file that was changed back to it is an edit too.
+			const lastSave = this.saves.get(path)?.at(-1)
+			if (lastSave !== undefined && lastSave !== row.content_hash) return undefined
 			if (entry?.bytesMissing && entry.hash === row.content_hash) return undefined
 			if (this.unstored.get(path)?.has(row.content_hash)) return undefined
 			if ((await disk.hash(hashFormatOf(row.content_hash))) !== row.content_hash) return undefined
@@ -934,10 +939,19 @@ export class TaskFolder {
 		record.set(path, { artifactId, hash, version: this.versionToRecord(path, hash, file.version) })
 	}
 
-	/** Resolves once the rows being applied are written or deleted, and the record is on disk. Doesn't wait for downloads or uploads. */
-	async flush(): Promise<void> {
+	/**
+	 * Resolves once the rows being applied are written or deleted, and the record is on disk. Doesn't wait for
+	 * downloads. A row can be behind an upload of the same file, so a daemon that stops sets `maxWaitMs`: what
+	 * isn't applied by then comes again after the restart.
+	 */
+	async flush(maxWaitMs?: number): Promise<void> {
 		// A row that came before the unsubscribe can still be writing.
-		while (this.applying.size > 0) await Promise.allSettled([...this.applying])
+		const applied = async () => {
+			while (this.applying.size > 0) await Promise.allSettled([...this.applying])
+		}
+		await (maxWaitMs === undefined
+			? applied()
+			: Promise.race([applied(), sleep(maxWaitMs, undefined, { ref: false })]))
 		await Promise.all([(await this.record).flush(), this.shared.flush()])
 	}
 
@@ -983,7 +997,10 @@ export class TaskFolder {
 			const disk = await openFile(this.pathOf(path))
 			const entry = record.get(path)
 			const facts = await this.factsAbout(row, path, disk, entry)
-			const decision = decideRow(facts)
+			let decision = decideRow(facts)
+			// The cloud has such a file only with its unreadable characters replaced, so these are its last real bytes.
+			if (decision === 'write' && disk && isTextFile(path) && !(await isUtf8File(this.pathOf(path))))
+				decision = 'trash-then-write'
 			if (decision === 'leave') {
 				logger.debug({ path }, 'Task folder: kept a file that is newer than its row')
 				return 'done'

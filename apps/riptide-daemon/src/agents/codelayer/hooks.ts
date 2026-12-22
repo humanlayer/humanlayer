@@ -77,7 +77,7 @@ function isMultimodalOutput(output: unknown): boolean {
 			typeof item === 'object' &&
 			item !== null &&
 			'type' in item &&
-			(item as { type: string }).type === 'image-data',
+			['image-data', 'file-data'].includes((item as { type: string }).type), // a PDF is file-data
 	)
 }
 
@@ -222,7 +222,10 @@ function withTrashedNote(syncManager: ISyncManager, hook: PostToolUseHook): Post
 	}
 }
 
-/** The sync hook below hears when a command ended, also when it failed. Other sessions share the task's folder. */
+/**
+ * The sync hook below hears when a command ended, also with an error. One that could not start is forgotten
+ * when the run ends. Other sessions share the task's folder.
+ */
 export function createCodelayerCommandStartHook(syncManager: ISyncManager): PreToolUseHook {
 	return (ctx) => {
 		if (isShellTool(ctx.toolName)) syncManager.commandStarted(ctx.toolCallId)

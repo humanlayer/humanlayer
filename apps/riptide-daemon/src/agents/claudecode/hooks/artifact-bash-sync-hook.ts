@@ -48,11 +48,17 @@ export function createArtifactBashSyncHook(
 	): Promise<HookJSONOutput> => {
 		if (input.hook_event_name === 'PreToolUse') syncManager.commandStarted(input.tool_use_id)
 		if (input.hook_event_name === 'Stop') syncManager.allCommandsEnded()
-		// A command that failed may have changed files too.
-		if (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure') {
+		if (input.hook_event_name === 'PostToolBatch') {
+			// Another hook or a deny rule can refuse a command after it "started", and only this event names it
+			// then. Scans that ran beside it held back their moves and deletes, so look again.
+			const refused = input.tool_calls.filter((call) => syncManager.commandEnded(call.tool_use_id))
+			if (refused.length === 0) return { continue: true }
+		} else if (input.hook_event_name === 'PostToolUse' || input.hook_event_name === 'PostToolUseFailure') {
+			// A command that failed may have changed files too.
+			syncManager.commandEnded(input.tool_use_id)
+		} else {
 			return { continue: true }
 		}
-		syncManager.commandEnded(input.tool_use_id)
 		if (options.signal.aborted) return { continue: true }
 
 		try {

@@ -1,5 +1,6 @@
 // File operations that can't lose content. Everything that changes a task folder goes through these.
 
+import { isUtf8 } from 'node:buffer'
 import { constants, type Dirent } from 'node:fs'
 import {
 	access,
@@ -64,6 +65,14 @@ export async function openFile(path: string): Promise<FileOnDisk | undefined> {
 			return hash
 		},
 	}
+}
+
+/** Whether a file reads as text without losing any bytes. True when there is none. */
+export async function isUtf8File(path: string): Promise<boolean> {
+	return readFile(path).then(isUtf8, (error: unknown) => {
+		if (isMissing(error)) return true
+		throw error
+	})
 }
 
 /**
@@ -224,13 +233,16 @@ async function haveSameContent(one: string, other: string): Promise<boolean> {
 
 /**
  * Moves a file to the folder's `.trash/`, keeping its folders. A different file that is already in
- * the trash under that name stays, and this one gets a numbered name.
+ * the trash under that name stays, and this one gets a numbered name. Rejects when a link would take it
+ * out of the folder.
  */
 export async function moveToTrash(
 	folder: string,
 	name: string,
 	source = join(folder, ...name.split('/')),
 ): Promise<string> {
+	const link = await findLink(folder, `${ARTIFACT_TRASH_DIRECTORY}/${name}`)
+	if (link !== undefined) throw new Error(`Could not move ${name} to the trash, because ${link} is a link`)
 	for (const target of trashPathsFor(folder, name)) {
 		const taken = await lstat(target).then(
 			() => true,
@@ -246,7 +258,7 @@ export async function moveToTrash(
 	throw new Error('unreachable: trash names never run out')
 }
 
-/** Removes copies of a name from the trash that hold exactly this content. */
+/** Removes copies of a name from the trash that hold exactly this content, and no bytes that its text hash can't tell. */
 export async function removeTrashCopies(folder: string, name: string, hash: string): Promise<void> {
 	const [first] = trashPathsFor(folder, name)
 	if (first === undefined) return
@@ -262,7 +274,9 @@ export async function removeTrashCopies(folder: string, name: string, hash: stri
 			/^\d+$/.test(sibling.slice(stem.length + 2, -(ext.length + 1)))
 		if (sibling !== basename(first) && !numbered) continue
 		const copy = await openFile(join(dir, sibling))
-		if ((await copy?.hash(hashFormatOf(hash))) === hash) await unlink(join(dir, sibling))
+		if ((await copy?.hash(hashFormatOf(hash))) !== hash) continue
+		if (hashFormatOf(hash) === 'text' && !(await isUtf8File(join(dir, sibling)))) continue
+		await unlink(join(dir, sibling))
 	}
 }
 
@@ -270,6 +284,7 @@ export async function removeTrashCopies(folder: string, name: string, hash: stri
  * Moves every file of a plain folder into a task folder. The moved file wins its path, and a
  * different file that was there goes to the trash. A link moves as it is, and nothing is taken from
  * where it leads: a recursive readdir follows links to folders under Bun, so each folder is read by itself.
+ * A file whose folder is a link in the task folder goes to the trash instead of through the link.
  */
 export function moveFolderInto(source: string, folder: string): Promise<void> {
 	return moveSubfolderInto(source, folder, '')
@@ -284,11 +299,17 @@ async function moveSubfolderInto(source: string, folder: string, subfolder: stri
 		}
 		const path = join(source, ...name.split('/'))
 		const target = join(folder, ...name.split('/'))
+		const isThroughLink = (await findLink(folder, name)) !== undefined
 		if (entry.isSymbolicLink()) {
+			if (isThroughLink) continue
 			// A link isn't content. One that can't simply be renamed, or whose name is taken, goes with the folder.
 			if ((await identifyFile(target)) !== undefined) continue
 			await mkdir(dirname(target), { recursive: true })
 			await rename(path, target).catch(() => undefined)
+			continue
+		}
+		if (isThroughLink) {
+			await moveToTrash(folder, name, path)
 			continue
 		}
 		if ((await openFile(target)) && !(await haveSameContent(path, target))) await moveToTrash(folder, name)

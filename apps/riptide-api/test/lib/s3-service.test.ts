@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto'
 
 import { describe, expect, test } from 'vitest'
 
-import { checksumHeaders, S3Service } from '../../src/lib/s3-service'
+import { checksumHeaders, isMissingObjectError, S3Service } from '../../src/lib/s3-service'
+
+test('a missing object is a 403 when the API may not list the bucket', () => {
+	const failed = (httpStatusCode: number) => isMissingObjectError({ name: 'Error', $metadata: { httpStatusCode } })
+	expect([404, 403, 500].map(failed)).toEqual([true, true, false])
+})
 
 describe('signed S3 URLs', () => {
 	const service = new S3Service('artifacts', 'us-east-1', 'https://s3.test', {

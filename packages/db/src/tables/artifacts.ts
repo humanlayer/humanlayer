@@ -75,16 +75,18 @@ export const artifacts = pgTable(
 	],
 )
 
-export const artifactSelectSchema = createSelectSchema(artifacts, {
+const selectOverrides = {
 	frontmatter: jsonbParser(z.record(z.string(), z.unknown())),
-})
+	// A server from before this column leaves it out
+	former_names: z.array(z.string()).nullable().default(null),
+}
+
+export const artifactSelectSchema = createSelectSchema(artifacts, selectOverrides)
 export const artifactInsertSchema = createInsertSchema(artifacts)
 export const artifactUpdateSchema = createUpdateSchema(artifacts)
 
 // Metadata-only schema for sync (excludes content column)
-export const artifactMetadataSelectSchema = createSelectSchema(artifacts, {
-	frontmatter: jsonbParser(z.record(z.string(), z.unknown())),
-}).omit({ content: true })
+export const artifactMetadataSelectSchema = createSelectSchema(artifacts, selectOverrides).omit({ content: true })
 
 /**
  * Columns a public share link never syncs: tenant, task and owner ids, the share

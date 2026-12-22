@@ -87,6 +87,15 @@ describe('createArtifactBashSyncHook', () => {
 		},
 	)
 
+	test('a command that another hook refused is no longer running after its batch', async () => {
+		await withTaskDir(async ({ cwd }) => {
+			const manager = createRecordingSyncManager()
+			const batch = { ...bashInput, hook_event_name: 'PostToolBatch', tool_calls: [{ tool_use_id: 'toolu_1' }] }
+			await createHook(manager, cwd)(batch as unknown as HookInput, undefined, { signal })
+			expect(manager.heard).toEqual(['toolu_1 ended', 'scan'])
+		})
+	})
+
 	test.each([
 		['allow', ['toolu_1 ended', 'asked', 'toolu_1 started']],
 		['deny', ['toolu_1 ended', 'asked']],

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { ArtifactData } from '@/collections/types'
-import { hashText } from '@/lib/task-folder/files'
+import { hashText, moveFolderInto, moveToTrash } from '@/lib/task-folder/files'
 import { TaskFolder } from '@/lib/task-folder/task-folder'
 
 import { ArtifactCloud, type Host } from '../../../helpers/artifact-cloud'
@@ -144,6 +144,26 @@ describe('bytes the cloud does not have', () => {
 		expect(await read('notes.md')).toBe('v2')
 	})
 
+	test('an edit back to the content before this host’s last save is an edit too', async () => {
+		await writeAndSave('notes.md', 'v1')
+		await writeAndSave('notes.md', 'v2')
+		await write('notes.md', 'v1')
+
+		const olderRow = textRow('notes.md', 'v1')
+		expect(await folder.findSaved('notes.md', pathOf('notes.md'), () => olderRow)).toBeUndefined()
+	})
+
+	test('text that is not UTF-8 goes to the trash before a newer row replaces it', async () => {
+		const latin1 = Buffer.from('café', 'latin1')
+		await write('notes.md', '')
+		await writeFile(pathOf('notes.md'), latin1)
+		await save('notes.md', latin1.toString('utf8'))
+
+		await folder.applyRow(textRow('notes.md', 'theirs'))
+
+		expect(await readFile(pathOf('.trash/notes.md'))).toEqual(latin1)
+	})
+
 	test('a file changed here goes to the trash before another host’s row replaces it', async () => {
 		await writeAndSave('a/notes.md', 'v1')
 		await write('a/notes.md', 'mine')
@@ -200,7 +220,16 @@ test('a link an agent made in the task folder is never written, moved or trashed
 	await folder.applyDelete(textRow('link/same.md', 'theirs', { is_deleted: true }))
 	await folder.applyRow(textRow('link/a.md', 'a', { id: 'artifact-a.md', former_names: ['a.md'] }))
 
+	const plainFolder = join(root, 'plain')
+	await mkdir(join(plainFolder, 'link'), { recursive: true })
+	await writeFile(join(plainFolder, 'link/same.md'), 'mine')
+	await moveFolderInto(plainFolder, storagePath())
+	await symlink(outside, pathOf('.trash/linked'))
+	await expect(moveToTrash(storagePath(), 'linked/a.md', pathOf('a.md'))).rejects.toThrow('is a link')
+
 	expect(await readdir(outside)).toEqual(['same.md'])
+	expect(await readFile(join(outside, 'same.md'), 'utf8')).toBe('theirs')
+	expect(await read('.trash/link/same.md')).toBe('mine')
 	expect(await read('a.md')).toBe('a')
 })
 

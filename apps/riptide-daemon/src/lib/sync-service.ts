@@ -107,6 +107,9 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
 	}
 }
 
+/** How long a daemon that stops waits for rows being written. It is killed after 5 seconds in all. */
+const SHUTDOWN_WAIT_MS = 2_000
+
 /** How long a new session waits for files that are on their way. */
 const MISSING_FILES_WAIT_MS = 5_000
 
@@ -147,8 +150,8 @@ export class SyncManager implements ISyncManager {
 		this.options.folder.commandStarted(this.options.sessionId, id)
 	}
 
-	commandEnded(id: string): void {
-		this.options.folder.commandEnded(this.options.sessionId, id)
+	commandEnded(id: string): boolean {
+		return this.options.folder.commandEnded(this.options.sessionId, id)
 	}
 
 	allCommandsEnded(): void {
@@ -456,7 +459,7 @@ export class SyncService implements ISyncService {
 			})
 		}
 		this.followedFolders.clear()
-		await Promise.all([...this.taskFolders.values()].map((folder) => folder.flush()))
+		await Promise.all([...this.taskFolders.values()].map((folder) => folder.flush(SHUTDOWN_WAIT_MS)))
 		this.taskFolders.clear()
 		this.taskRegistry.clear()
 		this.taskContexts.clear()

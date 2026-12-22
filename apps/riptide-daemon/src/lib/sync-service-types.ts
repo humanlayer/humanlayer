@@ -36,8 +36,8 @@ export interface ISyncManager {
 	 * task's folder moves or deletes anything in the cloud until it ended.
 	 */
 	commandStarted(id: string): void
-	/** Say this before the scan that follows the command, however the command ended. */
-	commandEnded(id: string): void
+	/** Say this before the scan that follows the command, however the command ended. Returns whether it was still running. */
+	commandEnded(id: string): boolean
 	/** For when the session ends or is interrupted, so that nobody may hear of the end of its commands. */
 	allCommandsEnded(): void
 	/** Runs a scan of the task's folder after those before it, and tries again to download missing files. */

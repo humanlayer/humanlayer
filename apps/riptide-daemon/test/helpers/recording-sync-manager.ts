@@ -25,7 +25,7 @@ export function createRecordingSyncManager(
 		sent,
 		heard,
 		commandStarted: (id) => void heard.push(`${id} started`),
-		commandEnded: (id) => void heard.push(`${id} ended`),
+		commandEnded: (id) => heard.push(`${id} ended`) > 0,
 		allCommandsEnded: () => void heard.push('all ended'),
 		send: async (file, operation) => {
 			const sentFile = { ...file, operation }

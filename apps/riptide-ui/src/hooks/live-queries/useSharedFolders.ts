@@ -50,7 +50,11 @@ export function useSharedFoldersState(taskId: string | undefined): { folders: Sh
 	const { user } = useBrowserAuth()
 	const userId = user?.id
 
-	const { data: shares, isReady: sharesReady } = useLiveQuery(
+	const {
+		data: shares,
+		isReady: sharesLoaded,
+		isError: sharesFailed,
+	} = useLiveQuery(
 		(q) =>
 			taskId
 				? q
@@ -60,6 +64,8 @@ export function useSharedFoldersState(taskId: string | undefined): { folders: Sh
 				: undefined,
 		[sharedFoldersCollection, taskId],
 	)
+	// A server from before shared folders has none, and never will.
+	const sharesReady = sharesLoaded || sharesFailed
 	// A string, so that a new array with the same tasks doesn't start the queries again.
 	const sourceIds = [...new Set((shares ?? []).map((share) => share.source_task_id))].sort().join(',')
 

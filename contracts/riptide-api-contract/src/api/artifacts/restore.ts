@@ -7,7 +7,7 @@ export const RestoreArtifactsInputSchema = z.object({
 	artifactIds: z
 		.array(z.uuid())
 		.min(1)
-		.max(500)
+		.max(10_000) // a deleted folder can hold far more artifacts than a delete can name paths
 		.describe('The artifactIds that artifacts.delete returned, to undo that delete'),
 })
 
