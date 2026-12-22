@@ -140,8 +140,8 @@ export function effortFor(model: ModelOption, effort: string | null): string | n
 /** The latest model of each line. Everything else waits behind "More models". */
 const FEATURED_MODELS = new Set([
 	'fable-5-1',
-	'opus-5-5',
-	'sonnet-5-5',
+	'opus-5-6',
+	'sonnet-5-6',
 	'haiku-5-5',
 	'gpt-6-1-sol',
 	'gpt-6-1-luna',

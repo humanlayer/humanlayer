@@ -53,7 +53,12 @@ export interface BuildClaudeQueryOptionsInput {
 }
 
 /** Models that reject `budget_tokens` thinking and only run adaptive thinking. */
-const ADAPTIVE_ONLY_CLAUDE_MODELS: ReadonlySet<string> = new Set(['claude-opus-5-5', 'claude-sonnet-5-5'])
+const ADAPTIVE_ONLY_CLAUDE_MODELS: ReadonlySet<string> = new Set([
+	'claude-opus-5-6',
+	'claude-opus-5-5',
+	'claude-sonnet-5-6',
+	'claude-sonnet-5-5',
+])
 
 /** Derives the complete SDK option value without acquiring any run resources. */
 export function buildClaudeQueryOptions(input: BuildClaudeQueryOptionsInput): Options {

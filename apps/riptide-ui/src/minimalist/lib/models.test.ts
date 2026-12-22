@@ -274,17 +274,19 @@ describe('splitModels', () => {
 	const claude = [
 		option('claude-fable-5-1', 'Fable 5.1'),
 		option('claude-fable-5-1[1m]', 'Fable 5.1 1M'),
+		option('claude-opus-5-6', 'Opus 5.6'),
 		option('claude-opus-5-5', 'Opus 5.5'),
 		option('claude-opus-4-8', 'Opus 4.8'),
+		option('claude-sonnet-5-6', 'Sonnet 5.6'),
 		option('claude-sonnet-5-5', 'Sonnet 5.5'),
 		option('claude-haiku-5-5', 'Haiku 5.5'),
 		option('haiku', 'Haiku'),
 	]
 
 	it('keeps the latest Claude models and folds the rest', () => {
-		const { featured, more } = splitModels(claude, 'claude-opus-5-5')
-		expect(featured.map((model) => model.label)).toEqual(['Fable 5.1', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'])
-		expect(more.map((model) => model.label)).toEqual(['Fable 5.1 1M', 'Opus 4.8', 'Haiku'])
+		const { featured, more } = splitModels(claude, 'claude-opus-5-6')
+		expect(featured.map((model) => model.label)).toEqual(['Fable 5.1', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'])
+		expect(more.map((model) => model.label)).toEqual(['Fable 5.1 1M', 'Opus 5.5', 'Opus 4.8', 'Sonnet 5.5', 'Haiku'])
 	})
 
 	it('matches Codex models by id or by a host label like GPT-6.1-Sol', () => {

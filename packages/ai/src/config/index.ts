@@ -40,11 +40,13 @@ const CLAUDE_EFFORT_MODELS = [
 	'claude-fable-5-1',
 	'claude-fable-5',
 	'opus',
+	'claude-opus-5-6',
 	'claude-opus-5-5',
 	'claude-opus-5',
 	'claude-opus-4-8',
 	'claude-opus-4-7',
 	'sonnet',
+	'claude-sonnet-5-6',
 	'claude-sonnet-5-5',
 	'claude-sonnet-5',
 	'claude-opus-4-6',
@@ -60,11 +62,13 @@ export const CLAUDE_EFFORT_LEVELS_BY_MODEL: Record<ClaudeEffortModel, ClaudeEffo
 	'claude-fable-5-1': CLAUDE_WITH_XHIGH_MAX,
 	'claude-fable-5': CLAUDE_WITH_XHIGH_MAX,
 	opus: CLAUDE_WITH_XHIGH_MAX,
+	'claude-opus-5-6': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-5-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-4-8': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-4-7': CLAUDE_WITH_XHIGH_MAX,
 	sonnet: CLAUDE_WITH_XHIGH_MAX,
+	'claude-sonnet-5-6': CLAUDE_WITH_XHIGH_MAX,
 	'claude-sonnet-5-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-sonnet-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-4-6': CLAUDE_WITH_MAX,
@@ -76,11 +80,13 @@ export const CLAUDE_EFFORT_LEVELS_BY_MODEL: Record<ClaudeEffortModel, ClaudeEffo
 const CODELAYER_ANTHROPIC_EFFORT_MODELS = [
 	'claude-fable-5',
 	'opus',
+	'claude-opus-5-6',
 	'claude-opus-5-5',
 	'claude-opus-5',
 	'claude-opus-4-8',
 	'claude-opus-4-7',
 	'sonnet',
+	'claude-sonnet-5-6',
 	'claude-sonnet-5-5',
 	'claude-sonnet-5',
 	'claude-opus-4-6',
@@ -93,11 +99,13 @@ type CodelayerAnthropicEffortModel = typeof CodelayerAnthropicEffortModel.Type
 export const CODELAYER_ANTHROPIC_EFFORT_LEVELS_BY_MODEL: Record<CodelayerAnthropicEffortModel, ClaudeEffortLevel[]> = {
 	'claude-fable-5': CLAUDE_WITH_XHIGH_MAX,
 	opus: CLAUDE_WITH_XHIGH_MAX,
+	'claude-opus-5-6': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-5-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-4-8': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-4-7': CLAUDE_WITH_XHIGH_MAX,
 	sonnet: CLAUDE_WITH_XHIGH_MAX,
+	'claude-sonnet-5-6': CLAUDE_WITH_XHIGH_MAX,
 	'claude-sonnet-5-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-sonnet-5': CLAUDE_WITH_XHIGH_MAX,
 	'claude-opus-4-6': CLAUDE_WITH_MAX,
@@ -253,10 +261,12 @@ function normalizeClaudeModel(model: string): string {
 	}
 	if (model.includes('haiku')) return model
 	if (model === 'fable' || model.includes('fable')) return 'claude-fable-5'
+	if (model.includes('sonnet-5-6') || model.includes('sonnet_5_6')) return 'claude-sonnet-5-6'
 	if (model.includes('sonnet-5-5') || model.includes('sonnet_5_5')) return 'claude-sonnet-5-5'
 	if (model.includes('sonnet-5') || model.includes('sonnet_5')) return 'claude-sonnet-5'
 	if (model.includes('sonnet') && (model.includes('4-6') || model.includes('4_6'))) return 'claude-sonnet-4-6'
 	if (model.includes('sonnet')) return 'claude-sonnet-5'
+	if (model.includes('opus-5-6') || model.includes('opus_5_6')) return 'claude-opus-5-6'
 	if (model.includes('opus-5-5') || model.includes('opus_5_5')) return 'claude-opus-5-5'
 	if (model.includes('opus-5') || model.includes('opus_5')) return 'claude-opus-5'
 	if (model.includes('4-8') || model.includes('4_8')) return 'claude-opus-4-8'
