@@ -24,7 +24,6 @@ function capabilityResolution(
 				shareKey: string | null
 				shareEnabled: boolean
 				publicPermission: ArtifactPublicPermission
-				isDeleted: boolean
 				publicLinksAllowed: boolean | null
 		  }
 		| undefined,
@@ -32,11 +31,7 @@ function capabilityResolution(
 ): SharedArtifactResolution | null {
 	if (!artifact || !shareKey || artifact.shareKey !== shareKey) return null
 	const permission = effectivePublicPermission(
-		{
-			share_enabled: artifact.shareEnabled,
-			public_permission: artifact.publicPermission,
-			is_deleted: artifact.isDeleted,
-		},
+		{ share_enabled: artifact.shareEnabled, public_permission: artifact.publicPermission },
 		{ publicLinksAllowed: artifact.publicLinksAllowed ?? true },
 	)
 	return permission === 'off' ? null : { kind: 'public', permission }
@@ -57,7 +52,6 @@ export const resolveSharedArtifactAccess = Effect.fn('shared_artifacts.resolve_a
 				shareKey: artifacts.share_key,
 				shareEnabled: artifacts.share_enabled,
 				publicPermission: artifacts.public_permission,
-				isDeleted: artifacts.is_deleted,
 				workosOrganizationId: organizations.workos_organization_id,
 				publicLinksAllowed: organizationSettings.enable_creating_publicly_shareable_links,
 			})

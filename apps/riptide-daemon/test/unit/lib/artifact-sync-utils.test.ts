@@ -44,12 +44,15 @@ test('getMovesFromApplyPatch pairs each new path with its old one', () => {
 	])
 })
 
-test('folderNotes names what moved and what was deleted, up to a limit', () => {
-	const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md', isNewVersion: false }]
-	const deleted = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
-	const [movedNote, deletedNote] = folderNotes({ changes: { moved, deleted }, failed: [], sharedNotes: [] })
-	expect(movedNote).toContain('- plan.md is now docs/plan.md')
-	expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
+test('folderNotes names what moved, up to a limit', () => {
+	const moved = Array.from({ length: 25 }, (_, index) => ({
+		artifactId: `artifact-${index}`,
+		from: `shot-${index}.png`,
+		to: `shots/${index}.png`,
+		isNewVersion: false,
+	}))
+	const [note] = folderNotes({ changes: { moved }, failed: [], sharedNotes: [] })
+	expect(note).toContain('- shot-19.png is now shots/19.png\n- and 5 more')
 })
 
 describe('artifact file classification', () => {

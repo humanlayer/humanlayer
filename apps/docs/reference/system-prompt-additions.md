@@ -73,7 +73,7 @@ same name in the repository:
                  but it still uploads, so keep browser profiles and secrets out of it
 
 These won't fit every case. If none does, make a folder with a short, plain name.
-Use mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them.
+Use mv to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them. Removing a file here doesn't delete it for the user.
 
 To search, use this folder as the search path, for example: rg "text" $TASK_DIR
 A search that starts at the repository root won't find these files.
@@ -88,7 +88,7 @@ Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TA
 </artifacts_directory_information>
 ````
 
-The sentence about `mv` and `rm` is left out when the HumanLayer server can't move or delete artifacts yet.
+The sentences about `mv` are left out when the HumanLayer server can't move artifacts yet.
 
 If other tasks share folders with the task, the block also lists them:
 

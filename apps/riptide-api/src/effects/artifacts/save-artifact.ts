@@ -9,7 +9,6 @@ import { buildUncheckedBlobKey } from '../../lib/s3-key-builder'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
 import { chooseBlobKeys, keyForVersion } from './blob-storage'
 import { refuseInSharedFolder } from './shared-folders'
-import { outOfTrash } from './trash'
 
 interface TextContent {
 	text: string
@@ -118,7 +117,7 @@ export const saveArtifact = Effect.fn('artifacts.save')(function* (tx: PostgresT
 						...columns,
 						task_slug: task.slug,
 						last_updated_at: BigInt(yield* Clock.currentTimeMillis),
-						...outOfTrash,
+						is_deleted: false,
 					})
 					.where(eq(artifacts.id, existing.id))
 					.returning({ id: artifacts.id })

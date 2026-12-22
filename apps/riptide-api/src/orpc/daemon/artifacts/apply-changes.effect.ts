@@ -11,18 +11,16 @@ export const daemonApplyArtifactChangesProcedure = effectOrpcDaemonBase.artifact
 	.effect(function* ({ input, context, errors }) {
 		const postgres = yield* PostgresDb
 		const { organizationId, userId } = context.auth
-		const { taskId, sessionId, deletes } = input
+		const { taskId, sessionId } = input
 		const moves = input.moves.map((move) => ({ ...move, to: normalizeSubpath(move.to) }))
 
 		const applied = yield* postgres
-			.transaction((tx) => applyFolderChanges(tx, { taskId, userId, organizationId, moves, deletes }))
+			.transaction((tx) => applyFolderChanges(tx, { taskId, userId, organizationId, moves }))
 			.pipe(
 				Effect.catchTags({
 					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
 					TaskPermissionDeniedError: () =>
 						Effect.fail(errors.FORBIDDEN({ data: { message: 'Edit permission required' } })),
-					// The transaction just read these artifacts, so this can't happen. Nothing was changed if it does.
-					ArtifactsNotFoundError: (error) => Effect.die(error),
 					// Moves into a shared folder were left out, and nothing else can be in one.
 					InSharedFolderError: (error) => Effect.die(error),
 					PostgresDbQueryError: (error) => mapPostgresErrorToResponse(error, errors),
@@ -35,8 +33,6 @@ export const daemonApplyArtifactChangesProcedure = effectOrpcDaemonBase.artifact
 				sessionId,
 				moved: applied.moved.length,
 				sentMoves: moves.length,
-				sentDeletes: deletes.length,
-				deleted: applied.deleted.length,
 			}),
 		)
 		return applied

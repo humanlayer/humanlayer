@@ -6,10 +6,8 @@ import { discoverWorkspaceAgentCommandsProcedure } from './api/agent-commands/di
 import { generateTitleProcedure } from './api/ai/generate-title'
 import { resolveApprovalEffectProcedure } from './api/approvals/resolve.effect'
 import { createUploadApiArtifactProcedure } from './api/artifacts/create-upload.effect'
-import { deleteArtifactsProcedure } from './api/artifacts/delete.effect'
 import { getArtifactProcedure } from './api/artifacts/get.effect'
 import { listArtifactsProcedure } from './api/artifacts/list.effect'
-import { restoreArtifactsProcedure } from './api/artifacts/restore.effect'
 import { updateArtifactDeletionStatusProcedure } from './api/artifacts/update-deletion-status.effect'
 import { upsertApiArtifactProcedure } from './api/artifacts/upsert.effect'
 import { getArtifactVersionProcedure } from './api/artifacts/versions-get.effect'
@@ -528,8 +526,6 @@ export const apiRouter = os.router({
 		},
 		upsert: upsertApiArtifactProcedure,
 		createUpload: createUploadApiArtifactProcedure,
-		delete: deleteArtifactsProcedure,
-		restore: restoreArtifactsProcedure,
 		updateDeletionStatus: updateArtifactDeletionStatusProcedure,
 	},
 	folders: {

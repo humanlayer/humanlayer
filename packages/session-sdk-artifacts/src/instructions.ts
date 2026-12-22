@@ -12,7 +12,7 @@ export interface SharedFolderInstructions {
 /**
  * What every agent is told about its task's artifacts. `folder` is the path the agent should use, and
  * `missingFiles` names the files that couldn't be downloaded to this host. Set `movesFollowFiles` only
- * when the host moves and deletes artifacts with their files. The plugins only upload, and know nothing
+ * when the host moves artifacts with their files. The plugins only upload, and know nothing
  * about `sharedFolders`.
  */
 export function artifactInstructions(
@@ -22,7 +22,7 @@ export function artifactInstructions(
 	sharedFolders: readonly SharedFolderInstructions[] = [],
 ): string {
 	const reorganize = movesFollowFiles
-		? "\nUse mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them."
+		? "\nUse mv to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them. Removing a file here doesn't delete it for the user."
 		: ''
 	const missing = missingFiles.length > 0 ? `\n\n${missingFilesNote(missingFiles)}` : ''
 	const shared = sharedFolders.length > 0 ? `\n\n${sharedFoldersNote(folder, sharedFolders)}` : ''

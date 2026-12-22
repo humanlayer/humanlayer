@@ -13,7 +13,7 @@ import type { SharedFolder, SharedFolderReport } from './task-folder/shared-fold
 import type { AppliedChanges, ScanContext, TrashedFile } from './task-folder/task-folder'
 import type { UploadFailureNotices } from './upload-failure-notices'
 
-/** What a scan did to match the agent's moves and deletes. */
+/** What a scan did to match the agent's moves. */
 export interface FolderChangesResult extends AppliedChanges {
 	/** Why the cloud still has the files as they were. */
 	readonly failure?: { readonly reason: string; readonly willRetry: boolean }
@@ -33,7 +33,7 @@ export interface ISyncManager {
 	findSaved(fileName: string, filePath: string): Promise<{ artifactId: string; hash: string } | undefined>
 	/**
 	 * Says that the agent runs a command, under any ID that its tool calls don't share. No scan of the
-	 * task's folder moves or deletes anything in the cloud until it ended.
+	 * task's folder moves anything in the cloud until it ended.
 	 */
 	commandStarted(id: string): void
 	/** Say this before the scan that follows the command, however the command ended. Returns whether it was still running. */
@@ -52,18 +52,17 @@ export interface ISyncManager {
 	 */
 	restoreSharedFolders(listNames?: ScanContext['listNames']): Promise<SharedFolderReport>
 	/**
-	 * What the agent moved and deleted in the task's folder. Undefined when nobody can say, and then the
+	 * What the agent moved in the task's folder. Undefined when nobody can say, and then the
 	 * scan only uploads. A move that the agent named counts even if it edited the file too. Never rejects.
 	 */
 	compareFolder(
 		listNames: ScanContext['listNames'],
 		named?: readonly Pick<Move, 'from' | 'to'>[],
 	): Promise<FolderComparison | undefined>
-	/** Makes the same moves and deletes in the cloud, after the scan uploaded the other files. Never rejects. */
+	/** Makes the same moves in the cloud, after the scan uploaded the other files. Never rejects. */
 	applyFolderChanges(
 		found: FolderComparison,
 		scan: Pick<ScanContext, 'listNames'> & {
-			readonly failedUploads: ReadonlySet<string>
 			readonly signal?: AbortSignal
 		},
 	): Promise<FolderChangesResult>

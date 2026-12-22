@@ -10,7 +10,7 @@ jq -r '.artifacts[] | [.fileName, .storageType, .fileSizeBytes] | @tsv' /tmp/hl-
 ```
 
 - `--path "screenshots/"` lists one folder, which must end in `/`. `--path "notes.md"` lists one artifact.
-- `--include-deleted` also lists deleted artifacts, which have `"isDeleted": true`.
+- Each artifact's `id` is what deleting takes.
 
 ## Upload a file from disk
 
@@ -56,7 +56,6 @@ humanlayer --dev api folders unshare --task-id <to task id> --name <folder name>
 
 Copy a file to change it separately from the original.
 
-
 Text: read the content, then upsert it into the other task.
 
 ```bash
@@ -74,31 +73,13 @@ curl -sS -f -o /tmp/hl-artifact-file "$(jq -r .downloadUrl /tmp/hl-artifact.json
 
 ## Move to another task
 
-Copy it, check the hashes match, then delete the original.
-
-## Delete and restore
-
-A path that ends in `/` is a whole folder:
+Copy it, check the hashes match, then delete the original:
 
 ```bash
-humanlayer --dev api artifacts delete --task-id <task id> --paths "screenshots/" "notes.md" > /tmp/hl-deleted.json
+humanlayer --dev api artifacts update-deletion-status --artifact-id <artifact id> --is-deleted true
 ```
 
-- If nothing is at one of the paths, it fails and deletes nothing.
-- Deleting also turns off their public links, which stay off after a restore.
-- Each host moves its copy of a deleted file to `.trash/` in the task's folder. A host whose copy has an edit the cloud doesn't have keeps the file and uploads it again, which brings the artifact back.
-
-To undo a delete, pass back the `artifactIds` from its output:
-
-```bash
-humanlayer --dev api artifacts restore --task-id <task id> --artifact-ids $(jq -r '.artifactIds[]' /tmp/hl-deleted.json)
-```
-
-To restore artifacts deleted earlier, use their `id` from `artifacts list --include-deleted`:
-
-```bash
-humanlayer --dev api artifacts restore --task-id <task id> --artifact-ids <artifact id> <artifact id>
-```
+Deleting also removes the file from the task's folder on every host. To undo, run the same command with `--is-deleted false`.
 
 ## Check
 

@@ -7,7 +7,6 @@ import { tasks } from '@humanlayer/db/tables/tasks'
 import { call } from '@orpc/server'
 import { eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
-import { hash as hashText } from 'ohash'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { createUploadProcedure } from '../../src/orpc/api/uploads/create.effect'
@@ -23,7 +22,7 @@ import { createTestDb } from '../utils/test-db'
 
 await requireExternalTestServices()
 
-describe('moves and deletes from a task folder', () => {
+describe('moves from a task folder', () => {
 	const owner = 'user_owner'
 	const reader = 'user_reader'
 	const workosOrganizationId = 'org_artifacts_apply_changes'
@@ -89,12 +88,11 @@ describe('moves and deletes from a task folder', () => {
 
 	interface Changes {
 		moves?: { artifactId: string; from: string; to: string }[]
-		deletes?: { artifactId: string; path: string; contentHash: string }[]
 	}
 	const apply = (changes: Changes, userId = owner, inTask = taskId) =>
 		call(
 			bindProcedureToRuntime(daemonApplyArtifactChangesProcedure, effectRuntime),
-			{ taskId: inTask, sessionId: randomUUID(), moves: [], deletes: [], ...changes },
+			{ taskId: inTask, sessionId: randomUUID(), moves: [], ...changes },
 			daemonContext(userId),
 		)
 
@@ -146,18 +144,6 @@ describe('moves and deletes from a task folder', () => {
 		},
 	)
 
-	test('keeps a file whose content is newer than what the host deleted', async () => {
-		const [edited, other] = [await saveText('edited', 'first'), await saveText('other', 'other')]
-		await saveText('edited', 'second')
-		const deletes = [
-			{ artifactId: edited, path: 'edited', contentHash: hashText('first') },
-			{ artifactId: other, path: 'other', contentHash: hashText('other') },
-		]
-
-		expect(await apply({ deletes })).toMatchObject({ deleted: [{ artifactId: other, path: 'other' }] })
-		expect(await liveFiles()).toEqual({ edited })
-	})
-
 	test('changes nothing for a reader, or from a host of another task', async () => {
 		const id = await saveText('a.md', 'a')
 		await db.insert(taskUserAcl).values({
@@ -171,9 +157,9 @@ describe('moves and deletes from a task folder', () => {
 		await expect(apply({ moves: [{ artifactId: id, from: 'a.md', to: 'b.md' }] }, reader)).rejects.toMatchObject({
 			code: 'FORBIDDEN',
 		})
-		const deletes = [{ artifactId: id, path: 'a.md', contentHash: hashText('a') }]
-		const fromOtherTask = await apply({ deletes }, owner, await insertTask())
-		expect(fromOtherTask.deleted).toEqual([])
+		const moves = [{ artifactId: id, from: 'a.md', to: 'b.md' }]
+		const fromOtherTask = await apply({ moves }, owner, await insertTask())
+		expect(fromOtherTask.moved).toEqual([])
 		expect(await liveFiles()).toEqual({ 'a.md': id })
 	})
 })

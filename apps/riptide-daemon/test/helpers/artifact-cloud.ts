@@ -39,7 +39,7 @@ export class ArtifactCloud {
 	readonly rows = new Map<string, Row>()
 	/** Makes the upload of a file fail. */
 	refuseUpload: (fileName: string) => Error | undefined = () => undefined
-	/** Hosts give up on their moves and deletes, and `applyLate` makes the server do them after all. */
+	/** Hosts give up on their moves, and `applyLate` makes the server do them after all. */
 	isHanging = false
 	private readonly late: ApplyChangesInput[] = []
 	shares: Share[] = []
@@ -85,7 +85,13 @@ export class ArtifactCloud {
 
 	move(from: string, to: string): void {
 		const { id: artifactId } = this.at(from) ?? { id: '' }
-		this.change({ taskId: this.taskId, moves: [{ artifactId, from, to }], deletes: [] })
+		this.change({ taskId: this.taskId, moves: [{ artifactId, from, to }] })
+	}
+
+	/** Deletes an artifact, as the web app does. */
+	delete(fileName: string): void {
+		const row = this.at(fileName)
+		if (row) this.commit({ ...row, is_deleted: true })
 	}
 
 	applyLate(): void {
@@ -151,7 +157,7 @@ export class ArtifactCloud {
 		return [...this.rows.values()].find((row) => row.file_name === fileName)
 	}
 
-	private change({ moves, deletes }: ApplyChangesInput) {
+	private change({ moves }: ApplyChangesInput) {
 		const isAt = (artifactId: string, paths: readonly string[]) => {
 			const row = this.rows.get(artifactId)
 			return row !== undefined && paths.includes(row.file_name) && !row.is_deleted
@@ -169,13 +175,6 @@ export class ArtifactCloud {
 		)
 		const moving = new Set(valid.map((move) => move.artifactId))
 		const holders = new Map(valid.map((move) => [move.to, this.at(move.to)]))
-		const deleted = deletes
-			.filter(
-				({ artifactId, path, contentHash, maybeAt = [] }) =>
-					isAt(artifactId, [path, ...maybeAt]) && this.rows.get(artifactId)?.content_hash === contentHash,
-			)
-			.map(({ artifactId, path }) => ({ artifactId, path }))
-		for (const { artifactId } of deleted) update(artifactId, { is_deleted: true })
 		const moved = valid.map(({ artifactId, to }) => {
 			const from = this.rows.get(artifactId)?.file_name ?? ''
 			if (from === to) return { artifactId, path: to }
@@ -192,7 +191,7 @@ export class ArtifactCloud {
 			return { artifactId, path: to }
 		})
 		for (const row of changed) this.deliver(row)
-		return { moved, deleted }
+		return { moved }
 	}
 
 	private commit(row: Row): Row {

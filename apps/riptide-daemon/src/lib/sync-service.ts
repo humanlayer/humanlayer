@@ -197,45 +197,35 @@ export class SyncManager implements ISyncManager {
 
 	async applyFolderChanges(
 		found: FolderComparison,
-		{ listNames, failedUploads, signal }: Parameters<ISyncManager['applyFolderChanges']>[1],
+		{ listNames, signal }: Parameters<ISyncManager['applyFolderChanges']>[1],
 	): Promise<FolderChangesResult> {
 		const { folder, orpc, taskId, sessionId } = this.options
 		// A moved file waits too, or it would become a new artifact beside the one that should move.
-		if (this.canChangeCloud === undefined)
-			return { moved: [], deleted: [], postponed: found.diff.moves.map((move) => move.to) }
+		if (this.canChangeCloud === undefined) return { moved: [], postponed: found.diff.moves.map((move) => move.to) }
 		try {
-			const applied = await folder.applyChanges(found, {
+			const applied = await folder.applyMoves(found, {
 				...this.scanContext(listNames),
-				failedUploads,
 				signal,
-				lookAgain: () =>
-					folder.scan(async () => {
-						const later = await this.compareFolder(listNames)
-						// A new file can be the one that vanished, edited. Only a command's scan uploads it, so that goes first.
-						if (!later || later.diff.uploads.length > 0) return
-						await this.applyFolderChanges(later, { listNames, failedUploads })
-					}),
-				send: ({ moves, deletes }) =>
+				send: (moves) =>
 					orpc.artifacts.applyChanges(
-						{ taskId, sessionId, moves: [...moves], deletes: [...deletes] },
+						{ taskId, sessionId, moves: [...moves] },
 						{ signal: AbortSignal.timeout(APPLY_CHANGES_TIMEOUT_MS) },
 					),
 			})
-			if (applied.moved.length + applied.deleted.length > 0)
-				logger.info({ taskId, sessionId, ...applied }, 'Task folder: moved and deleted artifacts')
+			if (applied.moved.length > 0) logger.info({ taskId, sessionId, ...applied }, 'Task folder: moved artifacts')
 			return applied
 		} catch (error) {
 			const willRetry = classifyUploadError(error).kind !== 'skip'
 			logger.warn({ err: error, taskId, sessionId, willRetry }, 'Task folder: could not change the cloud')
 			if (!willRetry) await folder.forgetVanished(found)
 			const postponed = willRetry ? found.diff.moves.map((move) => move.to) : []
-			return { moved: [], deleted: [], postponed, failure: { reason: uploadFailureReason(error), willRetry } }
+			return { moved: [], postponed, failure: { reason: uploadFailureReason(error), willRetry } }
 		}
 	}
 
 	/**
 	 * Without the rows, this host can't tell whether the cloud has something newer. Undefined until the
-	 * server's first heartbeat reply says whether it can move and delete artifacts.
+	 * server's first heartbeat reply says whether it can move artifacts.
 	 */
 	private get canChangeCloud(): boolean | undefined {
 		const { collection, serverCan } = this.options

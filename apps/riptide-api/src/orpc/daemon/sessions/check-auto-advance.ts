@@ -298,7 +298,6 @@ export async function checkAutoAdvance(
 					.where(
 						and(
 							eq(artifacts.task_id, session.task_id),
-							eq(artifacts.is_deleted, false),
 							eq(
 								sql`(${artifacts.frontmatter} #>> '{}')::jsonb ->> 'type'`,
 								transition.artifactFrontmatterType,

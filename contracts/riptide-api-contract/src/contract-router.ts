@@ -4,10 +4,8 @@ import { discoverWorkspaceAgentCommandsContract } from './api/agent-commands/dis
 import { generateTitleContract } from './api/ai/generate-title'
 import { resolveApprovalContract } from './api/approvals/resolve'
 import { createUploadArtifactContract } from './api/artifacts/create-upload'
-import { deleteArtifactsContract } from './api/artifacts/delete'
 import { getArtifactContract } from './api/artifacts/get'
 import { listArtifactsContract } from './api/artifacts/list'
-import { restoreArtifactsContract } from './api/artifacts/restore'
 import { updateArtifactDeletionStatusContract } from './api/artifacts/update-deletion-status'
 import { upsertApiArtifactContract } from './api/artifacts/upsert'
 import { getArtifactVersionContract, listArtifactVersionsContract } from './api/artifacts/versions'
@@ -528,8 +526,6 @@ export const RiptideApiContract = {
 		},
 		upsert: upsertApiArtifactContract,
 		createUpload: createUploadArtifactContract,
-		delete: deleteArtifactsContract,
-		restore: restoreArtifactsContract,
 		updateDeletionStatus: updateArtifactDeletionStatusContract,
 	},
 	folders: {

@@ -41,7 +41,7 @@ export function createRecordingSyncManager(
 		sharedFolderOf: (fileName) => (isInSharedFolder(fileName) ? sharedFolder : undefined),
 		restoreSharedFolders: async () => ({ undone: [], movedBack: [], localOnly: [] }),
 		compareFolder: async () => undefined,
-		applyFolderChanges: async () => ({ moved: [], deleted: [], postponed: [] }),
+		applyFolderChanges: async () => ({ moved: [], postponed: [] }),
 		getCollection: () => undefined,
 		notices: createUploadFailureNotices(),
 		takeTrashed: () => [],

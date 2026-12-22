@@ -136,22 +136,6 @@ export async function identifyFile(path: string): Promise<string | undefined> {
 	return stats && `${stats.dev}:${stats.ino}`
 }
 
-/**
- * What a folder or file that can't be read may hold, as far as its own inode tells. Anything that puts
- * a file in it, or in a folder inside it, changes the answer, and so does a chmod. Undefined when that
- * tells too little: when there is no such thing to look at, or when this host can still open it, as a
- * folder it can enter but not list, whose subfolders can get files without a change to the folder itself.
- */
-export async function identifyUnreadable(path: string): Promise<string | undefined> {
-	const stats = await stat(path, { bigint: true }).catch(() => undefined)
-	if (!stats) return undefined
-	const canOpen = await access(path, stats.isDirectory() ? constants.X_OK : constants.R_OK).then(
-		() => true,
-		() => false,
-	)
-	return canOpen ? undefined : `${stats.dev}:${stats.ino}:${stats.birthtimeNs}:${stats.mtimeNs}:${stats.ctimeNs}`
-}
-
 const withoutCtime = (version: string) => version.slice(0, version.lastIndexOf(':'))
 
 /** Renames, or copies when the two paths are on different volumes. Replaces whatever is at the target. */

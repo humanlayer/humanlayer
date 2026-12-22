@@ -2,13 +2,13 @@ import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
-import { deleteArtifacts, restoreArtifacts } from '../../../effects/artifacts/trash'
+import { refuseInSharedFolder } from '../../../effects/artifacts/shared-folders'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
+import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { Sentry } from '../../../instrument'
 import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
 
-/** Deletes or restores one artifact by ID. Older clients use it; newer ones call artifacts.delete and restore. */
 export const updateArtifactDeletionStatusProcedure =
 	effectOrpcBaseOrganizationRequired.artifacts.updateDeletionStatus.effect(function* ({ input, context, errors }) {
 		const postgres = yield* PostgresDb
@@ -31,10 +31,26 @@ export const updateArtifactDeletionStatusProcedure =
 						return yield* Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } }))
 					}
 
-					const request = { taskId, artifactIds: [artifact.id], userId, organizationId }
-					const { transactionId } = yield* input.isDeleted
-						? deleteArtifacts(tx, request)
-						: restoreArtifacts(tx, request)
+					// Permission check: requires edit access on the owning task. Missing task
+					// access fails with TaskNotFoundError (mapped to NOT_FOUND to avoid leaking
+					// existence); insufficient permission fails with TaskPermissionDeniedError.
+					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
+
+					// Idempotency guard
+					if (artifact.is_deleted === input.isDeleted) {
+						const transactionId = yield* getTransactionId(tx)
+						return { success: true, transactionId }
+					}
+
+					if (!input.isDeleted) yield* refuseInSharedFolder(tx, task, [artifact.file_name])
+					yield* tx.query(
+						tx.client
+							.update(artifacts)
+							.set({ is_deleted: input.isDeleted })
+							.where(eq(artifacts.id, input.artifactId)),
+					)
+
+					const transactionId = yield* getTransactionId(tx)
 					return { success: true, transactionId }
 				}),
 			)
@@ -49,9 +65,6 @@ export const updateArtifactDeletionStatusProcedure =
 				Effect.catchTags({
 					InSharedFolderError: ({ message }) =>
 						Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
-					ArtifactsNotFoundError: () =>
-						Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } })),
-					// Not "task not found", which would say that the artifact exists.
 					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND({ data: { message: 'Artifact not found' } })),
 					TaskPermissionDeniedError: () =>
 						Effect.fail(

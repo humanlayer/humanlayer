@@ -3,16 +3,14 @@ import { posix } from 'node:path'
 
 import { type Artifact, artifacts } from '@humanlayer/db/tables/artifacts'
 import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
-import { and, eq, inArray, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
-import { hash as hashText } from 'ohash'
 
 import { getTransactionId, requireTaskEditPermission } from '../services/postgres/helpers'
 import type { PostgresTransaction } from '../services/postgres/postgres-db.service'
 import { keyForVersion } from './blob-storage'
 import { saveArtifact, type SaveArtifactInput } from './save-artifact'
 import { listSharedFolders } from './shared-folders'
-import { deleteArtifacts, sameContentTime } from './trash'
 
 interface Move {
 	artifactId: string
@@ -28,17 +26,18 @@ interface FolderChanges {
 	userId: string
 	organizationId: string
 	moves: readonly Move[]
-	/** The hash is of the content that the host's file had. */
-	deletes: readonly { artifactId: string; path: string; contentHash: string; maybeAt?: readonly string[] }[]
 }
+
+/** Moving leaves the content alone, so the artifact stays where it was in every list. */
+const sameContentTime = { last_updated_at: sql<bigint>`${artifacts.last_updated_at}` }
 
 /** Hosts skip everything in the trash folder, so none of them sees an artifact that is between two names. */
 const temporaryName = () => `.trash/moving-${randomUUID()}`
 
 /**
- * Moves and deletes artifacts to match what happened in a host's task folder. The host may be out of
- * date, so an entry counts only while its artifact is still at the path the host saw it at, or where the
- * host asked to move it without hearing the answer. A delete counts only while the artifact still has the content the host saw. A move takes newer content along.
+ * Moves artifacts to match what happened in a host's task folder. The host may be out of date, so an
+ * entry counts only while its artifact is still at the path the host saw it at, or where the host asked to
+ * move it without hearing the answer. A move takes newer content along.
  *
  * A moved artifact keeps its ID, and so its comments, versions and public link. If another artifact
  * already has the name, that one gets the content as a new version and the moved one goes to the trash.
@@ -46,20 +45,16 @@ const temporaryName = () => `.trash/moving-${randomUUID()}`
  */
 export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(function* (
 	tx: PostgresTransaction,
-	{ moves, deletes, ...request }: FolderChanges,
+	{ moves, ...request }: FolderChanges,
 ) {
 	const task = yield* requireTaskEditPermission(tx, request)
 	const inThisTask = and(eq(artifacts.task_id, task.id), eq(artifacts.organization_id, task.organization_id))
 	// Text can be up to 10 MB, so only the rows that need it are read with it.
 	const rows = yield* tx.query(tx.client.select(planColumns).from(artifacts).where(inThisTask))
-	const toDelete = new Set(deletes.map(({ artifactId }) => artifactId))
-	const textToDelete = rows.filter((row) => row.storage_type !== 's3' && toDelete.has(row.id))
-	const texts = yield* readFully(tx, inThisTask, textToDelete)
-	const hostHashes = new Map(texts.map((row) => [row.id, hashText(row.content)]))
 
 	const shared = yield* listSharedFolders(tx, task)
 	const allowedMoves = moves.filter(({ to }) => !shared.some((folder) => isInSharedFolder(to, folder.name)))
-	const plan = planChanges(rows, allowedMoves, deletes, hostHashes)
+	const plan = planMoves(rows, allowedMoves)
 
 	const replaced = yield* readFully(
 		tx,
@@ -78,8 +73,17 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 			content: contentOf(full, uploadedTo),
 		})
 	}
-	const trashed = [...plan.deleted, ...plan.replacements].map(({ row }) => row.id)
-	if (trashed.length > 0) yield* deleteArtifacts(tx, { ...request, artifactIds: trashed })
+	const trashed = plan.replacements.map(({ row }) => row.id)
+	if (trashed.length > 0) {
+		// Its public link would show the content from before the move.
+		const inTrash = { is_deleted: true, share_enabled: false, public_permission: 'off' } as const
+		yield* tx.query(
+			tx.client
+				.update(artifacts)
+				.set({ ...sameContentTime, ...inTrash })
+				.where(and(inThisTask, inArray(artifacts.id, trashed))),
+		)
+	}
 	yield* renameArtifacts(tx, task, plan.renames)
 
 	return {
@@ -87,7 +91,6 @@ export const applyFolderChanges = Effect.fn('artifacts.apply_folder_changes')(fu
 			...plan.replacements.map(({ onto }) => ({ artifactId: onto.id, path: onto.file_name })),
 			...[...plan.renames, ...plan.alreadyMoved].map(({ row, to }) => ({ artifactId: row.id, path: to })),
 		],
-		deleted: plan.deleted.map(({ row, path }) => ({ artifactId: row.id, path })),
 		transactionId: yield* getTransactionId(tx),
 	}
 })
@@ -121,19 +124,14 @@ interface Rename {
 	to: string
 }
 
-function planChanges(
+function planMoves(
 	rows: readonly PlanRow[],
 	moves: FolderChanges['moves'],
-	deletes: FolderChanges['deletes'],
-	/** The hash that a host has for the text of each text artifact that the host deleted. */
-	hostHashes: ReadonlyMap<string, string>,
 ): {
 	replacements: { row: PlanRow; onto: PlanRow }[]
 	renames: Rename[]
 	/** A call whose answer was lost did these, or another host did. */
 	alreadyMoved: Rename[]
-	/** With the path that the host knows. */
-	deleted: { row: PlanRow; path: string }[]
 } {
 	const byId = new Map(rows.map((row) => [row.id, row]))
 	const byPath = new Map(rows.map((row) => [row.file_name, row]))
@@ -157,13 +155,6 @@ function planChanges(
 		leaving.add(artifactId)
 		accepted.push({ row, to })
 	}
-	const deleted: { row: PlanRow; path: string }[] = []
-	for (const { artifactId, path, contentHash, maybeAt = [] } of deletes) {
-		const row = liveAt(artifactId, [path, ...maybeAt])
-		if (!row || leaving.has(artifactId) || contentHashOf(row, hostHashes) !== contentHash) continue
-		leaving.add(artifactId)
-		deleted.push({ row, path })
-	}
 
 	const replacements: { row: PlanRow; onto: PlanRow }[] = []
 	const renames: Rename[] = []
@@ -182,7 +173,7 @@ function planChanges(
 		taken.add(free)
 		renames.unshift({ row: inTrash, to: free })
 	}
-	return { replacements, renames, alreadyMoved, deleted }
+	return { replacements, renames, alreadyMoved }
 }
 
 /** `shots/a.png` becomes `shots/a (2).png`. */
@@ -193,13 +184,6 @@ function freeName(path: string, taken: ReadonlySet<string>): string {
 		if (!taken.has(candidate)) return candidate
 	}
 }
-
-/**
- * The hash that a host has for this content. The `content_hash` of an older text row can be wrong, so
- * hosts hash the text themselves, and so does `applyFolderChanges` before it plans.
- */
-const contentHashOf = (row: PlanRow, hostHashes: ReadonlyMap<string, string>) =>
-	row.storage_type === 's3' ? row.content_hash : hostHashes.get(row.id)
 
 /** `uploadedTo` is where the bytes are now, from {@link keyAfterMove}. */
 function contentOf(row: Artifact, uploadedTo: string | undefined): SaveArtifactInput['content'] {

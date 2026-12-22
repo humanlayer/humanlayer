@@ -15,7 +15,7 @@ export interface FolderComparison {
 	readonly diff: FolderDiff
 	/** Recorded paths whose file is gone, with what the record said. */
 	readonly vanished: ReadonlyMap<string, FolderRecordEntry>
-	/** Recorded paths that nobody can be sure about, so nothing may be deleted for them. */
+	/** Recorded paths that nobody can be sure about, so nothing may be moved for them. */
 	readonly unclear: readonly string[]
 	/** The recorded name of a file that the disk lists in another Unicode form. */
 	readonly recordedNames: ReadonlyMap<string, string>
