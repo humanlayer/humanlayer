@@ -60,6 +60,24 @@ Your task's artifacts are in $TASK_DIR.
 
 If the user requests an rpi: skill, or asks you to continue work on a task, and doesn't mention a file, look here first.
 
+To search, use this folder as the search path, for example: rg "text" $TASK_DIR
+A search that starts at the repository root won't find these files.
+The folder can be a symlink. To list it, end its path with a slash, for example: find $TASK_DIR/ -type f
+Without the slash, find and ls -l show it as empty.
+
+When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
+```task-artifact
+$TASK_DIR/page.html
+```
+Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
+Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
+Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/image.png). Images elsewhere, like /tmp, won't display.
+</artifacts_directory_information>
+````
+
+When Settings > Experiments > Artifact folders is on, the examples in that text use `mocks/page.html` and `screenshots/image.png`, and this comes before "To search":
+
+```text
 Keep the documents the user reads, such as research, designs and plans, at the top
 level. Put everything else in a folder inside $TASK_DIR, never in a folder of the
 same name in the repository:
@@ -74,25 +92,9 @@ same name in the repository:
 
 These won't fit every case. If none does, make a folder with a short, plain name.
 Use mv and rm to reorganize. Comments and links follow a moved file. A move onto another file's name makes the content a new version of that file, and the moved file's comments and links stay behind. Move a file and edit it in separate commands, or it can become a new file without them.
-
-To search, use this folder as the search path, for example: rg "text" $TASK_DIR
-A search that starts at the repository root won't find these files.
-The folder can be a symlink. To list it, end its path with a slash, for example: find $TASK_DIR/ -type f
-Without the slash, find and ls -l show it as empty.
-
-When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
-```task-artifact
-$TASK_DIR/mocks/page.html
 ```
-Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
-Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
-Note: To show an image, save it here (Bash is fine) and embed it with ![alt]($TASK_DIR/screenshots/image.png). Images elsewhere, like /tmp, won't display.
-</artifacts_directory_information>
-````
 
-The sentence about `mv` and `rm` is left out when the HumanLayer server can't move or delete artifacts yet.
-
-If other tasks share folders with the task, the block also lists them:
+If other tasks also share folders with the task, the block lists them:
 
 ```text
 Other tasks share these folders with your task. They are read-only here, and follow their source:

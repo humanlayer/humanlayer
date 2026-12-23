@@ -24,6 +24,7 @@ export const EXPERIMENT_FLAG_NAMES = [
 	'claudeInAppSignInEnabled',
 	'codexInAppSignInEnabled',
 	'hostStatsEnabled',
+	'artifactFoldersEnabled',
 ] as const
 export type ExperimentFlagName = (typeof EXPERIMENT_FLAG_NAMES)[number]
 

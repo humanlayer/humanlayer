@@ -48,6 +48,7 @@ humanlayer --dev api folders share --source-task-id <from task id> --source-path
 humanlayer --dev api folders unshare --task-id <to task id> --name <folder name>
 ```
 
+- It needs the Artifact folders experiment, in Settings > Experiments. If the command fails because it is off, copy the files instead, and tell the user about the setting.
 - You need read access to the source task and edit access to the task that gets the folder. Nobody gains access: people who can't open the source task see the folder's name and no files.
 - The name is one folder at the top of the task. It fails if the task already uses the name.
 - Change the files in the source task. Copy a file to another folder to make your own version.
@@ -55,7 +56,6 @@ humanlayer --dev api folders unshare --task-id <to task id> --name <folder name>
 ## Copy to another task
 
 Copy a file to change it separately from the original.
-
 
 Text: read the content, then upsert it into the other task.
 

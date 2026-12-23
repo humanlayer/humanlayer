@@ -5,6 +5,7 @@ import { organizations } from '@humanlayer/db/tables/organizations'
 import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
 import { taskUserAcl } from '@humanlayer/db/tables/task-user-acl'
 import { tasks } from '@humanlayer/db/tables/tasks'
+import { userSettings } from '@humanlayer/db/tables/user-settings'
 import { call } from '@orpc/server'
 import { and, eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
@@ -49,6 +50,13 @@ describe('folders shared between tasks', () => {
 			.returning()
 		if (!organization) throw new Error('Unable to insert organization for setup')
 		organizationId = organization.id
+		await db.insert(userSettings).values(
+			[designer, developer, stranger].map((user_id) => ({
+				user_id,
+				organization_id: organizationId,
+				experiment_flags: { artifactFoldersEnabled: true },
+			})),
+		)
 	}, 60_000)
 
 	afterAll(async () => {
@@ -129,6 +137,14 @@ describe('folders shared between tasks', () => {
 		expect(await sharesOf(taskId)).toMatchObject([
 			{ id: saved.sharedFolderId, name: 'design', source_task_id: sourceTaskId, source_path: 'shots' },
 		])
+	})
+
+	test('someone without the artifact folders experiment cannot share a folder', async () => {
+		await grant(taskId, developer, 'user_without_folders', 'edit')
+		await expect(share('user_without_folders')).rejects.toMatchObject({
+			code: 'BAD_REQUEST',
+			message: expect.stringContaining('Settings > Experiments'),
+		})
 	})
 
 	test('a shared folder is read-only, until the task stops sharing it', async () => {

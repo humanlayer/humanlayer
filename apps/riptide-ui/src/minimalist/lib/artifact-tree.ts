@@ -3,7 +3,7 @@ import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
 import type { SharedFolder } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { isImageFileName } from '@/lib/task-artifact-path'
-import { isPromptArtifact, isTemporaryArtifact } from '@/minimalist/lib/artifacts'
+import { isListedArtifact, isPromptArtifact, isTemporaryArtifact } from '@/minimalist/lib/artifacts'
 import { toMs } from '@/minimalist/lib/format'
 
 export type ArtifactFolder = {
@@ -51,12 +51,18 @@ export function artifactTree(
 		directory.artifacts.push(artifact)
 	}
 	return {
-		documents: [
-			...root.artifacts.filter((artifact) => !isPromptArtifact(artifact)),
-			...root.artifacts.filter(isPromptArtifact),
-		],
+		documents: promptLast(root.artifacts),
 		folders: foldersIn(root, ''),
 	}
+}
+
+/** The task's artifacts in one list, for when artifact folders are off. */
+export function flatArtifacts(artifacts: TaskArtifact[]): TaskArtifact[] {
+	return promptLast(artifacts.filter(isListedArtifact))
+}
+
+function promptLast(artifacts: TaskArtifact[]): TaskArtifact[] {
+	return [...artifacts.filter((artifact) => !isPromptArtifact(artifact)), ...artifacts.filter(isPromptArtifact)]
 }
 
 function foldersIn(directory: Directory, parent: string): ArtifactFolder[] {

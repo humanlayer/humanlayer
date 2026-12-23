@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
+import { userSettings } from '@humanlayer/db/tables/user-settings'
 import { isInSharedFolder } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { and, eq, inArray } from 'drizzle-orm'
 import { Data, Effect } from 'effect'
@@ -38,6 +39,18 @@ interface ShareFolderInput {
  */
 export const shareFolder = Effect.fn('folders.share')(function* (tx: PostgresTransaction, input: ShareFolderInput) {
 	const { sourceTaskId, sourcePath, taskId, name, userId, organizationId } = input
+	const [settings] = yield* tx.query(
+		tx.client
+			.select({ experiments: userSettings.experiment_flags })
+			.from(userSettings)
+			.where(and(eq(userSettings.user_id, userId), eq(userSettings.organization_id, organizationId))),
+	)
+	// Without the experiment, neither the person's app nor their hosts would show the folder.
+	if (!settings?.experiments.artifactFoldersEnabled) {
+		return yield* refuse(
+			'Sharing a folder needs the Artifact folders experiment. Turn it on in Settings > Experiments, or copy the files instead.',
+		)
+	}
 	// This locks the task, so no save can take the name in the meantime.
 	const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
 	if (sourceTaskId === taskId) {

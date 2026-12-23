@@ -3,8 +3,9 @@ import { type CSSProperties, useRef, useState } from 'react'
 
 import { type SharedFolder, useSharedFolders } from '@/hooks/live-queries/useSharedFolders'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useMountEffect } from '@/hooks/useMountEffect'
-import { type ArtifactFolder, artifactTree, viewerFor } from '@/minimalist/lib/artifact-tree'
+import { type ArtifactFolder, artifactTree, flatArtifacts, viewerFor } from '@/minimalist/lib/artifact-tree'
 import { artifactName } from '@/minimalist/lib/artifacts'
 import { useTaskArtifacts } from '@/minimalist/lib/data'
 import { plural } from '@/minimalist/lib/format'
@@ -24,7 +25,10 @@ type Selection = {
 	revealed: { current: { artifactId: string; folders: Set<string> } | null }
 }
 
-/** A task's artifacts: documents first, then folders you can expand. Key it by task. */
+/**
+ * A task's artifacts: documents first, then folders you can expand, or one list while the artifact folders
+ * experiment is off. Key it by task.
+ */
 export function ArtifactTree({
 	taskId,
 	selectedId,
@@ -37,7 +41,10 @@ export function ArtifactTree({
 	const revealed = useRef<{ artifactId: string; folders: Set<string> } | null>(null)
 	const artifacts = useTaskArtifacts(taskId)
 	const sharedFolders = useSharedFolders(taskId)
-	const { documents, folders } = artifactTree(artifacts, sharedFolders)
+	const foldersEnabled = useSettingsStore((state) => state.artifactFoldersEnabled)
+	const { documents, folders } = foldersEnabled
+		? artifactTree(artifacts, sharedFolders)
+		: { documents: flatArtifacts(artifacts), folders: [] }
 	const isEmpty = documents.length === 0 && folders.length === 0
 	const selected = artifacts
 		.concat(sharedFolders.flatMap((folder) => folder.artifacts))

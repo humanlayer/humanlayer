@@ -29,6 +29,9 @@ export const SERVER_CAPABILITIES = ['saveAfterUpload', 'moveArtifacts', 'sharedF
 
 export type ServerCapability = (typeof SERVER_CAPABILITIES)[number]
 
+/** Sent only to the hosts of people who turned on the artifact folders experiment. */
+export const ARTIFACT_FOLDER_CAPABILITIES: readonly ServerCapability[] = ['moveArtifacts', 'sharedFolders']
+
 export const heartbeatInputSchema = z.object({
 	hostId: z.string(),
 	hostName: z.string(),

@@ -6,6 +6,7 @@ import { hostAliases } from '@humanlayer/db/tables/host-aliases'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { organizations } from '@humanlayer/db/tables/organizations'
 import { sessions } from '@humanlayer/db/tables/sessions'
+import { userSettings } from '@humanlayer/db/tables/user-settings'
 import { call } from '@orpc/server'
 import { and, eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
@@ -294,7 +295,23 @@ describe('daemon/hosts/heartbeat', async () => {
 		)
 
 		expect(result).toMatchObject({ updateRequest: { version: '0.31.4' } })
-		expect(result.serverCapabilities).toEqual(['saveAfterUpload', 'moveArtifacts', 'sharedFolders'])
+	})
+
+	test('lets a host move artifacts and follow shared folders only while its owner has artifact folders on', async () => {
+		const hostId = randomUUID()
+		const owner = `user_${randomUUID()}`
+		const capabilities = async () => {
+			const host = createDaemonContext({ hostId, userId: owner })
+			return (await call(heartbeatProcedure, { hostId, hostName: 'cli-host' }, host)).serverCapabilities
+		}
+		expect(await capabilities()).toEqual(['saveAfterUpload'])
+
+		await db.insert(userSettings).values({
+			user_id: owner,
+			organization_id: organizationId,
+			experiment_flags: { artifactFoldersEnabled: true },
+		})
+		expect(await capabilities()).toEqual(['saveAfterUpload', 'moveArtifacts', 'sharedFolders'])
 	})
 
 	test('stops returning the request once the daemon reports it is installing', async () => {

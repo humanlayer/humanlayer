@@ -4,6 +4,7 @@ import { createCollection, type SyncConfig } from '@tanstack/db'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { MinimalistPortalContext } from '@/minimalist/lib/portal'
 
 import { ArtifactTree } from './ArtifactTree'
@@ -62,6 +63,7 @@ function syncedArtifacts(rows: ArtifactMetadata[]) {
 beforeEach(() => {
 	localStorage.clear()
 	vi.resetAllMocks()
+	useSettingsStore.setState({ artifactFoldersEnabled: true })
 	const names = ['screens/a.png', 'screens/old/b.png', 'screenshots/c.png']
 	const fields = { task_id: 'task', storage_type: 'postgres', is_deleted: false }
 	const row = (file_name: string, index: number) =>

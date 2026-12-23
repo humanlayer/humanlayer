@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useBrowserAuth } from '@/hooks/use-browser-auth'
 import { artifactsInSharedFolder } from '@/lib/shared-folders'
 import { taskPermission } from '@/lib/task-permission'
@@ -28,8 +29,9 @@ export type SharedFolder = {
 }
 
 /**
- * The folders that other tasks share with a task. Nobody gains access by a share: the files of a source task
- * you can't open are left out here, even if this device has synced their names.
+ * The folders that other tasks share with a task, or none while the artifact folders experiment is off.
+ * Nobody gains access by a share: the files of a source task you can't open are left out here, even if this
+ * device has synced their names.
  */
 export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
 	return useSharedFoldersState(taskId).folders
@@ -39,7 +41,9 @@ export function useSharedFolders(taskId: string | undefined): SharedFolder[] {
  * {@link useSharedFolders}, and whether they are known yet. Until they are, a path into one of them may
  * still turn up, so it isn't missing.
  */
-export function useSharedFoldersState(taskId: string | undefined): { folders: SharedFolder[]; isReady: boolean } {
+export function useSharedFoldersState(ofTaskId: string | undefined): { folders: SharedFolder[]; isReady: boolean } {
+	const enabled = useSettingsStore((state) => state.artifactFoldersEnabled)
+	const taskId = enabled ? ofTaskId : undefined
 	const {
 		sharedFoldersCollection,
 		tasksCollection,

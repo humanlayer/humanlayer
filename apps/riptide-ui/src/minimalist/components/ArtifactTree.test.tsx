@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { ArtifactTree } from '@/minimalist/components/ArtifactTree'
 
 const artifacts = ['plan.md', 'mocks/a.html'].map((file_name, index) => ({
@@ -14,6 +15,7 @@ vi.mock('@/minimalist/components/TaskNavMenus', () => ({
 	ArtifactFolderMenu: () => null,
 	ArtifactRowMenu: () => null,
 }))
+beforeEach(() => useSettingsStore.setState({ artifactFoldersEnabled: true }))
 afterEach(() => {
 	cleanup()
 	localStorage.clear()
@@ -29,4 +31,10 @@ it('expands a collapsed folder again when its artifact is opened again', () => {
 	rerender(tree('plan.md'))
 	rerender(tree('mocks/a.html'))
 	expect(folder()).toHaveAttribute('aria-expanded', 'true')
+})
+
+it('shows one list while the artifact folders experiment is off', () => {
+	useSettingsStore.setState({ artifactFoldersEnabled: false })
+	render(<ArtifactTree taskId="task" selectedId={undefined} onOpen={() => {}} />)
+	expect(screen.getAllByRole('button').map((row) => row.textContent)).toEqual(['plan.md', 'a.html'])
 })
