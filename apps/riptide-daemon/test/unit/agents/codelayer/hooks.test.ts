@@ -1,38 +1,48 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { hash } from 'ohash'
-import { describe, expect, test, vi } from 'vitest'
-
-import type { ISyncManager } from '@/lib/sync-service'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 
 import type { HookServices } from '../../../../src/agents/claudecode/types'
 import {
 	createCodelayerArtifactReadSyncHook,
 	createCodelayerArtifactSyncHook,
+	createCodelayerCommandStartHook,
 } from '../../../../src/agents/codelayer/hooks'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
+import { createFolderSyncManager, flushFolderSyncManagers, refusedByApi } from '../../../helpers/folder-sync-manager'
+import { createRecordingSyncManager } from '../../../helpers/recording-sync-manager'
+
+// Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
+const testHome = vi.hoisted(async () => {
+	const { mkdtemp } = await import('node:fs/promises')
+	const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
+	const { join } = await import('node:path')
+	return mkdtemp(join(tmpdir(), 'artifact-hooks-home-'))
+})
+vi.mock('node:os', async (importOriginal) => {
+	const os = await importOriginal<typeof import('node:os')>()
+	const home = await testHome
+	return { ...os, default: { ...os, homedir: () => home }, homedir: () => home }
+})
+afterAll(async () => rm(await testHome, { recursive: true, force: true }))
 
 const sessionId = 'test-session-id'
 const taskSlug = 'core-1025-task'
-type UpsertArtifactInput = Parameters<ISyncManager['upsertArtifact']>[0]
-type MockSyncManager = ISyncManager & { calls: UpsertArtifactInput[] }
+type RecordingSyncManager = ReturnType<typeof createRecordingSyncManager>
+type ArtifactSyncHook = ReturnType<typeof createCodelayerArtifactSyncHook>
 type TestToolOutput =
 	| string
 	| { type: 'content'; value: Array<{ type: 'image-data'; data: string; mediaType: string }> }
 
-function createMockSyncManager(upsertArtifact?: ISyncManager['upsertArtifact']): MockSyncManager {
-	const calls: UpsertArtifactInput[] = []
-	return {
-		calls,
-		upsertArtifact: async (input) => {
-			calls.push(input)
-			return upsertArtifact?.(input) ?? { artifactId: `artifact-${calls.length}` }
-		},
-		uploadS3Artifact: async () => ({ artifactId: 'mock-s3-artifact-id' }),
-		getCollection: () => undefined,
-	}
-}
+/** An API that checks each saved design for open questions. */
+const createSyncManagerForDesign = (designQuestionsResolved: boolean) =>
+	createRecordingSyncManager(() => ({
+		status: 'saved',
+		artifactId: 'design-artifact',
+		designQuestionsResolved,
+		isStale: false,
+	}))
 
 function createNoopServices(): HookServices {
 	return {
@@ -46,12 +56,8 @@ function createNoopServices(): HookServices {
 }
 
 async function withCodelayerHookTest<T>(
-	fn: (ctx: {
-		testDir: string
-		hook: ReturnType<typeof createCodelayerArtifactSyncHook>
-		manager: MockSyncManager
-	}) => Promise<T>,
-	manager: MockSyncManager = createMockSyncManager(),
+	fn: (ctx: { testDir: string; hook: ArtifactSyncHook; manager: RecordingSyncManager }) => Promise<T>,
+	manager: RecordingSyncManager = createRecordingSyncManager(),
 ): Promise<T> {
 	const testDir = await createUniqueTempDir('codelayer-artifact-sync-hook-test')
 	await mkdir(join(testDir, '.humanlayer', 'tasks', taskSlug), { recursive: true })
@@ -69,6 +75,7 @@ async function withCodelayerHookTest<T>(
 		)
 		return await fn({ testDir, hook, manager })
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(testDir, { recursive: true, force: true })
 	}
 }
@@ -77,9 +84,9 @@ async function withCodelayerReadHookTest<T>(
 	fn: (ctx: {
 		testDir: string
 		hook: ReturnType<typeof createCodelayerArtifactReadSyncHook>
-		manager: MockSyncManager
+		manager: RecordingSyncManager
 	}) => Promise<T>,
-	manager: MockSyncManager = createMockSyncManager(),
+	manager: RecordingSyncManager = createRecordingSyncManager(),
 ): Promise<T> {
 	const testDir = await createUniqueTempDir('codelayer-artifact-read-sync-hook-test')
 	await mkdir(join(testDir, '.humanlayer', 'tasks', taskSlug), { recursive: true })
@@ -88,6 +95,7 @@ async function withCodelayerReadHookTest<T>(
 		const hook = createCodelayerArtifactReadSyncHook(manager, sessionId, testDir, 'task-uuid', taskSlug)
 		return await fn({ testDir, hook, manager })
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(testDir, { recursive: true, force: true })
 	}
 }
@@ -110,6 +118,21 @@ function createCtx(toolName: string, input: Record<string, unknown>, output: Tes
 	}
 }
 
+test('a file in a folder that another task shares is not uploaded after a write, and the agent hears why', async () => {
+	const manager = createRecordingSyncManager(undefined, {
+		name: 'design',
+		sourceTaskId: 'source-task',
+		sourcePath: 'tokens',
+	})
+	await withCodelayerHookTest(async ({ testDir, hook }) => {
+		const file_path = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design', 'colors.txt')
+		const result = await hook(createCtx('write', { file_path, content: 'red' }, 'tool output'))
+		expect(result.mutatedResult).toMatch(/^tool output\n/)
+		expect(result.mutatedResult).toContain('design/colors.txt is in a shared folder, which is read-only here')
+		expect(manager.sent).toEqual([])
+	}, manager)
+})
+
 describe('createCodelayerArtifactSyncHook', () => {
 	test.each(['write', 'edit'])('reports and skips a %s in the task trash root', async (toolName) => {
 		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
@@ -125,391 +148,125 @@ describe('createCodelayerArtifactSyncHook', () => {
 				}),
 			)
 
-			expect(manager.calls).toHaveLength(0)
+			expect(manager.sent).toHaveLength(0)
 			expect(result.mutatedResult).toEqual(expect.any(String))
 		})
 	})
 
 	test.each(['bash', 'shell'])('uploads files a %s command left in the task directory', async (toolName) => {
-		const manager = createMockSyncManager()
-		const uploadS3Artifact = vi.fn(async () => ({ artifactId: 'mock-s3-artifact-id' }))
-		manager.uploadS3Artifact = uploadS3Artifact
-
-		await withCodelayerHookTest(async ({ testDir, hook }) => {
+		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
 			const taskDir = join(testDir, '.humanlayer', 'tasks', taskSlug)
 			await writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3]))
 			await writeFile(join(taskDir, 'notes.md'), '# notes')
 
 			const result = await hook(createCtx(toolName, { command: 'cp /tmp/shot.png .' }))
 
-			expect(uploadS3Artifact).toHaveBeenCalledTimes(1)
-			expect(manager.calls).toHaveLength(1)
-			expect(manager.calls[0]).toMatchObject({ fileName: 'notes.md', content: '# notes', operationType: 'Write' })
+			expect(manager.sent.map((file) => file.name).sort()).toEqual(['notes.md', 'shot.png'])
 			expect(result.mutatedResult).toEqual(expect.any(String))
-		}, manager)
+		})
+	})
+
+	test('says when a command starts, and that it ended before the scan', async () => {
+		await withCodelayerHookTest(async ({ hook, manager }) => {
+			const start = createCodelayerCommandStartHook(manager)
+			const next = (toolName: string) =>
+				({ ...createCtx(toolName, {}), next: () => ({ type: 'next' }) }) as unknown as Parameters<
+					typeof start
+				>[0]
+
+			expect(await start(next('read'))).toEqual({ type: 'next' })
+			expect(await start(next('bash'))).toEqual({ type: 'next' })
+			expect(manager.heard).toEqual(['tool-call-1 started'])
+
+			await hook(createCtx('bash', { command: 'ls' }))
+			expect(manager.heard).toEqual(['tool-call-1 started', 'tool-call-1 ended', 'scan'])
+		})
 	})
 
 	test('reports nothing when a shell command changed no task files', async () => {
 		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(createCtx('bash', { command: 'ls' }))
-			expect(manager.calls).toHaveLength(0)
+			expect(manager.sent).toHaveLength(0)
 			expect(result.mutatedResult).toBeUndefined()
 		})
 	})
 
-	test.each([
-		['data.json', '{"enabled":true}'],
-		['events.jsonl', '{"event":1}\n{"event":2}\n'],
-	])('syncs %s writes through text upsert', async (fileName, content) => {
-		const manager = createMockSyncManager()
-		const uploadS3Artifact = vi.fn(async () => ({ artifactId: 'mock-s3-artifact-id' }))
-		manager.uploadS3Artifact = uploadS3Artifact
+	describe('design questions', () => {
+		const documentOf = (type: string) => `---\ntype: ${type}\n---\n\n# Design\n`
+		const resolvedNote = 'No open design questions remain.'
 
-		await withCodelayerHookTest(async ({ testDir, hook }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, fileName)
-			await hook(createCtx('write', { file_path: artifactPath, content }))
-
-			expect(manager.calls).toHaveLength(1)
-			expect(manager.calls[0]).toMatchObject({ fileName, content, operationType: 'Write' })
-			expect(uploadS3Artifact).not.toHaveBeenCalled()
-		}, manager)
-	})
-
-	test.each([
-		['data.json', '{\n  "edited": true\n}\n'],
-		['events.jsonl', '{"edited":true}\n{"kept":true}\n'],
-	])('syncs %s edits through text upsert', async (fileName, content) => {
-		const manager = createMockSyncManager()
-		const uploadS3Artifact = vi.fn(async () => ({ artifactId: 'mock-s3-artifact-id' }))
-		manager.uploadS3Artifact = uploadS3Artifact
-
-		await withCodelayerHookTest(async ({ testDir, hook }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, fileName)
-			await writeFile(artifactPath, content)
-			await hook(createCtx('edit', { file_path: artifactPath, old_string: 'false', new_string: 'true' }))
-
-			expect(manager.calls).toHaveLength(1)
-			expect(manager.calls[0]).toMatchObject({ fileName, content, operationType: 'Edit' })
-			expect(uploadS3Artifact).not.toHaveBeenCalled()
-		}, manager)
-	})
-
-	test('syncs JSON and JSONL apply_patch files through text upsert', async () => {
-		const manager = createMockSyncManager()
-		const uploadS3Artifact = vi.fn(async () => ({ artifactId: 'mock-s3-artifact-id' }))
-		manager.uploadS3Artifact = uploadS3Artifact
-
-		await withCodelayerHookTest(async ({ testDir, hook }) => {
-			const jsonContent = '{"patched":true}\n'
-			const jsonlContent = '{"record":1}\n{"record":2}\n'
-			await writeFile(join(testDir, '.humanlayer', 'tasks', taskSlug, 'patched.json'), jsonContent)
-			await writeFile(join(testDir, '.humanlayer', 'tasks', taskSlug, 'patched.jsonl'), jsonlContent)
-
-			await hook(
-				createCtx('apply_patch', {
-					patch_text: `*** Begin Patch
-*** Update File: .humanlayer/tasks/${taskSlug}/patched.json
-@@
--{"patched":false}
-+{"patched":true}
-*** Update File: .humanlayer/tasks/${taskSlug}/patched.jsonl
-@@
--{"record":0}
-+{"record":2}
-*** End Patch`,
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(2)
-			expect(manager.calls).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({ fileName: 'patched.json', content: jsonContent, operationType: 'Edit' }),
-					expect.objectContaining({
-						fileName: 'patched.jsonl',
-						content: jsonlContent,
-						operationType: 'Edit',
-					}),
-				]),
-			)
-			expect(uploadS3Artifact).not.toHaveBeenCalled()
-		}, manager)
-	})
-
-	test('adds resolved design template instruction when write upsert reports design questions resolved', async () => {
-		const upsertArtifact = vi.fn(async (input: UpsertArtifactInput) => {
-			expect(input).toMatchObject({
-				fileName: 'design.md',
-				frontmatter: { type: 'design-discussion' },
-				operationType: 'Write',
-			})
-
-			return {
-				artifactId: 'artifact-with-resolved-design-questions',
-				designQuestionsResolved: true,
-			}
-		})
-
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
-			const result = await hook(
-				createCtx('write', {
-					file_path: artifactPath,
-					content: `---
-type: design-discussion
----
-
-# Design Discussion
-`,
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(1)
-			expect(upsertArtifact).toHaveBeenCalled()
-			expect(result.type).toBe('done')
-			expect(result.mutatedResult).toEqual(expect.any(String))
-		}, createMockSyncManager(upsertArtifact))
-	})
-
-	test('does not add resolved design template instruction when write upsert reports open design questions', async () => {
-		const upsertArtifact = vi.fn(async (input: UpsertArtifactInput) => {
-			expect(input).toMatchObject({
-				fileName: 'design.md',
-				frontmatter: { type: 'design-discussion' },
-				operationType: 'Write',
-			})
-
-			return {
-				artifactId: 'artifact-with-open-design-questions',
-				designQuestionsResolved: false,
-			}
-		})
-
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
-			const result = await hook(
-				createCtx('write', {
-					file_path: artifactPath,
-					content: `---
-type: design-discussion
----
-
-# Design Discussion
-`,
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(1)
-			expect(upsertArtifact).toHaveBeenCalled()
-			expect(result.type).toBe('done')
-		}, createMockSyncManager(upsertArtifact))
-	})
-
-	test('does not add resolved design template instruction for interactive PRD and TDD documents', async () => {
-		const upsertArtifact = vi.fn(async () => ({
-			artifactId: 'artifact-with-interactive-question-doc',
-			designQuestionsResolved: true,
-		}))
-
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const prdPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'prd.md')
-			const tddPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'tdd.md')
-
-			const prdResult = await hook(
-				createCtx('write', {
-					file_path: prdPath,
-					content: `---
-type: design-prd
----
-
-# PRD
-`,
-				}),
-			)
-			const tddResult = await hook(
-				createCtx('write', {
-					file_path: tddPath,
-					content: `---
-type: design-tdd
----
-
-# TDD
-`,
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(2)
-			expect(manager.calls[0]?.frontmatter).toMatchObject({ type: 'design-prd' })
-			expect(manager.calls[1]?.frontmatter).toMatchObject({ type: 'design-tdd' })
-			expect(prdResult.type).toBe('done')
-			expect(tddResult.type).toBe('done')
-			expect(prdResult.mutatedResult).toEqual(expect.any(String))
-			expect(tddResult.mutatedResult).toEqual(expect.any(String))
-		}, createMockSyncManager(upsertArtifact))
-	})
-
-	test('adds resolved design template instruction when edit upsert reports design questions resolved', async () => {
-		const upsertArtifact = vi.fn(async (input: UpsertArtifactInput) => {
-			expect(input).toMatchObject({
-				fileName: 'design.md',
-				frontmatter: { type: 'design-discussion' },
-				operationType: 'Edit',
-			})
-
-			return {
-				artifactId: 'artifact-with-resolved-design-questions',
-				designQuestionsResolved: true,
-			}
-		})
-
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
-			await writeFile(
-				artifactPath,
-				`---
-type: design-discussion
----
-
-# Design
-
-Question content is not inferred by this daemon hook.`,
-			)
-
-			const result = await hook(
-				createCtx('edit', {
-					file_path: artifactPath,
-					old_string: 'questions resolved',
-					new_string: 'questions resolved',
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(1)
-			expect(upsertArtifact).toHaveBeenCalled()
-			expect(result.type).toBe('done')
-			expect(result.mutatedResult).toEqual(expect.any(String))
-		}, createMockSyncManager(upsertArtifact))
-	})
-
-	test('adds resolved design template instruction when read upsert reports design questions resolved', async () => {
-		const upsertArtifact = vi.fn(async (input: UpsertArtifactInput) => {
-			expect(input).toMatchObject({
-				fileName: 'design.md',
-				frontmatter: { type: 'design-discussion' },
-				operationType: 'Read',
-			})
-
-			return {
-				artifactId: 'artifact-with-resolved-design-questions',
-				designQuestionsResolved: true,
-			}
-		})
-
-		await withCodelayerReadHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
-			await writeFile(
-				artifactPath,
-				`---
-type: design-discussion
----
-
-# Design
-
-Question content is not inferred by this daemon hook.`,
-			)
-
-			const result = await hook(
-				createCtx('read', {
-					file_path: artifactPath,
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(1)
-			expect(upsertArtifact).toHaveBeenCalled()
-			expect(result.type).toBe('done')
-			expect(result.mutatedResult).toEqual(expect.any(String))
-		}, createMockSyncManager(upsertArtifact))
-	})
-
-	test('adds resolved design template instruction when apply_patch upsert reports design questions resolved', async () => {
-		const upsertArtifact = vi.fn(async (input: UpsertArtifactInput) => {
-			expect(input).toMatchObject({
-				fileName: 'design.md',
-				frontmatter: { type: 'design-discussion' },
-				operationType: 'Edit',
-			})
-
-			return {
-				artifactId: 'artifact-with-resolved-design-questions',
-				designQuestionsResolved: true,
-			}
-		})
-
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
-			await writeFile(
-				artifactPath,
-				`---
-type: design-discussion
----
-
-# Design
-
-Question content is not inferred by this daemon hook.`,
-			)
-
-			const result = await hook(
-				createCtx('apply_patch', {
-					patch_text: `*** Begin Patch
+		/** Runs a tool on a document, with an API that answers whether its questions are resolved. */
+		async function runOnDocument(toolName: string, documentType: string, designQuestionsResolved = true) {
+			const manager = createSyncManagerForDesign(designQuestionsResolved)
+			const run = async (ctx: { testDir: string; hook: ArtifactSyncHook }) => {
+				const path = join(ctx.testDir, '.humanlayer', 'tasks', taskSlug, 'design.md')
+				const content = documentOf(documentType)
+				await writeFile(path, content)
+				const input =
+					toolName === 'apply_patch'
+						? {
+								patch_text: `*** Begin Patch
 *** Update File: .humanlayer/tasks/${taskSlug}/design.md
 @@
 -Questions open.
 +Question content changed.
 *** End Patch`,
-				}),
-			)
+							}
+						: { file_path: path, ...(toolName === 'write' ? { content } : {}) }
+				return ctx.hook(createCtx(toolName, input))
+			}
+			const result =
+				toolName === 'read'
+					? await withCodelayerReadHookTest(run, manager)
+					: await withCodelayerHookTest(run, manager)
+			return { result, sent: manager.sent }
+		}
 
-			expect(manager.calls).toHaveLength(1)
-			expect(upsertArtifact).toHaveBeenCalled()
-			expect(result.type).toBe('done')
-			expect(result.mutatedResult).toEqual(expect.any(String))
-		}, createMockSyncManager(upsertArtifact))
+		test.each([
+			['write', 'Write'],
+			['edit', 'Edit'],
+			['read', 'Read'],
+			['apply_patch', 'Edit'],
+		])('adds the resolved template instruction after %s when none are open', async (toolName, operationType) => {
+			const { result, sent } = await runOnDocument(toolName, 'design-discussion')
+
+			expect(sent).toMatchObject([{ name: 'design.md', operation: { type: operationType } }])
+			expect(result.mutatedResult).toContain(resolvedNote)
+		})
+
+		test('adds no instruction while questions are open', async () => {
+			const { result } = await runOnDocument('write', 'design-discussion', false)
+			expect(result.mutatedResult).not.toContain(resolvedNote)
+		})
+
+		test.each(['design-prd', 'design-tdd'])('adds no instruction for an interactive %s', async (documentType) => {
+			const { result, sent } = await runOnDocument('write', documentType)
+			expect(sent).toHaveLength(1)
+			expect(result.mutatedResult).not.toContain(resolvedNote)
+		})
 	})
 
-	test('apply_patch preserves nested artifact subpaths', async () => {
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'drafts', 'poem.md')
-			await mkdir(join(testDir, '.humanlayer', 'tasks', taskSlug, 'drafts'), { recursive: true })
-			await writeFile(artifactPath, 'At dawn the keys awake in rows,\nSoft thunder under careful hands;')
-
+	test.each(['Add', 'Update'])('apply_patch sends a nested file after %s File', async (action) => {
+		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(
 				createCtx('apply_patch', {
 					patch_text: `*** Begin Patch
-*** Add File: .humanlayer/tasks/${taskSlug}/drafts/poem.md
-+At dawn the keys awake in rows,
-+Soft thunder under careful hands;
+*** ${action} File: .humanlayer/tasks/${taskSlug}/drafts/poem.md
+@@
+-The bugs are small, but bright and sly,
++The rough edges whisper, then recede,
 *** End Patch`,
 				}),
 			)
 
-			expect(manager.calls).toHaveLength(1)
-			expect(manager.calls[0]).toMatchObject({
-				fileName: 'drafts/poem.md',
-				content: 'At dawn the keys awake in rows,\nSoft thunder under careful hands;',
-				operationType: 'Edit',
-			})
+			expect(manager.sent).toMatchObject([{ name: 'drafts/poem.md', operation: { type: 'Edit' } }])
 			expect(result.type).toBe('done')
 			expect(result.mutatedResult).toEqual(expect.any(String))
 		})
 	})
 
 	test('apply_patch syncs only current task artifacts mentioned in patch text', async () => {
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'research', 'research.md')
-			const secondArtifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'plans', 'plan.md')
-			await mkdir(join(testDir, '.humanlayer', 'tasks', taskSlug, 'research'), { recursive: true })
-			await mkdir(join(testDir, '.humanlayer', 'tasks', taskSlug, 'plans'), { recursive: true })
-			await writeFile(artifactPath, '# Research')
-			await writeFile(secondArtifactPath, '# Plan')
-
+		await withCodelayerHookTest(async ({ hook, manager }) => {
 			const result = await hook(
 				createCtx('apply_patch', {
 					patch_text: `*** Begin Patch
@@ -529,36 +286,7 @@ Question content is not inferred by this daemon hook.`,
 				}),
 			)
 
-			expect(manager.calls).toHaveLength(2)
-			expect(manager.calls.map((call) => call.fileName).sort()).toEqual(['plans/plan.md', 'research/research.md'])
-			expect(result.type).toBe('done')
-			expect(result.mutatedResult).toEqual(expect.any(String))
-		})
-	})
-
-	test('apply_patch handles update-file payload shapes seen in local conversation_events', async () => {
-		await withCodelayerHookTest(async ({ testDir, hook, manager }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, 'drafts', 'poem.md')
-			await mkdir(join(testDir, '.humanlayer', 'tasks', taskSlug, 'drafts'), { recursive: true })
-			await writeFile(artifactPath, 'The rough edges whisper, then recede,')
-
-			const result = await hook(
-				createCtx('apply_patch', {
-					patch_text: `*** Begin Patch
-*** Update File: .humanlayer/tasks/${taskSlug}/drafts/poem.md
-@@
--The bugs are small, but bright and sly,
-+The rough edges whisper, then recede,
-*** End Patch`,
-				}),
-			)
-
-			expect(manager.calls).toHaveLength(1)
-			expect(manager.calls[0]).toMatchObject({
-				fileName: 'drafts/poem.md',
-				content: 'The rough edges whisper, then recede,',
-				operationType: 'Edit',
-			})
+			expect(manager.sent.map((file) => file.name).sort()).toEqual(['plans/plan.md', 'research/research.md'])
 			expect(result.type).toBe('done')
 			expect(result.mutatedResult).toEqual(expect.any(String))
 		})
@@ -577,7 +305,7 @@ Question content is not inferred by this daemon hook.`,
 				}),
 			)
 
-			expect(manager.calls).toHaveLength(0)
+			expect(manager.sent).toHaveLength(0)
 			expect(result).toEqual({ type: 'done' })
 		})
 	})
@@ -595,7 +323,7 @@ Question content is not inferred by this daemon hook.`,
 				}),
 			)
 
-			expect(manager.calls).toHaveLength(0)
+			expect(manager.sent).toHaveLength(0)
 			expect(result.mutatedResult).toEqual(expect.any(String))
 		})
 	})
@@ -609,7 +337,7 @@ Question content is not inferred by this daemon hook.`,
 
 			const result = await hook(createCtx('read', { file_path: artifactPath }))
 
-			expect(manager.calls).toHaveLength(0)
+			expect(manager.sent).toHaveLength(0)
 			expect(result.mutatedResult).toEqual(expect.any(String))
 		})
 	})
@@ -630,61 +358,37 @@ Question content is not inferred by this daemon hook.`,
 			expect(result).toEqual({ type: 'done' })
 		})
 	})
+})
 
-	test.each([
-		['first.json', '{"first":true}'],
-		['first.jsonl', '{"first":1}\n{"second":2}\n'],
-	])('syncs a first read of %s through text upsert', async (fileName, content) => {
-		const manager = createMockSyncManager()
-		const uploadS3Artifact = vi.fn(async () => ({ artifactId: 'mock-s3-artifact-id' }))
-		manager.uploadS3Artifact = uploadS3Artifact
+test.each([
+	['write', (path: string) => ({ file_path: path, content: '# Plan' })],
+	['bash', () => ({ command: 'cp /tmp/plan.md .' })],
+])('a rejected upload after %s leaves the file alone and tells the agent', async (toolName, inputFor) => {
+	const testDir = await createUniqueTempDir('codelayer-rejected-upload-test')
+	const folder = join(testDir, '.humanlayer', 'tasks', taskSlug)
+	await mkdir(folder, { recursive: true })
+	const { manager, cloud } = createFolderSyncManager({ folder })
+	cloud.refusal = refusedByApi('Edit permission required')
+	const path = join(folder, 'plan.md')
+	await writeFile(path, '# Plan')
+	try {
+		const hook = createCodelayerArtifactSyncHook(
+			manager,
+			sessionId,
+			testDir,
+			'task-uuid',
+			taskSlug,
+			null,
+			null,
+			createNoopServices(),
+		)
+		const result = await hook(createCtx(toolName, inputFor(path), 'tool output'))
 
-		await withCodelayerReadHookTest(async ({ testDir, hook }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, fileName)
-			await writeFile(artifactPath, content)
-			await hook(createCtx('read', { file_path: artifactPath }))
-
-			expect(manager.calls).toHaveLength(1)
-			expect(manager.calls[0]).toMatchObject({ fileName, content, operationType: 'Read' })
-			expect(uploadS3Artifact).not.toHaveBeenCalled()
-		}, manager)
-	})
-
-	test.each([
-		['data.json', '{"enabled":true}'],
-		['events.jsonl', '{"event":1}\n{"event":2}\n'],
-	])('read sync converts an unchanged S3-backed %s artifact to text', async (fileName, content) => {
-		const calls: UpsertArtifactInput[] = []
-		const uploadS3Artifact = vi.fn(async () => ({ artifactId: 'mock-s3-artifact-id' }))
-		const manager: MockSyncManager = {
-			calls,
-			upsertArtifact: async (input) => {
-				calls.push(input)
-				return { artifactId: 'converted-artifact-id' }
-			},
-			uploadS3Artifact,
-			getCollection: () =>
-				({
-					toArray: [
-						{
-							file_name: fileName,
-							content_hash: hash(content),
-							id: 'existing-artifact-id',
-							storage_type: 's3',
-						},
-					],
-				}) as any,
-		}
-
-		await withCodelayerReadHookTest(async ({ testDir, hook }) => {
-			const artifactPath = join(testDir, '.humanlayer', 'tasks', taskSlug, fileName)
-			await writeFile(artifactPath, content)
-
-			await hook(createCtx('read', { file_path: artifactPath }))
-
-			expect(uploadS3Artifact).not.toHaveBeenCalled()
-			expect(calls).toHaveLength(1)
-			expect(calls[0]).toMatchObject({ fileName, content, operationType: 'Read' })
-		}, manager)
-	})
+		expect(result.mutatedResult).toMatch(/^tool output\n/)
+		expect(result.mutatedResult).toContain('- plan.md: Edit permission required')
+		expect(await readFile(path, 'utf8')).toBe('# Plan')
+	} finally {
+		await flushFolderSyncManagers()
+		await rm(testDir, { recursive: true, force: true })
+	}
 })

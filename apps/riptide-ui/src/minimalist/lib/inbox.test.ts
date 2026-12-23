@@ -1,25 +1,14 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { useNotificationInboxStore } from '@/hooks/stores/notificationInboxStore'
 import type { NotificationDestination, NotificationKind, NotificationRow } from '@/lib/notifications/notification-row'
-import { useThreadPanel } from '@/minimalist/lib/thread-panel'
+import { useTaskNavigation } from '@/minimalist/lib/task-navigation'
+import { linkRequest } from '@/minimalist/lib/thread-panel'
 
 import { dismissNotification, useMinimalistInbox } from './inbox'
 
-const artifacts: TaskArtifact[] = [
-	{
-		id: 'artifact-exact',
-		file_name: 'plan.md',
-		task_id: 'task-exact',
-		task_slug: null,
-		last_updated_at: null,
-		resource_owner_user_id: null,
-		share_key: null,
-		share_enabled: false,
-	},
-]
+const artifacts = [{ id: 'artifact-exact' }]
 
 const { useNotificationRows, navigate, navigateToDestination, closeSidebarOnNarrow, toastDismiss, route } = vi.hoisted(
 	() => ({
@@ -252,10 +241,7 @@ describe('useMinimalistInbox', () => {
 	it('opens artifact → diff → artifact without stale targets and keeps the selected session', async () => {
 		route.sessionId = 'session-current'
 		route.taskId = 'task-exact'
-		const { result, rerender } = renderHook(() => ({
-			inbox: useMinimalistInbox(),
-			panel: useThreadPanel([], artifacts, { id: 'task-exact' } as Parameters<typeof useThreadPanel>[2]),
-		}))
+		const { result } = renderHook(useMinimalistInbox)
 		const artifact = row('artifact_comment', {
 			kind: 'artifact-comment',
 			taskId: 'task-exact',
@@ -264,24 +250,22 @@ describe('useMinimalistInbox', () => {
 		})
 		const diff = row('diff_comment', { kind: 'diff-comment', taskId: 'task-exact', diffCommentId: 'diff-exact' })
 		for (const notification of [artifact, diff, artifact]) {
-			await act(async () => result.current.inbox.openNotification(notification))
-			rerender()
+			await act(async () => result.current.openNotification(notification))
 			expect(route.search).toEqual(
 				notification === diff
 					? { session: 'session-current', diffCommentId: 'diff-exact' }
 					: { session: 'session-current', artifactId: 'artifact-exact', commentId: 'comment-exact' },
 			)
-			expect(result.current.panel.request).toEqual(
+			expect(linkRequest(route.search, artifacts, true)).toEqual(
 				notification === diff
 					? { tab: 'review', file: undefined, comment: 'diff-exact' }
 					: { tab: 'artifact:artifact-exact', comment: 'comment-exact' },
 			)
-			expect(result.current.panel.show).toBe(true)
 		}
 		expect(closeSidebarOnNarrow).toHaveBeenCalledTimes(3)
 	})
 
-	it.each(['artifact', 'diff'])('reopens the same %s notification after its panel was closed', async (kind) => {
+	it.each(['artifact', 'diff'])('asks for the same %s notification again when it is opened twice', async (kind) => {
 		vi.useFakeTimers()
 		try {
 			route.taskRouteId = 'task-exact'
@@ -297,23 +281,18 @@ describe('useMinimalistInbox', () => {
 					: row('diff_comment', { kind: 'diff-comment', taskId: 'task-exact', diffCommentId: 'diff-exact' })
 			const { result, rerender } = renderHook(() => ({
 				inbox: useMinimalistInbox(),
-				panel: useThreadPanel([], artifacts, { id: 'task-exact' } as Parameters<typeof useThreadPanel>[2]),
+				navigation: useTaskNavigation('task-exact'),
 			}))
 			await act(async () => result.current.inbox.openNotification(notification))
 			rerender()
 			const search = route.search
-			const firstRequest = result.current.panel.request
-			expect(result.current.panel.show).toBe(true)
-			act(() => result.current.panel.toggle())
-			expect(result.current.panel.show).toBe(false)
+			const first = result.current.navigation.relink
 			act(() => vi.advanceTimersByTime(1))
 			await act(async () => result.current.inbox.openNotification(notification))
 			rerender()
 			expect(route.search).toEqual(search)
 			expect(route.search.session).toBe('session-selected')
-			expect(result.current.panel.request).toEqual(firstRequest)
-			expect(result.current.panel.request).not.toBe(firstRequest)
-			expect(result.current.panel.show).toBe(true)
+			expect(result.current.navigation.relink).toBeGreaterThan(first ?? Number.POSITIVE_INFINITY)
 			expect(useNotificationInboxStore.getState().opened[notification.key]).toBe(route.state.relink)
 			expect(useNotificationInboxStore.getState().seen[notification.key]).toBe(route.state.relink)
 			expect(toastDismiss).toHaveBeenCalledTimes(2)

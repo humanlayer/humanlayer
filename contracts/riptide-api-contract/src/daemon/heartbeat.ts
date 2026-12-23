@@ -24,6 +24,14 @@ export const ATTACHED_SESSIONS_ONLY = 'attachedSessionsOnly'
  */
 export const AGENT_CAPABILITY_PREFIX = 'agent:'
 
+/** What the API can do for a host. A host gates its calls on these names. */
+export const SERVER_CAPABILITIES = ['saveAfterUpload', 'moveArtifacts', 'sharedFolders'] as const
+
+export type ServerCapability = (typeof SERVER_CAPABILITIES)[number]
+
+/** Sent only to the hosts of people who turned on the artifact folders experiment. */
+export const ARTIFACT_FOLDER_CAPABILITIES: readonly ServerCapability[] = ['moveArtifacts', 'sharedFolders']
+
 export const heartbeatInputSchema = z.object({
 	hostId: z.string(),
 	hostName: z.string(),
@@ -69,6 +77,8 @@ export const heartbeatInputSchema = z.object({
 
 export const heartbeatOutputSchema = z.object({
 	updateRequest: z.object({ version: z.string() }).nullable(),
+	/** Names from `SERVER_CAPABILITIES`, as plain strings like `capabilities`. Older servers send none. */
+	serverCapabilities: z.array(z.string()).optional(),
 })
 
 export const heartbeatContract = contractBuilder.input(heartbeatInputSchema).output(heartbeatOutputSchema)

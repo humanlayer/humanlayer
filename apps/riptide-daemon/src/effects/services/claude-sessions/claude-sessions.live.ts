@@ -329,7 +329,11 @@ export const makeClaudeSessionsLive = (
 				Effect.gen(function* () {
 					const api = yield* DaemonApi
 					yield* prepareClaudeRun(input, configuration).pipe(
-						Effect.flatMap((prepared) => runClaudeProcessToCompletion(prepared, onRegistered)),
+						Effect.flatMap((prepared) =>
+							runClaudeProcessToCompletion(prepared, onRegistered).pipe(
+								Effect.ensuring(prepared.endCommands),
+							),
+						),
 						Effect.catch((cause) => {
 							const sessionId = input.context.session.id
 							const errorMessage = describeClaudeSdkCause(cause)

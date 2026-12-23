@@ -11,7 +11,11 @@ const { turnWrites } = vi.hoisted(() => ({ turnWrites: vi.fn() }))
 vi.mock('@/minimalist/lib/data', () => ({
 	useTask: () => ({ task: null }),
 	canReview: () => false,
+	useTaskArtifacts: () => [],
 }))
+vi.mock('@/hooks/live-queries/useArtifactContent', () => ({ useArtifactContent: () => ({ artifact: null }) }))
+vi.mock('@/components/providers/SyncProvider', () => ({ useSync: () => ({}) }))
+vi.mock('@tanstack/react-db', () => ({ eq: vi.fn(), useLiveQuery: () => ({ data: [] }) }))
 vi.mock('@/minimalist/lib/tools', () => ({ turnWrites, latestTodos: () => [] }))
 vi.mock('@/minimalist/components/Steps', () => ({ StepList: () => null }))
 vi.mock('@/minimalist/components/Prose', () => ({ Prose: () => null }))

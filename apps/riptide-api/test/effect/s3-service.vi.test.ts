@@ -19,6 +19,7 @@ describe('Effect S3 service', () => {
 					presignInputs.push(input)
 					return `https://s3.test/upload/${input.key}`
 				}),
+			copyObject: () => Effect.die('unused'),
 		})
 		const httpLayer = Layer.succeed(
 			HttpClient.HttpClient,

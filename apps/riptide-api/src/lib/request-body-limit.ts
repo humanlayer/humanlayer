@@ -8,7 +8,9 @@ const CODELAYER_STATE_UPSERT_PATH = '/rpc/daemon/v1/codelayerState/upsert'
 function createBodyLimit(maxSize: number, maxSizeLabel: string): MiddlewareHandler {
 	return bodyLimit({
 		maxSize,
-		onError: (c) => c.json({ error: 'Request body too large', maxSize: maxSizeLabel }, 413),
+		// The rest of the body is never read, so the connection can't carry another request.
+		onError: (c) =>
+			c.json({ error: 'Request body too large', maxSize: maxSizeLabel }, 413, { Connection: 'close' }),
 	})
 }
 

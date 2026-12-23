@@ -5,9 +5,17 @@ import { isDefinedError } from '@orpc/client'
 
 import { Sentry } from '@/instrument'
 import { extractArtifactSubpath, getArtifactSubpathPrefixes, isArtifactTrashPath } from '@/lib/artifact-subpath'
-import { type ArtifactSyncLedger, createArtifactSyncLedger, recordSyncedFile } from '@/lib/artifact-sync-ledger'
-import { buildDesignResolvedTemplateContext, isTextFile, syncFileAtPath } from '@/lib/artifact-sync-utils'
+import {
+	buildDesignResolvedTemplateContext,
+	isFileMissing,
+	isTextFile,
+	newUploadFailedNote,
+	resolveToolPath,
+	syncFileAtPath,
+	takeTrashedNote,
+} from '@/lib/artifact-sync-utils'
 import { ARTIFACT_TRASH_SKIP_CONTEXT } from '@/lib/artifact-trash'
+import { handleSharedFile } from '@/lib/shared-folder-notes'
 import type { ISyncManager } from '@/lib/sync-service'
 import logger from '@/logger'
 
@@ -17,7 +25,6 @@ import { artifactSyncedNote, getArtifactCloudUrl } from './artifact-url'
 
 export interface ArtifactSyncHookDeps {
 	getArtifactCloudUrl?: (artifactId: string) => string | undefined
-	ledger?: ArtifactSyncLedger
 	createLinearAttachment?: HookServices['orpc']['integrations']['linear']['createAttachment']
 	createJiraRemoteLink?: HookServices['orpc']['integrations']['jira']['createRemoteLink']
 	syncGitHubArtifactBacklink?: HookServices['orpc']['integrations']['github']['syncArtifactBacklink']
@@ -30,17 +37,24 @@ function getToolName(input: HookInput): string | undefined {
 	return (input as { tool_name?: string }).tool_name
 }
 
-/**
- * Extracts content from Write tool input.
- */
-function getWriteContent(toolInput: unknown): string | undefined {
-	if (typeof toolInput === 'object' && toolInput !== null) {
-		const input = toolInput as { content?: unknown }
-		if (typeof input.content === 'string') {
-			return input.content
-		}
+/** Whether a Write tool's input has the file's content, so the tool wrote something. */
+function hasWriteContent(toolInput: unknown): boolean {
+	const { content } = (toolInput ?? {}) as { content?: unknown }
+	return typeof content === 'string' && content !== ''
+}
+
+/** Adds to a hook's answer where the agent's edits are that rows from the cloud put in the trash. */
+export function withTrashedNote(syncManager: Pick<ISyncManager, 'takeTrashed'>, hook: HookCallback): HookCallback {
+	return async (input, toolUseID, options) => {
+		const output = await hook(input, toolUseID, options)
+		if (input.hook_event_name !== 'PostToolUse' || options.signal.aborted || 'async' in output) return output
+		const note = takeTrashedNote(syncManager)
+		if (note === undefined) return output
+		const { hookSpecificOutput: before } = output
+		const context = before?.hookEventName === 'PostToolUse' ? before.additionalContext : undefined
+		const additionalContext = context ? `${context}\n\n${note}` : note
+		return { ...output, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }
 	}
-	return undefined
 }
 
 /**
@@ -65,9 +79,8 @@ export function createArtifactSyncHook(
 	deps: ArtifactSyncHookDeps = {},
 ): HookCallback {
 	const getArtifactCloudUrlFn = deps.getArtifactCloudUrl ?? getArtifactCloudUrl
-	const ledger = deps.ledger ?? createArtifactSyncLedger()
 
-	return async (
+	const hook = async (
 		input: HookInput,
 		_toolUseID: string | undefined,
 		options: { signal: AbortSignal },
@@ -79,6 +92,7 @@ export function createArtifactSyncHook(
 
 		const toolName = getToolName(input)
 		let filePath: string | undefined
+		let fileName: string | null = null
 
 		// Check abort signal
 		if (options.signal.aborted) {
@@ -111,15 +125,22 @@ export function createArtifactSyncHook(
 					},
 				}
 			}
-			const subpath = extractArtifactSubpath(resolvedFilePath, subpathPrefixes)
-			if (!subpath) {
+			fileName = extractArtifactSubpath(resolvedFilePath, subpathPrefixes)
+			if (!fileName) {
 				logger.debug(
 					{ sessionId, filePath, taskId, taskSlug },
 					'Artifact path did not resolve to a task subpath',
 				)
 				return { continue: true }
 			}
-			const fileName = subpath
+
+			const sharedNote = await handleSharedFile(fileName, 'write', syncManager)
+			if (sharedNote !== undefined) {
+				return {
+					continue: true,
+					hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: sharedNote },
+				}
+			}
 
 			let operationType: 'Write' | 'Edit' | 'MultiEdit'
 			if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') {
@@ -133,8 +154,7 @@ export function createArtifactSyncHook(
 				operationType = 'Edit'
 			}
 
-			const writeContent = operationType === 'Write' ? getWriteContent(input.tool_input) : undefined
-			if (operationType === 'Write' && isTextFile(fileName) && !writeContent) {
+			if (operationType === 'Write' && isTextFile(fileName) && !hasWriteContent(input.tool_input)) {
 				logger.warn({ sessionId, filePath }, 'Write tool missing content in tool_input')
 				return { continue: true }
 			}
@@ -145,10 +165,8 @@ export function createArtifactSyncHook(
 				syncManager,
 				sessionId,
 				subpathPrefixes,
-				writeContent,
 				input.tool_input as Record<string, unknown>,
 			)
-			await recordSyncedFile(ledger, fileName, resolvedFilePath)
 			const cloudUrl = getArtifactCloudUrlFn(artifactId)
 
 			if (!isTextFile(fileName)) {
@@ -243,7 +261,7 @@ export function createArtifactSyncHook(
 				},
 			}
 		} catch (error) {
-			if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+			if (isFileMissing(error)) {
 				logger.debug({ filePath, sessionId }, 'Artifact file not found, skipping sync')
 				return { continue: true }
 			}
@@ -253,8 +271,11 @@ export function createArtifactSyncHook(
 				tags: { session_id: sessionId },
 				extra: { filePath, toolName },
 			})
+			if (!fileName || !filePath) return { continue: true }
+			const note = await newUploadFailedNote(syncManager, resolveToolPath(filePath, cwd), fileName, error)
+			if (note === undefined) return { continue: true }
+			return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }
 		}
-
-		return { continue: true }
 	}
+	return withTrashedNote(syncManager, hook)
 }

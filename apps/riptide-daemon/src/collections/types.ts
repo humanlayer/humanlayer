@@ -19,6 +19,8 @@ export type SessionChangeMessage = ChangeMessage<
 export interface ArtifactData {
 	id: string
 	file_name: string
+	/** The paths it was moved away from, newest last. Absent from servers that can't move artifacts. */
+	former_names?: string[] | null
 	content: string
 	content_hash: string
 	task_slug: string | null

@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 
+import { isKeyInUse, presignCheckedUpload, WOULD_ERASE_A_VERSION } from '../../../effects/artifacts/blob-storage'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
@@ -17,16 +18,22 @@ export const getPresignedUrlProcedure = effectOrpcBaseOrganizationRequired.uploa
 	const postgres = yield* PostgresDb
 	const s3 = yield* S3
 
-	const { taskId, fileName: rawFileName, contentType } = input
+	const { taskId, fileName: rawFileName, contentType, contentHash } = input
 	const { organizationId, userId } = context.auth
 	const fileName = yield* Effect.try({
 		try: () => normalizeSubpath(rawFileName),
 		catch: () => errors.BAD_REQUEST({ data: { message: 'Invalid file name' } }),
 	})
+	const nameKey = buildS3Key(organizationId, taskId, fileName)
 
 	// get the task (user must have permissions)
-	yield* postgres
-		.transaction((tx) => requireTaskEditPermission(tx, { taskId, userId, organizationId }))
+	const isNameKeyInUse = yield* postgres
+		.transaction((tx) =>
+			Effect.gen(function* () {
+				yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
+				return yield* isKeyInUse(tx, { taskId, key: nameKey, exceptPath: fileName })
+			}),
+		)
 		.pipe(
 			Effect.tapError((e) => Effect.logError(e)),
 			Effect.tapError((e) => Effect.sync(() => Sentry.captureException(e))),
@@ -43,9 +50,13 @@ export const getPresignedUrlProcedure = effectOrpcBaseOrganizationRequired.uploa
 			}),
 		)
 
-	const uploadUrl = yield* Effect.gen(function* () {
-		const s3Key = buildS3Key(organizationId, taskId, fileName)
-		return yield* s3.getPresignedUploadUrl(s3Key, contentType)
+	const signed = yield* Effect.gen(function* () {
+		const checked = contentHash
+			? yield* presignCheckedUpload({ organizationId, taskId, contentHash, contentType })
+			: undefined
+		if (checked) return { ...checked, storedBy: 'contentHash' as const }
+		if (isNameKeyInUse) return undefined
+		return { uploadUrl: yield* s3.getPresignedUploadUrl(nameKey, contentType) }
 	}).pipe(
 		Effect.tapError((e) => Effect.logError(e)),
 		Effect.tapError((e) => Effect.sync(() => Sentry.captureException(e))),
@@ -53,7 +64,8 @@ export const getPresignedUrlProcedure = effectOrpcBaseOrganizationRequired.uploa
 		// Unfortunately we don't know what type of error thsi could be
 		Effect.mapError(() => errors.SERVICE_UNAVAILABLE()),
 	)
+	if (!signed) return yield* Effect.fail(errors.BAD_REQUEST({ data: { message: WOULD_ERASE_A_VERSION } }))
 
 	yield* Effect.logInfo('Generated presigned upload url', 'taskId:', taskId, 'filename:', fileName)
-	return { uploadUrl }
+	return signed
 })

@@ -6,6 +6,8 @@ export interface TaskArtifactReference {
 
 const TASK_SLUG_PATH = /(?:^|\/)\.humanlayer\/tasks\/([^/]+)\/(.+)$/
 const TASK_STORAGE_PATH = /(?:^|\/)\.humanlayer\/riptide\/artifacts\/([^/]+)\/(.+)$/
+/** `https://…` or `//…`: a page on the web, even one that shows a task's folder, like a file on GitHub. */
+const WEB_ADDRESS = /^(?!file:)(?:[a-z][a-z\d+.-]+:)?\/\//i
 
 const ARTIFACT_ROOT = String.raw`(?:[^\s@]*\/)?\.humanlayer\/(?:tasks|riptide\/artifacts)\/[^\s/]+\/`
 const FILE_EXTENSION = String.raw`\.[A-Za-z][A-Za-z0-9]{0,7}`
@@ -34,12 +36,29 @@ export function isBrowserLoadableImageUrl(url: string): boolean {
 	return BROWSER_LOADABLE_IMAGE_URL.test(url.trim())
 }
 
+/**
+ * A file the agent keeps in the task's `tmp/` folder. No list or suggestion shows it, but a link
+ * to it still opens. The one definition both UIs use.
+ */
+export function isTemporaryArtifactPath(fileName: string): boolean {
+	return fileName.startsWith('tmp/')
+}
+
+/**
+ * Whether `@` suggestions and the command palette offer this file for what was typed. Temporary
+ * files come up only once the query is itself a path inside `tmp/`.
+ */
+export function isSuggestedArtifactPath(fileName: string, query: string): boolean {
+	return !isTemporaryArtifactPath(fileName) || isTemporaryArtifactPath(query.trim().toLowerCase())
+}
+
 export function getArtifactDisplayName(fileName: string): string {
 	return fileName.slice(fileName.lastIndexOf('/') + 1)
 }
 
 export function parseTaskArtifactPath(path: string): TaskArtifactReference | null {
 	const trimmed = path.trim().replace(/^@/, '')
+	if (WEB_ADDRESS.test(trimmed)) return null
 
 	const slugMatch = TASK_SLUG_PATH.exec(trimmed)
 	if (slugMatch?.[1] && slugMatch[2]) return { taskSlug: slugMatch[1], fileName: slugMatch[2] }

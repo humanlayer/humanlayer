@@ -8,6 +8,7 @@
 		".": "./src/index.ts"
 	},
 	"scripts": {
+		"test": "vitest run",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -15,6 +16,7 @@
 		"@humanlayer/session-sdk-sessions": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^24.0.0"
+		"@types/node": "^24.0.0",
+		"vitest": "catalog:"
 	}
 }

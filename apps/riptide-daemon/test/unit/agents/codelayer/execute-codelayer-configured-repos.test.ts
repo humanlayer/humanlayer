@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { DaemonServices } from '../../../../src/agents/claudecode/types'
 import { createInterruptState } from '../../../../src/agents/shared/interrupt-state.service'
 import { createMockDaemonServices } from '../../../helpers/create-mock-daemon-services'
+import { createEmptyTaskSync } from '../../../helpers/recording-sync-manager'
 
 const {
 	mockCaptureException,
@@ -307,10 +308,7 @@ function createTaskServices(taskOverrides: Record<string, unknown> = {}): Daemon
 		],
 	} as unknown as DaemonServices['collections']['tasks']
 	services.syncService = {
-		ensureTaskSync: vi.fn(async () => ({
-			createSessionManager: () => ({}) as never,
-			getTaskSlug: () => 'multi-repo-task',
-		})),
+		ensureTaskSync: vi.fn(async () => createEmptyTaskSync()),
 	} as unknown as DaemonServices['syncService']
 	return services
 }

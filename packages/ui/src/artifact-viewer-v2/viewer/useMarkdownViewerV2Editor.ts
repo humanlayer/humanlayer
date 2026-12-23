@@ -2,7 +2,6 @@ import { Code } from '@tiptap/extension-code'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
 import { Highlight } from '@tiptap/extension-highlight'
-import { Image } from '@tiptap/extension-image'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { BlockMath } from '@tiptap/extension-mathematics'
 import { Mention } from '@tiptap/extension-mention'
@@ -14,6 +13,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { all, createLowlight } from 'lowlight'
 import { useRef } from 'react'
 
+import { artifactImageExtension, type ArtifactImageRenderer } from '../../markdown-viewer/ArtifactImage'
 import { createCodeBlockComponent, type CustomLanguageRenderers } from '../../markdown-viewer/CodeBlock'
 import { ArtifactSearch } from '../../markdown-viewer/ArtifactSearchExtension'
 import { FrontmatterNode } from '../../markdown-viewer/FrontmatterNode'
@@ -27,9 +27,20 @@ import { buildSelectionIntent, type SelectionResult } from './selection'
 
 const lowlight = createLowlight(all)
 
+/**
+ * TipTap's own check refuses a path like `mocks/a.html` and drops its address, though it lets `./mocks/a.html`
+ * through. A document's links are mostly such paths to other files of its task, so any address without a
+ * scheme is allowed too. Spaces and control characters, which a browser skips, can't hide one.
+ */
+function isAllowedLink(url: string, { defaultValidate }: { defaultValidate: (url: string) => boolean }): boolean {
+	return defaultValidate(url) || !/^[a-z][a-z\d+.-]*:/i.test(url.replace(/[\s\p{Cc}]/gu, ''))
+}
+
 export interface UseMarkdownViewerV2EditorOptions {
 	content: string
 	customLanguageRenderers?: CustomLanguageRenderers
+	/** Draws the document's images, which are often paths to other files of its task. */
+	imageRenderer?: ArtifactImageRenderer
 }
 
 export type SelectionInputSource = 'mouse' | 'keyboard'
@@ -66,6 +77,7 @@ export function replaceEditorMarkdown(editor: Editor, content: string): void {
 export function useMarkdownViewerV2Editor({
 	content,
 	customLanguageRenderers,
+	imageRenderer,
 }: UseMarkdownViewerV2EditorOptions,
 onSelectionResult?: SelectionResultHandler): Editor | null {
 	const CodeBlockComponent = createCodeBlockComponent(customLanguageRenderers)
@@ -74,11 +86,11 @@ onSelectionResult?: SelectionResultHandler): Editor | null {
 
 	return useEditor({
 		extensions: [
-			StarterKit.configure({ codeBlock: false }),
+			StarterKit.configure({ codeBlock: false, link: { isAllowedUri: isAllowedLink } }),
 			Code,
 			Markdown,
 			Typography,
-			Image,
+			artifactImageExtension(imageRenderer),
 			Highlight,
 			Details,
 			DetailsContent,

@@ -10,6 +10,8 @@ export const ArtifactVersionDescriptorSchema = z.object({
 	contentHash: z.string(),
 	createdAt: z.number().int().nonnegative(),
 	createdBy: z.string(),
+	/** Where the content is. Absent from older servers, which have versions of text only. */
+	storageType: z.enum(['postgres', 's3']).optional(),
 })
 
 export const LatestArtifactVersionDescriptorSchema = z.object({
@@ -30,7 +32,12 @@ export const GetArtifactVersionInputSchema = z.object({
 	artifactId: z.uuid(),
 	versionId: z.uuid(),
 })
-export const GetArtifactVersionOutputSchema = ArtifactVersionDescriptorSchema.extend({ content: z.string() })
+export const GetArtifactVersionOutputSchema = ArtifactVersionDescriptorSchema.extend({
+	/** Empty for a version in S3. */
+	content: z.string(),
+	/** For a version in S3, such as an image. */
+	downloadUrl: z.string().optional(),
+})
 
 export const listArtifactVersionsContract = contractBuilder
 	.input(ListArtifactVersionsInputSchema)

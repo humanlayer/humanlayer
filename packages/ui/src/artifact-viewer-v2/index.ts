@@ -301,6 +301,7 @@ export {
 	useMarkdownViewerV2Editor,
 	type UseMarkdownViewerV2EditorOptions,
 } from './viewer/useMarkdownViewerV2Editor'
+export type { ArtifactImageProps, ArtifactImageRenderer } from '../markdown-viewer/ArtifactImage'
 export { pickSeedBlockId, type SeedBlockGeometry } from './viewer/seed-block'
 export {
 	computeRestoredScrollPosition,

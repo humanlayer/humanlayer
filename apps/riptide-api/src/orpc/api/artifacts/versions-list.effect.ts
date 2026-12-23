@@ -47,6 +47,7 @@ export const listArtifactVersionsProcedure = effectOrpcBaseOrganizationRequired.
 								id: artifactVersions.id,
 								versionNumber: artifactVersions.version_number,
 								contentHash: artifactVersions.content_hash,
+								s3Key: artifactVersions.s3_key,
 								createdAt: artifactVersions.created_at,
 								createdBy: artifactVersions.created_by,
 							})
@@ -76,6 +77,7 @@ export const listArtifactVersionsProcedure = effectOrpcBaseOrganizationRequired.
 							contentHash: row.contentHash,
 							createdAt: Number(row.createdAt),
 							createdBy: row.createdBy,
+							storageType: row.s3Key ? ('s3' as const) : ('postgres' as const),
 						})),
 					}
 				}),

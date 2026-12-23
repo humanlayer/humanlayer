@@ -1,15 +1,11 @@
 import { checkIfDesignDocHasOpenQuestions } from '@humanlayer/ai/design-doc-open-questions'
-import { artifactOperationsLog } from '@humanlayer/db/tables/artifact-operations-log'
-import { artifactVersions } from '@humanlayer/db/tables/artifact-versions'
-import { artifacts } from '@humanlayer/db/tables/artifacts'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq, sql } from 'drizzle-orm'
-import { Clock, Effect } from 'effect'
-import { hash } from 'ohash'
+import { Effect } from 'effect'
 
+import { saveArtifact } from '../../../effects/artifacts/save-artifact'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
-import type { PostgresTransaction } from '../../../effects/services/postgres/postgres-db.service'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { SlackService } from '../../../effects/services/slack/slack.service'
 import { Sentry } from '../../../instrument'
@@ -35,114 +31,40 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 			return yield* Effect.fail(errors.BAD_REQUEST({ data: { message: 'Content exceeds maximum size' } }))
 		}
 
-		const contentHash = hash(content)
-
 		const upsertResult = yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
 					const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
 
 					const taskSlug = task.slug ?? ''
-					const resourceOwnerUserId = task.resource_owner_user_id ?? userId
-
-					const [existingArtifact] = yield* tx.query(
-						tx.client
-							.select()
-							.from(artifacts)
-							.where(and(eq(artifacts.task_id, taskId), eq(artifacts.file_name, normalizedFileName)))
-							.limit(1),
-					)
-
-					let artifactId: string
-					let wasCreated = false
-					let newVersionNumber: number | undefined
-
-					if (existingArtifact) {
-						artifactId = existingArtifact.id
-						const contentChanged = existingArtifact.content_hash !== contentHash
-
-						if (contentChanged) {
-							newVersionNumber = yield* createArtifactVersion(tx, {
-								artifactId,
-								taskId,
-								taskSlug,
-								resourceOwnerUserId,
-								organizationId,
-								previousContent: existingArtifact.content ?? '',
-								previousContentHash: existingArtifact.content_hash ?? '',
-								createdByUserId: userId,
-							})
-						}
-
-						yield* tx.query(
-							tx.client
-								.update(artifacts)
-								.set({
-									content,
-									content_hash: contentHash,
-									task_slug: taskSlug,
-									frontmatter: frontmatter ?? {},
-									last_updated_at: BigInt(yield* Clock.currentTimeMillis),
-									is_deleted: false,
-									storage_type: 'postgres',
-									s3_key: null,
-									content_type: null,
-									file_size_bytes: null,
-								})
-								.where(eq(artifacts.id, artifactId)),
-						)
-					} else {
-						const artifactValues: typeof artifacts.$inferInsert = {
-							task_id: taskId,
-							task_slug: taskSlug,
-							file_name: normalizedFileName,
-							content,
-							content_hash: contentHash,
-							frontmatter: frontmatter ?? {},
-							resource_owner_user_id: resourceOwnerUserId,
-							organization_id: organizationId,
-							created_by: userId,
-						}
-						if (input.id) artifactValues.id = input.id
-
-						const [insertedArtifact] = yield* tx.query(
-							tx.client.insert(artifacts).values(artifactValues).returning(),
-						)
-						if (!insertedArtifact) throw new Error('insert returned no row')
-						artifactId = insertedArtifact.id
-						wasCreated = true
-					}
-
-					if (operationType && operationContents) {
-						yield* tx.query(
-							tx.client.insert(artifactOperationsLog).values({
-								artifact_id: artifactId,
-								session_id: sessionId ?? null,
-								task_id: taskId,
-								task_slug: taskSlug,
-								resource_owner_user_id: resourceOwnerUserId,
-								organization_id: organizationId,
-								created_by: userId,
-								operation_type: operationType,
-								operation_contents: operationContents,
-								version_created: newVersionNumber !== undefined,
-							}),
-						)
-					}
+					// Someone chose this path, as with the CLI, so it is not a host's out-of-date copy.
+					const saved = yield* saveArtifact(tx, {
+						task: { ...task, slug: taskSlug },
+						path: normalizedFileName,
+						author: userId,
+						content: { text: content, frontmatter: frontmatter ?? {} },
+						newId: input.id,
+						operation:
+							operationType && operationContents
+								? { type: operationType, contents: operationContents, sessionId }
+								: undefined,
+					})
 
 					const transactionId = yield* getTransactionId(tx)
 					return {
-						artifactId,
+						artifactId: saved.artifactId,
 						transactionId,
-						created: wasCreated,
-						versionNumber: newVersionNumber,
+						created: saved.outcome === 'created',
+						versionNumber: saved.versionNumber,
 						taskSlug,
-						resourceOwnerUserId,
+						resourceOwnerUserId: task.resource_owner_user_id ?? userId,
 					}
 				}),
 			)
 			.pipe(
 				Effect.catchTags({
+					InSharedFolderError: ({ message }) =>
+						Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
 					TaskPermissionDeniedError: () =>
 						Effect.fail(
@@ -228,47 +150,3 @@ export const upsertApiArtifactProcedure = effectOrpcBaseOrganizationRequired.art
 			}),
 		)
 	})
-
-/**
- * Creates a version snapshot of an artifact before updating it.
- * Returns the new version number.
- */
-function createArtifactVersion(
-	tx: PostgresTransaction,
-	params: {
-		artifactId: string
-		taskId: string
-		taskSlug: string
-		resourceOwnerUserId: string
-		organizationId: string
-		previousContent: string
-		previousContentHash: string
-		createdByUserId: string
-	},
-) {
-	return Effect.gen(function* () {
-		const [maxVersionRow] = yield* tx.query(
-			tx.client
-				.select({ maxVersion: sql<number>`MAX(version_number)` })
-				.from(artifactVersions)
-				.where(eq(artifactVersions.artifact_id, params.artifactId)),
-		)
-		const nextVersionNumber = (maxVersionRow?.maxVersion ?? 0) + 1
-
-		yield* tx.query(
-			tx.client.insert(artifactVersions).values({
-				artifact_id: params.artifactId,
-				task_id: params.taskId,
-				task_slug: params.taskSlug,
-				resource_owner_user_id: params.resourceOwnerUserId,
-				organization_id: params.organizationId,
-				content: params.previousContent,
-				content_hash: params.previousContentHash,
-				created_by: params.createdByUserId,
-				version_number: nextVersionNumber,
-			}),
-		)
-
-		return nextVersionNumber
-	})
-}

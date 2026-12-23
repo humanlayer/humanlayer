@@ -139,7 +139,7 @@ The first prompt picks a task in this order:
 
 ### Task folder
 
-Once bound, the extension links `<cwd>/.humanlayer/tasks/<slug>` to `~/.humanlayer/riptide/artifacts/<task id>/` and adds `/.humanlayer/tasks/` to the repo's `.git/info/exclude` (never `.gitignore`). Each prompt adds an `artifacts_directory_information` section to the system prompt. It gives the model the folder's path and tells it that files written there reach the user's task, to look there first when asked to continue a task, and that a fenced `task-artifact` block holding a file path shows an HTML page or image inline in the web app. Once the cloud session exists, the section also gives its web app link, so the model can open it when asked.
+Once bound, the extension links `<cwd>/.humanlayer/tasks/<slug>` to `~/.humanlayer/riptide/artifacts/<task id>/` and adds `/.humanlayer/tasks/` to the repo's `.git/info/exclude` (never `.gitignore`). Each prompt adds an `artifacts_directory_information` section to the system prompt. It gives the model the folder's path and tells it to look there first when asked to continue a task, how to search it, and that a fenced `task-artifact` block holding a file path shows an HTML page or image inline in the web app. Once the cloud session exists, the section also gives its web app link, so the model can open it when asked.
 
 A write or edit sends its file; the bind, each bash run and exit scan the whole folder. `.md`, `.mdx`, `.txt`, `.json` and `.jsonl` files up to 10 MiB go up as text, others as uploads. It never sends deletes. Attaching by uuid gives no folder and no hint, since no route maps a task id to its slug.
 

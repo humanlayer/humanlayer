@@ -5,8 +5,9 @@ description: if the user asks for an html mockup for ui components or screens
 
 ## Output Location
 
-Write mockups to the task directory if one exists:
-- `.humanlayer/tasks/{task-slug}/mockup-{description}.html`
+Write mockups to the task's `mocks/` folder if a task directory exists, named by what they show:
+- `.humanlayer/tasks/{task-slug}/mocks/{description}.html`, for example `mocks/board-empty-state.html`
+- Images a mockup uses go in the same `mocks/` folder
 
 Or to a reasonable location the user specifies.
 
@@ -379,5 +380,5 @@ Start mockups with this template:
 When you've finished the mockup, you can display it to the user in your next message or in a task document (e.g. design discussion, plan, etc.) with the following syntax:
 
 ```task-artifact
-path/to/mockup.html
+.humanlayer/tasks/{task-slug}/mocks/{description}.html
 ```

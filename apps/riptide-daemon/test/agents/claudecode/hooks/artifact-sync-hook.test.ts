@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { ISyncManager } from '../../../../src/lib/sync-service'
 import { createUniqueTempDir } from '../../../helpers/concurrency'
+import { createRecordingSyncManager } from '../../../helpers/recording-sync-manager'
 import { createMockHookServices } from '../../../mocks/daemon-services.mock'
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
@@ -14,18 +15,6 @@ const taskSlug = 'test-task'
 import { createArtifactSyncHook } from '../../../../src/agents/claudecode/hooks/artifact-sync-hook'
 
 const MOCK_ARTIFACT_ID = 'mock-artifact-id'
-
-/**
- * Create a minimal mock ISyncManager that returns a fixed artifactId.
- */
-function createMockSyncManager(overrides?: Partial<ISyncManager>): ISyncManager {
-	return {
-		upsertArtifact: vi.fn(async () => ({ artifactId: MOCK_ARTIFACT_ID })),
-		uploadS3Artifact: vi.fn(async () => ({ artifactId: MOCK_ARTIFACT_ID })),
-		getCollection: () => undefined,
-		...overrides,
-	}
-}
 
 function createArtifactSyncHookForTest(
 	syncManager: ISyncManager,
@@ -64,7 +53,7 @@ describe('createArtifactSyncHook — integration paths', () => {
 					integrations: { linear: { createAttachment: mockCreateAttachment } },
 				},
 			})
-			const syncManager = createMockSyncManager()
+			const syncManager = createRecordingSyncManager()
 
 			const hook = createArtifactSyncHookForTest(syncManager, sessionId, testDir, 'ENG-123', 'linear', services)
 
@@ -100,7 +89,7 @@ describe('createArtifactSyncHook — integration paths', () => {
 					integrations: { jira: { createRemoteLink: mockCreateRemoteLink } },
 				},
 			})
-			const syncManager = createMockSyncManager()
+			const syncManager = createRecordingSyncManager()
 
 			const hook = createArtifactSyncHookForTest(syncManager, sessionId, testDir, 'PROJ-456', 'jira', services)
 
@@ -141,7 +130,7 @@ describe('createArtifactSyncHook — integration paths', () => {
 					},
 				},
 			})
-			const syncManager = createMockSyncManager()
+			const syncManager = createRecordingSyncManager()
 
 			const hook = createArtifactSyncHookForTest(syncManager, sessionId, testDir, null, null, services)
 
@@ -177,7 +166,7 @@ describe('createArtifactSyncHook — integration paths', () => {
 					},
 				},
 			})
-			const syncManager = createMockSyncManager()
+			const syncManager = createRecordingSyncManager()
 
 			const hook = createArtifactSyncHookForTest(syncManager, sessionId, testDir, 'PROJ-456', 'jira', services)
 
@@ -215,7 +204,7 @@ describe('createArtifactSyncHook — integration paths', () => {
 					},
 				},
 			})
-			const syncManager = createMockSyncManager()
+			const syncManager = createRecordingSyncManager()
 
 			const hook = createArtifactSyncHookForTest(syncManager, sessionId, testDir, 'ENG-123', 'linear', services)
 
@@ -251,7 +240,7 @@ describe('createArtifactSyncHook — integration paths', () => {
 					integrations: { linear: { createAttachment: mockCreateAttachment } },
 				},
 			})
-			const syncManager = createMockSyncManager()
+			const syncManager = createRecordingSyncManager()
 
 			const hook = createArtifactSyncHookForTest(syncManager, sessionId, testDir, 'ENG-123', 'linear', services)
 

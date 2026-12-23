@@ -22,12 +22,16 @@ describe('parseTaskArtifactPath', () => {
 		expect(parseTaskArtifactPath(path)).toEqual(expected)
 	})
 
-	test.each(['./after.png', '/tmp/shot.png', 'https://example.test/.humanlayer/tasks', 'plan.md'])(
-		'ignores %j',
-		(path) => {
-			expect(parseTaskArtifactPath(path)).toBeNull()
-		},
-	)
+	test.each([
+		'./after.png',
+		'/tmp/shot.png',
+		'https://example.test/.humanlayer/tasks',
+		'https://github.com/acme/app/blob/main/.humanlayer/tasks/eng-1/plan.md',
+		'//cdn.test/.humanlayer/tasks/eng-1/a.png',
+		'plan.md',
+	])('ignores %j', (path) => {
+		expect(parseTaskArtifactPath(path)).toBeNull()
+	})
 
 	test('falls back to a file name in the current task', () => {
 		expect(toTaskArtifactReference(' mockup.html ')).toEqual({ fileName: 'mockup.html' })

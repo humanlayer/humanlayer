@@ -15,6 +15,7 @@ import {
 	WorktreeTiming,
 	type WorktreeTiming as WorktreeTimingValue,
 } from '@humanlayer/schemas/effect/taskconfiguration'
+import { artifactInstructions, HINT_SECTION, type SharedFolderInstructions } from '@humanlayer/session-sdk-artifacts'
 import * as Sentry from '@sentry/bun'
 import dedent from 'dedent'
 import { Cause, Effect, Layer, Schema } from 'effect'
@@ -46,10 +47,10 @@ import { loadFoldCompatibility } from './fold-compatibility-selection'
 import { layerFoldHostServices } from './fold-host-services'
 import { makeFoldModel } from './fold-model-selection'
 import {
-	makeFoldArtifactBashSyncHook,
 	makeFoldArtifactReadSyncHook,
 	makeFoldArtifactWriteSyncHook,
 	makeFoldCommitAttributionHook,
+	makeFoldShellSync,
 	makeFoldTaskDiffCaptureHook,
 	makeFoldWorkflowRoutingHook,
 } from './fold-product-hooks'
@@ -89,27 +90,6 @@ const BASE_SYSTEM_PROMPT = [
 		When writing markdown documents or sending messages to the user, mermaid blocks with \`\`\`mermaid will render as diagrams for the user. The UI is themed so do not use custom colors or styles in mermaid diagrams.
 	`,
 ]
-
-const artifactDirectoryInstructions = (artifactPath: string): string => dedent`
-	<artifacts_directory_information>
-		Your task artifacts directory is: ${artifactPath}
-
-		If the user requests an rpi: skill and doesn't mention a file, check here first.
-		If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
-
-		**Important**: this directory, ${artifactPath}, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-		You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-		You should read and write files in this directory as though they were normal files.
-		You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-		Artifacts may only be edited using the explicit write, edit, or apply-patch tools.
-
-		When conversing with the user or writing markdown artifacts, you can inline artifact previews using:
-		\`\`\`task-artifact
-		${artifactPath}/filename.html
-		\`\`\`
-		Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${artifactPath}/image.png). Images elsewhere, like /tmp, won't display.
-	</artifacts_directory_information>
-`
 
 const captureConfiguredRepositoryFailure = (sessionId: string, workingDirectory: string, cause: Cause.Cause<unknown>) =>
 	Effect.logError('Failed to load configured repository context; continuing with the working directory', cause).pipe(
@@ -233,6 +213,9 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 	let ticketId: string | null = null
 	let ticketProvider: string | null = null
 	let syncManager: ISyncManager | undefined
+	let missingFiles: string[] = []
+	let movesFollowFiles = false
+	let sharedFolders: SharedFolderInstructions[] = []
 	let workspaceDirectories: ReadonlyArray<string> | undefined
 	let workspaceSourcePath: string | undefined
 
@@ -255,6 +238,9 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 				),
 			)
 		syncManager = taskSync.createSessionManager(input.sessionId)
+		missingFiles = yield* Effect.promise(() => taskSync.findMissingFiles())
+		movesFollowFiles = taskSync.canMoveArtifacts()
+		sharedFolders = taskSync.getSharedFolders()
 		taskSlug = task?.slug ?? taskSync.getTaskSlug()
 		ticketId = task?.ticket_id ?? null
 		ticketProvider = task?.ticket_provider ?? null
@@ -297,10 +283,9 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 						}),
 				),
 			)
+			const artifactPath = getArtifactSymlinkPath(decoded.identity.workingDirectory, resolvedTaskSlug)
 			systemPrompt.push(
-				artifactDirectoryInstructions(
-					getArtifactSymlinkPath(decoded.identity.workingDirectory, resolvedTaskSlug),
-				),
+				`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles, sharedFolders)}\n</${HINT_SECTION}>`,
 			)
 		}
 
@@ -449,6 +434,10 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 		workingDirectory: decoded.identity.workingDirectory,
 	})
 	const postToolUse: PostToolUseHook[] = [commitAttributionHook]
+	let tools = codingTools({
+		cwd: decoded.identity.workingDirectory,
+		processEnvironment: commitAttributionEnvironment,
+	})
 	if (taskId !== null && syncManager !== undefined) {
 		const workflowRoutingHook = yield* makeFoldWorkflowRoutingHook({
 			sessionId: input.sessionId,
@@ -472,7 +461,7 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			taskId,
 			taskSlug,
 		})
-		const artifactBashSyncHook = yield* makeFoldArtifactBashSyncHook({
+		const withShellSync = yield* makeFoldShellSync({
 			syncManager,
 			sessionId: input.sessionId,
 			workingDirectory: decoded.identity.workingDirectory,
@@ -481,14 +470,9 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 			ticketId,
 			ticketProvider,
 		})
+		tools = tools.map(withShellSync)
 		const taskDiffCaptureHook = yield* makeFoldTaskDiffCaptureHook({ taskId, sessionId: input.sessionId })
-		postToolUse.push(
-			workflowRoutingHook,
-			artifactWriteSyncHook,
-			artifactReadSyncHook,
-			artifactBashSyncHook,
-			taskDiffCaptureHook,
-		)
+		postToolUse.push(workflowRoutingHook, artifactWriteSyncHook, artifactReadSyncHook, taskDiffCaptureHook)
 	}
 	const hooks = { postToolUse }
 
@@ -508,10 +492,6 @@ export const openFoldSession = Effect.fn('fold.open_session')(function* (input: 
 		decoded.model.provider === 'xai'
 			? xaiModel({ model: decoded.model.model, reasoning: subagentReasoning })
 			: model
-	const tools = codingTools({
-		cwd: decoded.identity.workingDirectory,
-		processEnvironment: commitAttributionEnvironment,
-	})
 	const completeSystemPrompt = systemPrompt.join('\n\n')
 	const delegation = makeFoldAgentDelegation({
 		model,

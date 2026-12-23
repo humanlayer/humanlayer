@@ -146,6 +146,8 @@ interface SettingsState {
 	codexInAppSignInEnabled: boolean
 	// Host cpu, memory, disk and busiest processes wherever hosts are shown (persisted)
 	hostStatsEnabled: boolean
+	// Artifact folders, sharing them between tasks, and moves and deletes by the agent (persisted)
+	artifactFoldersEnabled: boolean
 
 	// Bypass permissions nudge preference (persisted)
 	bypassNudgeSilenced: boolean
@@ -391,6 +393,7 @@ type PersistedSettingsState = Omit<
 			| 'claudeInAppSignInEnabled'
 			| 'codexInAppSignInEnabled'
 			| 'hostStatsEnabled'
+			| 'artifactFoldersEnabled'
 			| 'bypassNudgeSilenced'
 			| 'lastNoticedAppVersion'
 			| 'minimalistBannersDismissed'
@@ -734,6 +737,7 @@ export const useSettingsStore = create<SettingsState>()(
 			claudeInAppSignInEnabled: false,
 			codexInAppSignInEnabled: false,
 			hostStatsEnabled: false,
+			artifactFoldersEnabled: false,
 			bypassNudgeSilenced: false,
 			lastNoticedAppVersion: null,
 			minimalistBannersDismissed: { beta: false, tryIt: false },
@@ -972,6 +976,7 @@ export const useSettingsStore = create<SettingsState>()(
 				claudeInAppSignInEnabled: state.claudeInAppSignInEnabled,
 				codexInAppSignInEnabled: state.codexInAppSignInEnabled,
 				hostStatsEnabled: state.hostStatsEnabled,
+				artifactFoldersEnabled: state.artifactFoldersEnabled,
 				bypassNudgeSilenced: state.bypassNudgeSilenced,
 				lastNoticedAppVersion: state.lastNoticedAppVersion,
 				minimalistBannersDismissed: state.minimalistBannersDismissed,

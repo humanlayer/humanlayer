@@ -7,8 +7,13 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse'
 import { Sentry } from '../../../instrument'
 import { S3Service as LegacyS3Service } from '../../../lib/s3-service'
 import { makeLegacyS3PresigningAdapter, S3PresigningAdapter } from './s3.client'
-import { S3UploadError } from './s3.errors'
-import type { PresignedDownloadInput, PresignedUploadInput, UploadArtifactBytesInput } from './s3.schema'
+import { type S3CopyError, S3UploadError } from './s3.errors'
+import type {
+	CopyObjectInput,
+	PresignedDownloadInput,
+	PresignedUploadInput,
+	UploadArtifactBytesInput,
+} from './s3.schema'
 
 type S3Credentials = { accessKeyId: string; secretAccessKey: string }
 type Mutable<T> = { -readonly [Key in keyof T]: T[Key] }
@@ -25,6 +30,7 @@ export class S3 extends Context.Service<
 		readonly presignDownload: (input: PresignedDownloadInput) => Effect.Effect<string, Error>
 		readonly presignUpload: (input: PresignedUploadInput) => Effect.Effect<string, Error>
 		readonly uploadArtifactBytes: (input: UploadArtifactBytesInput) => Effect.Effect<void, S3UploadError>
+		readonly copyObject: (input: CopyObjectInput) => Effect.Effect<void, S3CopyError>
 	}
 >()('S3Service') {}
 
@@ -82,6 +88,11 @@ export const S3LiveBase = Layer.effect(
 					Effect.mapError((cause) => new S3UploadError({ status: null, cause })),
 					Effect.tapError((error) => capture(error, 'upload_artifact_bytes')),
 					Effect.withSpan('s3.upload_artifact_bytes', { attributes: { byte_count: input.bytes.byteLength } }),
+				),
+			copyObject: (input) =>
+				presigner.copyObject(input).pipe(
+					Effect.tapError((error) => (error.isMissingSource ? Effect.void : capture(error, 'copy_object'))),
+					Effect.withSpan('s3.copy_object'),
 				),
 		}
 	}),
