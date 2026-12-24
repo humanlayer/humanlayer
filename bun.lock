@@ -1201,6 +1201,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@humanlayer/agentlayer-provider-openai-codex@0.0.89": "patches/codex-priority-tier.patch",
+  },
   "overrides": {
     "@tiptap/core": "3.22.5",
     "@tiptap/extension-blockquote": "3.22.5",

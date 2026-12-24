@@ -360,8 +360,6 @@ export function getFastModeCapability(
 	// Fast Mode for Claude is disabled for now; only Codex models are eligible.
 	if (agent === 'claude') return { supported: false }
 	if (FAST_MODE_WITHHELD_CODEX_MODELS.has(model)) return { supported: false }
-	if (catalogEntry && agent === 'codelayer' && provider === 'codex')
-		return { supported: catalogEntry.supportsFastMode && FAST_MODE_ELIGIBLE_CODEX_MODELS.has(model) }
 	if (catalogEntry) return { supported: catalogEntry.supportsFastMode }
 	if (agent === 'codelayer' && provider === 'codex') return { supported: FAST_MODE_ELIGIBLE_CODEX_MODELS.has(model) }
 	return { supported: false }

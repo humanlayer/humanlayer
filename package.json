@@ -1,5 +1,8 @@
 {
   "name": "humanlayer",
+  "patchedDependencies": {
+    "@humanlayer/agentlayer-provider-openai-codex@0.0.89": "patches/codex-priority-tier.patch"
+  },
   "devDependencies": {
     "@humanlayer/vitest-config": "workspace:*",
     "@durable-streams/cli": "catalog:",

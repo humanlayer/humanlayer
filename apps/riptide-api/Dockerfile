@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/
 
 FROM base AS manifests
 COPY package.json bun.lock bunfig.toml ./
+COPY patches ./patches
 COPY --parents apps/*/package.json packages/*/package.json contracts/*/package.json vendor/*/package.json ./
 
 # Stage 1: Install deps and build

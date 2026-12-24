@@ -293,9 +293,16 @@ describe('capabilities from a host catalog entry', () => {
 			levels: ['low', 'medium', 'high', 'xhigh'],
 		})
 		expect(getDefaultEffort('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toBe('medium')
-		expect(getFastModeCapability('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toEqual({ supported: false })
+		expect(getFastModeCapability('codelayer', 'codex', 'gpt-7-nova', codexEntry)).toEqual({ supported: true })
 		expect(isEffortSupported('codelayer', 'codex', 'gpt-7-nova', 'ultra', codexEntry)).toBe(false)
-		expect(isFastModeSupported('codelayer', 'codex', 'gpt-7-nova', true, codexEntry)).toBe(false)
+		expect(isFastModeSupported('codelayer', 'codex', 'gpt-7-nova', true, codexEntry)).toBe(true)
+	})
+
+	test('only falls back to bundled fast mode support when the host has no entry', () => {
+		const noPriority = { ...codexEntry, value: 'gpt-6-astra', supportsFastMode: false }
+		expect(isFastModeSupported('codelayer', 'codex', noPriority.value, true, noPriority)).toBe(false)
+		expect(isFastModeSupported('codelayer', 'codex', noPriority.value, true)).toBe(true)
+		expect(isFastModeSupported('codelayer', 'codex', codexEntry.value, true)).toBe(false)
 	})
 
 	test('an entry without effort levels turns the selector off even for a bundled model', () => {
