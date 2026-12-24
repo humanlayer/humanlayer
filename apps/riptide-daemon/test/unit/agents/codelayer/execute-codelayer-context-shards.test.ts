@@ -2,7 +2,12 @@ vi.mock('@/effects/services/host-model-catalog/host-model-catalog.service', asyn
 	const { Effect, Option } = await import('effect')
 	return {
 		hostModelCatalogSnapshot: Effect.succeed(
-			Option.some({ codex: { status: 'ok', models: [{ value: 'gpt-7-nova', effortLevels: ['high'] }] } }),
+			Option.some({
+				codex: {
+					status: 'ok',
+					models: [{ value: 'gpt-7-nova', effortLevels: ['high'], supportsFastMode: true }],
+				},
+			}),
 		),
 	}
 })
@@ -240,16 +245,16 @@ describe('executeCodelayer context shards injection', () => {
 		).rejects.toThrow('Choose a different effort')
 		expect(mockCreateCodelayerAgent).not.toHaveBeenCalled()
 	})
-	test('passes host-only Codex effort to the provider', async () => {
+	test('passes host-only Codex effort and fast mode to the provider', async () => {
 		await executeCodelayer({
-			session: createSession({ provider: 'codex', model: 'gpt-7-nova', effort: 'high' }),
+			session: createSession({ provider: 'codex', model: 'gpt-7-nova', effort: 'high', fast_mode: true }),
 			services: createServices(),
 			interruptState: await createInterruptState(),
 		})
 		expect(mockCreateCodelayerAgent).toHaveBeenCalledWith(
 			expect.objectContaining({
 				providerOptionOverrides: expect.objectContaining({
-					codex: expect.objectContaining({ reasoningEffort: 'high' }),
+					codex: expect.objectContaining({ reasoningEffort: 'high', fastMode: true }),
 				}),
 			}),
 		)
