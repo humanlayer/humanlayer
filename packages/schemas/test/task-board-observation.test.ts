@@ -78,6 +78,52 @@ describe('board projection of read-only PR observation', () => {
 		expect(JSON.stringify(current)).toBe(original)
 	})
 
+	it.each([
+		'superseded',
+		'tracked',
+		'unrelated ID',
+		'other PR',
+		'current',
+		'older observation',
+		'external',
+		'open',
+		'different owner',
+	] as const)('keeps owner gates intact when projecting merged QA advice (%s)', (scenario) => {
+		const current = delivery([{ ...mergedHead, merged: scenario !== 'open' }])
+		current.heads = [{ ...mergedHead, merged: false, sha: 'b'.repeat(40) }]
+		if (scenario === 'different owner') current.authorizedBy = 'other'
+		const authored: TaskAttention = {
+			id: '00000000-0000-7000-8000-000000000003',
+			authorizedBy: 'task-owner',
+			revision: 1,
+			openedAt: 5,
+			updatedAt: scenario === 'older observation' ? 31 : 6,
+			kind: scenario === 'external' ? 'external_wait' : 'owner_input',
+			responsible: 'QA',
+			evidence: 'https://github.com/example/meetily/pull/' + (scenario === 'other PR' ? '18' : '17'),
+			reason: 'The draft moved to 548eff4b. Keep the release approval.',
+			nextAction:
+				scenario === 'unrelated ID'
+					? 'Approve access for request 548eff4b.'
+					: 'Verify at ' +
+						(scenario === 'current' ? 'aaaaaaaa' : scenario === 'tracked' ? 'bbbbbbbb' : '548eff4b'),
+		}
+		const [item] = describeBoardTask({ task_attention: authored, automatic_delivery: current }, [idle]).attention
+		expect(item).toMatchObject({
+			source: 'task',
+			id: authored.id,
+			kind: authored.kind,
+			revision: 1,
+			responsible: 'QA',
+		})
+		if (scenario === 'superseded' || scenario === 'tracked') {
+			expect(item?.nextAction).toContain('aaaaaaaa')
+			expect(item?.nextAction).toContain('approvals')
+			expect(item?.nextAction).toContain(authored.nextAction)
+			expect(item?.reason).toBe(authored.reason)
+		} else expect(item?.nextAction).toBe(authored.nextAction)
+	})
+
 	it.each(['mergedPublicationRecovery', 'observedHandoffRecovery'] as const)(
 		'keeps the specific verification blocker after %s',
 		(recovery) => {

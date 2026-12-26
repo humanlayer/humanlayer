@@ -177,8 +177,10 @@ describe('Persisted automatic delivery', () => {
 		const locked = <A>(
 			fn: (tx: Parameters<typeof claimTaskDelivery>[0], row: typeof tasks.$inferSelect) => Promise<A>,
 		) => db.transaction(async (tx) => fn(tx, (await lockDeliveryTask(tx, taskId, organizationId))!))
-		const claim = (supportsObservation = false, supportsGithubCheckRetry = false) =>
-			locked((tx, row) => claimTaskDelivery(tx, row, supportsObservation, false, supportsGithubCheckRetry))
+		const claim = (supportsObservation = false, supportsGithubCheckRetry = false, supportsMergedRecovery = false) =>
+			locked((tx, row) =>
+				claimTaskDelivery(tx, row, supportsObservation, supportsMergedRecovery, supportsGithubCheckRetry),
+			)
 		const state = async () => {
 			const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId))
 			return decodeDelivery(row!.automatic_delivery)!
@@ -1279,6 +1281,110 @@ describe('Persisted automatic delivery', () => {
 				expect(await submit()).toMatchObject({
 					review: { status: 'completed', verifiedAt: expect.any(Number) },
 				})
+		},
+	)
+
+	it.each([
+		'changed',
+		'same',
+		'pending',
+		'owner',
+		'exhausted',
+		'legacy',
+		'human gate',
+		'checkout',
+		'prior handoff',
+	] as const)(
+		'reuses strict inspection for a newer merged PR within the existing review budget (%s)',
+		async (scenario) => {
+			const f = await fixture('pr-only', uuidv7())
+			await f.reachReview()
+			expect(await f.review()).toBe(true)
+			await f.idle()
+			const before = await f.state()
+			const review = {
+				...before.reviews[0]!,
+				verdict: 'repair' as const,
+				humanCheckpointsSatisfied: scenario !== 'human gate',
+				findings: [{ priority: 'P2' as const, verified: true, related: true, detail: 'Earlier issue' }],
+			}
+			const merged = {
+				...before.heads[0]!,
+				merged: true,
+				draft: false,
+				...(scenario === 'same' ? {} : { sha: 'b'.repeat(40) }),
+			}
+			await db
+				.update(tasks)
+				.set({
+					automatic_delivery: {
+						...before,
+						phase: 'attention',
+						recoveryAttempts: 1,
+						managedAt: Date.now() - 600_000,
+						managedSessionId: null,
+						attention: 'QA needed',
+						...(scenario === 'prior handoff' && { observedHandoffRecovery: true }),
+						passes: scenario === 'exhausted' ? 3 : 1,
+						reviews: scenario === 'exhausted' ? [review, review, review] : [review],
+					},
+					...(scenario === 'owner' && {
+						task_attention: {
+							id: uuidv7(),
+							revision: 1,
+							authorizedBy: 'owner',
+							kind: 'owner_input',
+							reason: 'Confirm consent.',
+							responsible: 'QA',
+							nextAction: 'Check approval.',
+							openedAt: Date.now(),
+							updatedAt: Date.now(),
+						},
+					}),
+				})
+				.where(eq(tasks.id, f.taskId))
+			const claim = () => f.claim(true, false, scenario !== 'legacy')
+			const observation = await claim()
+			expect(observation?.kind).toBe('observe')
+			if (scenario === 'pending')
+				await db.insert(approvals).values({
+					task_id: f.taskId,
+					session_id: f.source.id,
+					organization_id: organizationId,
+					user_id: 'owner',
+					resource_owner_user_id: 'owner',
+					host_id: f.source.host_id,
+					status: 'pending',
+				})
+			expect(await f.complete(observation!.leaseId, [merged])).toBe(true)
+			if (scenario !== 'changed' && scenario !== 'checkout') {
+				expect(await f.state()).toMatchObject({ phase: 'attention', recoveryAttempts: 1 })
+				return
+			}
+			expect(await f.state()).toMatchObject({
+				phase: 'inspect',
+				passes: 1,
+				recoveryAttempts: 1,
+				mergedPublicationRecovery: true,
+			})
+			const inspect = await claim()
+			expect(inspect?.kind).toBe('inspect')
+			if (scenario === 'checkout') {
+				await f.complete(inspect!.leaseId, [], DELIVERY_CHECKOUT_BLOCKER)
+				expect(await f.state()).toMatchObject({ phase: 'attention', passes: 1, recoveryAttempts: 1 })
+				return
+			}
+			await f.complete(inspect!.leaseId, [merged])
+			expect(await f.state()).toMatchObject({ phase: 'review', passes: 2, recoveryAttempts: 1, heads: [merged] })
+			expect(await f.review({ automaticMergeAllowed: false })).toBe(true)
+			await f.idle()
+			const recheck = await claim()
+			expect(recheck?.kind).toBe('inspect')
+			await f.complete(recheck!.leaseId, [merged])
+			const archive = await claim()
+			expect(archive?.kind).toBe('archive')
+			await f.complete(archive!.leaseId, [merged])
+			expect(await f.state()).toMatchObject({ phase: 'archived', passes: 2, recoveryAttempts: 1 })
 		},
 	)
 

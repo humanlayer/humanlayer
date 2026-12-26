@@ -15,7 +15,7 @@ import {
 	isUnclaimedVerificationExpiry,
 	UNCLAIMED_VERIFICATION_EXPIRY,
 } from './zod/implementation-reconciliation'
-import { decodeTaskAttention, type TaskAttention } from './zod/task-attention'
+import { currentTaskAttention, decodeTaskAttention, type TaskAttention } from './zod/task-attention'
 
 export const BOARD_COLUMNS = [
 	{ id: 'todo', title: 'To do', description: 'Tasks waiting to start' },
@@ -473,7 +473,7 @@ export function describeBoardTask(
 		authored.resolvedAt === undefined &&
 		(task.resource_owner_user_id === undefined || task.resource_owner_user_id === authored.authorizedBy)
 	) {
-		const item = describeAuthoredAttention(authored)
+		const item = describeAuthoredAttention(currentTaskAttention(authored, automaticDelivery))
 		if (hasDueFollowUp(authored, nowMs)) {
 			// Match idleTaskAttentionOnHost: managed host first, then the latest started owner session.
 			const owner = task.resource_owner_user_id

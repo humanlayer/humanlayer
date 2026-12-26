@@ -141,6 +141,10 @@ A late heartbeat accepts Describe PR completion recorded before its deadline. If
 
 If publication of a PR-only task stopped on a checkout blocker before review, the assigned host can use a later confirmed GitHub merge to resume delivery once. It verifies the local checkout and exact merged heads, then runs the existing independent review and archival checks. Open owner decisions, external waits, unknown writers and existing review gates still require their normal resolution. A failed verification leaves the specific reason on the card. The review budget and Main recovery count carry forward.
 
+For a single PR-only task that stopped after review, a new merged commit on the same PR can trigger one independent acceptance review. The host must confirm a clean checkout and the exact merged commit. This uses a remaining review pass and never changes the merged branch. A failed human checkpoint, an active task request, a pending approval or exhausted review passes still stop automatic completion.
+
+When a linked QA request refers to an earlier commit on that PR, the board and reminders identify the merged commit alongside the original request. The task owner retains control of the request. The assignee name and request text never authorize a review or clear a checkpoint.
+
 An untracked link created by HumanLayer for the same task's artifact storage can be present in a clean delivery checkout. Artifact setup during recovery review leaves the repository's ignore file alone. Tracked edits, untracked product files and other links still block delivery.
 
 The 24-hour card tint remains a display cue.

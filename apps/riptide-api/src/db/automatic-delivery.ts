@@ -730,6 +730,36 @@ function mergedPublicationInvalidation(task: Task, delivery: AutomaticDelivery, 
 	return null
 }
 
+/** Reuse strict checkout inspection and the remaining QA budget for a newer, already merged PR.
+ * A human checkpoint, an unresolved owner request or a same-head finding is never a retry signal. */
+async function canReviewSupersedingMerge(
+	tx: Tx,
+	task: Task,
+	delivery: AutomaticDelivery,
+	context: Awaited<ReturnType<typeof deliveryContext>>,
+	heads: DeliveryHead[],
+) {
+	const review = delivery.reviews.at(-1)
+	return Boolean(
+		delivery.mode === 'pr-only' &&
+		!delivery.mergedPublicationRecovery &&
+		!delivery.observedHandoffRecovery &&
+		!delivery.recoveredCommits &&
+		!delivery.postMergeReview &&
+		delivery.passes < 3 &&
+		delivery.reviews.length === delivery.passes &&
+		review &&
+		review.sessionId !== delivery.sourceSessionId &&
+		sameDeliveryHeads(review.heads, delivery.heads) &&
+		!sameDeliveryHeads(review.heads, heads) &&
+		heads.length === 1 &&
+		heads[0]?.merged &&
+		heads[0].draft === false &&
+		!review.heads[0]?.merged &&
+		(await canFinishPostMergeReview(tx, task, delivery, context)),
+	)
+}
+
 function canRecoverMergedPublication(
 	task: Task,
 	delivery: AutomaticDelivery,
@@ -1402,7 +1432,8 @@ export async function completeTaskDelivery(
 		const recoverPublication =
 			confirmed &&
 			lease.canRecoverMergedPublication === true &&
-			canRecoverMergedPublication(task, delivery, context.history, source, heads)
+			(canRecoverMergedPublication(task, delivery, context.history, source, heads) ||
+				(await canReviewSupersedingMerge(tx, task, delivery, context, heads)))
 		const recoverHandoff =
 			confirmed &&
 			lease.canRecoverMergedPublication === true &&

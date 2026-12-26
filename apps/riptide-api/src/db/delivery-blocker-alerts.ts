@@ -25,7 +25,7 @@ import {
 	UNCLAIMED_VERIFICATION_EXPIRY,
 	type ImplementationBlocker,
 } from '@humanlayer/schemas/zod/implementation-reconciliation'
-import { decodeTaskAttention } from '@humanlayer/schemas/zod/task-attention'
+import { currentTaskAttention, decodeTaskAttention } from '@humanlayer/schemas/zod/task-attention'
 import { and, eq, isNull } from 'drizzle-orm'
 import { uuidv7 } from 'uuidv7'
 import type { z } from 'zod/v4'
@@ -693,17 +693,19 @@ export async function reserveTaskAttentionAlert(tx: DeliveryTransaction, task: T
 	)
 		return []
 
+	const delivery = decodeDelivery(task.automatic_delivery)
+	const current = currentTaskAttention(attention, delivery)
 	const external = attention.kind === 'external_wait'
 	const routes = authoredAttentionRoutes(task)
 	const slack = await effectiveSlack(tx, task, routes)
 	const notice = attention.notice ?? { ...pendingAlert(), reservedAt: now }
 	const message: AlertMessage = {
 		routes,
-		deliverySessionIds: decodeDelivery(task.automatic_delivery)?.deliverySessionIds ?? [],
+		deliverySessionIds: delivery?.deliverySessionIds ?? [],
 		nativeReason: [
 			external ? 'External follow-up is due.' : 'Task owner input is needed.',
-			attention.reason,
-			attention.nextAction,
+			current.reason,
+			current.nextAction,
 		].join(' '),
 		// Explicit Slack routes receive a generic notice. The standing owner DM can include details after preflight.
 		slackReason: external ? 'An external follow-up is due.' : 'The task needs owner input.',
@@ -821,7 +823,10 @@ export async function validateSlackBlockerDispatch(
 		alert = dispatchAlert(attention.notice, dispatch.alertId)
 		if (!alert) return { slots: [] }
 		routes = authoredAttentionRoutes(task)
-		const { kind, reason, responsible, nextAction, followUpAt } = attention
+		const { kind, reason, responsible, nextAction, followUpAt } = currentTaskAttention(
+			attention,
+			decodeDelivery(task.automatic_delivery),
+		)
 		currentAttention = { kind, reason, responsible, nextAction, followUpAt }
 	} else {
 		let blocker = activeBlocker(tx, task)
