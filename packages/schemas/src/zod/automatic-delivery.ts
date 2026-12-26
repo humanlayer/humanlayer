@@ -264,6 +264,7 @@ export const AutomaticDeliverySchema = z.object({
 	attentionDuringPublication: z.boolean().optional(),
 	// The original review budget still applies. Keep the one-shot marker after failure or archive.
 	mergedPublicationRecovery: z.literal(true).optional(),
+	observedHandoffRecovery: z.literal(true).optional(),
 	attentionObservation: z
 		.object({ checkedAt: z.number(), changedAt: z.number().optional(), heads: z.array(DeliveryHeadSchema).max(10) })
 		.optional(),
