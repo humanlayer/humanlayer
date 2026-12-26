@@ -3,7 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refreshWorkOSToken, resolveWorkOSTokenWithDeps } from '../src/auth'
 import { isSessionExpired, type WorkOSSession } from '../src/auth/storage'
 
-const envConfig = { apiOrigin: 'http://api.test', syncOrigin: 'http://sync.test', workosClientId: 'client_test' }
+const envConfig = {
+	apiOrigin: 'http://api.test',
+	syncOrigin: 'http://sync.test',
+	appOrigin: 'http://app.test',
+	cloudOrigin: 'http://cloud.test',
+	workosClientId: 'client_test',
+}
 
 afterEach(() => vi.restoreAllMocks())
 
