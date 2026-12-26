@@ -272,7 +272,7 @@ function describeDelivery(
 	const alert = describeBlockerAlert(delivery?.blockerAlert)
 	if (delivery?.phase === 'attention' && delivery.attention) {
 		const observed = mergedAttentionObservation(delivery)
-		const recovered = delivery.mergedPublicationRecovery === true
+		const recovered = delivery.mergedPublicationRecovery || delivery.observedHandoffRecovery
 		const inReview =
 			observed !== undefined &&
 			(recovered ||
@@ -294,7 +294,10 @@ function describeDelivery(
 		}
 	}
 
-	if (delivery?.mergedPublicationRecovery && (delivery.phase === 'inspect' || delivery.phase === 'archive')) {
+	if (
+		(delivery?.mergedPublicationRecovery || delivery?.observedHandoffRecovery) &&
+		(delivery.phase === 'inspect' || delivery.phase === 'archive')
+	) {
 		return delivery.lease
 			? { status: 'verifying', deadlineAt: delivery.lease.expiresAt, stage: 'in-review' }
 			: { status: 'review' }

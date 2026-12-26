@@ -417,7 +417,11 @@ async function isExhaustedAndIdle(tx: DeliveryTransaction, task: Task, blocker: 
 
 function reminderReason(blocker: ActiveBlocker) {
 	const diagnosis = blocker.delivery?.attentionDiagnosis
-	if (!blocker.delivery?.mergedPublicationRecovery && mergedAttentionObservation(blocker.delivery))
+	if (
+		!blocker.delivery?.mergedPublicationRecovery &&
+		!blocker.delivery?.observedHandoffRecovery &&
+		mergedAttentionObservation(blocker.delivery)
+	)
 		return MERGED_PR_ATTENTION
 	if (diagnosis) return [diagnosis.reason, diagnosis.nextAction].join(' ')
 	return blocker.reason

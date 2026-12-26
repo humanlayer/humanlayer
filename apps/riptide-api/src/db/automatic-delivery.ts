@@ -158,6 +158,9 @@ export async function saveDelivery(
 		.where(eq(tasks.id, task.id))
 }
 
+const DESCRIBE_STOPPED = 'Describe PR stopped or exceeded its 30-minute deadline. Check the session before resuming.'
+const CONTINUATION_STOPPED = 'Managed continuation failed or exceeded its 30-minute bound.'
+
 async function supportsAttentionDiagnosis(
 	tx: Tx,
 	task: Task,
@@ -184,7 +187,7 @@ async function supportsAttentionDiagnosis(
 			lastReview?.verdict === 'uncertain' &&
 			lastReview.humanCheckpointsSatisfied &&
 			lastReview.findings.length === 0) ||
-		(delivery.attention === 'Managed continuation failed or exceeded its 30-minute bound.' &&
+		(delivery.attention === CONTINUATION_STOPPED &&
 			previous?.status === 'failed' &&
 			!previous.error_reason &&
 			!previous.error_message)
@@ -736,6 +739,70 @@ function canRecoverMergedPublication(
 	)
 }
 
+// Only resume a missing handoff, never reinterpret a recorded verdict or reopen a repair.
+async function canRecoverHandoff(
+	tx: Tx,
+	task: Task,
+	delivery: AutomaticDelivery,
+	context: Awaited<ReturnType<typeof deliveryContext>>,
+	heads: DeliveryHead[],
+) {
+	const publication = delivery.attentionDuringPublication === true
+	const reason = publication ? DESCRIBE_STOPPED : CONTINUATION_STOPPED
+	if (
+		delivery.mode === 'archive-only' ||
+		delivery.observedHandoffRecovery ||
+		delivery.mergedPublicationRecovery ||
+		!delivery.attention?.startsWith(reason) ||
+		delivery.reviews.length !== 0 ||
+		delivery.passes !== (publication ? 0 : 1) ||
+		(publication ? delivery.heads.length !== 0 : !sameDeliveryHeads(delivery.heads, heads)) ||
+		heads.some((head) => head.draft !== false) ||
+		(delivery.recoveredCommits &&
+			!delivery.recoveredCommits.every((commit) =>
+				heads.some((head) => sameTarget(commit, head) && commit.sha === head.sha),
+			))
+	)
+		return false
+	// The diagnostic session follows the stopped worker. Its completion alone proves nothing.
+	const worker = context.history.find((session) => session.id === delivery.deliverySessionIds.at(-2))
+	return Boolean(
+		worker &&
+		!worker.archived &&
+		worker.host_id === delivery.hostId &&
+		worker.created_by === delivery.authorizedBy &&
+		worker.resource_owner_user_id === task.resource_owner_user_id &&
+		worker.labels?.some((label) =>
+			publication ? label.name === 'rpi:describe-pr' : label.name === 'rpi:review' && label.title === 'review',
+		) &&
+		(await handoffStillAuthorized(tx, task, delivery, context)),
+	)
+}
+
+export async function handoffStillAuthorized(
+	tx: Tx,
+	task: Task,
+	delivery: AutomaticDelivery,
+	context: Awaited<ReturnType<typeof deliveryContext>>,
+) {
+	const source = context.history.find((session) => session.id === delivery.sourceSessionId)
+	return (
+		!task.is_draft &&
+		!task.archived &&
+		!activeTaskAttention(task) &&
+		delivery.authorizedBy === task.resource_owner_user_id &&
+		source?.status === 'ready_for_input' &&
+		!source.archived &&
+		source.host_id === delivery.hostId &&
+		source.created_by === delivery.authorizedBy &&
+		source.resource_owner_user_id === task.resource_owner_user_id &&
+		context.revision === delivery.workRevision &&
+		!context.untracked &&
+		!context.history.some((session) => session.status === 'lost' || session.status === 'interrupted') &&
+		!(await hasPendingDeliveryApproval(tx, task, context.history))
+	)
+}
+
 function githubCheckBlocker(delivery: AutomaticDelivery) {
 	if (delivery.mode !== 'merge' || delivery.targets.length !== 1 || delivery.heads.length !== 1) return
 	const review = delivery.githubCheckRetryStarted
@@ -788,6 +855,19 @@ export async function claimTaskDelivery(
 		return null
 	const context = await deliveryContext(tx, task, delivery)
 	const source = context.history.find((session) => session.id === delivery.sourceSessionId)
+	if (delivery.observedHandoffRecovery && delivery.phase !== 'attention') {
+		if (!supportsMergedPublicationRecovery || activeTaskAttention(task)) return null
+		if (context.allIdle && !(await handoffStillAuthorized(tx, task, delivery, context))) {
+			await deliveryAttention(
+				tx,
+				task,
+				delivery,
+				'Work or authorization changed after observing the published PR. Check the task before resuming.',
+				context.history,
+			)
+			return null
+		}
+	}
 	if (delivery.mergedPublicationRecovery && delivery.phase !== 'attention') {
 		if (!supportsMergedPublicationRecovery || activeTaskAttention(task)) return null
 		const invalidated = mergedPublicationInvalidation(task, delivery, context.history, source)
@@ -938,20 +1018,22 @@ export async function claimTaskDelivery(
 		const managed = context.history.find((session) => session.id === delivery.managedSessionId)
 		// A host shutdown can mark the reviewer failed after the API accepted its exact-head report.
 		const checkpointedReview = managed?.status === 'failed' && delivery.reviews.at(-1)?.sessionId === managed.id
+		// An idle host may first poll after the deadline even though publication finished on time.
+		const deadline = delivery.managedAt + 30 * 60_000
+		const publishedInTime =
+			delivery.phase === 'pr' && managed?.status === 'ready_for_input' && Number(managed.updated_at) <= deadline
 		if (
 			!managed ||
 			managed.archived ||
 			(!checkpointedReview &&
 				(['failed', 'lost', 'interrupted'].includes(managed.status) ||
-					Date.now() - delivery.managedAt > 30 * 60_000))
+					(Date.now() > deadline && !publishedInTime)))
 		) {
 			await deliveryAttention(
 				tx,
 				task,
 				delivery,
-				delivery.phase === 'pr'
-					? 'Describe PR stopped or exceeded its 30-minute deadline. Check the session before resuming.'
-					: 'Managed continuation failed or exceeded its 30-minute bound.',
+				delivery.phase === 'pr' ? DESCRIBE_STOPPED : CONTINUATION_STOPPED,
 				context.history,
 			)
 			return null
@@ -1077,6 +1159,7 @@ export async function acceptDeliveryReview(tx: Tx, task: Task, review: DeliveryR
 	const context = await deliveryContext(tx, task, delivery)
 	if (
 		context.revision !== delivery.workRevision ||
+		(delivery.observedHandoffRecovery && !(await handoffStillAuthorized(tx, task, delivery, context))) ||
 		(delivery.mergedPublicationRecovery &&
 			(context.untracked ||
 				mergedPublicationInvalidation(
@@ -1285,6 +1368,10 @@ export async function completeTaskDelivery(
 			confirmed &&
 			lease.canRecoverMergedPublication === true &&
 			canRecoverMergedPublication(task, delivery, context.history, source, heads)
+		const recoverHandoff =
+			confirmed &&
+			lease.canRecoverMergedPublication === true &&
+			(await canRecoverHandoff(tx, task, delivery, context, heads))
 		let completionChanged = false
 		const review = confirmed ? await optionalManualMergeReview(tx, task, delivery, context, heads) : null
 		if (confirmed) {
@@ -1324,6 +1411,13 @@ export async function completeTaskDelivery(
 			delivery.phase = 'inspect'
 			delivery.attention = null
 		}
+		if (recoverHandoff) {
+			// Pin the observation for strict checkout verification. Never republish or reset budgets.
+			delivery.observedHandoffRecovery = true
+			delivery.heads = heads
+			delivery.phase = 'inspect'
+			delivery.attention = null
+		}
 		if (recoverPublication) {
 			// Reverify the GitHub observation with the ordinary strict checkout inspection first.
 			// This records a single attempt and authorizes no new merge, repair, or retry budget.
@@ -1333,11 +1427,13 @@ export async function completeTaskDelivery(
 			delivery.phase = 'inspect'
 		}
 		await saveDelivery(tx, task, delivery, {
-			preserveActivity: !changed && !recoverPublication && !recoverChecks && !completionChanged,
+			preserveActivity:
+				!changed && !recoverPublication && !recoverHandoff && !recoverChecks && !completionChanged,
 		})
 		return true
 	}
 	if (delivery.githubCheckRetryStarted && activeTaskAttention(task)) return false
+	if (delivery.observedHandoffRecovery && !(await handoffStillAuthorized(tx, task, delivery, context))) return false
 	if (
 		delivery.mergedPublicationRecovery &&
 		(activeTaskAttention(task) || mergedPublicationInvalidation(task, delivery, context.history, source))
@@ -1436,6 +1532,20 @@ export async function completeTaskDelivery(
 			task,
 			delivery,
 			'The observed merged PR changed before strict verification. Check the exact hosted PR and checkout.',
+			context.history,
+		)
+		return true
+	}
+	if (
+		delivery.observedHandoffRecovery &&
+		delivery.reviews.length === 0 &&
+		(!sameDeliveryHeads(delivery.heads, heads) || heads.some((head) => head.draft !== false))
+	) {
+		await deliveryAttention(
+			tx,
+			task,
+			delivery,
+			'The published PR changed before strict verification. Check the exact hosted PR and checkout.',
 			context.history,
 		)
 		return true
