@@ -46,6 +46,8 @@ type Session = typeof sessions.$inferSelect
 export const DELIVERY_LEASE_MS = 120_000
 const ATTENTION_OBSERVATION_INTERVAL_MS = 60_000
 const DIAGNOSIS_HOST_MAX_AGE_MS = 120_000
+const AWAITING_IMPLEMENTATION_HANDOFF =
+	'Implementation stopped without the Describe PR handoff. Check the latest result before publication.'
 // The daemon probes every 30 minutes. Allow time for a slow probe and its next heartbeat.
 const DIAGNOSIS_CATALOG_MAX_AGE_MS = 45 * 60_000
 
@@ -82,6 +84,19 @@ export async function latestDeliveryMessage(tx: Tx, organizationId: string, sess
 		...message,
 		nextStep: conversationEventSelectSchema.shape.next_step_suggestion.safeParse(message.nextStep).data,
 	}
+}
+
+function hasImplementationHandoff(message: Awaited<ReturnType<typeof latestDeliveryMessage>>) {
+	if (message?.role !== 'assistant' || !message.content) return false
+	const blocks = message.content.trimEnd().replaceAll('\r\n', '\n').split('\n\n')
+	const artifactLink = /^You can view the (?:plan|structure outline) here: \[[^\]\n]+\]\([^\n]+\)$/
+	if (blocks.at(-2) === '---' && artifactLink.test(blocks.at(-1) ?? '')) blocks.splice(-2)
+	const [heading, instruction, command] = blocks.slice(-3)
+	return (
+		heading?.toLowerCase() === '### next steps' &&
+		instruction === 'To create a PR, use the button below, or create a new session with the following command:' &&
+		(command === '```\n/rpi:describe-pr\n```' || command === '```text\n/rpi:describe-pr\n```')
+	)
 }
 
 export async function deliveryContext(tx: Tx, task: Task, delivery: AutomaticDelivery) {
@@ -898,6 +913,15 @@ export async function claimTaskDelivery(
 		(!supportsGithubCheckRetry || activeTaskAttention(task))
 	)
 		return null
+	// A completed turn can report a failed validation or ask for input.
+	// Hold publication until this same session supplies the stock handoff.
+	if (delivery.phase === 'attention' && delivery.attention === AWAITING_IMPLEMENTATION_HANDOFF) {
+		if (!context.allIdle || source.status !== 'ready_for_input' || activeTaskAttention(task)) return null
+		if (!hasImplementationHandoff(await latestDeliveryMessage(tx, task.organization_id, source.id))) return null
+		delivery.phase = 'implementation'
+		delivery.attention = null
+		delivery.blockerAlert = undefined
+	}
 	const recoverCommit =
 		delivery.mode !== 'archive-only' &&
 		(source.status === 'failed' || (delivery.outlineHandoffEventId && source.status === 'ready_for_input'))
@@ -1084,6 +1108,7 @@ export async function claimTaskDelivery(
 		return null
 	}
 	if (delivery.phase === 'implementation') {
+		if (activeTaskAttention(task)) return null
 		if (
 			recoverCommit &&
 			(context.history.some((session) => session.status === 'lost') || source.host_id !== delivery.hostId)
@@ -1109,6 +1134,16 @@ export async function claimTaskDelivery(
 					'The outline handoff changed before publication. Check the latest task turn.',
 					context.history,
 				)
+				return null
+			}
+		}
+		if (!recoverCommit && delivery.mode !== 'archive-only' && !delivery.outlineHandoffEventId) {
+			const latest = await latestDeliveryMessage(tx, task.organization_id, source.id)
+			if (!hasImplementationHandoff(latest)) {
+				delivery.phase = 'attention'
+				delivery.attention = AWAITING_IMPLEMENTATION_HANDOFF
+				delivery.attentionDuringPublication = false
+				await saveDelivery(tx, task, delivery)
 				return null
 			}
 		}

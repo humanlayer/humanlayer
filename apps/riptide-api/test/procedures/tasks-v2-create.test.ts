@@ -1,4 +1,5 @@
 import { artifacts } from '@humanlayer/db/tables/artifacts'
+import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { organizations } from '@humanlayer/db/tables/organizations'
 import { projects } from '@humanlayer/db/tables/projects'
@@ -367,6 +368,21 @@ describe('tasks v2 create', () => {
 			branch: repository.branch,
 		})
 		await db.update(sessions).set({ status: 'ready_for_input' }).where(eq(sessions.id, f.input.sessionId))
+		await call(claimDeliveryProcedure, {}, { context })
+		expect((await f.state()).automatic_delivery).toMatchObject({ phase: 'attention', deliverySessionIds: [] })
+		await db.insert(conversationEvents).values({
+			organization_id: f.actor.organizationId,
+			task_id: f.input.taskId,
+			session_id: f.input.sessionId,
+			resource_owner_user_id: f.actor.userId,
+			event_type: 'message',
+			role: 'assistant',
+			content: [
+				'### Next steps',
+				'To create a PR, use the button below, or create a new session with the following command:',
+				'```\n/rpi:describe-pr\n```',
+			].join('\n\n'),
+		})
 		await call(claimDeliveryProcedure, {}, { context })
 		const state = await f.state()
 		expect(state.automatic_delivery?.phase).toBe('pr')
