@@ -909,7 +909,10 @@ describe('FoldEventProcessor', () => {
 				writeConversationEvent: () => Ref.update(operations, (current) => [...current, 'publish']),
 			})
 			const api = makeMockDaemonApiLayer({
-				updateSession: () => Effect.succeed({ success: true, transactionId: 'update-transaction' }),
+				updateSession: () =>
+					Ref.update(operations, (current) => [...current, 'terminal']).pipe(
+						Effect.as({ success: true, transactionId: 'update-transaction' }),
+					),
 				createConversationEvent: (input) =>
 					Ref.update(operations, (current) => [...current, 'persist']).pipe(
 						Effect.as({ eventId: input.eventId ?? 'generated-event', transactionId: 'event-transaction' }),
@@ -941,7 +944,7 @@ describe('FoldEventProcessor', () => {
 				})
 			}).pipe(Effect.provide(FoldEventProcessorLive.pipe(Layer.provide(api))), Effect.provide(producer))
 
-			expect(yield* Ref.get(operations)).toEqual(['discard', 'persist', 'publish'])
+			expect(yield* Ref.get(operations)).toEqual(['discard', 'persist', 'publish', 'terminal'])
 		}),
 	)
 })

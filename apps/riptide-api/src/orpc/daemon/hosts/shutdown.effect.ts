@@ -1,4 +1,5 @@
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
+import { sessionRunClaims } from '@humanlayer/db/tables/session-run-claims'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq, inArray } from 'drizzle-orm'
 import { Effect } from 'effect'
@@ -64,6 +65,11 @@ export const shutdownEffectProcedure = effectOrpcDaemonBase.hosts.shutdown
 					// Reject pending approvals for all affected sessions
 					const affectedSessionIds = [...failedSessions, ...interruptedSessions].map((s) => s.id)
 					if (affectedSessionIds.length > 0) {
+						yield* tx.query(
+							tx.client
+								.delete(sessionRunClaims)
+								.where(inArray(sessionRunClaims.session_id, affectedSessionIds)),
+						)
 						yield* tx.run(() =>
 							rejectPendingApprovals(tx.client as never, {
 								sessionIds: affectedSessionIds,

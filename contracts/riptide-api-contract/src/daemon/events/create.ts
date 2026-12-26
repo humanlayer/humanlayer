@@ -13,6 +13,7 @@ const toolId = z.string().transform((s) => s.slice(0, TOOL_ID_MAX))
 // Input schema - what the daemon sends
 export const CreateEventInputSchema = z.object({
 	eventId: z.uuid().optional(),
+	runOwnerId: z.uuid().optional(),
 	sessionId: z.uuid(),
 	codingAgentSessionId: z.string(),
 	codingAgentEventId: z.string().optional(),
@@ -40,6 +41,7 @@ export const CreateEventInputSchema = z.object({
 export const CreateEventOutputSchema = z.object({
 	eventId: z.uuid(),
 	transactionId: z.string(),
+	stale: z.boolean().optional(),
 })
 
 export const createEventContract = contractBuilder.input(CreateEventInputSchema).output(CreateEventOutputSchema)

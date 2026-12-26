@@ -50,6 +50,7 @@ function extractErrorMessage(error: unknown): string {
 export type SessionContinuationKind = 'ordinary' | 'lost-resume'
 
 export interface SessionContext {
+	runAttempt?: { attemptId: string; numEvents: number }
 	session: SessionForExecution
 	services: DaemonServices
 	interruptState: InterruptStateService
@@ -60,6 +61,7 @@ export interface SessionContext {
 export type SessionExecutor = (ctx: SessionContext, resumeSessionId?: string, forkMeta?: ForkMeta) => Promise<void>
 
 export interface RunSessionOptions {
+	runAttempt?: SessionContext['runAttempt']
 	session: SessionForExecution
 	services: DaemonServices
 	resumeSessionId?: string
@@ -132,7 +134,11 @@ export async function runSession(opts: RunSessionOptions): Promise<void> {
 	void services.repositoryObserver?.observeSession(sessionId)
 
 	try {
-		await execute({ session, services, interruptState, continuationKind }, resumeSessionId, forkMeta)
+		await execute(
+			{ session, services, interruptState, continuationKind, runAttempt: opts.runAttempt },
+			resumeSessionId,
+			forkMeta,
+		)
 		logger.info(`Session ${sessionId} completed`)
 	} catch (error) {
 		const wasInterrupted = await Effect.runPromise(interruptState.wasInterrupted)
@@ -143,6 +149,7 @@ export async function runSession(opts: RunSessionOptions): Promise<void> {
 			await services.orpc.sessions.update({
 				sessionId,
 				status: 'failed',
+				runOwnerId: opts.runAttempt?.attemptId,
 				errorMessage,
 			})
 		}

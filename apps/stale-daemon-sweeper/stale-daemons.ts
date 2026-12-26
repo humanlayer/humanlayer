@@ -1,5 +1,6 @@
 import { approvals } from '@humanlayer/db/tables/approvals'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
+import { sessionRunClaims } from '@humanlayer/db/tables/session-run-claims'
 import { DAEMON_ACTIVE_SESSION_STATUSES, sessions } from '@humanlayer/db/tables/sessions'
 import { and, asc, eq, inArray, lt, or } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
@@ -108,6 +109,7 @@ export async function sweepStaleDaemonBatch(db: Database, cutoff: bigint): Promi
 		let rejectedApprovals: { id: string }[] = []
 		const affectedSessionIds = [...failedSessions, ...interruptedSessions].map((session) => session.id)
 		if (affectedSessionIds.length > 0) {
+			await tx.delete(sessionRunClaims).where(inArray(sessionRunClaims.session_id, affectedSessionIds))
 			rejectedApprovals = await tx
 				.update(approvals)
 				.set({ status: 'denied', comment: 'Daemon timed out', responded_at: now })

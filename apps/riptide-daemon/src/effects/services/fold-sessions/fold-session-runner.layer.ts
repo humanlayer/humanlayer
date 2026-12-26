@@ -35,6 +35,7 @@ import { normalizePath } from '@/lib/utils'
 import { DaemonApi } from '../daemon-api/daemon-api.service'
 import { DaemonCollections } from '../daemon-collections/daemon-collections.service'
 import { hostModelCatalogSnapshot } from '../host-model-catalog/host-model-catalog.service'
+import { startProviderRun } from '../start-provider-run'
 import { DurableStreamFetch } from '../stream-producer/durable-stream-fetch'
 import { StreamProducerLiveForSession } from '../stream-producer/stream-producer.service'
 import { FoldEventProcessor } from './fold-event-processor.service'
@@ -66,6 +67,7 @@ type PromptFiber = Fiber.Fiber<void, FoldPromptRunError>
 
 /** One prompt's exclusive ownership of a Fold session. Compared by reference; `id` is for logs. */
 interface PromptInFlight {
+	readonly runOwnerId?: string
 	readonly id: string
 	/** Completes after the prompt scope, its finalizers, and claim release (in that order). */
 	readonly done: Deferred.Deferred<void>
@@ -275,9 +277,13 @@ export const FoldSessionRunnerLive = Layer.effect(
 						// Only reconcile between prompts. Keep the warm session and its registered subagents.
 						yield* session.switchModel(configuredModel).pipe(Effect.withSpan('fold.reconcileRootModel'))
 					}
+					let interrupted = false
 					const controls = yield* collectionsService.streamSessionChanges(input.sessionId).pipe(
 						Stream.runForEach((change) => {
-							if (isInterruptRequestedEvent(change, input.sessionId)) return session.interrupt()
+							if (isInterruptRequestedEvent(change, input.sessionId)) {
+								interrupted = true
+								return session.interrupt()
+							}
 							const archived = change.type !== 'delete' && change.value.archived
 							return archived ? RcMap.invalidate(sessions, input.sessionId) : Effect.void
 						}),
@@ -297,6 +303,7 @@ export const FoldSessionRunnerLive = Layer.effect(
 						Stream.tap((event) => {
 							if (event.kind === 'log') history.push(event.entry)
 							return processor.processEmittedEvent({
+								runOwnerId: input.runAttempt?.attemptId,
 								identity,
 								history,
 								rootAgentId: session.rootAgentId,
@@ -314,9 +321,22 @@ export const FoldSessionRunnerLive = Layer.effect(
 						Effect.forkScoped({ startImmediately: true }),
 					)
 					yield* Effect.yieldNow
-					yield* api
-						.updateSession({ sessionId: input.sessionId, status: 'running' })
-						.pipe(Effect.retry({ times: 2 }))
+					if (input.runAttempt) {
+						if (!(yield* startProviderRun(api, input.sessionId, input.runAttempt))) return
+						// An interrupt may have reached the idle provider while the start response was in flight.
+						if (interrupted) {
+							yield* api.updateSession({
+								sessionId: input.sessionId,
+								status: 'interrupted',
+								runOwnerId: input.runAttempt.attemptId,
+							})
+							return
+						}
+					} else {
+						yield* api
+							.updateSession({ sessionId: input.sessionId, status: 'running' })
+							.pipe(Effect.retry({ times: 2 }))
+					}
 					yield* logFoldPromptLifecycle({ ...lifecycle, phase: 'provider_started' })
 					if (isCompactCommand(command)) {
 						const compactableSession = session as FoldSessionWithGuidedCompaction
@@ -336,7 +356,11 @@ export const FoldSessionRunnerLive = Layer.effect(
 							if (compactionFailure !== undefined) return yield* Effect.die(compactionFailure.message)
 						} else yield* Fiber.join(reader)
 						yield* api
-							.updateSession({ sessionId: input.sessionId, status: 'ready_for_input' })
+							.updateSession({
+								sessionId: input.sessionId,
+								status: 'ready_for_input',
+								runOwnerId: input.runAttempt?.attemptId,
+							})
 							.pipe(Effect.retry({ times: 2 }))
 					} else {
 						yield* session.send(command.prompt)
@@ -367,6 +391,7 @@ export const FoldSessionRunnerLive = Layer.effect(
 										updateSessionBestEffort(input.sessionId, {
 											sessionId: input.sessionId,
 											status: 'failed',
+											runOwnerId: input.runAttempt?.attemptId,
 											errorMessage: message,
 										}),
 									),
@@ -435,7 +460,11 @@ export const FoldSessionRunnerLive = Layer.effect(
 			yield* Fiber.interrupt(promptFiber)
 			yield* Deferred.await(input.claim.done)
 			if (input.forcedStopStatus === 'report-interrupted') {
-				yield* updateSessionBestEffort(input.sessionId, { sessionId: input.sessionId, status: 'interrupted' })
+				yield* updateSessionBestEffort(input.sessionId, {
+					sessionId: input.sessionId,
+					status: 'interrupted',
+					runOwnerId: input.claim.runOwnerId,
+				})
 			}
 			return 'forced' satisfies ClaimStopOutcome
 		})
@@ -493,7 +522,7 @@ export const FoldSessionRunnerLive = Layer.effect(
 			// serializes, so it never interrupts an owner admitted after the session was lost.
 			let admissionPolicy: FoldPromptAdmissionPolicy = input.admissionPolicy ?? 'serialize'
 			// One claim per prompt, installed only on `Run`, so its ID follows the prompt across retries.
-			const claim = yield* makeClaim
+			const claim = { ...(yield* makeClaim), runOwnerId: input.runAttempt?.attemptId }
 			const admissionStartedAtMillis = yield* Clock.currentTimeMillis
 			let priorClaimId: string | undefined
 			const elapsedSinceAdmission = Clock.currentTimeMillis.pipe(

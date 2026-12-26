@@ -88,6 +88,11 @@ describe('Persisted automatic delivery', () => {
 	const hostId = uuidv7()
 	const target = { repository: 'test/delivery', branch: 'feature', base: 'main', directory: '/tmp/delivery' }
 	const head = { ...target, number: 12, sha: 'a'.repeat(40), merged: false }
+	const prHandoff = [
+		'### Next steps',
+		'To create a PR, use the button below, or create a new session with the following command:',
+		'```\n/rpi:describe-pr\n```',
+	].join('\n\n')
 	beforeAll(async () => {
 		const testDb = await createTestDb('automatic_delivery')
 		db = testDb.db
@@ -157,6 +162,18 @@ describe('Persisted automatic delivery', () => {
 		}
 		await db.update(tasks).set({ automatic_delivery: delivery }).where(eq(tasks.id, task!.id))
 		const taskId = task!.id
+		const report = (content: string, role: 'assistant' | 'user' = 'assistant', createdAt = Date.now()) =>
+			db.insert(conversationEvents).values({
+				organization_id: organizationId,
+				task_id: taskId,
+				session_id: source!.id,
+				resource_owner_user_id: 'owner',
+				event_type: 'message',
+				role,
+				content,
+				created_at: BigInt(createdAt),
+			})
+		await report(prHandoff, 'assistant', Date.now() - 10_000)
 		const locked = <A>(
 			fn: (tx: Parameters<typeof claimTaskDelivery>[0], row: typeof tasks.$inferSelect) => Promise<A>,
 		) => db.transaction(async (tx) => fn(tx, (await lockDeliveryTask(tx, taskId, organizationId))!))
@@ -203,7 +220,7 @@ describe('Persisted automatic delivery', () => {
 				}),
 			)
 		}
-		return { taskId, source: source!, locked, claim, state, idle, complete, reachReview, review }
+		return { taskId, report, source: source!, locked, claim, state, idle, complete, reachReview, review }
 	}
 
 	async function continueOutline(f: Awaited<ReturnType<typeof fixture>>, workspace = target) {
@@ -659,6 +676,29 @@ describe('Persisted automatic delivery', () => {
 		expect(await db.select().from(approvals).where(eq(approvals.task_id, f.taskId))).toEqual([])
 	})
 
+	it('holds a failed validation without starting delivery and resumes only after a new successful handoff', async () => {
+		const f = await fixture('pr-only', uuidv7())
+		const now = Date.now()
+		await f.report('The benchmark failed. A later run can use /rpi:describe-pr after it passes.', 'assistant', now)
+		await f.claim()
+		await f.claim()
+		expect(await f.state()).toMatchObject({
+			phase: 'attention',
+			attention: expect.stringContaining('without the Describe PR handoff'),
+			managedSessionId: null,
+			deliverySessionIds: [],
+		})
+
+		await f.report('Please rerun the benchmark.', 'user', now + 1)
+		await f.claim()
+		expect((await f.state()).deliverySessionIds).toEqual([])
+
+		await f.report('The benchmark passed and implementation was validated.\n\n' + prHandoff, 'assistant', now + 2)
+		await f.claim()
+		await f.claim()
+		expect(await f.state()).toMatchObject({ phase: 'pr', deliverySessionIds: [expect.any(String)] })
+	})
+
 	it('does not reuse an old Describe PR extraction from an outline', async () => {
 		const f = await fixture('pr-only', uuidv7())
 		const outline = await continueOutline(f)
@@ -1066,16 +1106,37 @@ describe('Persisted automatic delivery', () => {
 		}
 	}
 
-	it.each(['exact', 'changed head', 'changed evidence', 'approval arrives', 'collaborator', 'wrong head'] as const)(
+	it.each([
+		'exact',
+		'changed head',
+		'changed evidence',
+		'approval arrives',
+		'collaborator',
+		'wrong head',
+		'checkpoint reconciled',
+		'checkpoint evidence absent',
+		'checkpoint evidence changed',
+		'checkpoint task changes',
+		'checkpoint evidence missing prior head',
+		'checkpoint evidence written by collaborator',
+		'checkpoint approval arrives',
+		'checkpoint with automatic merge',
+	] as const)(
 		'uses fresh merged evidence for a review submitted without a running review session (%s)',
 		async (scenario) => {
-			const f = await fixture('pr-only', uuidv7())
+			const reconcileCheckpoint = scenario.startsWith('checkpoint ')
+			const f = await fixture(scenario === 'checkpoint with automatic merge' ? 'merge' : 'pr-only', uuidv7())
 			await f.reachReview()
 			expect(await f.review()).toBe(true)
 			await f.idle()
 			const before = await f.state()
 			const merged = { ...before.heads[0]!, sha: 'c'.repeat(40), merged: true, draft: false }
-			const previousReview = { ...before.reviews[0]!, verdict: 'repair' as const }
+			const previousReview = {
+				...before.reviews[0]!,
+				verdict: 'repair' as const,
+				humanCheckpointsSatisfied: !reconcileCheckpoint,
+				automaticMergeAllowed: scenario === 'checkpoint with automatic merge',
+			}
 			await db
 				.update(tasks)
 				.set({
@@ -1089,6 +1150,7 @@ describe('Persisted automatic delivery', () => {
 						reviews: [previousReview],
 						attentionObservation: { checkedAt: Date.now() - 1_000, heads: [merged] },
 					},
+					...(reconcileCheckpoint ? { ticket_description: 'Verified delivery at the new head.' } : {}),
 				})
 				.where(eq(tasks.id, f.taskId))
 			const [evidence] = await db
@@ -1103,11 +1165,31 @@ describe('Persisted automatic delivery', () => {
 					content_hash: 'fixture',
 				})
 				.returning()
+			const [checkpointEvidence] = reconcileCheckpoint
+				? await db
+						.insert(artifacts)
+						.values({
+							task_id: f.taskId,
+							organization_id: organizationId,
+							resource_owner_user_id: 'owner',
+							created_by:
+								scenario === 'checkpoint evidence written by collaborator' ? 'collaborator' : 'owner',
+							file_name: 'owner-decision.md',
+							content:
+								scenario === 'checkpoint evidence missing prior head'
+									? merged.sha
+									: `Owner confirms main-only delivery from ${previousReview.heads[0]!.sha} to ${merged.sha}`,
+							content_hash: 'fixture',
+						})
+						.returning()
+				: []
 			const input = {
 				taskId: f.taskId,
 				review: {
 					requestId: uuidv7(),
 					artifactId: evidence!.id,
+					checkpointEvidenceArtifactId:
+						scenario === 'checkpoint evidence absent' ? undefined : checkpointEvidence?.id,
 					heads: [scenario === 'wrong head' ? { ...merged, sha: 'b'.repeat(40) } : merged],
 					humanCheckpointsSatisfied: true as const,
 				},
@@ -1122,7 +1204,14 @@ describe('Persisted automatic delivery', () => {
 						services: { db, dbReadReplica: db },
 					}),
 				})
-			if (scenario === 'collaborator' || scenario === 'wrong head') {
+			if (
+				scenario === 'collaborator' ||
+				scenario === 'wrong head' ||
+				scenario === 'checkpoint evidence absent' ||
+				scenario === 'checkpoint evidence missing prior head' ||
+				scenario === 'checkpoint evidence written by collaborator' ||
+				scenario === 'checkpoint with automatic merge'
+			) {
 				await expect(submit()).rejects.toMatchObject({
 					code: scenario === 'collaborator' ? 'FORBIDDEN' : 'CONFLICT',
 				})
@@ -1133,12 +1222,30 @@ describe('Persisted automatic delivery', () => {
 			expect((await f.state()).phase).toBe('attention')
 			const observation = await f.claim(true)
 			expect(observation?.kind).toBe('observe')
+			if (scenario === 'checkpoint task changes') {
+				await db
+					.update(tasks)
+					.set({ ticket_description: 'New work after review submission.' })
+					.where(eq(tasks.id, f.taskId))
+				expect(await f.complete(observation!.leaseId, [merged])).toBe(false)
+				expect(await f.claim(true)).toBeNull()
+				expect(await f.state()).toMatchObject({
+					phase: 'attention',
+					postMergeReview: { status: 'rejected' },
+				})
+				return
+			}
 			if (scenario === 'changed evidence')
 				await db
 					.update(artifacts)
 					.set({ content: 'Edited evidence for ' + merged.sha })
 					.where(eq(artifacts.id, evidence!.id))
-			if (scenario === 'approval arrives')
+			if (scenario === 'checkpoint evidence changed')
+				await db
+					.update(artifacts)
+					.set({ content: `Edited owner decision for ${previousReview.heads[0]!.sha} and ${merged.sha}` })
+					.where(eq(artifacts.id, checkpointEvidence!.id))
+			if (scenario === 'approval arrives' || scenario === 'checkpoint approval arrives')
 				await db.insert(approvals).values({
 					task_id: f.taskId,
 					session_id: f.source.id,
@@ -1153,7 +1260,7 @@ describe('Persisted automatic delivery', () => {
 					scenario === 'changed head' ? { ...merged, sha: 'd'.repeat(40) } : merged,
 				]),
 			).toBe(true)
-			const completed = scenario === 'exact'
+			const completed = scenario === 'exact' || scenario === 'checkpoint reconciled'
 			const after = await f.state()
 			expect(after).toMatchObject({
 				phase: completed ? 'archived' : 'attention',
@@ -1162,6 +1269,12 @@ describe('Persisted automatic delivery', () => {
 				reviews: [previousReview],
 				postMergeReview: { status: completed ? 'completed' : 'rejected' },
 			})
+			if (reconcileCheckpoint)
+				expect(after.postMergeReview).toMatchObject({
+					checkpointEvidenceArtifactId: checkpointEvidence!.id,
+					checkpointEvidenceDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+					checkpointWorkRevisionDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+				})
 			const [row] = await db.select().from(tasks).where(eq(tasks.id, f.taskId))
 			expect(row?.archived).toBe(completed)
 			if (completed)
@@ -1171,7 +1284,17 @@ describe('Persisted automatic delivery', () => {
 		},
 	)
 
-	it.each(['changed', 'same', 'pending', 'owner', 'exhausted', 'legacy', 'human gate', 'checkout'] as const)(
+	it.each([
+		'changed',
+		'same',
+		'pending',
+		'owner',
+		'exhausted',
+		'legacy',
+		'human gate',
+		'checkout',
+		'prior handoff',
+	] as const)(
 		'reuses strict inspection for a newer merged PR within the existing review budget (%s)',
 		async (scenario) => {
 			const f = await fixture('pr-only', uuidv7())
@@ -1201,6 +1324,7 @@ describe('Persisted automatic delivery', () => {
 						managedAt: Date.now() - 600_000,
 						managedSessionId: null,
 						attention: 'QA needed',
+						...(scenario === 'prior handoff' && { observedHandoffRecovery: true }),
 						passes: scenario === 'exhausted' ? 3 : 1,
 						reviews: scenario === 'exhausted' ? [review, review, review] : [review],
 					},
@@ -1508,6 +1632,190 @@ describe('Persisted automatic delivery', () => {
 			expect(await f.complete(reinspection!.leaseId)).toBe(true)
 			const merge = await f.claim(true, true)
 			expect(merge).toMatchObject({ kind: 'merge', githubCheckRetry: checks })
+		},
+	)
+
+	it('accepts on-time Describe PR completion when the heartbeat polls late', async () => {
+		const f = await fixture()
+		await f.claim()
+		const state = await f.state()
+		const now = Date.now()
+		await db
+			.update(tasks)
+			.set({ automatic_delivery: { ...state, managedAt: now - 31 * 60_000 } })
+			.where(eq(tasks.id, f.taskId))
+		await db
+			.update(sessions)
+			.set({ status: 'ready_for_input', updated_at: BigInt(now - 2 * 60_000) })
+			.where(eq(sessions.id, state.managedSessionId!))
+		expect(await f.claim()).toMatchObject({ kind: 'inspect' })
+		expect(await f.state()).toMatchObject({ phase: 'inspect', recoveryAttempts: 0, passes: 0 })
+	})
+
+	const published = { ...head, draft: false }
+	async function stopHandoff(f: Awaited<ReturnType<typeof fixture>>, review = false) {
+		if (review) await f.reachReview()
+		else await f.claim()
+		const state = await f.state()
+		await db
+			.update(tasks)
+			.set({ automatic_delivery: { ...state, managedAt: Date.now() - 31 * 60_000 } })
+			.where(eq(tasks.id, f.taskId))
+		await f.idle()
+		expect(await f.claim()).toBeNull()
+		await f.idle()
+		expect(await f.claim()).toBeNull()
+		expect(await f.state()).toMatchObject({ phase: 'attention', recoveryAttempts: 1, managedSessionId: null })
+	}
+
+	const claimRecovery = (f: Awaited<ReturnType<typeof fixture>>) =>
+		f.locked((tx, task) => claimTaskDelivery(tx, task, true, true))
+
+	async function refreshHandoff(f: Awaited<ReturnType<typeof fixture>>, heads: DeliveryHead[] = [published]) {
+		await makeObservationDue(f)
+		const observation = await claimRecovery(f)
+		expect(observation?.kind).toBe('observe')
+		expect(await f.complete(observation!.leaseId, heads)).toBe(true)
+	}
+
+	it.each([false, true])(
+		'strictly verifies a published handoff, retaining the prior review pass (%s)',
+		async (review) => {
+			const f = await fixture()
+			await stopHandoff(f, review)
+			await refreshHandoff(f)
+			const inspect = await claimRecovery(f)
+			expect(inspect).toMatchObject({ kind: 'inspect', heads: [published] })
+			expect(await f.complete(inspect!.leaseId, [published])).toBe(true)
+			expect(await f.state()).toMatchObject({
+				phase: 'review',
+				passes: review ? 2 : 1,
+				recoveryAttempts: 1,
+				observedHandoffRecovery: true,
+			})
+			expect(await f.review()).toBe(true)
+			await f.idle()
+			const recheck = await claimRecovery(f)
+			expect(recheck?.kind).toBe('inspect')
+			expect(await f.complete(recheck!.leaseId, [published])).toBe(true)
+			expect((await claimRecovery(f))?.kind).toBe('merge')
+		},
+	)
+
+	it('requires every repository in a mixed open and already merged handoff', async () => {
+		const f = await fixture()
+		await stopHandoff(f)
+		const other = { ...target, repository: 'test/another', directory: '/tmp/another' }
+		await db
+			.update(tasks)
+			.set({ automatic_delivery: { ...(await f.state()), targets: [target, other] } })
+			.where(eq(tasks.id, f.taskId))
+		await refreshHandoff(f)
+		expect((await f.state()).phase).toBe('attention')
+		const both = [published, { ...mergedHead, ...other }]
+		await refreshHandoff(f, both)
+		const inspect = await claimRecovery(f)
+		expect(inspect).toMatchObject({ kind: 'inspect', heads: both })
+		expect(await f.complete(inspect!.leaseId, both)).toBe(true)
+		expect(await f.state()).toMatchObject({ phase: 'review', passes: 1, heads: both })
+	})
+
+	it('stops a recovered handoff if an approval appears before strict verification completes', async () => {
+		const f = await fixture()
+		await stopHandoff(f)
+		await refreshHandoff(f)
+		const inspect = await claimRecovery(f)
+		await db.insert(approvals).values({
+			task_id: f.taskId,
+			session_id: f.source.id,
+			organization_id: organizationId,
+			user_id: 'owner',
+			resource_owner_user_id: 'owner',
+			host_id: f.source.host_id,
+			status: 'pending',
+		})
+		expect(await f.complete(inspect!.leaseId, [published])).toBe(false)
+		expect(await claimRecovery(f)).toBeNull()
+		expect(await f.state()).toMatchObject({ phase: 'attention', passes: 0, recoveryAttempts: 1 })
+	})
+
+	it('preserves PR-only authorization and confirmed alert receipts through handoff recovery', async () => {
+		const f = await alertFixture()
+		await f.configure({ slackAutomationId: f.slackAutomationId, origin: f.origin })
+		await stopHandoff(f)
+		await f.heartbeat()
+		const before = await f.state()
+		expect(before.blockerAlert).toMatchObject({ slack: confirmed, origin: { status: 'delivered' } })
+		await refreshHandoff(f)
+		const inspect = await claimRecovery(f)
+		expect(await f.complete(inspect!.leaseId, [published])).toBe(true)
+		expect(await f.review({ automaticMergeAllowed: false })).toBe(true)
+		await f.idle()
+		const recheck = await claimRecovery(f)
+		expect(await f.complete(recheck!.leaseId, [published])).toBe(true)
+		expect(await f.state()).toMatchObject({
+			phase: 'inspect',
+			blockerAlert: before.blockerAlert,
+			manualMergeNotice: { reviewSessionId: expect.any(String) },
+		})
+		expect(f.sends).toHaveLength(1)
+	})
+
+	it.each(['dirty', 'drift', 'draft'] as const)(
+		'cannot loop or launch QA when strict verification finds %s',
+		async (issue) => {
+			const f = await fixture()
+			await stopHandoff(f)
+			await refreshHandoff(f)
+			const inspect = await claimRecovery(f)
+			expect(inspect?.kind).toBe('inspect')
+			const changed = issue === 'draft' ? { ...published, draft: true } : { ...published, sha: 'b'.repeat(40) }
+			expect(
+				await f.complete(
+					inspect!.leaseId,
+					issue === 'dirty' ? [] : [changed],
+					issue === 'dirty' ? DELIVERY_CHECKOUT_BLOCKER : null,
+				),
+			).toBe(true)
+			await refreshHandoff(f)
+			expect(await f.state()).toMatchObject({
+				phase: 'attention',
+				passes: 0,
+				recoveryAttempts: 1,
+				observedHandoffRecovery: true,
+				attention: expect.stringContaining(
+					issue === 'dirty' ? DELIVERY_CHECKOUT_BLOCKER : 'changed before strict verification',
+				),
+			})
+		},
+	)
+
+	it.each(['draft', 'incomplete', 'new scope', 'interrupted', 'changed review head', 'blocked verdict'] as const)(
+		'keeps %s in attention after observation',
+		async (reason) => {
+			const f = await fixture()
+			if (reason === 'blocked verdict') {
+				await f.reachReview()
+				await f.review({ verdict: 'blocked' })
+				await f.idle()
+				await f.claim()
+				await f.idle()
+				await f.claim()
+			} else await stopHandoff(f, reason === 'changed review head')
+			if (reason === 'new scope')
+				await db.update(tasks).set({ ticket_description: 'new work' }).where(eq(tasks.id, f.taskId))
+			if (reason === 'interrupted')
+				await db
+					.update(sessions)
+					.set({ status: 'interrupted' })
+					.where(eq(sessions.id, (await f.state()).deliverySessionIds[0]!))
+			const observed =
+				reason === 'changed review head'
+					? { ...published, sha: 'b'.repeat(40) }
+					: { ...published, draft: reason === 'draft' }
+			await refreshHandoff(f, reason === 'incomplete' ? [] : [observed])
+			expect((await f.state()).phase).toBe('attention')
+			expect((await f.state()).observedHandoffRecovery).toBeUndefined()
 		},
 	)
 
@@ -2376,16 +2684,20 @@ describe('Persisted automatic delivery', () => {
 	it.effect('provides later human merge limits to independent QA', () =>
 		Effect.promise(async () => {
 			const f = await fixture()
-			await db.insert(conversationEvents).values({
-				session_id: f.source.id,
-				task_id: f.taskId,
-				organization_id: organizationId,
-				resource_owner_user_id: 'owner',
-				user_id: 'owner',
-				role: 'user',
-				event_type: 'message',
-				content: 'Human instruction: manual merge is required for this task.',
-			})
+			const [instruction] = await db
+				.insert(conversationEvents)
+				.values({
+					session_id: f.source.id,
+					task_id: f.taskId,
+					organization_id: organizationId,
+					resource_owner_user_id: 'owner',
+					user_id: 'owner',
+					role: 'user',
+					event_type: 'message',
+					content: 'Human instruction: manual merge is required for this task.',
+				})
+				.returning({ createdAt: conversationEvents.created_at })
+			await f.report(prHandoff, 'assistant', Number(instruction!.createdAt) + 1)
 			await f.reachReview()
 			const state = await f.state()
 			const [reviewer] = await db.select().from(sessions).where(eq(sessions.id, state.managedSessionId!))

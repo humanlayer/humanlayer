@@ -7,7 +7,10 @@ import { DaemonApi } from '../daemon-api/daemon-api.service'
 import { ClaudeExecutionError } from './claude-session-errors'
 import type { ExecuteClaudeSessionInput } from './claude-sessions.service'
 
-export function finalizeInterruptedRun(input: ExecuteClaudeSessionInput) {
+export function finalizeInterruptedRun(
+	input: ExecuteClaudeSessionInput,
+	runOwnerId = input.context.runAttempt?.attemptId,
+) {
 	return Effect.gen(function* () {
 		const api = yield* DaemonApi
 		const { interruptState, services, session } = input.context
@@ -15,11 +18,13 @@ export function finalizeInterruptedRun(input: ExecuteClaudeSessionInput) {
 		if (!snapshot.wasInterrupted || services.shutdown.isDaemonShuttingDown()) return
 
 		const sessionId = session.id
-		if (!snapshot.resumeWithPrompt) {
+		// Under shared admission, the API drains queued interrupt-and-send messages into
+		// a new resuming generation. Never start another provider directly from stale sync state.
+		if (runOwnerId || !snapshot.resumeWithPrompt) {
 			yield* Effect.logInfo('Session interrupted, setting status to interrupted').pipe(
 				Effect.annotateLogs({ sessionId }),
 			)
-			yield* api.updateSession({ sessionId, status: 'interrupted' })
+			yield* api.updateSession({ sessionId, status: 'interrupted', runOwnerId })
 			return
 		}
 

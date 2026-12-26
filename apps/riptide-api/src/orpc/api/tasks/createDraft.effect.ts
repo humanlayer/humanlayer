@@ -77,9 +77,10 @@ export const createTaskDraftEffectProcedure = effectOrpcBaseOrganizationRequired
 				}
 				if (id) draftValues.id = id
 
-				const [insertedTask] = yield* tx.query(
-					tx.client.insert(tasks).values(draftValues).onConflictDoNothing({ target: tasks.id }).returning(),
-				)
+				// A concurrent publication can collide on either id or (organization_id, id).
+				// Only a client-provided ID is replayable, after the full identity check below.
+				const insert = tx.client.insert(tasks).values(draftValues)
+				const [insertedTask] = yield* tx.query((id ? insert.onConflictDoNothing() : insert).returning())
 
 				if (!insertedTask) {
 					if (id) {

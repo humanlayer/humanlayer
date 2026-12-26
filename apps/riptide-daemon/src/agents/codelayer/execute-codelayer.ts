@@ -32,6 +32,8 @@ import z from 'zod/v4'
 
 import { hostModelCatalogSnapshot } from '@/effects/services/host-model-catalog/host-model-catalog.service'
 import { resolveSessionWorkspaceView } from '@/effects/services/task-workspace-context/resolve-session-workspace-view'
+import { startAdmittedRun } from '@/handlers/sessions/claim-session-run'
+import { observeLocalManagedRouting } from '@/handlers/sessions/local-routing-shadow'
 import { Sentry } from '@/instrument'
 import { getArtifactSymlinkPath, setupArtifactPaths } from '@/lib/artifact-paths'
 import { loadConfiguredRepoContext } from '@/lib/configured-repos/service'
@@ -56,6 +58,7 @@ import { DEFAULT_EFFECTIVE_SETTINGS, type EffectiveSettings } from '../claudecod
 import { loadContextShardsPromptBlock } from '../shared/context-shards'
 import { createHumanlayerTools } from '../shared/humanlayer-tools'
 import type { ForkMeta, SessionContext } from '../shared/run-session'
+import { adaptiveModel, openRouterModel } from './adaptive-model'
 import { createOwnedBashTool, VERIFICATION_INSTRUCTIONS } from './bash-tool'
 import { withCodexCapacityRetry } from './codex-capacity-retry'
 import { createDaemonCodexDiagnostics } from './codex-diagnostics'
@@ -64,6 +67,7 @@ import {
 	discoverBundledRpiSkills,
 	discoverCodexSkills,
 } from './codex-skill-discovery'
+import { developmentRoute } from './development-route'
 import { processCodelayerEvents } from './events'
 import {
 	createCodelayerApprovalHook,
@@ -155,7 +159,7 @@ async function resolveRiptideModel(
 	return resolveModel(provider, modelId, context)
 }
 
-async function diagnoseDeliveryBlocker({ session, services, interruptState }: SessionContext) {
+async function diagnoseDeliveryBlocker({ session, services, interruptState, runAttempt }: SessionContext) {
 	const task = services.collections.tasks.toArray.find((candidate) => candidate.id === session.task_id)
 	const delivery = decodeDelivery(task?.automatic_delivery)
 	if (
@@ -192,8 +196,13 @@ async function diagnoseDeliveryBlocker({ session, services, interruptState }: Se
 		closeInputStream: undefined,
 		sessionsCollection: services.collections.sessions,
 	})
+	// A rejected start already released the claim and may have advanced queued work.
+	let started = !runAttempt
 	try {
-		await services.orpc.sessions.update({ sessionId: session.id, status: 'running' })
+		if (runAttempt) {
+			started = await startAdmittedRun(services, session.id, runAttempt)
+			if (!started || controller.signal.aborted) return
+		} else await services.orpc.sessions.update({ sessionId: session.id, status: 'running' })
 		const model = await resolveRiptideModel('codex', DELIVERY_DIAGNOSIS_MODEL)
 		const { output, usage } = await generateText({
 			model,
@@ -237,6 +246,7 @@ async function diagnoseDeliveryBlocker({ session, services, interruptState }: Se
 		if (!controller.signal.aborted)
 			await services.orpc.sessions.update({
 				sessionId: session.id,
+				runOwnerId: runAttempt?.attemptId,
 				status: 'ready_for_input',
 				modelUsage: { [DELIVERY_DIAGNOSIS_MODEL]: toConventionalTokenMap(modelUsage) },
 				usageReportKey: reportKey,
@@ -245,8 +255,12 @@ async function diagnoseDeliveryBlocker({ session, services, interruptState }: Se
 		if (!controller.signal.aborted) throw new Error('GPT-6.2 Sol high could not complete the blocker diagnosis.')
 	} finally {
 		unsubscribe()
-		if (controller.signal.aborted && !services.shutdown.isDaemonShuttingDown())
-			await services.orpc.sessions.update({ sessionId: session.id, status: 'interrupted' })
+		if (started && controller.signal.aborted && !services.shutdown.isDaemonShuttingDown())
+			await services.orpc.sessions.update({
+				sessionId: session.id,
+				runOwnerId: runAttempt?.attemptId,
+				status: 'interrupted',
+			})
 	}
 }
 
@@ -271,31 +285,82 @@ export async function executeCodelayer(
 	if (shutdownSignal.aborted) return
 	const cwd = normalizePath(session.working_directory)
 
-	// Resolve model using provider from session
+	const hostModelCatalog = Option.getOrUndefined(await services.daemonRuntime.runPromise(hostModelCatalogSnapshot))
+	const saved =
+		resumeSessionId && !forkMeta ? await services.orpc.codelayerState.get({ sessionId: session.id }) : null
+	let escalated = saved?.verificationEscalatedSession === session.id
+	const routingTask =
+		!forkMeta &&
+		services.automationTargetSessionId === undefined &&
+		process.env.HUMANLAYER_ADAPTIVE_DEVELOPMENT === '1'
+			? services.collections.tasks.toArray.find((t) => t.id === session.task_id)
+			: undefined
+	const route = routingTask
+		? await developmentRoute(
+				session,
+				routingTask,
+				hostModelCatalog,
+				async () => apiKeyFromAuth(await (await ensureFileAuthStore()).get('openrouter')),
+				undefined,
+				process.env,
+				resumeSessionId || ctx.continuationKind === 'lost-resume'
+					? escalated
+						? 'escalated'
+						: 'resume'
+					: 'fresh',
+			)
+		: undefined
+	if (routingTask && !route && !resumeSessionId) observeLocalManagedRouting(routingTask, session)
 	const provider = (session.provider ?? 'anthropic') as RiptideCodelayerProviderType
-	const modelId = session.model ?? RIPTIDE_DEFAULT_MODELS[provider]
-	const codexDiagnostics = provider === 'codex' ? createDaemonCodexDiagnostics(session.id, modelId) : undefined
-	const resolveModelContext = codexDiagnostics ? { codexDiagnostics } : undefined
-	const resolvedModel = await resolveRiptideModel(provider, modelId, resolveModelContext)
-	const model =
-		provider === 'codex' && typeof resolvedModel !== 'string' && resolvedModel.specificationVersion === 'v3'
-			? withCodexCapacityRetry(resolvedModel, (delayMs) => {
+	const modelId = route?.model ?? session.model ?? RIPTIDE_DEFAULT_MODELS[provider]
+	async function resolveWithRetry(id: string) {
+		const codexDiagnostics = provider === 'codex' ? createDaemonCodexDiagnostics(session.id, id) : undefined
+		const resolved = await resolveRiptideModel(provider, id, codexDiagnostics ? { codexDiagnostics } : undefined)
+		if (provider !== 'codex' || typeof resolved === 'string' || resolved.specificationVersion !== 'v3')
+			return resolved
+		return withCodexCapacityRetry(resolved, (delayMs) =>
+			logger.info({ sessionId: session.id, modelId: id, delayMs }, 'Retrying Codex after a model capacity error'),
+		)
+	}
+	const initial = route?.openRouterKey
+		? openRouterModel(route.openRouterKey, modelId)
+		: await resolveWithRetry(modelId)
+	const sol =
+		route && route.reason !== 'review' && route.effort !== 'xhigh'
+			? modelId === DELIVERY_DIAGNOSIS_MODEL
+				? initial
+				: await resolveWithRetry(DELIVERY_DIAGNOSIS_MODEL)
+			: undefined
+	const adaptive =
+		sol &&
+		typeof sol !== 'string' &&
+		sol.specificationVersion === 'v3' &&
+		typeof initial !== 'string' &&
+		initial.specificationVersion === 'v3'
+			? adaptiveModel(initial, sol, () => {
+					escalated = true
 					logger.info(
-						{ sessionId: session.id, modelId, delayMs },
-						'Retrying Codex after a model capacity error',
+						{
+							sessionId: session.id,
+							model: DELIVERY_DIAGNOSIS_MODEL,
+							effort: 'xhigh',
+							reason: 'verification-failed',
+						},
+						'CodeLayer model escalation',
 					)
 				})
-			: resolvedModel
-	const hostModelCatalog = Option.getOrUndefined(await services.daemonRuntime.runPromise(hostModelCatalogSnapshot))
+			: undefined
+	const model = adaptive?.model ?? initial
 	const researchSubagentModelId = getResearchSubagentModelId(provider, modelId, hostModelCatalog)
 	const researchSubagentModel = researchSubagentModelId
 		? researchSubagentModelId === modelId
 			? model
-			: await resolveRiptideModel('codex', researchSubagentModelId, resolveModelContext)
+			: await resolveWithRetry(researchSubagentModelId)
 		: undefined
 	const catalogEntry = provider === 'codex' ? findHostModelCatalogEntry(hostModelCatalog, 'codex', modelId) : null
-	const configuredEffort = isEffortSupported('codelayer', provider, modelId, session.effort, catalogEntry)
-		? session.effort
+	const requestedEffort = route ? route.effort : session.effort
+	const configuredEffort = isEffortSupported('codelayer', provider, modelId, requestedEffort, catalogEntry)
+		? requestedEffort
 		: null
 	const sessionEffort =
 		configuredEffort ??
@@ -606,6 +671,7 @@ export async function executeCodelayer(
 		task: session.task_id ?? session.id,
 		session: session.id,
 		allowReuse: isDescribePr,
+		onVerificationFailure: adaptive?.failVerification,
 	})
 	systemPromptAdditions.push(VERIFICATION_INSTRUCTIONS)
 	if (isDescribePr) systemPromptAdditions.push(await verificationHandoff(cwd, session.task_id ?? session.id))
@@ -646,7 +712,7 @@ export async function executeCodelayer(
 	)
 
 	let providerOptionOverrides
-	if (provider === 'codex') {
+	if (provider === 'codex' && !route?.openRouterKey) {
 		const supportsConfiguredEffort = isCodexReasoningEffort(sessionEffort)
 		const hasFastMode = sessionFastMode != null
 		if (supportsConfiguredEffort && hasFastMode) {
@@ -702,7 +768,8 @@ export async function executeCodelayer(
 	logger.info(
 		{
 			sessionId: session.id,
-			provider,
+			provider: route?.openRouterKey ? 'openrouter' : provider,
+			routingReason: route?.reason,
 			model: modelId,
 			researchSubagentModel: researchSubagentModelId ?? null,
 			effort: sessionEffort ?? null,
@@ -713,11 +780,7 @@ export async function executeCodelayer(
 
 	logger.debug({ sessionId: session.id, hasArtifactSyncHooks }, 'CodeLayer agent created successfully')
 
-	// Update status to running
-	await services.orpc.sessions.update({
-		sessionId: session.id,
-		status: 'running',
-	})
+	if (!ctx.runAttempt) await services.orpc.sessions.update({ sessionId: session.id, status: 'running' })
 
 	// Load existing state if resuming/forking, otherwise start fresh
 	let initialState: AgentState
@@ -751,11 +814,7 @@ export async function executeCodelayer(
 			'CodeLayer agent loading state for fork',
 		)
 	} else if (resumeSessionId) {
-		const savedState = parsePersistedAgentState(
-			await services.orpc.codelayerState.get({
-				sessionId: session.id,
-			}),
-		)
+		const savedState = parsePersistedAgentState(saved)
 		if (savedState) {
 			// Append the new user message to the saved conversation history
 			initialState = {
@@ -797,12 +856,31 @@ export async function executeCodelayer(
 			sessionsCollection: services.collections.sessions,
 		})
 
+		if (ctx.runAttempt) {
+			if (!(await startAdmittedRun(services, session.id, ctx.runAttempt))) return
+			if (shutdownSignal.aborted) return
+			if (controller.signal.aborted || (await Effect.runPromise(interruptState.wasInterrupted))) {
+				await services.orpc.sessions.update({
+					sessionId: session.id,
+					runOwnerId: ctx.runAttempt.attemptId,
+					status: 'interrupted',
+				})
+				return
+			}
+		}
 		run = agent.run({
 			state: initialState,
 			signal: AbortSignal.any([controller.signal, shutdownSignal]),
 			stream: true,
 		})
-		await processCodelayerEvents(run, session, services.orpc, services.daemonRuntime, interruptState)
+		await processCodelayerEvents(
+			run,
+			session,
+			services.orpc,
+			services.daemonRuntime,
+			interruptState,
+			ctx.runAttempt?.attemptId,
+		)
 
 		// Save state after run completes so it can be resumed later
 		// organization_id and resource_owner_user_id are always present for valid sessions
@@ -869,9 +947,11 @@ export async function executeCodelayer(
 		// Persist terminal child continuation state for completed runs, including root
 		// errors and user interruptions, before the status-specific returns below.
 		const sanitizedState = sanitizeStateForPersistence(result.state)
+		const state: Record<string, unknown> = encodeAgentState(sanitizedState)
+		if (escalated) state.verificationEscalatedSession = session.id
 		await services.orpc.codelayerState.upsert({
 			sessionId: session.id,
-			state: encodeAgentState(sanitizedState),
+			state,
 		})
 		logger.info({ sessionId: session.id }, 'CodeLayer agent state saved')
 		if (shutdownSignal.aborted) return
@@ -884,6 +964,7 @@ export async function executeCodelayer(
 			)
 			await services.orpc.sessions.update({
 				sessionId: session.id,
+				runOwnerId: ctx.runAttempt?.attemptId,
 				status: 'failed',
 				errorMessage: result.error.message,
 			})
@@ -903,6 +984,7 @@ export async function executeCodelayer(
 			)
 			await services.orpc.sessions.update({
 				sessionId: session.id,
+				runOwnerId: ctx.runAttempt?.attemptId,
 				status: 'failed',
 				errorMessage: result.error.message,
 			})
@@ -934,6 +1016,7 @@ export async function executeCodelayer(
 			if (totalCostUsd !== undefined && modelUsage !== undefined) {
 				await services.orpc.sessions.update({
 					sessionId: session.id,
+					runOwnerId: ctx.runAttempt?.attemptId,
 					status: 'ready_for_input',
 					totalCostUsd,
 					modelUsage,
@@ -942,6 +1025,7 @@ export async function executeCodelayer(
 			} else if (totalCostUsd !== undefined) {
 				await services.orpc.sessions.update({
 					sessionId: session.id,
+					runOwnerId: ctx.runAttempt?.attemptId,
 					status: 'ready_for_input',
 					totalCostUsd,
 					usageReportKey,
@@ -949,12 +1033,17 @@ export async function executeCodelayer(
 			} else if (modelUsage !== undefined) {
 				await services.orpc.sessions.update({
 					sessionId: session.id,
+					runOwnerId: ctx.runAttempt?.attemptId,
 					status: 'ready_for_input',
 					modelUsage,
 					usageReportKey,
 				})
 			} else {
-				await services.orpc.sessions.update({ sessionId: session.id, status: 'ready_for_input' })
+				await services.orpc.sessions.update({
+					sessionId: session.id,
+					runOwnerId: ctx.runAttempt?.attemptId,
+					status: 'ready_for_input',
+				})
 			}
 			logger.info({ sessionId: session.id }, 'CodeLayer agent ready for input')
 		} else {
@@ -973,11 +1062,12 @@ export async function executeCodelayer(
 			}
 		}
 	} catch (error: unknown) {
-		if (shutdownSignal.aborted) {
-			// A stream failure must not bypass the wait for owned tool cleanup.
+		// Keep the claim until tool cleanup settles, even if the event stream rejected.
+		if (ctx.runAttempt || shutdownSignal.aborted) {
+			controller.abort()
 			await run?.result.catch(() => {})
-			return
 		}
+		if (shutdownSignal.aborted) return
 		const err = error as Error
 
 		// If this was an interrupt (user-initiated), don't treat as error
@@ -991,6 +1081,7 @@ export async function executeCodelayer(
 			})
 			await services.orpc.sessions.update({
 				sessionId: session.id,
+				runOwnerId: ctx.runAttempt?.attemptId,
 				status: 'failed',
 				errorMessage: err.message ?? 'Unknown error',
 			})
@@ -1001,6 +1092,15 @@ export async function executeCodelayer(
 	}
 
 	// Handle interrupt outcomes (resume with new prompt, or mark as interrupted)
+	if (ctx.runAttempt) {
+		if (!services.shutdown.isDaemonShuttingDown() && (await Effect.runPromise(interruptState.wasInterrupted)))
+			await services.orpc.sessions.update({
+				sessionId: session.id,
+				runOwnerId: ctx.runAttempt.attemptId,
+				status: 'interrupted',
+			})
+		return
+	}
 	await handleInterruptOutcome({
 		interruptState,
 		sessionId: session.id,

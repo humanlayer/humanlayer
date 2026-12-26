@@ -6,6 +6,7 @@ import * as ConfigProvider from 'effect/ConfigProvider'
 import { TestClock } from 'effect/testing'
 
 import type { DaemonServices } from '@/agents/claudecode/types'
+import { makeInterruptState } from '@/agents/shared/interrupt-state.service'
 import { ClaudeProcessEnvironment } from '@/effects/services/claude-sessions/claude-process-environment'
 import { makeClaudeSessionsLive } from '@/effects/services/claude-sessions/claude-sessions.live'
 import { ClaudeSessions } from '@/effects/services/claude-sessions/claude-sessions.service'
@@ -159,6 +160,52 @@ const makeControls = Effect.gen(function* () {
 })
 
 describe('ClaudeSessionsLive lifecycle', () => {
+	it.effect('retires an already interrupted warm SDK before assigning a replacement claim', ({ expect }) =>
+		Effect.gen(function* () {
+			const controls = yield* makeControls
+			const session = makeBasicEffectSession()
+			const context = { ...makeSessionContext(session), interruptState: yield* makeInterruptState }
+			yield* Effect.gen(function* () {
+				const sessions = yield* ClaudeSessions
+				yield* sessions.executeClaudeSession({ context, setupArtifactPaths: () => Promise.reject('unused') })
+				yield* Queue.take(controls.readyForInput)
+				yield* context.interruptState.markInterrupted(null)
+				expect(
+					yield* sessions.deliverFollowUpMessage({
+						sessionId: session.id,
+						prompt: 'replacement',
+						runAttempt: { attemptId: 'next', numEvents: 3 },
+					}),
+				).toBe('not-active')
+				expect(yield* Queue.size(controls.closes)).toBe(1)
+				expect(yield* Queue.size(controls.sentPrompts)).toBe(0)
+				expect(yield* sessions.activeSessionIds).not.toContain(session.id)
+			}).pipe(Effect.provide(makeClaudeSessionsTestLayer(controls)), Effect.scoped)
+		}),
+	)
+	it.effect('refuses an unconfirmed warm follow-up without sending the prompt', ({ expect }) =>
+		Effect.gen(function* () {
+			const controls = yield* makeControls
+			const session = makeBasicEffectSession()
+			yield* Effect.gen(function* () {
+				const sessions = yield* ClaudeSessions
+				yield* sessions.executeClaudeSession({
+					context: makeSessionContext(session),
+					setupArtifactPaths: () => Promise.reject('unused'),
+				})
+				yield* Queue.take(controls.readyForInput)
+				expect(
+					yield* sessions.deliverFollowUpMessage({
+						sessionId: session.id,
+						prompt: 'cancelled',
+						runAttempt: { attemptId: 'attempt', numEvents: 3 },
+					}),
+				).toBe('stale')
+				expect(yield* Queue.size(controls.sentPrompts)).toBe(0)
+			}).pipe(Effect.provide(makeClaudeSessionsTestLayer(controls)), Effect.scoped)
+		}),
+	)
+
 	it.effect('closes the actual SDK resource when the completed session reaches its idle TTL', ({ expect }) =>
 		Effect.gen(function* () {
 			const controls = yield* makeControls

@@ -44,11 +44,18 @@ export interface ExecuteClaudeSessionInput {
 	readonly forkMeta?: ForkMeta
 }
 
-export type ClaudeFollowUpDeliveryOutcome = 'accepted' | 'not-active' | 'closed' | 'shutting-down'
+export type ClaudeFollowUpDeliveryOutcome =
+	| 'accepted'
+	| 'not-active'
+	| 'closed'
+	| 'shutting-down'
+	| 'stale'
+	| 'takeover-failed'
 
 export interface DeliverClaudeFollowUpMessageInput {
 	readonly sessionId: string
 	readonly prompt: string
+	readonly runAttempt?: SessionContext['runAttempt']
 }
 
 export interface StopClaudeSessionInput {

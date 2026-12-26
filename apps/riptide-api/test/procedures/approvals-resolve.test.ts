@@ -13,7 +13,10 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import type { AppRuntime } from '../../src/effects/app-runtime'
-import { resolveApprovalEffectProcedure as liveProcedure } from '../../src/orpc/api/approvals/resolve.effect'
+import {
+	resolveApprovalEffectProcedure as liveProcedure,
+	resolveApprovalIfCurrentEffectProcedure as liveCurrentProcedure,
+} from '../../src/orpc/api/approvals/resolve.effect'
 import { createMockApiAuth, createMockApiContext } from '../mocks'
 import { bindProcedureToRuntime, createRuntimeWithTestPostgresLayer } from '../utils/effect-procedure-test-runtime'
 import { requireExternalTestServices } from '../utils/external-test-services'
@@ -37,6 +40,7 @@ describe('api/approvals/resolve - Access Control', async () => {
 	let db: PostgresJsDatabase
 	let effectRuntime: AppRuntime
 	let resolveApprovalProcedure: typeof liveProcedure
+	let resolveApprovalIfCurrentProcedure: typeof liveCurrentProcedure
 
 	let organizationId: string
 	const workosOrganizationId = 'org_abc123'
@@ -87,17 +91,29 @@ describe('api/approvals/resolve - Access Control', async () => {
 		return approval
 	}
 
+	function ownerContext() {
+		return {
+			context: createMockApiContext({
+				auth: createMockApiAuth({ userId: ownerUserId, organizationId, workosOrganizationId }),
+				services: { db, dbReadReplica: db },
+			}),
+		}
+	}
+
 	async function resolveAsOwner(input: {
 		approvalId: string
 		decision: 'approve' | 'deny'
 		appliedSuggestions?: PermissionUpdate[]
 	}) {
-		return call(resolveApprovalProcedure, input, {
-			context: createMockApiContext({
-				auth: createMockApiAuth({ userId: ownerUserId, organizationId, workosOrganizationId }),
-				services: { db, dbReadReplica: db },
-			}),
-		})
+		return call(resolveApprovalProcedure, input, ownerContext())
+	}
+
+	function resolveCurrentAsOwner(input: {
+		approvalId: string
+		decision: 'approve' | 'deny'
+		expectedUpdatedAt: string
+	}) {
+		return call(resolveApprovalIfCurrentProcedure, input, ownerContext())
 	}
 
 	async function readAppliedSuggestions(approvalId: string) {
@@ -115,6 +131,7 @@ describe('api/approvals/resolve - Access Control', async () => {
 		db = testDb.db
 		effectRuntime = createRuntimeWithTestPostgresLayer(db)
 		resolveApprovalProcedure = bindProcedureToRuntime(liveProcedure, effectRuntime)
+		resolveApprovalIfCurrentProcedure = bindProcedureToRuntime(liveCurrentProcedure, effectRuntime)
 
 		// Set up organization
 		const [org] = await db
@@ -128,6 +145,106 @@ describe('api/approvals/resolve - Access Control', async () => {
 		if (!org) throw new Error('Unable to insert organization for setup')
 		organizationId = org.id
 	}, 30000)
+
+	describe('Pending approval revisions', () => {
+		test('rejects stale revisions and settled approvals on the guarded route', async () => {
+			const approval = await createOwnerPendingApproval('guarded approval revision')
+			const approvalId = approval.id
+			const staleRevision = (approval.updated_at - 1n).toString()
+			await expect(
+				resolveCurrentAsOwner({ approvalId, decision: 'approve', expectedUpdatedAt: staleRevision }),
+			).rejects.toMatchObject({ code: 'CONFLICT', status: 409 })
+
+			const [pending] = await db.select().from(approvals).where(eq(approvals.id, approvalId))
+			expect(pending?.status).toBe('pending')
+			expect(pending?.responded_at).toBeNull()
+
+			const approved = await resolveCurrentAsOwner({
+				approvalId,
+				decision: 'approve',
+				expectedUpdatedAt: approval.updated_at.toString(),
+			})
+			expect(approved.success).toBe(true)
+			const [settled] = await db.select().from(approvals).where(eq(approvals.id, approvalId))
+			if (!settled) throw new Error('Resolved approval missing')
+			expect(settled.status).toBe('approved')
+			await expect(
+				resolveCurrentAsOwner({
+					approvalId,
+					decision: 'deny',
+					expectedUpdatedAt: settled.updated_at.toString(),
+				}),
+			).rejects.toMatchObject({ code: 'CONFLICT', status: 409 })
+		})
+
+		test('a pending row cannot authorize work after its session was interrupted', async () => {
+			const approval = await createOwnerPendingApproval('approval from an interrupted session')
+			await db.update(sessions).set({ status: 'interrupted' }).where(eq(sessions.id, approval.session_id))
+
+			await expect(
+				resolveCurrentAsOwner({
+					approvalId: approval.id,
+					decision: 'approve',
+					expectedUpdatedAt: approval.updated_at.toString(),
+				}),
+			).rejects.toMatchObject({ code: 'CONFLICT', status: 409 })
+			const [pending] = await db.select().from(approvals).where(eq(approvals.id, approval.id))
+			expect(pending?.status).toBe('pending')
+			const [session] = await db.select().from(sessions).where(eq(sessions.id, approval.session_id))
+			expect(session?.status).toBe('interrupted')
+		})
+
+		test('a simultaneous native and guarded decision leaves the winner intact', async () => {
+			const approval = await createOwnerPendingApproval('simultaneous native and guarded answers')
+			const [native, guarded] = await Promise.allSettled([
+				resolveAsOwner({ approvalId: approval.id, decision: 'deny' }),
+				resolveCurrentAsOwner({
+					approvalId: approval.id,
+					decision: 'approve',
+					expectedUpdatedAt: approval.updated_at.toString(),
+				}),
+			])
+			expect(native).toMatchObject({ status: 'fulfilled', value: { success: true } })
+
+			const [settled] = await db.select().from(approvals).where(eq(approvals.id, approval.id))
+			if (guarded.status === 'fulfilled') {
+				expect(guarded.value.success).toBe(true)
+				expect(settled?.status).toBe('approved')
+			} else {
+				expect(guarded.reason).toMatchObject({ code: 'CONFLICT', status: 409 })
+				expect(settled?.status).toBe('denied')
+			}
+		})
+
+		test('concurrent sibling decisions let the session run after the last pending approval', async () => {
+			const first = await createOwnerPendingApproval('simultaneous sibling approvals')
+			const [second] = await db
+				.insert(approvals)
+				.values({
+					session_id: first.session_id,
+					organization_id: organizationId,
+					user_id: ownerUserId,
+					host_id: hostId,
+					resource_owner_user_id: ownerUserId,
+					status: 'pending',
+				})
+				.returning()
+			if (!second) throw new Error('Failed to create sibling approval')
+
+			const [native, guarded] = await Promise.all([
+				resolveAsOwner({ approvalId: first.id, decision: 'deny' }),
+				resolveCurrentAsOwner({
+					approvalId: second.id,
+					decision: 'approve',
+					expectedUpdatedAt: second.updated_at.toString(),
+				}),
+			])
+			expect(native.success).toBe(true)
+			expect(guarded.success).toBe(true)
+			const [session] = await db.select().from(sessions).where(eq(sessions.id, first.session_id))
+			expect(session?.status).toBe('running')
+		})
+	})
 
 	describe('Owner scenarios (approval WITHOUT task_id)', () => {
 		test('Owner can approve their own approval (no task_id)', async () => {

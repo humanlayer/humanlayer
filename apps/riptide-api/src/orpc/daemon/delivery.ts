@@ -10,6 +10,7 @@ import {
 	completeTaskDelivery,
 	DELIVERY_LEASE_MS,
 	deliveryContext,
+	handoffStillAuthorized,
 	lockDeliveryTask,
 } from '../../db/automatic-delivery'
 import {
@@ -248,6 +249,8 @@ export const validateDeliveryProcedure = daemonBase.delivery.validate
 			return {
 				authorized:
 					snapshot.allIdle &&
+					(!delivery.observedHandoffRecovery ||
+						(await handoffStillAuthorized(tx, task, delivery, snapshot))) &&
 					!snapshot.untracked &&
 					snapshot.revision === delivery.lease.revision &&
 					review !== undefined &&

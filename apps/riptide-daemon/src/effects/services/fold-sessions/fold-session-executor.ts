@@ -17,6 +17,7 @@ export function createFoldSessionExecutor(daemonRuntime: DaemonRuntime): Session
 			sessionId: context.session.id,
 			prompt: context.session.prompt,
 			admissionPolicy: foldAdmissionPolicyFor(context.continuationKind),
+			runAttempt: context.runAttempt,
 		})
 		const program = Effect.gen(function* () {
 			const runner = yield* FoldSessionRunner

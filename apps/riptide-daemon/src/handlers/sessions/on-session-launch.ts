@@ -24,6 +24,9 @@ import type { SessionChangeMessage } from '@/collections/types'
 import { workspaceSetupStateAllowsSessionLaunch } from '@/lib/workspace/ledger'
 import logger from '@/logger'
 
+import { claimSessionRun, usesSessionRunAdmission } from './claim-session-run'
+import { observeLocalManagedRouting } from './local-routing-shadow'
+
 /**
  * Select the executor for a launchable agent. Exhaustive by design: `Match.exhaustive` stops
  * type-checking the moment a value is added to LAUNCHABLE_CODING_AGENT_VALUES without a branch here,
@@ -97,13 +100,17 @@ export async function handleLaunchSession(
 	change: SessionLaunchChange,
 	services: DaemonServices,
 	workspaceLaunchGate?: WorkspaceLaunchGate,
+	signal?: AbortSignal,
 ) {
-	const session = change.value
-	if (!shouldLaunchSession(change)) return
+	let session = change.value
+	if (!shouldLaunchSession(change) || session.archived) return
 	if (services.automationTargetSessionId !== undefined && session.id !== services.automationTargetSessionId) return
+	const task =
+		session.task_id === null
+			? undefined
+			: services.collections.tasks.toArray.find((candidate) => candidate.id === session.task_id)
 	if (session.task_id !== null) {
-		const task = services.collections.tasks.toArray.find((candidate) => candidate.id === session.task_id)
-		if (task === undefined) return
+		if (task === undefined || task.is_draft || task.archived) return
 		if (workspaceLaunchGate === undefined && task.workspace_spec != null) return
 	}
 
@@ -121,6 +128,11 @@ export async function handleLaunchSession(
 		return
 	}
 
+	const admission = usesSessionRunAdmission(session.coding_agent)
+	const claimed = admission ? await claimSessionRun({ session, services, signal }) : undefined
+	if (admission && !claimed) return
+	if (claimed) session = claimed.session
+
 	// Parse the agent against the set the daemon can actually run. Anything outside it — opencode
 	// today — is rejected here until its execution path lands. See
 	// .humanlayer/tasks/putting-fold-in-humanlayer/06-structure-outline-fold-agent-platform.md.
@@ -131,6 +143,7 @@ export async function handleLaunchSession(
 		)
 		await services.orpc.sessions.update({
 			sessionId: session.id,
+			runOwnerId: claimed?.attempt.attemptId,
 			status: 'failed',
 			errorMessage: `The ${session.coding_agent} coding agent is not currently supported.`,
 		})
@@ -138,10 +151,9 @@ export async function handleLaunchSession(
 	}
 
 	// Update status to launching before starting
-	await services.orpc.sessions.update({
-		sessionId: session.id,
-		status: 'launching',
-	})
+	if (!admission) {
+		await services.orpc.sessions.update({ sessionId: session.id, status: 'launching' })
+	}
 	const launchingMessage = `Marked session ${session.id} as launching`
 	if (session.task_id === null) {
 		logger.info(launchingMessage)
@@ -167,6 +179,7 @@ export async function handleLaunchSession(
 		logger.error({ sessionId: session.id }, 'Received an invalid session from the sync collection')
 		await services.orpc.sessions.update({
 			sessionId: session.id,
+			runOwnerId: claimed?.attempt.attemptId,
 			status: 'failed',
 			errorMessage: 'Session data could not be validated before launch.',
 		})
@@ -175,6 +188,7 @@ export async function handleLaunchSession(
 	const execute = executorForLaunchableAgent(launchableAgent.data, services.executors)
 
 	// Detect fork: if forked_from_session_id is set, read fork metadata from fork_data
+	let forkMeta: NormalizedForkMeta | undefined
 	if (session.forked_from_session_id) {
 		const forkData = z.object({ fork: z.unknown() }).safeParse(session.fork_data)
 		const rawForkMeta = forkData.success ? forkData.data.fork : null
@@ -182,31 +196,30 @@ export async function handleLaunchSession(
 			logger.error({ sessionId: session.id }, 'Forked session missing fork metadata in fork_data')
 			await services.orpc.sessions.update({
 				sessionId: session.id,
+				runOwnerId: claimed?.attempt.attemptId,
 				status: 'failed',
 				errorMessage: 'Forked session missing fork metadata',
 			})
 			return
 		}
 
-		const forkMeta = normalizeForkMeta(rawForkMeta)
+		forkMeta = normalizeForkMeta(rawForkMeta) ?? undefined
 		if (!forkMeta) {
 			logger.error({ sessionId: session.id, forkMeta: rawForkMeta }, 'Forked session has invalid fork metadata')
 			await services.orpc.sessions.update({
 				sessionId: session.id,
+				runOwnerId: claimed?.attempt.attemptId,
 				status: 'failed',
 				errorMessage: 'Forked session has invalid fork metadata',
 			})
 			return
 		}
-
-		await runSession({
-			session: typedSession,
-			forkMeta,
-			services,
-			execute,
-		})
-	} else {
-		// Run the session (no resumeSessionId = new session)
-		await runSession({ session: typedSession, services, execute })
 	}
+
+	// Adaptive launches choose once inside CodeLayer, after resolving the host catalog.
+	const deferRouting =
+		process.env.HUMANLAYER_ADAPTIVE_DEVELOPMENT === '1' && session.coding_agent === 'codelayer' && !forkMeta
+	if (task && services.automationTargetSessionId === undefined && !deferRouting)
+		observeLocalManagedRouting(task, session)
+	await runSession({ session: typedSession, forkMeta, services, execute, runAttempt: claimed?.attempt })
 }

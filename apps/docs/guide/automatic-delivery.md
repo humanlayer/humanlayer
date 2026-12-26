@@ -58,6 +58,8 @@ humanlayer --local api tasks delivery submit-post-merge-review \
 
 Use the exact heads from the task delivery observation. HumanLayer records the artifact digest and requests a fresh read-only GitHub check from the assigned host. It completes the task only if the heads still match, the work and evidence are unchanged, and owner decisions and approvals are settled. Review history and recovery counts are retained. A rejected request leaves the blocker in place.
 
+If a PR-only task's previous review could not attest a human checkpoint, the owner can reconcile that checkpoint for a newer merged head. Save the owner's decision and supporting evidence as an owner-authored task artifact with the full SHAs from both the previous review and the new merge, then add `"checkpointEvidenceArtifactId":"OWNER_DECISION_ARTIFACT_UUID"` to the review payload. The decision applies to the PR-only delivery and its exact heads. HumanLayer records the idle task revision at submission and checks it and both artifacts again before completion. Open owner requests, pending approvals and other delivery blockers still apply.
+
 ## Resume after a failed GitHub check
 
 An enrolled single-repository automatic-merge task can resume once when independent review records failed GitHub Actions jobs as its sole blocker. After the normal recovery session finishes, the owning host observes the same PR and verifies that the named workflow jobs succeeded on the exact reviewed commit. HumanLayer then runs strict checkout inspection and uses one remaining independent review pass. It checks GitHub again before the merge and verifies the merge before archiving.
@@ -135,6 +137,8 @@ For an enrolled task whose implementation session fails after committing, the as
 
 An existing task can enter Review after the stock host inspector verifies the task workspace, repository, branch, and exact PR heads. Independent review, merge, and archival use the existing task authorization and verification gates. Turning delivery off leaves inspection read-only. A legacy Describe PR opt-in can recover a missed handoff using the same task, workspace, and worker admission.
 
+A late heartbeat accepts Describe PR completion recorded before its deadline. If Describe PR or the first review timed out, the next GitHub refresh after Main recovery can hand a published, non-draft PR to strict checkout inspection once. Every authorized target must match. The implementation and task scope must be unchanged, with no unknown writer, outstanding approval or owner hold. A successful inspection starts independent review within the original three passes. A recorded review verdict cannot trigger this recovery. The existing merge policy still applies.
+
 If publication of a PR-only task stopped on a checkout blocker before review, the assigned host can use a later confirmed GitHub merge to resume delivery once. It verifies the local checkout and exact merged heads, then runs the existing independent review and archival checks. Open owner decisions, external waits, unknown writers and existing review gates still require their normal resolution. A failed verification leaves the specific reason on the card. The review budget and Main recovery count carry forward.
 
 For a single PR-only task that stopped after review, a new merged commit on the same PR can trigger one independent acceptance review. The host must confirm a clean checkout and the exact merged commit. This uses a remaining review pass and never changes the merged branch. A failed human checkpoint, an active task request, a pending approval or exhausted review passes still stop automatic completion.
@@ -167,9 +171,35 @@ humanlayer --local api tasks archive --task-id TASK_UUID --archived false --casc
 
 Restoring does not reset the delivery review budget or restart archived automatic delivery.
 
+## Adaptive development routing
+
+This local CodeLayer policy is off by default. Set `HUMANLAYER_ADAPTIVE_DEVELOPMENT=1`, `BUILD_TYPE=local`, `HUMANLAYER_LOCAL_ROUTING_ORGANIZATION_ID` and `HUMANLAYER_LOCAL_ROUTING_PROJECT_ID` on the daemon for one approved project. It requires a matching owner, the Codex provider and a visible host catalog with GPT-6.2 Sol xhigh. Leave the flag unset to keep existing model selection. Claude and Fold keep their own models.
+
+Fresh implementation sessions on the project default (GPT-6.2 Sol with inherited or medium effort) send only the task name and prompt to Tev1 on loopback. The input limit is 8 KiB. The classifier has four seconds and must assign at least 80% probability to one category. Unknown, unavailable or malformed decisions retain the configured model. Explicit Sol High stays high. Fast mode, custom Codex endpoints, forks and single-session automation are excluded.
+
+| Scope | Model and effort |
+| --- | --- |
+| Documentation or small localized fix | GPT-6 Luna High |
+| Routine implementation | GPT-6.1 Terra Medium |
+| Complex work or managed review on the project default | GPT-6.2 Sol High |
+| Repetitive mechanical edits | GPT-6.1 Terra Medium, or a separately authorized OpenRouter Qwen model |
+| Failed verification or automatic repair | GPT-6.2 Sol xhigh |
+
+A nonzero exit or timeout from a managed verification command switches the next model call in the same session. No command is replayed. A dirty successful check, cancellation or deferred command does not trigger escalation. Saved session state carries the escalation across a resume. Other resumes keep the configured model and never send prior conversation history to OpenRouter. Ordinary shell commands and external CI are outside this signal. Review and retry budgets, permissions and delivery gates stay unchanged. Check `session.start.codelayer` and `CodeLayer model escalation` in the daemon log for the decision. The task's configured model remains intact.
+
+### Optional OpenRouter access
+
+Only opt in after approving the specific task and the external processing of its full model context, including code, instructions and tool results. Configure the daemon's AgentLayer auth store with an API credential under `openrouter`. Use `HUMANLAYER_OPENROUTER_TASK_ID` for the exact approved task and `HUMANLAYER_OPENROUTER_MODEL` for a pinned tool-capable `qwen/<model>` identifier. Default permissions are required. The adapter requests no data collection, no fallback provider and support for all requested parameters. It rejects redirects and proxy environments. Remove the task grant to revoke future routing. No credential is needed for Codex-only routing.
+
 ## Validation and rollout
 
-CodeLayer Bash calls explicitly select ordinary execution or verification. Verification uses one lane per repository checkout, including subagents; ordinary tools and separate task checkouts remain concurrent. The verification runtime sets `HUMANLAYER_VERIFICATION_CONCURRENCY` to 2 by default for local Turbo/Vitest workers and verification compiler jobs. Root build/typecheck/unit-test scripts apply the Turbo cap only when this variable is explicitly set; hosted CI retains its prior Turbo and Vitest defaults otherwise. Local Vitest defaults to 2 workers. Do not background multiple checks inside a shell command.
+Parallel admission is off by default. Drain active and queued work before upgrading the API and then the daemon. With matching versions, `HUMANLAYER_PARALLEL_ADMISSION=1` admits up to three independent top-level writers per registered host across CodeLayer, Claude and Fold. Launch and continuation share a single host lock. Admission never launches drafts or authorizes delivery. Each new claim checks macOS memory pressure (normal, warning, critical) or Linux host available memory (at least 25%, at least 10%, below 10%) to allow three, two or one sessions respectively. An unknown reading allows one. Linux host readings do not measure container quotas. Storage limits can only reduce capacity. Existing work continues when pressure rises. Legacy CodeLayer claims without a writer capacity retain the two-writer limit.
+
+The API keeps the winning attempt ID for each admitted session. A retry after a lost response can recover only that same reservation. Before sending an admitted prompt, the daemon subscribes to interrupts and confirms that the API still recognizes the same claim and event count. Apply the session run claims migration before updating the API. Keep admission off until the API and daemon match.
+
+Overlap requires distinct, materialized single-repository worktrees with a verified checkout and branch. A shared workspace, checkout, branch, external deliverable or branch-as-base dependency blocks overlap. The API compares external IDs, ticket IDs and URLs independently, including GitHub issue URL aliases. Identical normalized task names in the same repository also wait. This prevents concurrent duplicates with matching metadata, but cannot detect paraphrases or predict file edits on independent branches. Legacy and multi-repository workspaces, linked dependency directories and incomplete evidence serialize. The daemon logs admission wait reasons without replacing session or delivery status. Executor-internal agents, dependencies not represented in workspace metadata, and distinct registrations of the same physical machine are not covered by these limits. Validate a mixed host in isolation before activation. Use only one registration for the same physical machine.
+
+CodeLayer Bash calls explicitly select ordinary execution or verification. With parallel admission enabled, managed verification commands share one queue per daemon, including subagents. Otherwise each checkout has its own queue. Native Claude and Fold build commands run outside this CodeLayer queue. Ordinary tools remain concurrent. The verification runtime sets `HUMANLAYER_VERIFICATION_CONCURRENCY` to 2 by default for local Turbo/Vitest workers and verification compiler jobs. Root build/typecheck/unit-test scripts apply the Turbo cap only when this variable is explicitly set; hosted CI retains its prior Turbo and Vitest defaults otherwise. Local Vitest defaults to 2 workers. Do not background multiple checks inside a shell command.
 
 Verification records command, directory, scope, finding generation, exact Git revision and outcome in the worktree's Git metadata, scoped to the task. Only the Describe PR session may reuse a successful clean unchanged revision; changed commits, dirty inputs, new affected findings, failures, timeouts and cancellations require execution again. Independent QA runs its own checks. The billing fallback above applies to PR readiness. Explicit hosted verification requirements and the existing authorization for publication, merge, archive and production promotion still apply.
 
@@ -187,10 +217,21 @@ A confirmed macOS inspector timeout gets one retry with a five-second deadline. 
 
 Set `HUMANLAYER_STORAGE_ROOT` in the daemon environment to an existing absolute, private scratch directory on the same volume as the worktrees. Leave it unset to disable admission control. The daemon checks available space before each managed workspace setup stage and each new CodeLayer verification command. Existing validated task worktrees remain reusable on retry. Matching verification evidence can still be read under pressure.
 
-- At 140 GB free or above, normal limits apply. From 100 to 140 GB the host is on watch.
+- At 140 GB free or above, up to two setup stages or verifications can run per daemon. The same limit applies on watch, from 100 to 140 GB.
 - From 60 to 100 GB, one setup stage or verification at a time can run per daemon. Compiler concurrency drops to one for new checks. Optionally point `HUMANLAYER_STORAGE_STATUS` at Sentinel's local retention status JSON. A forecast of less than 24 hours until full, observed within the past two hours, also activates this limit.
 - Below 60 GB, including emergency conditions below 30 GB, or if the volume cannot be measured, setup waits and checks again every minute. Archiving cancels the wait. A deferred verification returns its reason to the agent. No command runs, and it cannot count as a pass. Retry when space is available. Ordinary commands and running processes remain available for recovery.
 
 Each verification gets its own temporary directory. The daemon removes empty directories on exit. Nonempty successful results get a private completion marker for Sentinel to check against age, process and ownership safeguards. Failed, interrupted or abandoned output follows normal scratch retention. Save deliverables outside scratch.
+
+For local CodeLayer verification on macOS, set `HUMANLAYER_VERIFICATION_BUN` to the trusted Bun executable
+and `HUMANLAYER_VERIFICATION_BUN_OWNER` to the absolute Git metadata directory for the enrolled HumanLayer clone.
+Keep `BUN_INSTALL_CACHE_DIR` on the same volume as the task checkouts. The Bash tool accepts `dependencies=humanlayer-bun`
+for one-shot verification in the current task checkout. It reuses an existing installation or stages an isolated
+copy-on-write installation from the persistent package cache. The lockfile and installation inputs must match
+the configured clone's trusted main branch for a new installation.
+
+When the verification command finishes, HumanLayer rechecks the files it created and their open handles before retiring
+that installation. It preserves existing dependencies, altered or in-use trees and outputs of cancelled or interrupted jobs.
+Save durable output outside generated dependency directories and do not leave background checks running.
 
 Optionally set `HUMANLAYER_STORAGE_HANDOFF` to a separate existing private directory for archive review records. The owning host records the task, directory, repository and reviewed merged heads after automatic delivery reaches archived status. A record is only a review hint. Recheck current task state, local changes, live references and exact publication before removing anything. The daemon never removes a worktree. Unset the variables to disable these features on the next daemon launch.

@@ -43,12 +43,28 @@ describe('daemon storage pressure', () => {
 		const permit = tryStorage(root, 75e9, false)
 		expect(permit.constrained).toBe(true)
 		expect(tryStorage(root, 190e9, true).blocked).toBe('busy')
+		expect(tryStorage(root, 190e9, false).blocked).toBe('busy')
 		permit.release?.()
 		permit.release?.()
 		const next = tryStorage(root, 180e9, true)
 		expect(next.constrained).toBe(true)
 		expect(tryStorage(root, 75e9, false).blocked).toBe('busy')
 		next.release?.()
+	})
+
+	it('shares two normal slots across setup and verification without evicting running work', () => {
+		const first = tryStorage(root, 180e9, false)
+		const second = tryStorage(root, 180e9, false)
+		try {
+			expect(first.release).toBeDefined()
+			expect(second.release).toBeDefined()
+			expect(tryStorage(root, 180e9, false).blocked).toBe('busy')
+			first.release?.()
+			expect(tryStorage(root, 75e9, false).blocked).toBe('busy')
+		} finally {
+			first.release?.()
+			second.release?.()
+		}
 	})
 
 	it('cancels a waiting setup without executing it and bypasses disabled enrollment', async () => {

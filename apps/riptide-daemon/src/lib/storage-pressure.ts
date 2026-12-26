@@ -47,17 +47,34 @@ function freeBytes(root: string) {
 
 // Synchronous check and reservation prevent parallel admissions within a daemon.
 let active = 0
-export function tryStorage(root: string, available = freeBytes(root), forecast = forecastRisk()) {
+let constrainedActive = false
+export function storageAdmission(root: string, available = freeBytes(root), forecast = forecastRisk()) {
 	const level = storageLevel(available)
-	if (level === 'critical' || level === 'emergency' || level === 'unavailable') return { blocked: level } as const
+	if (level === 'critical' || level === 'emergency' || level === 'unavailable')
+		return { blocked: level, constrained: undefined } as const
 	const constrained = level === 'constrained' || forecast
-	if (constrained && active > 0) return { blocked: 'busy' } as const
+	if (constrainedActive || active >= (constrained ? 1 : 2))
+		return { blocked: 'busy', constrained: undefined } as const
+	return { blocked: undefined, constrained } as const
+}
+
+type StoragePermit =
+	| { blocked: NonNullable<ReturnType<typeof storageAdmission>['blocked']>; constrained?: never; release?: never }
+	| { blocked?: never; constrained: boolean; release: () => void }
+
+export function tryStorage(root: string, available = freeBytes(root), forecast = forecastRisk()): StoragePermit {
+	const admission = storageAdmission(root, available, forecast)
+	if (admission.blocked) return { blocked: admission.blocked }
+	const { constrained } = admission
 	active++
+	constrainedActive = constrained
 	let released = false
 	return {
 		constrained,
 		release: () => {
-			if (!released) active--
+			if (released) return
+			active--
+			if (constrained) constrainedActive = false
 			released = true
 		},
 	}

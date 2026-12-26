@@ -4,6 +4,7 @@ import { Config, Deferred, Duration, Effect, Fiber, Layer, Option, Predicate, Sc
 import { captureClaudeTerminalCause } from '@/effects/observability'
 
 import { DaemonApi } from '../daemon-api/daemon-api.service'
+import { startProviderRun } from '../start-provider-run'
 import { ClaudeProcessEnvironment } from './claude-process-environment'
 import { readClaudeExecutableConfiguration } from './claude-session-environment'
 import {
@@ -26,7 +27,12 @@ import { classifyClaudeSessionErrorReason, describeClaudeSdkCause } from './sdk/
 import type { ClaudeSdkSession } from './sdk/claude-sdk-session.service'
 import { ClaudeSdk } from './sdk/claude-sdk-session.service'
 
+// The SDK process can outlive many claims. Its finalizer must acknowledge only the current turn.
+type ClaudeRunOwner = { id: string | undefined }
+
 interface RegistryEntry {
+	readonly owner: ClaudeRunOwner
+	readonly interruptState: PreparedClaudeRun['interruptState']
 	readonly generation: number
 	readonly input: ClaudeSdkSession['input']
 	readonly semaphore: Semaphore.Semaphore
@@ -203,7 +209,12 @@ export const makeClaudeSessionsLive = (
 					if (entry.idleFiber !== undefined) yield* Fiber.interrupt(entry.idleFiber)
 				})
 
-			const register = (sessionId: string, input: ClaudeSdkSession['input']) =>
+			const register = (
+				sessionId: string,
+				input: ClaudeSdkSession['input'],
+				owner: ClaudeRunOwner,
+				interruptState: PreparedClaudeRun['interruptState'],
+			) =>
 				Effect.acquireRelease(
 					admission.withPermits(1)(
 						Effect.suspend(() => {
@@ -217,6 +228,8 @@ export const makeClaudeSessionsLive = (
 							}
 							const entry: RegistryEntry = {
 								generation: ++nextGeneration,
+								interruptState,
+								owner,
 								input,
 								semaphore: Semaphore.makeUnsafe(1),
 								state: 'active',
@@ -229,19 +242,26 @@ export const makeClaudeSessionsLive = (
 					(entry) => removeGeneration(sessionId, entry.generation),
 				)
 
-			const runClaudeProcessToCompletion = (prepared: PreparedClaudeRun, onRegistered: Effect.Effect<void>) =>
+			const runClaudeProcessToCompletion = (
+				prepared: PreparedClaudeRun,
+				onRegistered: Effect.Effect<void>,
+				owner: ClaudeRunOwner,
+			) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const sdk = yield* ClaudeSdk
 						const sessionId = prepared.session.id
-						const sdkSession = yield* sdk.open(prepared.sdk)
+						const sdkSession = yield* sdk.open(
+							prepared.runAttempt ? { ...prepared.sdk, deferPrompt: true } : prepared.sdk,
+						)
 						yield* Effect.addFinalizer(() => sdkSession.input.close)
-						const entry = yield* register(sessionId, sdkSession.input)
+						const entry = yield* register(sessionId, sdkSession.input, owner, prepared.interruptState)
 						yield* onRegistered
 						yield* processOpenSession({
 							prepared,
 							sdkSession,
 							onResult: armIdleTimeout(sessionId, entry),
+							owner,
 						})
 					}),
 				).pipe(
@@ -262,9 +282,28 @@ export const makeClaudeSessionsLive = (
 							if (shuttingDown) return 'shutting-down' as const
 							if (entries.get(input.sessionId)?.generation !== entry.generation)
 								return 'not-active' as const
-							if (entry.state === 'stopping') return 'not-active' as const
+							if (entry.state === 'stopping')
+								return input.runAttempt ? ('takeover-failed' as const) : ('not-active' as const)
 							yield* cancelIdleTimeout(entry)
-							yield* api.updateSession({ sessionId: input.sessionId, status: 'running' }).pipe(
+							// An idle SDK can observe an interrupt while a follow-up waits for admission.
+							// Retire that generation before its finalizer can inherit the new claim.
+							if (input.runAttempt && (yield* entry.interruptState.wasInterrupted)) {
+								const stopped = yield* stopGeneration(
+									input.sessionId,
+									entry.generation,
+									'interrupted follow-up',
+								)
+								return stopped === 'stopped' || stopped === 'not-active'
+									? ('not-active' as const)
+									: ('takeover-failed' as const)
+							}
+							entry.owner.id = input.runAttempt?.attemptId
+							const start = input.runAttempt
+								? startProviderRun(api, input.sessionId, input.runAttempt)
+								: api
+										.updateSession({ sessionId: input.sessionId, status: 'running' })
+										.pipe(Effect.as(true))
+							const started = yield* start.pipe(
 								Effect.tapError(() => armIdleTimeout(input.sessionId, entry)),
 								Effect.mapError(
 									(cause) =>
@@ -275,6 +314,10 @@ export const makeClaudeSessionsLive = (
 										}),
 								),
 							)
+							if (!started || (input.runAttempt && (yield* entry.interruptState.wasInterrupted))) {
+								yield* armIdleTimeout(input.sessionId, entry)
+								return 'stale' as const
+							}
 							return yield* entry.input.sendMessage(input.prompt).pipe(
 								Effect.as('accepted' as const),
 								Effect.catch((error) => {
@@ -328,8 +371,9 @@ export const makeClaudeSessionsLive = (
 			const runClaudeSession = (input: ExecuteClaudeSessionInput, onRegistered: Effect.Effect<void>) =>
 				Effect.gen(function* () {
 					const api = yield* DaemonApi
+					const owner = { id: input.context.runAttempt?.attemptId }
 					yield* prepareClaudeRun(input, configuration).pipe(
-						Effect.flatMap((prepared) => runClaudeProcessToCompletion(prepared, onRegistered)),
+						Effect.flatMap((prepared) => runClaudeProcessToCompletion(prepared, onRegistered, owner)),
 						Effect.catch((cause) => {
 							const sessionId = input.context.session.id
 							const errorMessage = describeClaudeSdkCause(cause)
@@ -346,6 +390,7 @@ export const makeClaudeSessionsLive = (
 													api.updateSession({
 														sessionId,
 														status: 'failed',
+														runOwnerId: owner.id,
 														errorMessage,
 														errorReason,
 													}),
@@ -365,7 +410,7 @@ export const makeClaudeSessionsLive = (
 							)
 						}),
 					)
-					yield* finalizeInterruptedRun(input)
+					yield* finalizeInterruptedRun(input, owner.id)
 				}).pipe(
 					Effect.withSpan('claude.sessions.execute', {
 						attributes: { session_id: input.context.session.id },

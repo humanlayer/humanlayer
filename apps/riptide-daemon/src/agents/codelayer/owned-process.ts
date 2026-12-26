@@ -9,18 +9,28 @@ export interface CommandResult {
 	exitCode: number
 	timedOut: boolean
 	aborted: boolean
+	ownedChildrenExited?: boolean
 }
 
 /** Track ancestry, not process groups: compilers can create groups of their own. */
 export async function runOwnedCommand(
-	command: string,
-	options: { cwd: string; env?: NodeJS.ProcessEnv; timeout: number; signal?: AbortSignal },
+	command: string | readonly [string, ...string[]],
+	options: {
+		cwd: string
+		env?: NodeJS.ProcessEnv
+		timeout: number
+		signal?: AbortSignal
+		beforeSpawn?: () => Promise<void>
+		confirmChildrenExited?: boolean
+	},
 ): Promise<CommandResult> {
 	options.signal?.throwIfAborted()
 	// Fail closed before launching work if ownership cannot be inspected on this host.
 	await processTable()
+	await options.beforeSpawn?.()
 	options.signal?.throwIfAborted()
-	const child = spawn('bash', ['-c', command], {
+	const [program, ...args] = typeof command === 'string' ? (['bash', '-c', command] as const) : command
+	const child = spawn(program, args, {
 		cwd: options.cwd,
 		env: { ...process.env, ...options.env },
 		stdio: ['ignore', 'pipe', 'pipe'],
@@ -130,7 +140,13 @@ export async function runOwnedCommand(
 		const exitCode = await exited
 		await cleanup
 		if (cleanupError) throw cleanupError
-		return { stdout, stderr, exitCode: timedOut || aborted ? -1 : exitCode, timedOut, aborted }
+		let ownedChildrenExited: boolean | undefined
+		if (options.confirmChildrenExited) {
+			ownedChildrenExited = await sample()
+				.then((entries) => entries.every((entry) => entry.state.startsWith('Z')))
+				.catch(() => false)
+		}
+		return { stdout, stderr, exitCode: timedOut || aborted ? -1 : exitCode, timedOut, aborted, ownedChildrenExited }
 	} catch (error) {
 		terminate('abort')
 		await cleanup

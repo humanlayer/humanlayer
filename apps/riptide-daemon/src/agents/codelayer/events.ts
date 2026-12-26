@@ -2,6 +2,7 @@ import type { AgentEvent, AgentRun } from '@humanlayer/agentlayer-core'
 import type { Session } from '@humanlayer/db/tables/sessions'
 import type { AssistantModelMessage, TextPart, ToolCallPart, ToolModelMessage, ToolResultPart } from 'ai'
 import { Effect } from 'effect'
+import { uuidv7 } from 'uuidv7'
 
 import { Sentry } from '@/instrument'
 import logger from '@/logger'
@@ -85,19 +86,11 @@ function isChildAgentEvent(event: AgentEvent): boolean {
 	return !!event.agentId || !!event.parentToolCallId
 }
 
-/** Creates the DB event, then mirrors that completed event into the durable stream. */
-async function createAndStreamConversationEvent(
-	orpc: ORPCClient,
-	streamProducer: StreamProducerService | undefined,
-	eventInput: CreateEventInput,
-): Promise<void> {
-	const result = await orpc.sessions.events.create(eventInput)
-	await writeCompletedConversationEvent(streamProducer, eventInput, result.eventId, 'CodeLayer')
-}
+type PersistEvent = (eventInput: CreateEventInput) => Promise<void>
 
 /** Persists a completed assistant text/thinking block, reusing its streamed placeholder ID when available. */
 async function createAssistantContentEvent(
-	orpc: ORPCClient,
+	persist: PersistEvent,
 	sessionId: string,
 	eventType: 'message' | 'thinking',
 	content: string,
@@ -119,7 +112,7 @@ async function createAssistantContentEvent(
 	}
 	if (eventId) eventInput.eventId = eventId
 
-	await createAndStreamConversationEvent(orpc, streamProducer, eventInput)
+	await persist(eventInput)
 }
 
 /** Emits `message_stop` for the synthetic CodeLayer stream message if one is open. */
@@ -136,7 +129,7 @@ async function closeAndDiscardUnmaterializedBlocks(streamProducer: StreamProduce
  * @param parentToolUseId - If this message is from a sub-agent, the ID of the parent Agent tool call
  */
 async function processAssistantMessage(
-	orpc: ORPCClient,
+	persist: PersistEvent,
 	sessionId: string,
 	message: AssistantModelMessage,
 	parentToolUseId: string | null,
@@ -149,7 +142,7 @@ async function processAssistantMessage(
 	if (typeof content === 'string') {
 		if (!content) return null
 		await createAssistantContentEvent(
-			orpc,
+			persist,
 			sessionId,
 			'message',
 			content,
@@ -167,7 +160,7 @@ async function processAssistantMessage(
 			const textPart = part as TextPart
 			if (!textPart.text) continue
 			await createAssistantContentEvent(
-				orpc,
+				persist,
 				sessionId,
 				'message',
 				textPart.text,
@@ -179,7 +172,7 @@ async function processAssistantMessage(
 			persistedTextParts.push(textPart.text)
 		} else if (part.type === 'tool-call') {
 			const toolCallPart = part as ToolCallPart
-			await createAndStreamConversationEvent(orpc, streamProducer, {
+			await persist({
 				sessionId,
 				codingAgentSessionId: sessionId,
 				eventType: 'tool_call',
@@ -192,7 +185,7 @@ async function processAssistantMessage(
 		} else if (part.type === 'reasoning' && 'text' in part && typeof part.text === 'string') {
 			if (!part.text) continue
 			await createAssistantContentEvent(
-				orpc,
+				persist,
 				sessionId,
 				'thinking',
 				part.text,
@@ -212,18 +205,17 @@ async function processAssistantMessage(
  * @param parentToolUseId - If this message is from a sub-agent, the ID of the parent Agent tool call
  */
 async function processToolMessage(
-	orpc: ORPCClient,
+	persist: PersistEvent,
 	sessionId: string,
 	message: ToolModelMessage,
 	parentToolUseId: string | null,
-	streamProducer?: StreamProducerService,
 ): Promise<void> {
 	for (const part of message.content) {
 		if (part.type === 'tool-result') {
 			const toolResultPart = part as ToolResultPart
 			const resultString = stringifyToolOutput(toolResultPart.output)
 
-			await createAndStreamConversationEvent(orpc, streamProducer, {
+			await persist({
 				sessionId,
 				codingAgentSessionId: sessionId,
 				eventType: 'tool_result',
@@ -249,6 +241,7 @@ export async function processCodelayerEvents(
 	orpc: ORPCClient,
 	daemonRuntime: DaemonRuntime,
 	interruptState?: InterruptStateService,
+	runOwnerId?: string,
 ): Promise<void> {
 	const sessionId = session.id
 	return await daemonRuntime.runPromise(
@@ -256,7 +249,14 @@ export async function processCodelayerEvents(
 			Effect.gen(function* () {
 				const streamProducer = yield* StreamProducer
 				return yield* Effect.tryPromise(() =>
-					processCodelayerEventsWithStreamProducer(agentRun, session, orpc, streamProducer, interruptState),
+					processCodelayerEventsWithStreamProducer(
+						agentRun,
+						session,
+						orpc,
+						streamProducer,
+						interruptState,
+						runOwnerId,
+					),
 				).pipe(
 					Effect.ensuring(
 						cleanupAfterStreamEventLoop(streamProducer, interruptState, sessionId, 'CodeLayer'),
@@ -273,8 +273,15 @@ export async function processCodelayerEventsWithStreamProducer(
 	orpc: ORPCClient,
 	streamProducer: StreamProducerService,
 	interruptState?: InterruptStateService,
+	runOwnerId?: string,
 ): Promise<void> {
 	const sessionId = session.id
+	const persist: PersistEvent = async (eventInput) => {
+		const input = runOwnerId ? { ...eventInput, runOwnerId, eventId: eventInput.eventId ?? uuidv7() } : eventInput
+		const result = await orpc.sessions.events.create(input)
+		if (!result.stale)
+			await writeCompletedConversationEvent(streamProducer, eventInput, result.eventId, 'CodeLayer')
+	}
 	let pendingStepFinishMessageStop = false
 
 	logger.info({ sessionId }, 'CodeLayer starting event processing')
@@ -333,7 +340,7 @@ export async function processCodelayerEventsWithStreamProducer(
 							'CodeLayer processing assistant message',
 						)
 						await processAssistantMessage(
-							orpc,
+							persist,
 							sessionId,
 							message,
 							parentToolUseId,
@@ -349,7 +356,7 @@ export async function processCodelayerEventsWithStreamProducer(
 							await closeAndDiscardUnmaterializedBlocks(streamProducer)
 							pendingStepFinishMessageStop = false
 						}
-						await processToolMessage(orpc, sessionId, message, parentToolUseId, streamProducer)
+						await processToolMessage(persist, sessionId, message, parentToolUseId)
 					} else if (message.role === 'user') {
 						if (isTopLevelEvent && pendingStepFinishMessageStop) {
 							await closeAndDiscardUnmaterializedBlocks(streamProducer)
@@ -358,7 +365,7 @@ export async function processCodelayerEventsWithStreamProducer(
 						const content =
 							typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
 						if (isCompactionPrompt(content)) break
-						await createAndStreamConversationEvent(orpc, streamProducer, {
+						await persist({
 							sessionId,
 							codingAgentSessionId: sessionId,
 							eventType: 'message',

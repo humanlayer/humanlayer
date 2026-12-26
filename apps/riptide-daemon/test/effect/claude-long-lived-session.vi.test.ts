@@ -72,6 +72,26 @@ describe('long-lived Claude SDK input', () => {
 		expect(harness.close).not.toHaveBeenCalled()
 	})
 
+	test('does not expose an admitted Claude prompt to the SDK until ownership is confirmed', async () => {
+		const harness = makeQueryHarness()
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const sdk = yield* ClaudeSdk
+					const session = yield* sdk.open({
+						sessionId: 'session-1',
+						prompt: 'cancelled',
+						deferPrompt: true,
+						options: {},
+					})
+					const input = harness.getPrompt()[Symbol.asyncIterator]()
+					yield* session.input.close
+					expect((yield* Effect.promise(() => input.next())).done).toBe(true)
+				}),
+			).pipe(Effect.provide(makeClaudeSdkLive(harness.factory))),
+		)
+	})
+
 	test('rejects send after input close and finalizes an incomplete query once', async () => {
 		const harness = makeQueryHarness()
 

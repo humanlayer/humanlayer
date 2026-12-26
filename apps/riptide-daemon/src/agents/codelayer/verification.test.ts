@@ -11,9 +11,11 @@ import * as storage from '@/lib/storage-pressure'
 
 import { runOwnedCommand } from './owned-process'
 import { executeVerification, serialVerification, verificationHandoff } from './verification'
+import { prepareBunVerification } from './verification-bun'
 
 // Exercise the persisted evidence and real Git boundary separately from OS tree cleanup.
 vi.mock('./owned-process', () => ({ runOwnedCommand: vi.fn() }))
+vi.mock('./verification-bun', () => ({ prepareBunVerification: vi.fn() }))
 const exec = promisify(execFile)
 let cwd: string
 async function git(...args: string[]) {
@@ -39,8 +41,15 @@ function check(overrides: Partial<Parameters<typeof executeVerification>[0]> = {
 beforeEach(async () => {
 	vi.mocked(runOwnedCommand).mockImplementation(async (command, options) => {
 		try {
-			const result = await exec('bash', ['-c', command], { cwd: options.cwd })
-			return { ...result, exitCode: 0, timedOut: false, aborted: false }
+			const [program, ...args] = typeof command === 'string' ? (['bash', '-c', command] as const) : command
+			const result = await exec(program, args, { cwd: options.cwd })
+			return {
+				...result,
+				exitCode: 0,
+				timedOut: false,
+				aborted: false,
+				ownedChildrenExited: options.confirmChildrenExited,
+			}
 		} catch (error) {
 			const failure = error as { stdout: string; stderr: string; code: number }
 			return {
@@ -65,6 +74,22 @@ afterEach(async () => {
 })
 
 describe('implementation to PR evidence', () => {
+	it('escalates a real failed check but not a dirty success or cancellation', async () => {
+		const onVerificationFailure = vi.fn()
+		await check({ command: 'echo dirty >> input', onVerificationFailure })
+		expect(onVerificationFailure).not.toHaveBeenCalled()
+		await check({ command: 'exit 2', onVerificationFailure })
+		expect(onVerificationFailure).toHaveBeenCalledTimes(1)
+		vi.mocked(runOwnedCommand).mockResolvedValueOnce({
+			exitCode: -1,
+			timedOut: false,
+			aborted: true,
+			stdout: '',
+			stderr: '',
+		})
+		await check({ onVerificationFailure })
+		expect(onVerificationFailure).toHaveBeenCalledTimes(1)
+	})
 	it('reuses successful clean exact-SHA evidence across sessions without executing again', async () => {
 		expect(await check()).toContain('"passed":true')
 		const result = await check({ allowReuse: true, session: 'describe-pr' })
@@ -188,7 +213,24 @@ describe('implementation to PR evidence', () => {
 })
 
 describe('verification lane', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs()
+	})
+	it('queues verifications from three independent coding tasks on a parallel daemon', async () => {
+		vi.stubEnv('HUMANLAYER_PARALLEL_ADMISSION', '1')
+		const signal = new AbortController().signal
+		const events: string[] = []
+		const verify = (key: string) =>
+			serialVerification(key, signal, async () => {
+				events.push(key)
+				await delay(5)
+				events.push(key)
+			})
+		await Promise.all(['a', 'b', 'c'].map(verify))
+		expect(events).toEqual(['a', 'a', 'b', 'b', 'c', 'c'])
+	})
 	it('bounds same-checkout concurrency while allowing independent tasks', async () => {
+		vi.stubEnv('HUMANLAYER_PARALLEL_ADMISSION', '0')
 		let active = 0
 		let maximum = 0
 		const signal = new AbortController().signal
@@ -233,6 +275,49 @@ describe('verification lane', () => {
 })
 
 describe('storage-aware verification', () => {
+	it('prepares one isolated installation and retires it after the check exits', async () => {
+		const release = vi.fn()
+		const retire = vi.fn()
+		const finishedInstall = vi.fn().mockResolvedValue(retire)
+		vi.stubEnv('HUMANLAYER_STORAGE_ROOT', join(cwd, '.git'))
+		vi.stubEnv('HUMANLAYER_VERIFICATION_BUN_OWNER', '/fixture/.git')
+		vi.spyOn(storage, 'tryStorage').mockReturnValue({ constrained: true, release })
+		vi.mocked(prepareBunVerification).mockResolvedValue({
+			command: [
+				'true',
+				'install',
+				'--frozen-lockfile',
+				'--backend=clonefile',
+				'--no-progress',
+				'--ignore-scripts',
+				'--cache-dir',
+				'/fixture',
+			],
+			beforeInstall: vi.fn().mockResolvedValue(undefined),
+			finishedInstall,
+		})
+		const result = await check({ workspace: cwd, dependencies: 'humanlayer-bun' })
+		expect(result).toContain('"passed":true')
+		expect(finishedInstall).toHaveBeenCalledOnce()
+		expect(retire).toHaveBeenCalledOnce()
+		expect(release).toHaveBeenCalledOnce()
+		expect(await check({ allowReuse: true })).not.toContain('Reused successful')
+	})
+	it('does not prepare dependencies outside the original task checkout', async () => {
+		const owner = await realpath(await mkdtemp(join(tmpdir(), 'verification-other-task-')))
+		try {
+			await exec('git', ['init', owner])
+			vi.stubEnv('HUMANLAYER_STORAGE_ROOT', join(cwd, '.git'))
+			vi.stubEnv('HUMANLAYER_VERIFICATION_BUN_OWNER', '/fixture/.git')
+			const calls = vi.mocked(prepareBunVerification).mock.calls.length
+			vi.spyOn(storage, 'tryStorage').mockReturnValue({ constrained: true, release: vi.fn() })
+			expect(await check({ workspace: owner, dependencies: 'humanlayer-bun' })).toContain('deferred')
+			expect(vi.mocked(prepareBunVerification).mock.calls).toHaveLength(calls)
+		} finally {
+			await rm(owner, { recursive: true, force: true })
+		}
+	})
+
 	it('reuses exact evidence before admission and defers new work when capacity is unknown', async () => {
 		await check()
 		vi.stubEnv('HUMANLAYER_STORAGE_ROOT', join(cwd, 'missing'))

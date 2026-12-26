@@ -143,6 +143,29 @@ describe('processCodelayerEvents', () => {
 		mockLogger.warn.mockClear()
 	})
 
+	test('drops a superseded claim before mirroring the event to the stream', async () => {
+		const session = createTestSession()
+		const { streamProducer, completedEvents } = createRecordingStreamProducer()
+		const run = createMockAgentRun([{ type: 'message', message: { role: 'assistant', content: 'old' } }])
+		const runOwnerId = crypto.randomUUID()
+		mockSessionsEventsCreate.mockImplementationOnce(async () => ({
+			eventId: 'old',
+			transactionId: 't',
+			stale: true,
+		}))
+		await processCodelayerEventsWithStreamProducer(
+			run,
+			session,
+			mockOrpc as unknown as ORPCClient,
+			streamProducer,
+			undefined,
+			runOwnerId,
+		)
+		expect(mockSessionsEventsCreate).toHaveBeenCalledWith(
+			expect.objectContaining({ runOwnerId, eventId: expect.any(String) }),
+		)
+		expect(completedEvents).toEqual([])
+	})
 	test('forwards runtime context window limit when present', async () => {
 		const session = createTestSession()
 		const run = createMockAgentRun([

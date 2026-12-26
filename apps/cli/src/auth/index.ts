@@ -67,10 +67,7 @@ export async function refreshWorkOSToken(apiOrigin: string, refreshToken: string
  * Run the interactive WorkOS device authorization flow.
  * WorkOS shows an org picker in the browser for multi-org users.
  */
-export async function performDeviceAuth(
-	envName: EnvironmentName,
-	envConfig: EnvironmentConfig,
-): Promise<WorkOSSession> {
+export async function performDeviceAuth(envConfig: EnvironmentConfig): Promise<Omit<WorkOSSession, 'organization_id'>> {
 	const codes = await requestDeviceCodes(envConfig.workosClientId)
 
 	console.log()
@@ -84,15 +81,12 @@ export async function performDeviceAuth(
 
 	const result = await pollForToken(envConfig.workosClientId, codes.device_code, codes.interval)
 
-	const session: WorkOSSession = {
+	const session = {
 		access_token: result.access_token,
 		refresh_token: result.refresh_token,
 		expires_at: Date.now() + 60 * 60 * 1000,
 		user_id: result.user.id,
-		organization_id: result.organization_id,
 	}
-	await saveSession(envName, session)
-
 	console.log(`  Authenticated as ${result.user.email}`)
 	console.log()
 

@@ -18,3 +18,15 @@ export const ResolveApprovalOutputSchema = z.object({
 export const resolveApprovalContract = contractBuilder
 	.input(ResolveApprovalInputSchema)
 	.output(ResolveApprovalOutputSchema)
+
+export const resolveApprovalIfCurrentContract = contractBuilder
+	.errors({ CONFLICT: { status: 409 } })
+	.input(
+		ResolveApprovalInputSchema.extend({
+			expectedUpdatedAt: z
+				.string()
+				.regex(/^(?:0|[1-9]\d{0,15})$/, 'Expected an epoch-millisecond string')
+				.describe('Updated-at epoch milliseconds of the pending approval to resolve'),
+		}),
+	)
+	.output(ResolveApprovalOutputSchema)

@@ -12,6 +12,7 @@ import type { ClaudeSdkError } from './claude-sdk-error'
 export interface OpenClaudeSdkSessionInput {
 	readonly sessionId: string
 	readonly prompt: string
+	readonly deferPrompt?: boolean
 	readonly options: Options
 }
 

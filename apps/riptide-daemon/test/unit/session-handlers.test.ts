@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,6 +11,7 @@ import type { DaemonServices, ORPCClient } from '@/agents/claudecode/types'
 import type { SessionExecutor } from '@/agents/shared/run-session'
 import type { DaemonRuntime } from '@/effects/runtime'
 import { ClaudeSessions } from '@/effects/services/claude-sessions/claude-sessions.service'
+import { claimSessionRun, startAdmittedRun, usesSessionRunAdmission } from '@/handlers/sessions/claim-session-run'
 import {
 	continuationKindFor,
 	handleContinueSession,
@@ -101,6 +102,191 @@ function createMockCollections() {
 		} as unknown as DaemonServices['collections']['providerLoginRequests'],
 	}
 }
+
+test('gates all three launchable executors behind the shared opt-in', () => {
+	vi.stubEnv('HUMANLAYER_PARALLEL_ADMISSION', '1')
+	try {
+		expect(usesSessionRunAdmission('codelayer')).toBe(true)
+		expect(usesSessionRunAdmission('claude')).toBe(true)
+		expect(usesSessionRunAdmission('fold')).toBe(true)
+		expect(usesSessionRunAdmission('opencode')).toBe(false)
+		expect(usesSessionRunAdmission(null)).toBe(false)
+		vi.stubEnv('HUMANLAYER_PARALLEL_ADMISSION', '0')
+		for (const agent of ['claude', 'fold', 'codelayer']) expect(usesSessionRunAdmission(agent)).toBe(false)
+	} finally {
+		vi.unstubAllEnvs()
+	}
+})
+
+test.each(['claude', 'fold', 'codelayer'] as const)(
+	'never starts %s when an old API omits the claim result',
+	async (codingAgent) => {
+		vi.stubEnv('HUMANLAYER_PARALLEL_ADMISSION', '1')
+		const { mockServices, mockSessionsUpdate } = createMockServices()
+		try {
+			for (const status of ['ready_for_launch', 'resuming'] as const) {
+				const change = makeSessionChange({
+					type: 'update',
+					value: { id: 'session-old-api', status, coding_agent: codingAgent, task_id: null },
+				})
+				const services = {
+					...mockServices,
+					collections: {
+						...mockServices.collections,
+						sessions: {
+							get: () => change.value,
+							toArray: [change.value],
+						} as unknown as DaemonServices['collections']['sessions'],
+					},
+				}
+				if (status === 'resuming') await handleContinueSession(change, services)
+				else await handleLaunchSession(change, services)
+				expect(mockSessionsUpdate).toHaveBeenLastCalledWith(
+					expect.objectContaining({ runClaim: expect.objectContaining({ codingAgent, status }) }),
+				)
+			}
+			expect(mockSessionsUpdate).toHaveBeenCalledTimes(2)
+			expect(mockServices.executors[codingAgent]).not.toHaveBeenCalled()
+		} finally {
+			vi.unstubAllEnvs()
+			await mockServices.daemonRuntime.dispose()
+		}
+	},
+)
+
+test('cancels an admission wait without retrying the claim', async () => {
+	const session = makeSessionChange({
+		type: 'insert',
+		value: { id: 'session-123', status: 'ready_for_launch', coding_agent: 'codelayer' },
+	}).value
+	const controller = new AbortController()
+	let attempts = 0
+	const update: ORPCClient['sessions']['update'] = async () => {
+		attempts++
+		controller.abort()
+		return { success: false, transactionId: 'test', runClaim: 'worker-limit' }
+	}
+	const services = createMockDaemonServices({
+		orpc: { sessions: { update } } as unknown as ORPCClient,
+		collections: {
+			...createMockCollections(),
+			sessions: {
+				get: () => session,
+				toArray: [session],
+			} as unknown as DaemonServices['collections']['sessions'],
+		},
+	})
+	try {
+		expect(await claimSessionRun({ session, services, signal: controller.signal })).toBeUndefined()
+		expect(attempts).toBe(1)
+	} finally {
+		await services.daemonRuntime.dispose()
+	}
+})
+
+test.each(['synced interrupt', 'stale claim', 'late claim'] as const)(
+	'releases an unstarted continuation after %s',
+	async (scenario) => {
+		const session = makeSessionChange({
+			type: 'update',
+			value: { id: 'session-123', status: 'resuming', coding_agent: 'codelayer', num_events: 3 },
+		}).value
+		const controller = new AbortController()
+		const claimStarted = Promise.withResolvers<void>()
+		const claimResponse = Promise.withResolvers<Awaited<ReturnType<ORPCClient['sessions']['update']>>>()
+		const update = vi.fn<ORPCClient['sessions']['update']>(async (input) => {
+			if (input.runClaim) {
+				claimStarted.resolve()
+				return claimResponse.promise
+			}
+			return { success: true, transactionId: 'test' }
+		})
+		let current = session
+		const services = createMockDaemonServices({
+			orpc: { sessions: { update } } as unknown as ORPCClient,
+			collections: {
+				...createMockCollections(),
+				sessions: {
+					get: () => current,
+					toArray: [current],
+				} as unknown as DaemonServices['collections']['sessions'],
+			},
+		})
+		try {
+			const pending = claimSessionRun({ session, services, signal: controller.signal })
+			await claimStarted.promise
+			if (scenario === 'late claim') controller.abort()
+			if (scenario === 'synced interrupt') current = { ...session, status: 'interrupt_requested' }
+			const outcomes = {
+				'synced interrupt': 'worker-limit',
+				'stale claim': 'stale',
+				'late claim': 'claimed',
+			} as const
+			claimResponse.resolve({
+				success: scenario === 'late claim',
+				transactionId: 'test',
+				runClaim: outcomes[scenario],
+			})
+			expect(await pending).toBeUndefined()
+			expect(update).toHaveBeenCalledTimes(2)
+			expect(update).toHaveBeenLastCalledWith({
+				sessionId: session.id,
+				runRelease: {
+					attemptId: update.mock.calls[0]?.[0].runClaim?.attemptId,
+					numEvents: 3,
+					claimed: scenario === 'late claim',
+				},
+			})
+		} finally {
+			await services.daemonRuntime.dispose()
+		}
+	},
+)
+
+test.each(['before dispatch', 'before model'] as const)(
+	'stops a cancelled CodeLayer continuation %s even if sync still says resuming',
+	async (scenario) => {
+		const change = makeSessionChange({
+			type: 'update',
+			value: { id: 'session-123', status: 'resuming', num_events: 3, coding_agent: 'codelayer' },
+		})
+		const update = vi.fn<ORPCClient['sessions']['update']>(async (input) => {
+			const accepted = !!input.runClaim || (input.runStart?.probe === true && scenario === 'before model')
+			return {
+				success: accepted || !!input.runRelease,
+				transactionId: 'test',
+				runClaim: accepted ? 'claimed' : 'stale',
+			}
+		})
+		const services = createMockDaemonServices({
+			orpc: { sessions: { update } } as unknown as ORPCClient,
+			collections: {
+				...createMockCollections(),
+				sessions: {
+					get: () => change.value,
+					toArray: [change.value],
+				} as unknown as DaemonServices['collections']['sessions'],
+			},
+		})
+		try {
+			const result = await claimSessionRun({ session: change.value, services })
+			if (scenario === 'before dispatch') expect(result).toBeUndefined()
+			else {
+				if (!result) throw new Error('Expected the initial admission probe to pass')
+				expect(await startAdmittedRun(services, change.value.id, result.attempt)).toBe(false)
+			}
+			const attemptId = update.mock.calls[0]?.[0].runClaim?.attemptId
+			expect(attemptId).toEqual(expect.any(String))
+			expect(update).toHaveBeenLastCalledWith({
+				sessionId: change.value.id,
+				runRelease: { attemptId, numEvents: 3, claimed: true },
+			})
+			expect(update.mock.calls.some(([request]) => request.status === 'running')).toBe(false)
+		} finally {
+			await services.daemonRuntime.dispose()
+		}
+	},
+)
 
 describe('shouldLaunchSession', () => {
 	test('returns true for insert with ready_for_launch', () => {
@@ -261,6 +447,85 @@ describe('daemon fork metadata parsing', () => {
 })
 
 describe('handleLaunchSession', () => {
+	test.skipIf(process.platform === 'win32')(
+		'observes only valid in-scope launches and keeps prompt and extra helper output out of receipts',
+		async () => {
+			const { mockServices, mockSessionsUpdate } = createMockServices()
+			const dir = await mkdtemp(join(tmpdir(), 'routing-test-'))
+			const script = join(dir, 'route.py')
+			const taskId = '00000000-0000-4000-8000-000000000123'
+			const task = { id: taskId, project_id: 'pilot', organization_id: 'personal', workspace_spec: null }
+			Object.assign(mockServices.collections.tasks, { toArray: [task] })
+			const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+			try {
+				await writeFile(
+					script,
+					`import json, os, sys
+assert sys.stdin.read() == 'private fixture'
+assert 'private fixture' not in sys.argv and 'HUMANLAYER_LOCAL_ROUTING_SCRIPT' not in os.environ
+print(json.dumps(dict(entrypoint='humanlayer', mode='shadow', status='accepted',
+    intent_hint='research', classifier='tev1:0.8b-mlx-bf16', effective_model=None,
+    elapsed_ms=10, extra='private fixture')))
+`,
+				)
+				vi.stubEnv('BUILD_TYPE', 'local')
+				vi.stubEnv('HUMANLAYER_LOCAL_ROUTING_SCRIPT', script)
+				vi.stubEnv('HUMANLAYER_LOCAL_ROUTING_PROJECT_ID', 'pilot')
+				vi.stubEnv('HUMANLAYER_LOCAL_ROUTING_ORGANIZATION_ID', 'personal')
+				const value = {
+					id: '00000000-0000-4000-8000-000000000008',
+					task_id: taskId,
+					status: 'ready_for_launch' as const,
+					coding_agent: 'claude' as const,
+					prompt: 'private fixture',
+				}
+				await handleLaunchSession(
+					makeSessionChange({
+						type: 'insert',
+						value: {
+							...value,
+							id: '00000000-0000-4000-8000-000000000009',
+							forked_from_session_id: '00000000-0000-4000-8000-000000000007',
+							fork_data: null,
+						},
+					}),
+					mockServices,
+				)
+				expect(mockSessionsUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'failed' }))
+				task.organization_id = 'other'
+				await handleLaunchSession(
+					makeSessionChange({
+						type: 'insert',
+						value: { ...value, id: '00000000-0000-4000-8000-000000000010' },
+					}),
+					mockServices,
+				)
+				task.organization_id = 'personal'
+				await handleLaunchSession(makeSessionChange({ type: 'insert', value }), mockServices)
+				expect(mockServices.executors.claude).toHaveBeenCalledTimes(2)
+				await vi.waitFor(
+					() =>
+						expect(info).toHaveBeenCalledWith(
+							expect.objectContaining({
+								sessionId: value.id,
+								status: 'accepted',
+								intent_hint: 'research',
+								effective_model: null,
+							}),
+							'Local routing shadow receipt',
+						),
+					{ timeout: 5000 },
+				)
+				expect(info.mock.calls.filter((call) => call.at(1) === 'Local routing shadow receipt')).toHaveLength(1)
+				expect(JSON.stringify(info.mock.calls)).not.toContain('private fixture')
+			} finally {
+				vi.unstubAllEnvs()
+				info.mockRestore()
+				await rm(dir, { recursive: true, force: true })
+			}
+		},
+	)
+
 	test.each([
 		{ type: 'insert', status: 'ready_for_launch', codingAgent: 'codelayer', provider: 'codex', model: 'gpt-5.4' },
 		{ type: 'update', status: 'waiting_for_workspace', codingAgent: 'claude', provider: null, model: null },
@@ -448,6 +713,68 @@ describe('handleLaunchSession', () => {
 })
 
 describe('handleContinueSession', () => {
+	test.each(['stopped', 'timed-out', 'not-active', 'throw'] as const)(
+		'retires a lost Claude generation before replacing its claim (%s)',
+		async (result) => {
+			vi.stubEnv('HUMANLAYER_PARALLEL_ADMISSION', '1')
+			const { mockServices } = createMockServices()
+			const change = makeSessionChange({
+				type: 'update',
+				value: {
+					id: '00000000-0000-4000-8000-000000000023',
+					coding_agent: 'claude',
+					status: 'resuming',
+					coding_agent_session_id: result === 'not-active' ? null : 'sdk-id',
+				},
+				previousValue: { status: result === 'not-active' ? 'interrupted' : 'lost' },
+			})
+			const update = vi.fn<ORPCClient['sessions']['update']>(async () => ({
+				success: true,
+				transactionId: 'transaction',
+				runClaim: 'claimed',
+			}))
+			const stop = vi.fn(() => (result === 'throw' ? Effect.die('handoff failed') : Effect.succeed(result)))
+			const runtime = ManagedRuntime.make(
+				Layer.succeed(ClaudeSessions, {
+					stopClaudeSession: stop,
+					executeClaudeSession: () => Effect.die('unused'),
+					deliverFollowUpMessage: () => Effect.die('must not reuse stale session'),
+					shutdownActiveClaudeSessions: Effect.void,
+					activeSessionIds: Effect.succeed([]),
+				}),
+			)
+			try {
+				await handleContinueSession(change, {
+					...mockServices,
+					orpc: { sessions: { update } } as unknown as ORPCClient,
+					daemonRuntime: runtime as unknown as DaemonRuntime,
+					collections: {
+						...mockServices.collections,
+						sessions: {
+							get: () => change.value,
+							toArray: [change.value],
+						} as unknown as DaemonServices['collections']['sessions'],
+					},
+				})
+				expect(stop).toHaveBeenCalledOnce()
+				expect(mockServices.executors.claude).toHaveBeenCalledTimes(
+					result === 'timed-out' || result === 'throw' ? 0 : 1,
+				)
+				if (result === 'timed-out' || result === 'throw')
+					expect(update).toHaveBeenLastCalledWith(
+						expect.objectContaining({
+							status: 'failed',
+							runOwnerId: update.mock.calls[0]?.[0].runClaim?.attemptId,
+						}),
+					)
+			} finally {
+				vi.unstubAllEnvs()
+				await runtime.dispose()
+				await mockServices.daemonRuntime.dispose()
+			}
+		},
+	)
+
 	test('routes a Claude continuation to the live handle without starting another executor', async () => {
 		const { mockServices, mockSessionsUpdate } = createMockServices()
 		const deliverFollowUpMessage: ClaudeSessions['Service']['deliverFollowUpMessage'] = vi.fn((input) =>

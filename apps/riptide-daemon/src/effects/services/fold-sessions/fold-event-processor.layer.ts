@@ -52,7 +52,7 @@ export const FoldEventProcessorLive = Layer.effect(
 		const api = yield* DaemonApi
 		const childParentToolUseIds = yield* Ref.make(new Map<string, string>())
 		const childKey = (sessionId: string, agentId: string) => `${sessionId}:${agentId}`
-		const persistAndPublish = Effect.fn('fold.persistConversationEvent')(function* (
+		const persistEvent = Effect.fn('fold.persistConversationEvent')(function* (
 			input: PersistConversationEventInput,
 		) {
 			const eventId = input.eventId ?? uuidv7()
@@ -81,12 +81,14 @@ export const FoldEventProcessorLive = Layer.effect(
 					}),
 				),
 			)
-			yield* create
+			if ((yield* create).stale) return
 			yield* publish
 		})
 
 		const processEvent = Effect.fn('fold.processEmittedEvent')(function* (input: ProcessFoldEventInput) {
 			const producer = yield* StreamProducer
+			const persistAndPublish = (event: PersistConversationEventInput) =>
+				persistEvent({ ...event, runOwnerId: input.runOwnerId })
 			const event = input.event
 			if (event.kind === 'delta') {
 				if (event.agentId !== input.rootAgentId) return
@@ -359,20 +361,6 @@ export const FoldEventProcessorLive = Layer.effect(
 				}
 				if (entry.outcome === 'interrupted' || entry.outcome === 'error') {
 					yield* producer.closeMessageAndDiscardUnmaterializedBlocks?.() ?? Effect.void
-				}
-				const update =
-					entry.outcome === 'completed' || entry.outcome === 'stopped'
-						? api.updateSession({ sessionId: input.identity.sessionId, status: 'ready_for_input' })
-						: entry.outcome === 'interrupted'
-							? api.updateSession({ sessionId: input.identity.sessionId, status: 'interrupted' })
-							: api.updateSession({
-									sessionId: input.identity.sessionId,
-									status: 'failed',
-									errorMessage:
-										entry.reason ?? entry.resultText ?? 'The Fold session ended with an error.',
-								})
-				yield* update.pipe(Effect.retry(retryWrites))
-				if (entry.outcome === 'interrupted' || entry.outcome === 'error') {
 					const content =
 						entry.outcome === 'interrupted'
 							? '<system-information>Session interrupted by user</system-information>'
@@ -386,6 +374,28 @@ export const FoldEventProcessorLive = Layer.effect(
 						content,
 					})
 				}
+				// Finish the transcript before the terminal status can drain the next prompt.
+				const update =
+					entry.outcome === 'completed' || entry.outcome === 'stopped'
+						? api.updateSession({
+								sessionId: input.identity.sessionId,
+								runOwnerId: input.runOwnerId,
+								status: 'ready_for_input',
+							})
+						: entry.outcome === 'interrupted'
+							? api.updateSession({
+									sessionId: input.identity.sessionId,
+									runOwnerId: input.runOwnerId,
+									status: 'interrupted',
+								})
+							: api.updateSession({
+									sessionId: input.identity.sessionId,
+									runOwnerId: input.runOwnerId,
+									status: 'failed',
+									errorMessage:
+										entry.reason ?? entry.resultText ?? 'The Fold session ended with an error.',
+								})
+				yield* update.pipe(Effect.retry(retryWrites))
 			}
 		})
 		const processEmittedEvent: typeof FoldEventProcessor.Service.processEmittedEvent = (input) =>

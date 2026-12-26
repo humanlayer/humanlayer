@@ -1,9 +1,11 @@
 import { extractNextStepEffect } from '@humanlayer/ai/extract-next-step/effect'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
+import { sessionRunClaims } from '@humanlayer/db/tables/session-run-claims'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { tasks } from '@humanlayer/db/tables/tasks'
 import { userSettings } from '@humanlayer/db/tables/user-settings'
+import { isLaunchableCodingAgent } from '@humanlayer/schemas/coding-agent'
 import { resolveEffectiveContextWindow } from '@humanlayer/schemas/effect/model-context'
 import { isStructuredTaskWorkflow } from '@humanlayer/schemas/effect/taskconfiguration'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
@@ -12,6 +14,7 @@ import { Clock, Effect } from 'effect'
 
 import { getTxId } from '../../../db/get-tx-id'
 import { rejectPendingApprovals } from '../../../db/reject-pending-approvals'
+import { checkSessionRunAdmission, lockSessionRunHost } from '../../../db/session-run-admission'
 import { canWriteTaskForSession } from '../../../db/task-auth'
 import { ExperimentAnalyticsService } from '../../../effects/services/experiment-analytics/experiment-analytics.service'
 import { Sentry } from '../../../instrument'
@@ -48,9 +51,14 @@ export const updateSessionProcedure = daemonBase.sessions.update
 		const { userId, organizationId, hostId } = context.auth
 		const { services } = context
 		const { db } = services
+		let status = input.status
+		if (input.runClaim) status = 'launching'
+		else if (input.runRelease) status = 'interrupted'
+		else if (input.runStart) status = 'running'
 
 		try {
 			const txResult = await db.transaction(async (tx) => {
+				if (input.runClaim) await lockSessionRunHost(tx, hostId)
 				// 1. Fetch session with auth-relevant fields (and fields needed for model/usage updates)
 				const [session] = await tx
 					.select({
@@ -65,10 +73,14 @@ export const updateSessionProcedure = daemonBase.sessions.update
 						model_usage: sessions.model_usage,
 						applied_usage_report_keys: sessions.applied_usage_report_keys,
 						status: sessions.status,
+						archived: sessions.archived,
+						num_events: sessions.num_events,
+						last_activity_at: sessions.last_activity_at,
 					})
 					.from(sessions)
 					.where(and(eq(sessions.id, input.sessionId), eq(sessions.organization_id, organizationId)))
 					.limit(1)
+					// Interrupt takes the same row lock. Hold it from validation through the status write.
 					.for('no key update')
 
 				if (!session) {
@@ -85,15 +97,100 @@ export const updateSessionProcedure = daemonBase.sessions.update
 				if (!canWrite) {
 					throw errors.FORBIDDEN()
 				}
+				if (input.runOwnerId) {
+					// An interrupted warm worker can finish after its successor has claimed this row.
+					// Keep this check under the session lock, before draining any queued messages.
+					const [owner] = await tx
+						.select()
+						.from(sessionRunClaims)
+						.where(eq(sessionRunClaims.session_id, session.id))
+					if (
+						owner?.attempt_id !== input.runOwnerId ||
+						(status !== 'failed' && owner.request_status !== 'running')
+					)
+						return { runClaim: 'stale', txid: await getTxId(tx) } as const
+					// A stop can commit while the provider is finishing. Acknowledge it once,
+					// draining only interrupt-and-send instead of treating it as a completion.
+					if (session.status === 'interrupt_requested') {
+						if (status === 'ready_for_input' || status === 'failed') status = 'interrupted'
+						else if (status && status !== 'interrupted')
+							return { runClaim: 'stale', txid: await getTxId(tx) } as const
+					}
+				}
+				const attempt = input.runClaim ?? input.runStart ?? input.runRelease
+				if (attempt) {
+					// The same row lock spans claim, replay, interrupt and executor handoff.
+					const outcome = async (runClaim: 'stale' | 'claimed' | 'started') => ({
+						runClaim,
+						txid: await getTxId(tx),
+					})
+					if (!isLaunchableCodingAgent(session.coding_agent) || session.num_events !== attempt.numEvents)
+						return outcome('stale')
+					const [owner] = await tx
+						.select()
+						.from(sessionRunClaims)
+						.where(eq(sessionRunClaims.session_id, session.id))
+					const owns = owner?.attempt_id === attempt.attemptId && owner.num_events === attempt.numEvents
+					// An archive can interrupt an unstarted claim. Only its original owner can acknowledge it.
+					if (
+						session.archived &&
+						(!input.runRelease ||
+							session.status !== 'interrupt_requested' ||
+							!owns ||
+							owner.request_status === 'running')
+					)
+						return outcome('stale')
+					if (input.runClaim) {
+						const claim = input.runClaim
+						if (session.coding_agent !== (claim.codingAgent ?? 'codelayer')) return outcome('stale')
+						if (session.status === 'launching' && owns && owner.request_status === claim.status)
+							return outcome('claimed')
+						if (session.status !== claim.status || owner) return outcome('stale')
+						const wait = await checkSessionRunAdmission(tx, { sessionId: session.id, hostId, ...claim })
+						if (wait) {
+							const now = BigInt(Date.now())
+							// Refresh a waiting continuation without replaying its status transition.
+							if (
+								wait !== 'stale' &&
+								claim.status === 'resuming' &&
+								now - session.last_activity_at >= 15_000n
+							)
+								await tx
+									.update(sessions)
+									.set({ last_activity_at: now })
+									.where(eq(sessions.id, session.id))
+							return { runClaim: wait, txid: await getTxId(tx) } as const
+						}
+						const identity = {
+							attempt_id: claim.attemptId,
+							num_events: claim.numEvents,
+							request_status: claim.status,
+						}
+						await tx.insert(sessionRunClaims).values({ session_id: session.id, ...identity })
+					} else if (input.runStart) {
+						if (!owns) return outcome('stale')
+						if (!input.runStart.probe && session.status === 'running') return outcome('started')
+						if (session.status !== 'launching') return outcome('stale')
+						if (input.runStart.probe) return outcome('claimed')
+						await tx
+							.update(sessionRunClaims)
+							.set({ request_status: 'running' })
+							.where(eq(sessionRunClaims.session_id, session.id))
+					} else if (input.runRelease) {
+						const interrupted = session.status === 'interrupt_requested' && (owns || !owner)
+						if (!interrupted && !(input.runRelease.claimed && owns && session.status === 'launching'))
+							return outcome('stale')
+					}
+				}
 
 				// Build update object with only provided fields
 				const updateFields: Record<string, unknown> = {}
 				if (input.codingAgentSessionId !== undefined) {
 					updateFields.coding_agent_session_id = input.codingAgentSessionId
 				}
-				if (input.status !== undefined) {
-					updateFields.status = input.status
-					if (input.status === 'launching' || input.status === 'running') {
+				if (status !== undefined) {
+					updateFields.status = status
+					if (status === 'launching' || status === 'running') {
 						updateFields.last_activity_at = BigInt(Date.now())
 					}
 				}
@@ -173,13 +270,13 @@ export const updateSessionProcedure = daemonBase.sessions.update
 				// so that side effects keyed on the reported status (extraction, approval denial)
 				// still fire correctly.
 				const drainMode =
-					input.status === 'ready_for_input'
+					status === 'ready_for_input'
 						? ('completion' as const)
-						: input.status === 'interrupted'
+						: status === 'interrupted'
 							? ('interrupt' as const)
 							: null
 
-				if (drainMode) {
+				if (drainMode && !((input.runRelease || input.runOwnerId) && session.archived)) {
 					// Batch preference only applies in completion mode
 					let batchDelivery = true
 					if (drainMode === 'completion') {
@@ -297,8 +394,11 @@ export const updateSessionProcedure = daemonBase.sessions.update
 					await tx.update(sessions).set(updateFields).where(eq(sessions.id, input.sessionId))
 				}
 
+				if (status === 'interrupted' || status === 'ready_for_input' || status === 'failed')
+					await tx.delete(sessionRunClaims).where(eq(sessionRunClaims.session_id, session.id))
+
 				// If transitioning to interrupted, deny all pending approvals
-				if (input.status === 'interrupted') {
+				if (status === 'interrupted') {
 					await rejectPendingApprovals(tx, {
 						sessionId: input.sessionId,
 						organizationId: context.auth.organizationId,
@@ -310,7 +410,7 @@ export const updateSessionProcedure = daemonBase.sessions.update
 				// Query conversation events for next step extraction
 				let conversationEventsResult: ConversationEventInputWithId[] = []
 
-				if (input.status === 'ready_for_input') {
+				if (status === 'ready_for_input') {
 					// Fetch root messages only; next-step extraction reads the last assistant message.
 					const rawEvents = await tx
 						.select({
@@ -334,7 +434,7 @@ export const updateSessionProcedure = daemonBase.sessions.update
 
 				let firstTaskCompletedAt: bigint | null = null
 				const reachedReadyForInput =
-					input.status === 'ready_for_input' &&
+					status === 'ready_for_input' &&
 					updateFields.status === 'ready_for_input' &&
 					(session.status === 'launching' || session.status === 'running')
 				if (reachedReadyForInput) {
@@ -385,7 +485,7 @@ export const updateSessionProcedure = daemonBase.sessions.update
 				// This is the onboarding experiment's denominator (sessions started per
 				// arm) — a deliberate proxy that also counts sessions which later fail,
 				// which is what makes it track the working-session rate.
-				const startedFromLaunchQueue = session.status === 'ready_for_launch' && input.status !== undefined
+				const startedFromLaunchQueue = session.status === 'ready_for_launch' && status !== undefined
 
 				const txid = await getTxId(tx)
 				return {
@@ -397,6 +497,12 @@ export const updateSessionProcedure = daemonBase.sessions.update
 					startedFromLaunchQueue,
 				}
 			})
+			if (txResult.runClaim !== undefined)
+				return {
+					success: txResult.runClaim === 'claimed' || txResult.runClaim === 'started',
+					transactionId: txResult.txid,
+					runClaim: txResult.runClaim,
+				}
 
 			if (txResult.startedFromLaunchQueue) {
 				services.effectRuntime.runFork(
@@ -414,7 +520,7 @@ export const updateSessionProcedure = daemonBase.sessions.update
 			}
 
 			// Fire-and-forget AI extractions AFTER transaction completes
-			if (input.status === 'ready_for_input' && txResult.conversationEventsResult.length > 0) {
+			if (status === 'ready_for_input' && txResult.conversationEventsResult.length > 0) {
 				// Chain extraction → auto-advance (extraction must complete first so auto-advance
 				// can read next_step_suggestions for artifact-less transitions)
 				void runExtractionThenAutoAdvanceAsync(
@@ -430,6 +536,7 @@ export const updateSessionProcedure = daemonBase.sessions.update
 			return {
 				success: txResult.success,
 				transactionId: txResult.txid,
+				runClaim: input.runClaim ? 'claimed' : input.runStart ? 'started' : undefined,
 			}
 		} catch (error: unknown) {
 			logger.error(error, 'Failed to update session')

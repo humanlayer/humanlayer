@@ -34,6 +34,7 @@ import { pullRequests } from './tables/pull-requests'
 import { queuedMessages } from './tables/queued-messages'
 import { repositoryLocationsForUserForHost } from './tables/repository-locations-for-user-for-host'
 import { sessionRepositories } from './tables/session-repositories'
+import { sessionRunClaims } from './tables/session-run-claims'
 import { sessionUsageEvents } from './tables/session-usage-events'
 import { sessions } from './tables/sessions'
 import { slackIntegrationInstallStates } from './tables/slack-integration-install-states'
@@ -89,6 +90,7 @@ export * from './tables/pull-requests'
 export * from './tables/public-comment-undo-authorizations'
 export * from './tables/queued-messages'
 export * from './tables/session-repositories'
+export * from './tables/session-run-claims'
 export * from './tables/session-usage-events'
 export * from './tables/sessions'
 export * from './tables/slack-integration-install-states'
@@ -160,6 +162,7 @@ export const applicationTables = [
 	queuedMessages,
 	commits,
 	commitWatchWatermarks,
+	sessionRunClaims,
 	sessionUsageEvents,
 	sessionRepositories,
 	pullRequests,

@@ -1,4 +1,5 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -21,8 +22,15 @@ export interface WorkOSSession {
 }
 
 export async function saveSession(env: EnvironmentName, session: WorkOSSession): Promise<void> {
-	await mkdir(credentialsDir(), { recursive: true })
-	await writeFile(sessionFile(env), JSON.stringify(session, null, 2))
+	const file = sessionFile(env)
+	const temporaryFile = `${file}.${randomUUID()}.tmp`
+	await mkdir(credentialsDir(), { recursive: true, mode: 0o700 })
+	try {
+		await writeFile(temporaryFile, JSON.stringify(session, null, 2), { flag: 'wx', mode: 0o600 })
+		await rename(temporaryFile, file)
+	} finally {
+		await rm(temporaryFile, { force: true })
+	}
 }
 
 export async function loadSession(env: EnvironmentName): Promise<WorkOSSession | null> {
@@ -40,10 +48,8 @@ export async function loadSession(env: EnvironmentName): Promise<WorkOSSession |
 		) {
 			return data as WorkOSSession
 		}
-		// Corrupted file — remove it
-		await rm(sessionFile(env), { force: true })
-	} catch {
-		await rm(sessionFile(env), { force: true })
+	} catch (error) {
+		if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
 	}
 	return null
 }

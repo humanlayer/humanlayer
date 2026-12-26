@@ -1,4 +1,5 @@
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
+import { sessionRunClaims } from '@humanlayer/db/tables/session-run-claims'
 import { type SessionLabel, type SessionStatus, sessions } from '@humanlayer/db/tables/sessions'
 import { tasks } from '@humanlayer/db/tables/tasks'
 import * as Sentry from '@sentry/node'
@@ -199,6 +200,18 @@ export const createEventProcedure = daemonBase.sessions.events.create
 					throw errors.FORBIDDEN()
 				}
 
+				// A superseded Fold process can still flush events while the next run acquires the session.
+				// Hold the same row lock as admission so a stale flush cannot advance the new generation.
+				if (input.runOwnerId) {
+					const [owner] = await tx
+						.select()
+						.from(sessionRunClaims)
+						.where(eq(sessionRunClaims.session_id, session.id))
+					if (owner?.attempt_id !== input.runOwnerId || owner.request_status !== 'running') {
+						if (!input.eventId) throw errors.FORBIDDEN()
+						return { eventId: input.eventId, txid: await getTxId(tx), stale: true } as const
+					}
+				}
 				// Insert the event.
 				//
 				// CORE-1634: the daemon can re-send an insert with an `id` it already
@@ -341,6 +354,8 @@ export const createEventProcedure = daemonBase.sessions.events.create
 					duplicate: false,
 				}
 			})
+
+			if (txResult.stale) return { eventId: txResult.eventId, transactionId: txResult.txid, stale: true }
 
 			// Fire-and-forget onboarding "implementation started" milestone. Only fires
 			// when this event appended the implementation label (rpiLabel was extracted

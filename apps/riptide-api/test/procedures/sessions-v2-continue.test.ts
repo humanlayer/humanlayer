@@ -64,9 +64,9 @@ describe('continueSessionV2Procedure', async () => {
 		})
 	}
 
-	function makeDaemonContext() {
+	function makeDaemonContext(daemonHostId = hostId) {
 		return createMockDaemonContext({
-			auth: createMockDaemonAuth({ userId, organizationId, hostId }),
+			auth: createMockDaemonAuth({ userId, organizationId, hostId: daemonHostId }),
 			services: { db, dbReadReplica: db },
 		})
 	}
@@ -495,6 +495,53 @@ describe('continueSessionV2Procedure', async () => {
 
 		expect(result).toEqual({ kind: 'rejected', reason: 'not_found' })
 	})
+
+	test.each(['send', 'queue', 'interrupt_and_send'] as const)(
+		'keeps a second %s queued until the admitted executor acknowledges its interrupt',
+		async (intent) => {
+			const sessionId = await createSessionWithStatus('resuming')
+			const isolatedHost = uuidv7()
+			await db
+				.update(sessions)
+				.set({ coding_agent: 'codelayer', host_id: isolatedHost })
+				.where(eq(sessions.id, sessionId))
+			const attempt = { attemptId: uuidv7(), numEvents: 0 }
+			const claim = (numEvents: number, attemptId = uuidv7()) =>
+				call(
+					updateSessionProcedure,
+					{ sessionId, runClaim: { attemptId, numEvents, status: 'resuming', capacity: 3, worktrees: [] } },
+					{ context: makeDaemonContext(isolatedHost) },
+				)
+			expect(await claim(0, attempt.attemptId)).toMatchObject({ runClaim: 'claimed' })
+			expect(
+				await call(
+					updateSessionProcedure,
+					{ sessionId, runStart: { ...attempt, probe: false } },
+					{ context: makeDaemonContext(isolatedHost) },
+				),
+			).toMatchObject({ runClaim: 'started' })
+			const send = (text: string, mode: typeof intent) =>
+				call(continueSessionV2Procedure, { sessionId, text, intent: mode }, { context: makeContext() })
+			await send('first', 'interrupt_and_send')
+			await send('second', intent)
+			const read = async () => (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0]
+			expect(await read()).toMatchObject({ status: 'interrupt_requested', num_events: 0, prompt: 'test prompt' })
+			expect(await claim(0)).toMatchObject({ runClaim: 'stale' })
+			await call(
+				updateSessionProcedure,
+				{ sessionId, status: 'interrupted' },
+				{ context: makeDaemonContext(isolatedHost) },
+			)
+			const count = intent === 'interrupt_and_send' ? 2 : 1
+			expect(await read()).toMatchObject({ status: 'resuming', num_events: count })
+			expect(await claim(count)).toMatchObject({ runClaim: 'claimed' })
+			await call(
+				updateSessionProcedure,
+				{ sessionId, status: 'interrupted' },
+				{ context: makeDaemonContext(isolatedHost) },
+			)
+		},
+	)
 
 	test('end-to-end: interrupt_and_send -> daemon interrupted report -> attributed conv events', async () => {
 		const sessionId = await createSessionWithStatus('running')

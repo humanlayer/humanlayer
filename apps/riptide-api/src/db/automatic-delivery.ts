@@ -46,6 +46,8 @@ type Session = typeof sessions.$inferSelect
 export const DELIVERY_LEASE_MS = 120_000
 const ATTENTION_OBSERVATION_INTERVAL_MS = 60_000
 const DIAGNOSIS_HOST_MAX_AGE_MS = 120_000
+const AWAITING_IMPLEMENTATION_HANDOFF =
+	'Implementation stopped without the Describe PR handoff. Check the latest result before publication.'
 // The daemon probes every 30 minutes. Allow time for a slow probe and its next heartbeat.
 const DIAGNOSIS_CATALOG_MAX_AGE_MS = 45 * 60_000
 
@@ -82,6 +84,19 @@ export async function latestDeliveryMessage(tx: Tx, organizationId: string, sess
 		...message,
 		nextStep: conversationEventSelectSchema.shape.next_step_suggestion.safeParse(message.nextStep).data,
 	}
+}
+
+function hasImplementationHandoff(message: Awaited<ReturnType<typeof latestDeliveryMessage>>) {
+	if (message?.role !== 'assistant' || !message.content) return false
+	const blocks = message.content.trimEnd().replaceAll('\r\n', '\n').split('\n\n')
+	const artifactLink = /^You can view the (?:plan|structure outline) here: \[[^\]\n]+\]\([^\n]+\)$/
+	if (blocks.at(-2) === '---' && artifactLink.test(blocks.at(-1) ?? '')) blocks.splice(-2)
+	const [heading, instruction, command] = blocks.slice(-3)
+	return (
+		heading?.toLowerCase() === '### next steps' &&
+		instruction === 'To create a PR, use the button below, or create a new session with the following command:' &&
+		(command === '```\n/rpi:describe-pr\n```' || command === '```text\n/rpi:describe-pr\n```')
+	)
 }
 
 export async function deliveryContext(tx: Tx, task: Task, delivery: AutomaticDelivery) {
@@ -158,6 +173,9 @@ export async function saveDelivery(
 		.where(eq(tasks.id, task.id))
 }
 
+const DESCRIBE_STOPPED = 'Describe PR stopped or exceeded its 30-minute deadline. Check the session before resuming.'
+const CONTINUATION_STOPPED = 'Managed continuation failed or exceeded its 30-minute bound.'
+
 async function supportsAttentionDiagnosis(
 	tx: Tx,
 	task: Task,
@@ -184,7 +202,7 @@ async function supportsAttentionDiagnosis(
 			lastReview?.verdict === 'uncertain' &&
 			lastReview.humanCheckpointsSatisfied &&
 			lastReview.findings.length === 0) ||
-		(delivery.attention === 'Managed continuation failed or exceeded its 30-minute bound.' &&
+		(delivery.attention === CONTINUATION_STOPPED &&
 			previous?.status === 'failed' &&
 			!previous.error_reason &&
 			!previous.error_message)
@@ -325,7 +343,7 @@ async function launchDeliverySession(
 		codingAgent: source.coding_agent ?? 'claude',
 		provider: source.provider ?? 'anthropic',
 		model: useSolDiagnosis ? DELIVERY_DIAGNOSIS_MODEL : (source.model ?? 'opus'),
-		effort: useSolDiagnosis ? 'high' : undefined,
+		effort: useSolDiagnosis ? 'high' : (source.effort ?? undefined),
 		permissionsMode: useSolDiagnosis ? 'default' : (source.permissions_mode ?? 'default'),
 		labels,
 	})
@@ -443,7 +461,7 @@ function attentionObservationRevision(delivery: AutomaticDelivery, workRevision:
 	])
 }
 
-function manualMergeWorkHash(revision: string) {
+function deliveryWorkHash(revision: string) {
 	return createHash('sha256').update(revision).digest('hex')
 }
 
@@ -527,14 +545,36 @@ async function readPostMergeEvidence(tx: Tx, task: Task, artifactId: string, hea
 	return createHash('sha256').update(artifact.content).digest('hex')
 }
 
+async function readReconciledCheckpointEvidence(
+	tx: Tx,
+	task: Task,
+	delivery: AutomaticDelivery,
+	heads: DeliveryHead[],
+	artifactId: string,
+) {
+	const earlier = delivery.reviews.at(-1)
+	if (
+		delivery.mode !== 'pr-only' ||
+		earlier?.humanCheckpointsSatisfied !== false ||
+		!sameDeliveryHeads(earlier.heads, delivery.heads) ||
+		sameDeliveryHeads(earlier.heads, heads)
+	)
+		return null
+	return readPostMergeEvidence(tx, task, artifactId, [...earlier.heads, ...heads])
+}
+
 async function canFinishPostMergeReview(
 	tx: Tx,
 	task: Task,
 	delivery: AutomaticDelivery,
 	context: Awaited<ReturnType<typeof deliveryContext>>,
+	checkpointWorkRevisionDigest?: string,
 ) {
 	const source = context.history.find((session) => session.id === delivery.sourceSessionId)
 	const earlier = delivery.reviews.at(-1)
+	const workMatches = checkpointWorkRevisionDigest
+		? deliveryWorkHash(context.revision) === checkpointWorkRevisionDigest
+		: context.revision === delivery.workRevision
 	return Boolean(
 		!task.archived &&
 		!task.is_draft &&
@@ -546,13 +586,14 @@ async function canFinishPostMergeReview(
 		!delivery.manualMergeOffer &&
 		context.allIdle &&
 		!context.untracked &&
-		context.revision === delivery.workRevision &&
+		workMatches &&
 		source?.status === 'ready_for_input' &&
 		!source.archived &&
 		source.host_id === delivery.hostId &&
 		source.created_by === task.resource_owner_user_id &&
 		source.resource_owner_user_id === task.resource_owner_user_id &&
-		earlier?.humanCheckpointsSatisfied &&
+		earlier &&
+		(earlier.humanCheckpointsSatisfied || checkpointWorkRevisionDigest) &&
 		!earlier.optionalTestGaps &&
 		!earlier.githubCheckBlockers &&
 		(delivery.mode !== 'merge' || earlier.automaticMergeAllowed) &&
@@ -572,7 +613,9 @@ export async function requestPostMergeReview(
 	if (!delivery || delivery.authorizedBy !== task.resource_owner_user_id) return null
 	const existing = delivery.postMergeReview
 	if (existing?.requestId === input.requestId)
-		return existing.artifactId === input.artifactId && sameDeliveryHeads(existing.heads, input.heads)
+		return existing.artifactId === input.artifactId &&
+			existing.checkpointEvidenceArtifactId === input.checkpointEvidenceArtifactId &&
+			sameDeliveryHeads(existing.heads, input.heads)
 			? existing
 			: null
 	if (existing?.status === 'verifying') return null
@@ -590,10 +633,17 @@ export async function requestPostMergeReview(
 			observed.some((head) => sameTarget(head, tracked) && head.number === tracked.number),
 		) ||
 		!previous ||
-		(sameDeliveryHeads(previous.heads, observed) && deliveryReviewVerdict(previous) !== 'clean') ||
-		!(await canFinishPostMergeReview(tx, task, delivery, await deliveryContext(tx, task, delivery)))
+		(sameDeliveryHeads(previous.heads, observed) && deliveryReviewVerdict(previous) !== 'clean')
 	)
 		return null
+	const checkpointArtifactId = input.checkpointEvidenceArtifactId
+	const checkpointEvidenceDigest = checkpointArtifactId
+		? await readReconciledCheckpointEvidence(tx, task, delivery, observed, checkpointArtifactId)
+		: null
+	if (checkpointArtifactId && !checkpointEvidenceDigest) return null
+	const context = await deliveryContext(tx, task, delivery)
+	const checkpointWorkRevisionDigest = checkpointEvidenceDigest ? deliveryWorkHash(context.revision) : undefined
+	if (!(await canFinishPostMergeReview(tx, task, delivery, context, checkpointWorkRevisionDigest))) return null
 	const evidenceDigest = await readPostMergeEvidence(tx, task, input.artifactId, observed)
 	if (!evidenceDigest) return null
 
@@ -602,6 +652,8 @@ export async function requestPostMergeReview(
 		heads: observed,
 		authorizedBy: task.resource_owner_user_id,
 		evidenceDigest,
+		checkpointEvidenceDigest: checkpointEvidenceDigest ?? undefined,
+		checkpointWorkRevisionDigest,
 		requestedAt: Date.now(),
 		status: 'verifying',
 	}
@@ -633,7 +685,7 @@ export async function requestManualMergeDecision(
 	if (!offered || offered.id !== offerId || !delivery.manualMergeOffer) return null
 	const context = await deliveryContext(tx, task, delivery)
 	const review = await optionalManualMergeReview(tx, task, delivery, context, offered.heads)
-	if (!review || manualMergeWorkHash(context.revision) !== delivery.manualMergeOffer.workHash) return null
+	if (!review || deliveryWorkHash(context.revision) !== delivery.manualMergeOffer.workHash) return null
 	if (previous?.status === 'verifying') return null
 	const fields = {
 		id: decisionId,
@@ -658,7 +710,7 @@ export async function canNotifyManualMergeDecision(tx: Tx, task: Task, delivery:
 	const context = await deliveryContext(tx, task, delivery)
 	return Boolean(
 		(await optionalManualMergeReview(tx, task, delivery, context, offer.heads)) &&
-		manualMergeWorkHash(context.revision) === delivery.manualMergeOffer?.workHash,
+		deliveryWorkHash(context.revision) === delivery.manualMergeOffer?.workHash,
 	)
 }
 
@@ -691,6 +743,7 @@ async function canReviewSupersedingMerge(
 	return Boolean(
 		delivery.mode === 'pr-only' &&
 		!delivery.mergedPublicationRecovery &&
+		!delivery.observedHandoffRecovery &&
 		!delivery.recoveredCommits &&
 		!delivery.postMergeReview &&
 		delivery.passes < 3 &&
@@ -728,6 +781,70 @@ function canRecoverMergedPublication(
 			)) &&
 		!activeTaskAttention(task) &&
 		!mergedPublicationInvalidation(task, delivery, history, source)
+	)
+}
+
+// Only resume a missing handoff, never reinterpret a recorded verdict or reopen a repair.
+async function canRecoverHandoff(
+	tx: Tx,
+	task: Task,
+	delivery: AutomaticDelivery,
+	context: Awaited<ReturnType<typeof deliveryContext>>,
+	heads: DeliveryHead[],
+) {
+	const publication = delivery.attentionDuringPublication === true
+	const reason = publication ? DESCRIBE_STOPPED : CONTINUATION_STOPPED
+	if (
+		delivery.mode === 'archive-only' ||
+		delivery.observedHandoffRecovery ||
+		delivery.mergedPublicationRecovery ||
+		!delivery.attention?.startsWith(reason) ||
+		delivery.reviews.length !== 0 ||
+		delivery.passes !== (publication ? 0 : 1) ||
+		(publication ? delivery.heads.length !== 0 : !sameDeliveryHeads(delivery.heads, heads)) ||
+		heads.some((head) => head.draft !== false) ||
+		(delivery.recoveredCommits &&
+			!delivery.recoveredCommits.every((commit) =>
+				heads.some((head) => sameTarget(commit, head) && commit.sha === head.sha),
+			))
+	)
+		return false
+	// The diagnostic session follows the stopped worker. Its completion alone proves nothing.
+	const worker = context.history.find((session) => session.id === delivery.deliverySessionIds.at(-2))
+	return Boolean(
+		worker &&
+		!worker.archived &&
+		worker.host_id === delivery.hostId &&
+		worker.created_by === delivery.authorizedBy &&
+		worker.resource_owner_user_id === task.resource_owner_user_id &&
+		worker.labels?.some((label) =>
+			publication ? label.name === 'rpi:describe-pr' : label.name === 'rpi:review' && label.title === 'review',
+		) &&
+		(await handoffStillAuthorized(tx, task, delivery, context)),
+	)
+}
+
+export async function handoffStillAuthorized(
+	tx: Tx,
+	task: Task,
+	delivery: AutomaticDelivery,
+	context: Awaited<ReturnType<typeof deliveryContext>>,
+) {
+	const source = context.history.find((session) => session.id === delivery.sourceSessionId)
+	return (
+		!task.is_draft &&
+		!task.archived &&
+		!activeTaskAttention(task) &&
+		delivery.authorizedBy === task.resource_owner_user_id &&
+		source?.status === 'ready_for_input' &&
+		!source.archived &&
+		source.host_id === delivery.hostId &&
+		source.created_by === delivery.authorizedBy &&
+		source.resource_owner_user_id === task.resource_owner_user_id &&
+		context.revision === delivery.workRevision &&
+		!context.untracked &&
+		!context.history.some((session) => session.status === 'lost' || session.status === 'interrupted') &&
+		!(await hasPendingDeliveryApproval(tx, task, context.history))
 	)
 }
 
@@ -783,6 +900,19 @@ export async function claimTaskDelivery(
 		return null
 	const context = await deliveryContext(tx, task, delivery)
 	const source = context.history.find((session) => session.id === delivery.sourceSessionId)
+	if (delivery.observedHandoffRecovery && delivery.phase !== 'attention') {
+		if (!supportsMergedPublicationRecovery || activeTaskAttention(task)) return null
+		if (context.allIdle && !(await handoffStillAuthorized(tx, task, delivery, context))) {
+			await deliveryAttention(
+				tx,
+				task,
+				delivery,
+				'Work or authorization changed after observing the published PR. Check the task before resuming.',
+				context.history,
+			)
+			return null
+		}
+	}
 	if (delivery.mergedPublicationRecovery && delivery.phase !== 'attention') {
 		if (!supportsMergedPublicationRecovery || activeTaskAttention(task)) return null
 		const invalidated = mergedPublicationInvalidation(task, delivery, context.history, source)
@@ -813,6 +943,15 @@ export async function claimTaskDelivery(
 		(!supportsGithubCheckRetry || activeTaskAttention(task))
 	)
 		return null
+	// A completed turn can report a failed validation or ask for input.
+	// Hold publication until this same session supplies the stock handoff.
+	if (delivery.phase === 'attention' && delivery.attention === AWAITING_IMPLEMENTATION_HANDOFF) {
+		if (!context.allIdle || source.status !== 'ready_for_input' || activeTaskAttention(task)) return null
+		if (!hasImplementationHandoff(await latestDeliveryMessage(tx, task.organization_id, source.id))) return null
+		delivery.phase = 'implementation'
+		delivery.attention = null
+		delivery.blockerAlert = undefined
+	}
 	const recoverCommit =
 		delivery.mode !== 'archive-only' &&
 		(source.status === 'failed' || (delivery.outlineHandoffEventId && source.status === 'ready_for_input'))
@@ -861,7 +1000,13 @@ export async function claimTaskDelivery(
 		if (
 			pendingReview &&
 			(now - pendingReview.requestedAt > 3 * DELIVERY_LEASE_MS ||
-				!(await canFinishPostMergeReview(tx, task, delivery, context)))
+				!(await canFinishPostMergeReview(
+					tx,
+					task,
+					delivery,
+					context,
+					pendingReview.checkpointWorkRevisionDigest,
+				)))
 		) {
 			pendingReview.status = 'rejected'
 			await saveDelivery(tx, task, delivery)
@@ -927,20 +1072,22 @@ export async function claimTaskDelivery(
 		const managed = context.history.find((session) => session.id === delivery.managedSessionId)
 		// A host shutdown can mark the reviewer failed after the API accepted its exact-head report.
 		const checkpointedReview = managed?.status === 'failed' && delivery.reviews.at(-1)?.sessionId === managed.id
+		// An idle host may first poll after the deadline even though publication finished on time.
+		const deadline = delivery.managedAt + 30 * 60_000
+		const publishedInTime =
+			delivery.phase === 'pr' && managed?.status === 'ready_for_input' && Number(managed.updated_at) <= deadline
 		if (
 			!managed ||
 			managed.archived ||
 			(!checkpointedReview &&
 				(['failed', 'lost', 'interrupted'].includes(managed.status) ||
-					Date.now() - delivery.managedAt > 30 * 60_000))
+					(Date.now() > deadline && !publishedInTime)))
 		) {
 			await deliveryAttention(
 				tx,
 				task,
 				delivery,
-				delivery.phase === 'pr'
-					? 'Describe PR stopped or exceeded its 30-minute deadline. Check the session before resuming.'
-					: 'Managed continuation failed or exceeded its 30-minute bound.',
+				delivery.phase === 'pr' ? DESCRIBE_STOPPED : CONTINUATION_STOPPED,
 				context.history,
 			)
 			return null
@@ -991,6 +1138,7 @@ export async function claimTaskDelivery(
 		return null
 	}
 	if (delivery.phase === 'implementation') {
+		if (activeTaskAttention(task)) return null
 		if (
 			recoverCommit &&
 			(context.history.some((session) => session.status === 'lost') || source.host_id !== delivery.hostId)
@@ -1016,6 +1164,16 @@ export async function claimTaskDelivery(
 					'The outline handoff changed before publication. Check the latest task turn.',
 					context.history,
 				)
+				return null
+			}
+		}
+		if (!recoverCommit && delivery.mode !== 'archive-only' && !delivery.outlineHandoffEventId) {
+			const latest = await latestDeliveryMessage(tx, task.organization_id, source.id)
+			if (!hasImplementationHandoff(latest)) {
+				delivery.phase = 'attention'
+				delivery.attention = AWAITING_IMPLEMENTATION_HANDOFF
+				delivery.attentionDuringPublication = false
+				await saveDelivery(tx, task, delivery)
 				return null
 			}
 		}
@@ -1066,6 +1224,7 @@ export async function acceptDeliveryReview(tx: Tx, task: Task, review: DeliveryR
 	const context = await deliveryContext(tx, task, delivery)
 	if (
 		context.revision !== delivery.workRevision ||
+		(delivery.observedHandoffRecovery && !(await handoffStillAuthorized(tx, task, delivery, context))) ||
 		(delivery.mergedPublicationRecovery &&
 			(context.untracked ||
 				mergedPublicationInvalidation(
@@ -1198,10 +1357,30 @@ export async function completeTaskDelivery(
 				))
 		const postMergeReview = delivery.postMergeReview
 		if (postMergeReview?.status === 'verifying' && lease.postMergeReviewId === postMergeReview.requestId) {
+			const checkpointArtifactId = postMergeReview.checkpointEvidenceArtifactId
+			const checkpointReconciled = Boolean(
+				checkpointArtifactId &&
+				postMergeReview.checkpointEvidenceDigest &&
+				postMergeReview.checkpointWorkRevisionDigest &&
+				(await readReconciledCheckpointEvidence(
+					tx,
+					task,
+					delivery,
+					postMergeReview.heads,
+					checkpointArtifactId,
+				)) === postMergeReview.checkpointEvidenceDigest,
+			)
 			const eligible =
 				postMergeReview.authorizedBy === task.resource_owner_user_id &&
 				Date.now() - postMergeReview.requestedAt <= 3 * DELIVERY_LEASE_MS &&
-				(await canFinishPostMergeReview(tx, task, delivery, context)) &&
+				(!checkpointArtifactId || checkpointReconciled) &&
+				(await canFinishPostMergeReview(
+					tx,
+					task,
+					delivery,
+					context,
+					postMergeReview.checkpointWorkRevisionDigest,
+				)) &&
 				(await readPostMergeEvidence(tx, task, postMergeReview.artifactId, postMergeReview.heads)) ===
 					postMergeReview.evidenceDigest
 			if (
@@ -1255,12 +1434,16 @@ export async function completeTaskDelivery(
 			lease.canRecoverMergedPublication === true &&
 			(canRecoverMergedPublication(task, delivery, context.history, source, heads) ||
 				(await canReviewSupersedingMerge(tx, task, delivery, context, heads)))
+		const recoverHandoff =
+			confirmed &&
+			lease.canRecoverMergedPublication === true &&
+			(await canRecoverHandoff(tx, task, delivery, context, heads))
 		let completionChanged = false
 		const review = confirmed ? await optionalManualMergeReview(tx, task, delivery, context, heads) : null
 		if (confirmed) {
 			const checkedAt = Date.now()
 			delivery.attentionObservation = { checkedAt, heads, changedAt: changed ? checkedAt : previous?.changedAt }
-			const workHash = manualMergeWorkHash(context.revision)
+			const workHash = deliveryWorkHash(context.revision)
 			if (
 				review &&
 				(delivery.manualMergeOffer?.reviewSessionId !== review.sessionId ||
@@ -1294,6 +1477,13 @@ export async function completeTaskDelivery(
 			delivery.phase = 'inspect'
 			delivery.attention = null
 		}
+		if (recoverHandoff) {
+			// Pin the observation for strict checkout verification. Never republish or reset budgets.
+			delivery.observedHandoffRecovery = true
+			delivery.heads = heads
+			delivery.phase = 'inspect'
+			delivery.attention = null
+		}
 		if (recoverPublication) {
 			// Reverify the GitHub observation with the ordinary strict checkout inspection first.
 			// This records a single attempt and authorizes no new merge, repair, or retry budget.
@@ -1303,11 +1493,13 @@ export async function completeTaskDelivery(
 			delivery.phase = 'inspect'
 		}
 		await saveDelivery(tx, task, delivery, {
-			preserveActivity: !changed && !recoverPublication && !recoverChecks && !completionChanged,
+			preserveActivity:
+				!changed && !recoverPublication && !recoverHandoff && !recoverChecks && !completionChanged,
 		})
 		return true
 	}
 	if (delivery.githubCheckRetryStarted && activeTaskAttention(task)) return false
+	if (delivery.observedHandoffRecovery && !(await handoffStillAuthorized(tx, task, delivery, context))) return false
 	if (
 		delivery.mergedPublicationRecovery &&
 		(activeTaskAttention(task) || mergedPublicationInvalidation(task, delivery, context.history, source))
@@ -1406,6 +1598,20 @@ export async function completeTaskDelivery(
 			task,
 			delivery,
 			'The observed merged PR changed before strict verification. Check the exact hosted PR and checkout.',
+			context.history,
+		)
+		return true
+	}
+	if (
+		delivery.observedHandoffRecovery &&
+		delivery.reviews.length === 0 &&
+		(!sameDeliveryHeads(delivery.heads, heads) || heads.some((head) => head.draft !== false))
+	) {
+		await deliveryAttention(
+			tx,
+			task,
+			delivery,
+			'The published PR changed before strict verification. Check the exact hosted PR and checkout.',
 			context.history,
 		)
 		return true

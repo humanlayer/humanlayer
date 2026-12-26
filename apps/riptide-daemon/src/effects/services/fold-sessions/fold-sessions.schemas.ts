@@ -44,6 +44,7 @@ export const RunFoldPromptInput = Schema.Struct({
 	sessionId: Schema.String,
 	prompt: Schema.String,
 	admissionPolicy: Schema.optionalKey(FoldPromptAdmissionPolicy),
+	runAttempt: Schema.optional(Schema.Struct({ attemptId: Schema.String, numEvents: Schema.Number })),
 })
 export interface RunFoldPromptInput extends Schema.Schema.Type<typeof RunFoldPromptInput> {}
 
@@ -55,6 +56,7 @@ export type FoldSessionInterruptOutcome = Schema.Schema.Type<typeof FoldSessionI
 
 export interface ProcessFoldEventInput {
 	readonly identity: FoldSessionIdentity
+	readonly runOwnerId?: string
 	/** Durable history through this event; includes persisted entries when resuming. */
 	readonly history: ReadonlyArray<LogEntry>
 	readonly rootAgentId: typeof AgentId.Type

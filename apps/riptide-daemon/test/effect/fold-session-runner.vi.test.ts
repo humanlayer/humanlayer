@@ -333,6 +333,82 @@ describe('FoldSessionRunner', () => {
 		),
 	)
 
+	it.effect('releases a stale Fold claim without delivering a prompt or overwriting an interrupt', () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const testSession = yield* makeSession()
+				const updates = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([])
+				const dependencies = makeDependencies({
+					open: () => Effect.succeed(testSession.session),
+					updateSession: (input) =>
+						Ref.update(updates, (current) => [...current, input]).pipe(
+							Effect.as({
+								success: false,
+								transactionId: 'transaction-status',
+								runClaim: 'stale' as const,
+							}),
+						),
+				})
+				const runAttempt = { attemptId: 'attempt', numEvents: 3 }
+				yield* FoldSessionRunner.pipe(
+					Effect.flatMap((runner) =>
+						runner.runPrompt({ sessionId: sessionRow.id, prompt: 'cancelled', runAttempt }),
+					),
+					Effect.provide(makeRunnerLayer(dependencies)),
+				)
+				expect(yield* Ref.get(testSession.sends)).toEqual([])
+				expect(
+					(yield* Ref.get(updates)).filter((input) => input.runStart || input.runRelease || input.status),
+				).toEqual([
+					{ sessionId: sessionRow.id, runStart: { ...runAttempt, probe: false } },
+					{ sessionId: sessionRow.id, runRelease: { ...runAttempt, claimed: true } },
+				])
+			}),
+		),
+	)
+
+	it.effect('does not send when a Fold interrupt overtakes the start response', () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const testSession = yield* makeSession()
+				const changes = yield* Queue.unbounded<ReturnType<typeof makeSessionChange>>()
+				const statuses: string[] = []
+				const dependencies = makeDependencies({
+					open: () => Effect.succeed(testSession.session),
+					sessionChanges: Stream.fromQueue(changes),
+					updateSession: (input) =>
+						Effect.gen(function* () {
+							if (input.runStart) {
+								yield* Queue.offer(
+									changes,
+									makeSessionChange({
+										type: 'update',
+										value: { id: sessionRow.id, status: 'interrupt_requested' },
+										previousValue: { status: 'running' },
+									}),
+								)
+								yield* Deferred.await(testSession.interruptStarted)
+							}
+							if (input.status) statuses.push(input.status)
+							return { success: true, transactionId: 'status', runClaim: 'started' as const }
+						}),
+				})
+				yield* FoldSessionRunner.pipe(
+					Effect.flatMap((runner) =>
+						runner.runPrompt({
+							sessionId: sessionRow.id,
+							prompt: 'cancelled',
+							runAttempt: { attemptId: 'attempt', numEvents: 1 },
+						}),
+					),
+					Effect.provide(makeRunnerLayer(dependencies)),
+				)
+				expect(yield* Ref.get(testSession.sends)).toEqual([])
+				expect(statuses).toEqual(['interrupted'])
+			}),
+		),
+	)
+
 	it.effect('reuses a warm session for sequential prompts', () =>
 		Effect.scoped(
 			Effect.gen(function* () {

@@ -1,5 +1,6 @@
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
+import { sessionRunClaims } from '@humanlayer/db/tables/session-run-claims'
 import { sessions, type SessionStatus } from '@humanlayer/db/tables/sessions'
 import { and, asc, eq, ilike, inArray, isNotNull, like, lt, notExists, notInArray, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
@@ -323,6 +324,13 @@ export async function sweepLostSessionsBatch(
 					lastActivityAt: sessions.last_activity_at,
 				})
 
+			if (updated.length)
+				await tx.delete(sessionRunClaims).where(
+					inArray(
+						sessionRunClaims.session_id,
+						updated.map((row) => row.id),
+					),
+				)
 			transitionRows.push(
 				...updated.map((row) => ({
 					...row,

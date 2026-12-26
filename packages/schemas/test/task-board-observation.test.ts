@@ -124,14 +124,19 @@ describe('board projection of read-only PR observation', () => {
 		} else expect(item?.nextAction).toBe(authored.nextAction)
 	})
 
-	it('keeps the specific verification blocker after a merged publication recovery attempt', () => {
-		const reason = 'The checkout contains uncommitted product changes.'
-		const current = { ...delivery([mergedHead]), mergedPublicationRecovery: true, attention: reason }
-		expect(describeBoardTask({ automatic_delivery: current }, [{ ...idle, last_activity_at: 40 }])).toMatchObject({
-			columnId: 'in-review',
-			delivery: { status: 'blocked', stage: 'in-review', reason },
-		})
-	})
+	it.each(['mergedPublicationRecovery', 'observedHandoffRecovery'] as const)(
+		'keeps the specific verification blocker after %s',
+		(recovery) => {
+			const reason = 'The checkout contains uncommitted product changes.'
+			const current = { ...delivery([mergedHead]), [recovery]: true, attention: reason }
+			expect(
+				describeBoardTask({ automatic_delivery: current }, [{ ...idle, last_activity_at: 40 }]),
+			).toMatchObject({
+				columnId: 'in-review',
+				delivery: { status: 'blocked', stage: 'in-review', reason },
+			})
+		},
+	)
 
 	it('keeps verification of a merged publication in Review', () => {
 		const current = {

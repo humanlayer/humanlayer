@@ -9,6 +9,7 @@ import { verificationScratch } from '@/lib/storage-lifecycle'
 import { tryStorage } from '@/lib/storage-pressure'
 
 import { runOwnedCommand } from './owned-process'
+import { prepareBunVerification } from './verification-bun'
 
 const exec = promisify(execFile)
 const queues = new Map<string, Promise<void>>()
@@ -17,8 +18,9 @@ function evidenceName(task: string) {
 	return `humanlayer-verification-${createHash('sha256').update(task).digest('hex').slice(0, 16)}.json`
 }
 
-/** One lane per task checkout, shared by parent and child agents; ordinary tools bypass it. */
-export async function serialVerification<T>(key: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+/** Share one verification lane across admitted tasks. Ordinary tools bypass the queue. */
+export async function serialVerification<T>(checkout: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+	const key = process.env.HUMANLAYER_PARALLEL_ADMISSION === '1' ? 'daemon' : checkout
 	const previous = queues.get(key) ?? Promise.resolve()
 	let release = () => {}
 	const tail = new Promise<void>((resolve) => {
@@ -61,12 +63,21 @@ const evidenceSchema = z.object({
 	aborted: z.boolean(),
 	exitCode: z.number(),
 	completedAt: z.string(),
+	dependencies: z.literal('humanlayer-bun').optional(),
 })
 export type VerificationEvidence = z.infer<typeof evidenceSchema>
 
 export function canReuseVerification(
 	evidence: VerificationEvidence,
-	input: { command: string; scope: string; cwd: string; revision: string; finding: string; clean: boolean },
+	input: {
+		command: string
+		scope: string
+		cwd: string
+		revision: string
+		finding: string
+		clean: boolean
+		dependencies?: 'humanlayer-bun'
+	},
 ): boolean {
 	return (
 		input.clean &&
@@ -75,6 +86,7 @@ export function canReuseVerification(
 		!evidence.aborted &&
 		evidence.exitCode === 0 &&
 		evidence.command === input.command &&
+		evidence.dependencies === input.dependencies &&
 		evidence.scope === input.scope &&
 		evidence.cwd === input.cwd &&
 		evidence.revision === input.revision &&
@@ -109,6 +121,9 @@ export async function executeVerification(input: {
 	task: string
 	session: string
 	allowReuse: boolean
+	onVerificationFailure?: () => void
+	workspace?: string
+	dependencies?: 'humanlayer-bun'
 }): Promise<string> {
 	const cwd = await realpath(input.cwd)
 	const root = await git(cwd, ['rev-parse', '--show-toplevel'])
@@ -122,7 +137,15 @@ export async function executeVerification(input: {
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
 		}
-		const identity = { command: input.command, scope: input.scope, cwd, revision, finding: input.finding, clean }
+		const identity = {
+			command: input.command,
+			scope: input.scope,
+			cwd,
+			revision,
+			finding: input.finding,
+			clean,
+			dependencies: input.dependencies,
+		}
 		const previous = records.findLast(
 			(record) => record.command === input.command && record.scope === input.scope && record.cwd === cwd,
 		)
@@ -146,6 +169,7 @@ export async function executeVerification(input: {
 			aborted: false,
 			exitCode: -1,
 			completedAt: new Date().toISOString(),
+			dependencies: input.dependencies,
 		}
 		const storageRoot = process.env.HUMANLAYER_STORAGE_ROOT
 		const permit = storageRoot ? tryStorage(storageRoot) : undefined
@@ -155,6 +179,8 @@ export async function executeVerification(input: {
 		let result: Awaited<ReturnType<typeof runOwnedCommand>> | undefined
 		let scratch: Awaited<ReturnType<typeof verificationScratch>> | undefined
 		let warning = ''
+		let retireDependencies: (() => Promise<void>) | undefined
+		let retainedDependencies = false
 		try {
 			if (storageRoot) scratch = await verificationScratch(storageRoot, input.task)
 			const env = { ...input.env }
@@ -169,18 +195,93 @@ export async function executeVerification(input: {
 					CMAKE_BUILD_PARALLEL_LEVEL: '1',
 				})
 			await writeFile(path, JSON.stringify([...records, pending], null, 2))
-			result = await runOwnedCommand(input.command, { cwd, env, timeout: input.timeout, signal: input.signal })
+			const deadline = Date.now() + input.timeout
+			if (input.dependencies) {
+				const owner = process.env.HUMANLAYER_VERIFICATION_BUN_OWNER
+				if (
+					!scratch ||
+					!owner ||
+					!input.workspace ||
+					(await git(await realpath(input.workspace), ['rev-parse', '--show-toplevel'])) !== root
+				)
+					return 'Managed Bun verification deferred. It requires a local task checkout and storage configuration.'
+				try {
+					const setup = await prepareBunVerification(root, cwd, owner, scratch.directory, input.signal, clean)
+					if (setup) {
+						const install = await runOwnedCommand(setup.command, {
+							cwd: root,
+							env,
+							timeout: Math.max(1, deadline - Date.now()),
+							signal: input.signal,
+							beforeSpawn: () => setup.beforeInstall(),
+							confirmChildrenExited: true,
+						})
+						if (
+							install.exitCode !== 0 ||
+							install.timedOut ||
+							install.aborted ||
+							!install.ownedChildrenExited
+						)
+							return 'Managed Bun dependency installation did not finish. Review retained output before retrying.'
+						if (
+							(await git(cwd, ['rev-parse', 'HEAD'])) !== revision ||
+							(await git(cwd, ['status', '--porcelain', '--untracked-files=all']))
+						)
+							return 'Managed Bun verification deferred. Checkout inputs changed during dependency preparation.'
+						retireDependencies = await setup.finishedInstall()
+					}
+				} catch (error) {
+					if (input.signal.aborted) throw error
+					return (
+						'Managed Bun verification deferred. ' +
+						(error instanceof Error ? error.message.split('\n')[0] : 'Dependency preparation failed.')
+					)
+				}
+			}
+			if (Date.now() >= deadline)
+				return 'Verification deferred. Dependency preparation exhausted the check timeout.'
+			result = await runOwnedCommand(input.command, {
+				cwd,
+				env,
+				timeout: deadline - Date.now(),
+				signal: input.signal,
+				confirmChildrenExited: !!retireDependencies,
+			})
+			// A dirty checkout invalidates reuse but does not make a successful check fail.
+			if (!result.aborted && !input.signal.aborted && (result.exitCode !== 0 || result.timedOut))
+				input.onVerificationFailure?.()
+			if (
+				retireDependencies &&
+				result.exitCode === 0 &&
+				result.ownedChildrenExited &&
+				!result.aborted &&
+				!result.timedOut &&
+				!input.signal.aborted &&
+				(await git(cwd, ['rev-parse', 'HEAD'])) === revision &&
+				!(await git(cwd, ['status', '--porcelain', '--untracked-files=all']))
+			) {
+				try {
+					await retireDependencies()
+				} catch {
+					retainedDependencies = true
+					warning = '\nManaged dependencies retained because cleanup could not be verified.'
+				}
+			}
 		} finally {
-			permit?.release()
 			if (scratch) {
 				try {
 					await scratch.finish(
-						result?.exitCode === 0 && !result.aborted && !result.timedOut && !input.signal.aborted,
+						!retainedDependencies &&
+							result?.exitCode === 0 &&
+							!result.aborted &&
+							!result.timedOut &&
+							!input.signal.aborted,
 					)
 				} catch {
-					warning = '\nCould not confirm scratch cleanup. Review the retained verification directory.'
+					warning += '\nCould not confirm scratch cleanup. Review the retained verification directory.'
 				}
 			}
+			permit?.release()
 		}
 		const unchanged =
 			revision === (await git(cwd, ['rev-parse', 'HEAD'])) &&
@@ -197,6 +298,7 @@ export async function executeVerification(input: {
 			aborted: result.aborted,
 			exitCode: result.exitCode,
 			completedAt: new Date().toISOString(),
+			dependencies: input.dependencies,
 		}
 		await writeFile(path, JSON.stringify([...records, evidence], null, 2))
 		return `Exit code: ${result.exitCode}\n${result.stdout}\nSTDERR: ${result.stderr}\nVerification evidence: ${JSON.stringify(evidence)}${warning}`

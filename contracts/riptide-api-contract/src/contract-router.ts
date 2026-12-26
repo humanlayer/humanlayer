@@ -2,7 +2,7 @@ import type { InferContractRouterInputs, InferContractRouterOutputs } from '@orp
 
 import { discoverWorkspaceAgentCommandsContract } from './api/agent-commands/discover-workspace'
 import { generateTitleContract } from './api/ai/generate-title'
-import { resolveApprovalContract } from './api/approvals/resolve'
+import { resolveApprovalContract, resolveApprovalIfCurrentContract } from './api/approvals/resolve'
 import { createUploadArtifactContract } from './api/artifacts/create-upload'
 import { getArtifactContract } from './api/artifacts/get'
 import { listArtifactsContract } from './api/artifacts/list'
@@ -509,6 +509,7 @@ export const RiptideApiContract = {
 	},
 	approvals: {
 		resolve: resolveApprovalContract,
+		resolveIfCurrent: resolveApprovalIfCurrentContract,
 	},
 	durableStreams: durableStreamsContract,
 	comments: {

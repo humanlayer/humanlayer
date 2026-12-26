@@ -60,6 +60,7 @@ export interface ProcessClaudeEventsInput {
 	readonly session: Session
 	readonly sdkSession: ClaudeSdkSession
 	readonly interruptState: InterruptStateService
+	readonly owner?: { readonly id: string | undefined }
 	readonly closeInputOnResult?: boolean
 	readonly onResult?: Effect.Effect<void>
 }
@@ -286,6 +287,7 @@ const decodeClaudeContentBlocks = (input: { readonly sessionId: string; readonly
 	)
 
 const persistCompactionSummary = (input: {
+	readonly runOwnerId?: string
 	readonly sessionId: string
 	readonly codingAgentSessionId: string
 	readonly boundaryEventId: string
@@ -295,6 +297,7 @@ const persistCompactionSummary = (input: {
 		const api = yield* DaemonApi
 		yield* api.createConversationEvent({
 			eventId: input.summary.uuid,
+			runOwnerId: input.runOwnerId,
 			sessionId: input.sessionId,
 			codingAgentSessionId: input.codingAgentSessionId,
 			codingAgentEventId: input.summary.uuid,
@@ -309,6 +312,7 @@ const persistCompactionSummary = (input: {
 	})
 
 const persistClaudeMessage = (input: {
+	readonly runOwnerId?: string
 	readonly session: Session
 	readonly codingAgentSessionId: string
 	readonly message: SDKAssistantMessage | SDKUserMessage
@@ -355,8 +359,12 @@ const persistClaudeMessage = (input: {
 		}
 
 		const persist = (eventInput: CreateEventInput) =>
-			api.createConversationEvent(eventInput).pipe(
-				Effect.tap((result) => input.publicationWorker.writeCanonicalEvent(eventInput, result.eventId)),
+			api.createConversationEvent({ ...eventInput, runOwnerId: input.runOwnerId }).pipe(
+				Effect.tap((result) =>
+					result.stale
+						? Effect.void
+						: input.publicationWorker.writeCanonicalEvent(eventInput, result.eventId),
+				),
 				Effect.asVoid,
 			)
 
@@ -467,7 +475,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 							yield* Effect.logInfo('Usage limit window has passed with no SDK activity; resuming').pipe(
 								Effect.annotateLogs({ sessionId }),
 							)
-							yield* api.updateSession({ sessionId, status: 'running' })
+							yield* api.updateSession({ sessionId, status: 'running', runOwnerId: input.owner?.id })
 						}).pipe(Effect.uninterruptible),
 					),
 					Effect.catch((error: unknown) =>
@@ -537,7 +545,8 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 									yield* api.updateSession({
 										sessionId,
 										codingAgentSessionId,
-										status: 'running',
+										status: input.owner?.id ? undefined : 'running',
+										runOwnerId: input.owner?.id,
 										resolvedModel: event.model,
 										isCompacting: false,
 									})
@@ -590,6 +599,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 									if (postTokens !== undefined) compactionPayload.postTokens = postTokens
 									if (durationMs !== undefined) compactionPayload.durationMs = durationMs
 									yield* api.createConversationEvent({
+										runOwnerId: input.owner?.id,
 										// The boundary uuid keys the row, so an oRPC retry or a stream
 										// replay hits ON CONFLICT (id) instead of inserting a second divider.
 										eventId: event.uuid,
@@ -602,6 +612,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 									})
 									if (Option.isSome(event.summary)) {
 										yield* persistCompactionSummary({
+											runOwnerId: input.owner?.id,
 											sessionId,
 											codingAgentSessionId,
 											boundaryEventId: event.uuid,
@@ -621,6 +632,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 											eventType: 'message',
 											role: 'assistant',
 											content: fallback.content,
+											runOwnerId: input.owner?.id,
 										})
 									}
 									if (fallback.fallback_model) {
@@ -643,6 +655,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 								if (event.type === 'assistant' && (yield* input.interruptState.wasInterrupted)) break
 								if (event.type === 'user' && typeof event.message.content === 'string') break
 								yield* persistClaudeMessage({
+									runOwnerId: input.owner?.id,
 									session: input.session,
 									codingAgentSessionId,
 									message: event,
@@ -675,6 +688,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 									yield* api.updateSession({
 										sessionId,
 										status: 'waiting_for_usage_limit',
+										runOwnerId: input.owner?.id,
 										errorMessage: usageLimitReachedMessage(info.rateLimitType),
 									})
 									break
@@ -683,7 +697,11 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 								if (parkedOnUsageLimit) {
 									parkedOnUsageLimit = false
 									if (!(yield* input.interruptState.wasInterrupted)) {
-										yield* api.updateSession({ sessionId, status: 'running' })
+										yield* api.updateSession({
+											sessionId,
+											status: 'running',
+											runOwnerId: input.owner?.id,
+										})
 									}
 								}
 								break
@@ -715,6 +733,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 									yield* api.updateSession({
 										sessionId,
 										status: event.subtype === 'success' ? 'ready_for_input' : 'failed',
+										runOwnerId: input.owner?.id,
 										errorMessage: event.subtype === 'success' ? undefined : event.subtype,
 										totalCostUsd: usage.totalCostUsd,
 										modelUsage: usage.modelUsage,

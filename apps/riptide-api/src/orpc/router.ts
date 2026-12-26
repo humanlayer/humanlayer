@@ -3,7 +3,7 @@ import { generateTitleProcedure } from './api/ai/generate-title'
 /**
  * This file implements the implementer `os` with the methods we defined
  */
-import { resolveApprovalEffectProcedure } from './api/approvals/resolve.effect'
+import { resolveApprovalEffectProcedure, resolveApprovalIfCurrentEffectProcedure } from './api/approvals/resolve.effect'
 import { createUploadApiArtifactProcedure } from './api/artifacts/create-upload.effect'
 import { getArtifactProcedure } from './api/artifacts/get.effect'
 import { listArtifactsProcedure } from './api/artifacts/list.effect'
@@ -504,6 +504,7 @@ export const apiRouter = os.router({
 	},
 	approvals: {
 		resolve: resolveApprovalEffectProcedure,
+		resolveIfCurrent: resolveApprovalIfCurrentEffectProcedure,
 	},
 	durableStreams: {
 		sessions: {

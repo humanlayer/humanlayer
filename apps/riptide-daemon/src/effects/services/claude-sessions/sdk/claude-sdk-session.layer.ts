@@ -78,7 +78,7 @@ function openQuery(query: ClaudeQueryFactory, input: OpenClaudeSdkSessionInput) 
 		parent_tool_use_id: null,
 		message: { role: 'user', content: message },
 	})
-	const pending: SDKUserMessage[] = [makeUserMessage(input.prompt)]
+	const pending: SDKUserMessage[] = input.deferPrompt ? [] : [makeUserMessage(input.prompt)]
 	// Resolver for the prompt iterator's current empty-mailbox wait. Sending or closing
 	// resolves and clears it so the iterator can consume new input or observe EOF.
 	let wake: (() => void) | undefined

@@ -1709,21 +1709,56 @@ describe('api/tasks/create', async () => {
 		},
 	)
 
-	test('concurrent publication retries create one draft and one ACL', async () => {
-		const project = await createDraftProject()
+	test.each(Array.from({ length: 8 }, (_, round) => round))(
+		'concurrent publication retries create one draft and one ACL (round %i)',
+		async () => {
+			const project = await createDraftProject()
+			const id = uuidv7()
+			const results = await Promise.all(
+				Array.from({ length: 4 }, (_, index) =>
+					call(
+						createTaskDraftProcedure,
+						{ id, projectId: project.id, name: `Concurrent ${index}` },
+						{ context: makeContext() },
+					),
+				),
+			)
+			expect(new Set(results.map((result) => result.task.id))).toEqual(new Set([id]))
+			expect(new Set(results.map((result) => result.task.name)).size).toBe(1)
+			expect(await db.select().from(tasks).where(eq(tasks.id, id))).toHaveLength(1)
+			expect(await db.select().from(taskOrganizationAcl).where(eq(taskOrganizationAcl.task_id, id))).toHaveLength(
+				1,
+			)
+			expect(await db.select().from(sessions).where(eq(sessions.task_id, id))).toHaveLength(0)
+		},
+	)
+
+	test('concurrent publication under different projects never returns the winning draft to the other project', async () => {
 		const id = uuidv7()
-		const results = await Promise.all(
-			Array.from({ length: 4 }, (_, index) =>
+		const projects = await Promise.all([createDraftProject(), createDraftProject()])
+		const results = await Promise.allSettled(
+			projects.map((project) =>
 				call(
 					createTaskDraftProcedure,
-					{ id, projectId: project.id, name: `Concurrent ${index}` },
+					{ id, projectId: project.id, name: project.id },
 					{ context: makeContext() },
 				),
 			),
 		)
-		expect(new Set(results.map((result) => result.task.id))).toEqual(new Set([id]))
-		expect(new Set(results.map((result) => result.task.name)).size).toBe(1)
-		expect(await db.select().from(tasks).where(eq(tasks.id, id))).toHaveLength(1)
+		const [stored] = await db.select().from(tasks).where(eq(tasks.id, id))
+		expect(stored).toBeDefined()
+		for (const [index, project] of projects.entries()) {
+			if (project.id === stored?.project_id)
+				expect(results[index]).toMatchObject({
+					status: 'fulfilled',
+					value: { task: { id, project_id: project.id, name: project.id } },
+				})
+			else
+				expect(results[index]).toMatchObject({
+					status: 'rejected',
+					reason: { code: 'TASK_DRAFT_IDENTITY_CONFLICT', data: undefined },
+				})
+		}
 		expect(await db.select().from(taskOrganizationAcl).where(eq(taskOrganizationAcl.task_id, id))).toHaveLength(1)
 		expect(await db.select().from(sessions).where(eq(sessions.task_id, id))).toHaveLength(0)
 	})

@@ -1,7 +1,7 @@
 import { approvals } from '@humanlayer/db/tables/approvals'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, count, eq } from 'drizzle-orm'
-import { Effect } from 'effect'
+import { Clock, Effect } from 'effect'
 
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { getTransactionId } from '../../../effects/services/postgres/helpers'
@@ -22,54 +22,40 @@ import { effectOrpcBaseOrganizationRequired } from '../../effect-base'
  * - If approval has a task_id, user must have edit permission on the task
  * - If no task_id, user must be the resource_owner_user_id
  */
-export const resolveApprovalEffectProcedure = effectOrpcBaseOrganizationRequired.approvals.resolve.effect(function* ({
+type ResolveApprovalOptions = Parameters<
+	Parameters<typeof effectOrpcBaseOrganizationRequired.approvals.resolve.effect>[0]
+>[0]
+
+function* resolveApproval({
 	input,
 	context,
 	errors,
-}) {
+}: ResolveApprovalOptions & { input: { expectedUpdatedAt?: string } }) {
 	const postgres = yield* PostgresDb
 	const { organizationId, userId } = context.auth
-	const { approvalId, decision, comment, appliedSuggestions } = input
-	const nowMillis = Date.now()
+	const { approvalId, decision, comment, appliedSuggestions, expectedUpdatedAt } = input
 
 	const result = yield* postgres
 		.transaction((tx) =>
 			Effect.gen(function* () {
-				// 1. Get the pending approval to check authorization
-				const [pendingApproval] = yield* tx.query(
+				// Match the daemon's session-first lock so simultaneous decisions share one pending count.
+				const [approval] = yield* tx.query(
 					tx.client
-						.select({
-							id: approvals.id,
-							status: approvals.status,
-							session_id: approvals.session_id,
-							host_id: approvals.host_id,
-							task_id: approvals.task_id,
-							resource_owner_user_id: approvals.resource_owner_user_id,
-							created_by: sessions.created_by,
-						})
+						.select({ sessionId: sessions.id, sessionStatus: sessions.status })
 						.from(approvals)
 						.innerJoin(sessions, eq(approvals.session_id, sessions.id))
-						.where(and(eq(approvals.id, approvalId), eq(approvals.organization_id, organizationId))),
+						.where(and(eq(approvals.id, approvalId), eq(approvals.organization_id, organizationId)))
+						.for('no key update', { of: sessions }),
 				)
 
-				if (!pendingApproval) {
+				if (!approval) {
 					return yield* Effect.fail(errors.NOT_FOUND())
 				}
 
-				const sessionId = pendingApproval.session_id
-				if (!sessionId) {
-					return yield* Effect.fail(
-						errors.INTERNAL_SERVER_ERROR({ data: { message: 'approval is missing session_id' } }),
-					)
-				}
+				const { sessionId } = approval
 
-				// Idempotent: if already resolved, return success to prevent client-side errors
-				if (pendingApproval.status !== 'pending') {
-					const txid = yield* getTransactionId(tx)
-					return { success: true, txid }
-				}
-
-				// 2. Check session access permissions
+				// 2. Check session access permissions after taking the lock.
+				const nowMillis = yield* Clock.currentTimeMillis
 				const accessLevel = yield* getSessionAccessControlLevel(
 					tx,
 					{ organizationId, sessionId, actorUserId: userId },
@@ -78,13 +64,16 @@ export const resolveApprovalEffectProcedure = effectOrpcBaseOrganizationRequired
 				if (!hasRequiredSessionAccess(accessLevel, SessionAccessControl.prompt)) {
 					return yield* Effect.fail(errors.FORBIDDEN())
 				}
+				if (expectedUpdatedAt !== undefined && approval.sessionStatus !== 'needs_approval') {
+					return { success: false, txid: yield* getTransactionId(tx) }
+				}
 
-				// 3. Update approval status with approved_by_user_id
+				// 3. Only the matching pending approval can be resolved.
 				const resolvedComment =
 					decision === 'deny' && comment
 						? `The user denied this tool call with feedback: ${comment}`
 						: (comment ?? null)
-				yield* tx.query(
+				const [resolvedApproval] = yield* tx.query(
 					tx.client
 						.update(approvals)
 						.set({
@@ -94,8 +83,21 @@ export const resolveApprovalEffectProcedure = effectOrpcBaseOrganizationRequired
 							approved_by_user_id: userId,
 							applied_suggestions: decision === 'approve' ? (appliedSuggestions ?? null) : null,
 						})
-						.where(eq(approvals.id, approvalId)),
+						.where(
+							and(
+								eq(approvals.id, approvalId),
+								eq(approvals.status, 'pending'),
+								expectedUpdatedAt === undefined
+									? undefined
+									: eq(approvals.updated_at, BigInt(expectedUpdatedAt)),
+							),
+						)
+						.returning({ id: approvals.id }),
 				)
+				if (!resolvedApproval) {
+					// Existing clients treat an already-settled approval as success.
+					return { success: expectedUpdatedAt === undefined, txid: yield* getTransactionId(tx) }
+				}
 
 				// 4. Check if any other pending approvals exist for this session
 				const [pendingResult] = yield* tx.query(
@@ -130,7 +132,7 @@ export const resolveApprovalEffectProcedure = effectOrpcBaseOrganizationRequired
 		)
 		.pipe(
 			Effect.tap(({ success }) =>
-				Effect.logInfo('Approval resolved').pipe(
+				Effect.logInfo('Approval resolution checked').pipe(
 					Effect.annotateLogs({ approvalId, decision, success, userId }),
 				),
 			),
@@ -147,4 +149,18 @@ export const resolveApprovalEffectProcedure = effectOrpcBaseOrganizationRequired
 		success: result.success,
 		transactionId: result.txid,
 	}
-})
+}
+
+export const resolveApprovalEffectProcedure =
+	effectOrpcBaseOrganizationRequired.approvals.resolve.effect(resolveApproval)
+
+export const resolveApprovalIfCurrentEffectProcedure =
+	effectOrpcBaseOrganizationRequired.approvals.resolveIfCurrent.effect(function* (options) {
+		const result = yield* resolveApproval(options)
+		if (!result.success) {
+			return yield* Effect.fail(
+				options.errors.CONFLICT({ message: 'The approval or its session is no longer current.' }),
+			)
+		}
+		return result
+	})

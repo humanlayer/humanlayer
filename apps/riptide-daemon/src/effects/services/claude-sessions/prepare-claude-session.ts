@@ -55,6 +55,7 @@ export interface PreparedClaudeRun {
 	readonly session: Session
 	readonly interruptState: InterruptStateService
 	readonly sdk: OpenClaudeSdkSessionInput
+	readonly runAttempt?: ExecuteClaudeSessionInput['context']['runAttempt']
 }
 
 export interface ClaudeSessionConfiguration {
@@ -419,6 +420,7 @@ export function prepareClaudeRun(input: ExecuteClaudeSessionInput, configuration
 		return {
 			session,
 			interruptState: input.context.interruptState,
+			runAttempt: input.context.runAttempt,
 			sdk: { sessionId: session.id, prompt: session.prompt ?? '', options: queryOptions },
 		}
 	})
