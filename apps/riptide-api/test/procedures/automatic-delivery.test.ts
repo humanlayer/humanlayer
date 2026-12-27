@@ -1286,6 +1286,9 @@ describe('Persisted automatic delivery', () => {
 
 	it.each([
 		'changed',
+		'merge',
+		'no authority',
+		'changed scope',
 		'same',
 		'pending',
 		'owner',
@@ -1297,13 +1300,17 @@ describe('Persisted automatic delivery', () => {
 	] as const)(
 		'reuses strict inspection for a newer merged PR within the existing review budget (%s)',
 		async (scenario) => {
-			const f = await fixture('pr-only', uuidv7())
+			const f = await fixture(
+				['merge', 'no authority', 'changed scope'].includes(scenario) ? 'merge' : 'pr-only',
+				uuidv7(),
+			)
 			await f.reachReview()
 			expect(await f.review()).toBe(true)
 			await f.idle()
 			const before = await f.state()
 			const review = {
 				...before.reviews[0]!,
+				automaticMergeAllowed: scenario !== 'no authority',
 				verdict: 'repair' as const,
 				humanCheckpointsSatisfied: scenario !== 'human gate',
 				findings: [{ priority: 'P2' as const, verified: true, related: true, detail: 'Earlier issue' }],
@@ -1343,6 +1350,11 @@ describe('Persisted automatic delivery', () => {
 					}),
 				})
 				.where(eq(tasks.id, f.taskId))
+			if (scenario === 'changed scope')
+				await db
+					.update(tasks)
+					.set({ ticket_description: 'Measure with real usage' })
+					.where(eq(tasks.id, f.taskId))
 			const claim = () => f.claim(true, false, scenario !== 'legacy')
 			const observation = await claim()
 			expect(observation?.kind).toBe('observe')
@@ -1357,7 +1369,7 @@ describe('Persisted automatic delivery', () => {
 					status: 'pending',
 				})
 			expect(await f.complete(observation!.leaseId, [merged])).toBe(true)
-			if (scenario !== 'changed' && scenario !== 'checkout') {
+			if (scenario !== 'changed' && scenario !== 'merge' && scenario !== 'checkout') {
 				expect(await f.state()).toMatchObject({ phase: 'attention', recoveryAttempts: 1 })
 				return
 			}
@@ -1376,7 +1388,7 @@ describe('Persisted automatic delivery', () => {
 			}
 			await f.complete(inspect!.leaseId, [merged])
 			expect(await f.state()).toMatchObject({ phase: 'review', passes: 2, recoveryAttempts: 1, heads: [merged] })
-			expect(await f.review({ automaticMergeAllowed: false })).toBe(true)
+			expect(await f.review({ automaticMergeAllowed: scenario === 'merge' })).toBe(true)
 			await f.idle()
 			const recheck = await claim()
 			expect(recheck?.kind).toBe('inspect')

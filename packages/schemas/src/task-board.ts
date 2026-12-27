@@ -3,7 +3,7 @@ import {
 	AutomaticDeliverySchema,
 	describeManualMergeOffer,
 	mergedAttentionObservation,
-	MERGED_PR_ATTENTION,
+	mergedAttentionReason,
 	type AutomaticDelivery,
 	type DeliveryAlertReceipt,
 } from './zod/automatic-delivery'
@@ -111,6 +111,7 @@ export interface BoardHostInput extends HostHeartbeat {
 }
 
 export interface BoardTaskInput {
+	ticket_description?: string | null
 	organization_id?: string | null
 	automatic_delivery?: unknown
 	implementation_reconciliation?: unknown
@@ -265,6 +266,7 @@ function describeBlockerAlert(receipts: BlockerAlert | undefined): BoardBlockerA
 }
 
 function describeDelivery(
+	description: string | null | undefined,
 	delivery: AutomaticDelivery | undefined,
 	sessions: readonly BoardSessionInput[],
 	latest?: BoardSessionInput,
@@ -282,7 +284,7 @@ function describeDelivery(
 		const offer = inReview && describeManualMergeOffer(delivery)
 		const choice = delivery.manualMergeCompletion?.status
 		const blockerReason = diagnosis ? [diagnosis.reason, diagnosis.nextAction].join(' ') : delivery.attention
-		let reason = inReview && !recovered ? MERGED_PR_ATTENTION : blockerReason
+		let reason = inReview && !recovered ? mergedAttentionReason(delivery, description) : blockerReason
 		if (offer && !choice) reason = 'PR merged on GitHub. Review completion with test gaps.'
 		if (offer && choice === 'verifying') reason = 'PR merged on GitHub. Confirming the merge before completion.'
 		return {
@@ -416,7 +418,7 @@ export function describeBoardTask(
 
 	const stage = assignStage(activeSessions, latest)
 	const automaticDelivery = decodeJsonColumn(AutomaticDeliverySchema, task.automatic_delivery) ?? undefined
-	const stockDelivery = describeDelivery(automaticDelivery, activeSessions, latest)
+	const stockDelivery = describeDelivery(task.ticket_description, automaticDelivery, activeSessions, latest)
 	const reconciliation = decodeImplementationReconciliation(task.implementation_reconciliation)
 	const decision = reconciliation?.decision
 	let delivery: BoardDelivery | null = stockDelivery

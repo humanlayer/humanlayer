@@ -717,7 +717,8 @@ export async function canNotifyManualMergeDecision(tx: Tx, task: Task, delivery:
 function mergedPublicationInvalidation(task: Task, delivery: AutomaticDelivery, history: Session[], source?: Session) {
 	if (
 		task.is_draft ||
-		delivery.mode !== 'pr-only' ||
+		delivery.mode === 'archive-only' ||
+		(delivery.mode === 'merge' && !delivery.reviews.length) ||
 		source?.status !== 'ready_for_input' ||
 		source.archived ||
 		source.host_id !== delivery.hostId ||
@@ -741,7 +742,7 @@ async function canReviewSupersedingMerge(
 ) {
 	const review = delivery.reviews.at(-1)
 	return Boolean(
-		delivery.mode === 'pr-only' &&
+		delivery.mode !== 'archive-only' &&
 		!delivery.mergedPublicationRecovery &&
 		!delivery.observedHandoffRecovery &&
 		!delivery.recoveredCommits &&

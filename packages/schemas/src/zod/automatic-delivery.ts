@@ -314,6 +314,25 @@ export function decodeDelivery(value: unknown): AutomaticDelivery | null {
 
 export const MERGED_PR_ATTENTION = 'PR merged on GitHub. Verify remaining acceptance before completing this task.'
 
+export function mergedAttentionReason(delivery: AutomaticDelivery, description?: string | null) {
+	if (description !== undefined) {
+		try {
+			const revision: unknown = JSON.parse(delivery.workRevision)
+			if (
+				Array.isArray(revision) &&
+				revision.length === 2 &&
+				typeof revision[0] === 'string' &&
+				(revision[1] === null || typeof revision[1] === 'string') &&
+				revision[1] !== description
+			)
+				return 'PR merged. The task description changed. Verify the updated requirements before closing.'
+		} catch {
+			// Legacy revisions do not carry a comparable description.
+		}
+	}
+	return MERGED_PR_ATTENTION
+}
+
 export function mergedAttentionObservation(delivery?: AutomaticDelivery) {
 	const observed = delivery?.attentionObservation
 	if (observed && observed.heads.length === delivery?.targets.length && observed.heads.every((head) => head.merged))
