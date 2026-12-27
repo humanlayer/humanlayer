@@ -61,6 +61,23 @@ function delivery(heads: DeliveryHead[]): AutomaticDelivery {
 }
 
 describe('board projection of read-only PR observation', () => {
+	it('explains changed requirements without exposing either description or inferring a change from legacy data', () => {
+		const current = delivery([mergedHead])
+		const reason = () => {
+			const result = describeBoardTask({ automatic_delivery: current, ticket_description: 'private current' }, [
+				idle,
+			]).delivery
+			return result?.status === 'blocked' ? result.reason : undefined
+		}
+		expect(reason()).toContain('Verify remaining acceptance')
+		current.workRevision = JSON.stringify(['[]', 'private current'])
+		expect(reason()).toContain('Verify remaining acceptance')
+		current.workRevision = JSON.stringify(['[]', 'private former'])
+		expect(reason()).toBe(
+			'PR merged. The task description changed. Verify the updated requirements before closing.',
+		)
+	})
+
 	it('shows merged recorder work in review with acceptance pending and the existing alert gap', () => {
 		const current = delivery([mergedHead])
 		const original = JSON.stringify(current)

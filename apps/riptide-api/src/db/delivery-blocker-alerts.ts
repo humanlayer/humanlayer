@@ -12,7 +12,7 @@ import {
 	deliveryReviewVerdict,
 	describeManualMergeOffer,
 	mergedAttentionObservation,
-	MERGED_PR_ATTENTION,
+	mergedAttentionReason,
 	sameDeliveryHeads,
 	type AutomaticDelivery,
 	type DeliveryAlertReceipt,
@@ -415,14 +415,15 @@ async function isExhaustedAndIdle(tx: DeliveryTransaction, task: Task, blocker: 
 	)
 }
 
-function reminderReason(blocker: ActiveBlocker) {
+function reminderReason(task: Task, blocker: ActiveBlocker) {
 	const diagnosis = blocker.delivery?.attentionDiagnosis
 	if (
-		!blocker.delivery?.mergedPublicationRecovery &&
+		blocker.delivery &&
+		!blocker.delivery.mergedPublicationRecovery &&
 		!blocker.delivery?.observedHandoffRecovery &&
 		mergedAttentionObservation(blocker.delivery)
 	)
-		return MERGED_PR_ATTENTION
+		return mergedAttentionReason(blocker.delivery, task.ticket_description)
 	if (diagnosis) return [diagnosis.reason, diagnosis.nextAction].join(' ')
 	return blocker.reason
 }
@@ -455,7 +456,9 @@ function deliveryMessage(task: Task, blocker: ActiveBlocker, isReminder: boolean
 	return {
 		routes: blocker.routes,
 		deliverySessionIds: blocker.deliverySessionIds,
-		nativeReason: isReminder ? 'Still needs attention after 24 hours. ' + reminderReason(blocker) : blocker.reason,
+		nativeReason: isReminder
+			? 'Still needs attention after 24 hours. ' + reminderReason(task, blocker)
+			: blocker.reason,
 		slackReason: isReminder ? 'Still needs attention after 24 hours.' : blocker.slackReason,
 		relayReason: blocker.relayReason,
 		relayBlocker: blocker.relayBlocker,
@@ -853,7 +856,7 @@ export async function validateSlackBlockerDispatch(
 				return { slots: [] }
 		}
 		if (blocker.delivery) {
-			if (blocker.mergeReadyAt === undefined) guidance = reminderReason(blocker)
+			if (blocker.mergeReadyAt === undefined) guidance = reminderReason(task, blocker)
 			else
 				currentAttention = {
 					kind: 'owner_input',
