@@ -452,6 +452,7 @@ describe('daemon/sessions/update context window limit', async () => {
 			const workspaceId = uuidv7()
 			const repository = { ...source, defaultBranch: base, branch }
 			const path = `/tmp/admission/${workspaceId}`
+			const homeDirectory = branch === 'second' ? '/tmp' : undefined
 			await db.insert(workspaces).values({
 				...owner,
 				id: workspaceId,
@@ -482,14 +483,14 @@ describe('daemon/sessions/update context window limit', async () => {
 			const row = await createSession({
 				task_id: taskId,
 				host_id: hostId,
-				working_directory: path,
+				working_directory: homeDirectory ? '~' + path.slice(homeDirectory.length) : path,
 				status: 'ready_for_launch',
 				model: 'gpt-6.1-terra',
 				effort: 'medium',
 				coding_agent: codingAgent,
 				provider: codingAgent === 'claude' ? 'anthropic' : 'codex',
 			})
-			return { row, codingAgent, taskId, proof: { sessionId: row.id, path, branch } }
+			return { row, codingAgent, taskId, proof: { sessionId: row.id, path, branch, homeDirectory } }
 		}
 		const first = await createWork('first', 'main')
 		const conflict = await createWork('first', 'main', false, 'fold')
@@ -541,6 +542,9 @@ describe('daemon/sessions/update context window limit', async () => {
 		expect(await claim(conflict, [first])).toBe('checkout-conflict')
 		expect(await claim(dependent, [first])).toBe('dependency-conflict')
 		expect(await claim(second)).toBe('unknown-scope')
+		for (const homeDirectory of [undefined, '/another-home']) {
+			expect(await claim({ ...second, proof: { ...second.proof, homeDirectory } }, [first])).toBe('unknown-scope')
+		}
 		expect(await claim(second, [first], 1)).toBe('worker-limit')
 		expect(await claim(second, [first])).toBe('claimed')
 		expect(await claim(third, [first, second])).toBe('writer-limit')

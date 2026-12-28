@@ -83,7 +83,7 @@ export async function checkSessionRunAdmission(
 		hostId: string
 		capacity: number
 		writerCapacity?: number
-		worktrees: readonly { sessionId: string; path: string; branch: string }[]
+		worktrees: readonly { sessionId: string; path: string; branch: string; homeDirectory?: string }[]
 	},
 ) {
 	const placement = workspaceRepositoryStatusForUserForHost
@@ -106,10 +106,11 @@ export async function checkSessionRunAdmission(
 				name: tasks.name,
 				organizationId: sessions.organization_id,
 				repositories: workspaces.repositories,
-				materialized: sql<boolean>`exists (select 1 from ${placement} where
+				materialized: sql<string | null>`(select ${placement.materialization} ->> 'path' from ${placement} where
 			${placement.workspace_id} = ${tasks.workspace_id} and ${placement.user_id} = ${sessions.created_by} and
 			${placement.host_id} = ${sessions.host_id} and ${placement.status} = 'done' and
-			${placement.materialization} ->> 'path' = ${sessions.working_directory} and
+			${placement.materialization} ->> 'kind' = 'worktree' and
+			${placement.repository_identity} = ${workspaces.repositories} -> 0 ->> 'repositoryIdentity' and
 			${placement.materialization} ->> 'branch' = ${workspaces.repositories} -> 0 ->> 'branch')`,
 			})
 			.from(sessions)
@@ -134,14 +135,20 @@ export async function checkSessionRunAdmission(
 		worktree:
 			row.materialized &&
 			row.repositories?.length === 1 &&
-			posix.isAbsolute(row.worktree) &&
+			posix.isAbsolute(row.materialized) &&
 			input.worktrees.some(
 				(proof) =>
 					proof.sessionId === row.id &&
-					proof.path === row.worktree &&
+					proof.path === row.materialized &&
+					(row.worktree === proof.path ||
+						(row.worktree.startsWith('~/') &&
+							!!proof.homeDirectory &&
+							posix.isAbsolute(proof.homeDirectory) &&
+							proof.homeDirectory + row.worktree.slice(1) === proof.path)) &&
+					posix.normalize(proof.path) === proof.path &&
 					proof.branch === row.repositories?.[0]?.branch,
 			)
-				? posix.normalize(row.worktree).replace(/\/$/, '').normalize().toLowerCase()
+				? posix.normalize(row.materialized).replace(/\/$/, '').normalize().toLowerCase()
 				: null,
 		name: row.name?.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() || null,
 		deliverables: [

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstat, realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -17,8 +18,11 @@ import logger from '@/logger'
 const git = promisify(execFile)
 const occupiedStatuses = new Set<string>(SESSION_RUN_OCCUPIED_STATUSES)
 
-async function inspectWorktree(session: { id: string; working_directory: string }) {
-	const cwd = session.working_directory
+export async function inspectWorktree(session: { id: string; working_directory: string }) {
+	const directory = session.working_directory
+	const homeDirectory = directory.startsWith('~/') ? process.env.HOME || homedir() : undefined
+	// Keep the original spelling so realpath rejects traversal and symlink aliases.
+	const cwd = homeDirectory ? homeDirectory + directory.slice(1) : directory
 	try {
 		if ((await realpath(cwd)) !== cwd) return undefined
 		const dependencies = await lstat(join(cwd, 'node_modules')).catch((error) => {
@@ -33,7 +37,7 @@ async function inspectWorktree(session: { id: string; working_directory: string 
 		const [root, gitDir, ref] = stdout.trimEnd().split('\n')
 		const prefix = 'refs/heads/'
 		if (root === cwd && gitDir?.includes('/.git/worktrees/') && ref?.startsWith(prefix))
-			return { sessionId: session.id, path: cwd, branch: ref.slice(prefix.length) }
+			return { sessionId: session.id, path: cwd, homeDirectory, branch: ref.slice(prefix.length) }
 	} catch {
 		// Unknown workspaces may still run alone.
 	}
