@@ -18,7 +18,15 @@ const execFileAsync = promisify(execFile)
 interface DaemonLaunchOptions {
 	token?: string
 	launchToken?: string
+	pat?: string
 	selfUpdate?: boolean
+}
+
+export const PERSONAL_ACCESS_TOKEN_ENV = 'HUMANLAYER_PAT'
+
+interface DaemonCredential {
+	token: string
+	source: DaemonCredentialSource
 }
 
 export function loginCommandForEnvironment(envName: EnvironmentName): string {
@@ -47,49 +55,66 @@ export function formatDaemonLaunchError(error: unknown, envName: EnvironmentName
 	return `Failed to launch daemon: ${error instanceof Error ? error.message : String(error)}`
 }
 
+async function createDaemonToken(apiOrigin: string, bearerToken: string): Promise<string> {
+	// Get host_id (reads/creates ~/.humanlayer/riptide/host_id)
+	const hostId = await getHostId()
+	console.log('Exchanging token for daemon credentials...')
+	const { token } = await createApiORPCClient(apiOrigin, bearerToken).auth.daemon.token.create({ hostId })
+	return token
+}
+
+export async function resolveDaemonCredential(
+	envName: EnvironmentName,
+	envConfig: EnvironmentConfig,
+	options: Pick<DaemonLaunchOptions, 'token' | 'launchToken' | 'pat'>,
+	env: Record<string, string | undefined> = process.env,
+): Promise<DaemonCredential> {
+	const explicitToken = options.token ?? env.RIPTIDE_DAEMON_TOKEN
+	if (explicitToken) {
+		// Direct token passthrough — skip all auth
+		console.log('Using provided daemon token.')
+		return { token: explicitToken, source: 'explicit-token' }
+	}
+
+	if (options.launchToken) {
+		// Launch token → exchange for daemon token
+		const hostId = await getHostId()
+		console.log('Exchanging launch token for daemon credentials...')
+		const unauthClient = createUnauthenticatedApiORPCClient(envConfig.apiOrigin)
+		const { token } = await unauthClient.auth.daemon.token.exchange({
+			launchToken: options.launchToken,
+			hostId,
+		})
+		console.log('Daemon token obtained via launch token exchange.')
+		return { token, source: 'launch-token' }
+	}
+
+	// A personal access token needs no interactive login, so a supervised daemon can
+	// re-authenticate on every restart instead of depending on a stored session staying fresh.
+	const pat = options.pat ?? env[PERSONAL_ACCESS_TOKEN_ENV]
+	if (pat) {
+		const token = await createDaemonToken(envConfig.apiOrigin, pat)
+		console.log('Daemon token obtained via personal access token.')
+		return { token, source: 'personal-access-token' }
+	}
+
+	const session = await resolveWorkOSToken(envName, envConfig)
+	const token = await createDaemonToken(envConfig.apiOrigin, session.access_token)
+	console.log('Daemon token obtained.')
+	return { token, source: 'stored-session' }
+}
+
 export async function daemonLaunchCommand(
 	envName: EnvironmentName,
 	envConfig: EnvironmentConfig,
 	options: DaemonLaunchOptions,
 ): Promise<void> {
 	try {
-		// Resolve the daemon token
-		let daemonToken: string
-		let credentialSource: DaemonCredentialSource
-
-		const explicitToken = options.token ?? process.env.RIPTIDE_DAEMON_TOKEN
-		if (explicitToken) {
-			// Direct token passthrough — skip all auth
-			daemonToken = explicitToken
-			credentialSource = 'explicit-token'
-			console.log('Using provided daemon token.')
-		} else if (options.launchToken) {
-			// Launch token → exchange for daemon token
-			const hostId = await getHostId()
-			console.log('Exchanging launch token for daemon credentials...')
-			const unauthClient = createUnauthenticatedApiORPCClient(envConfig.apiOrigin)
-			const { token } = await unauthClient.auth.daemon.token.exchange({
-				launchToken: options.launchToken,
-				hostId,
-			})
-			daemonToken = token
-			credentialSource = 'launch-token'
-			console.log('Daemon token obtained via launch token exchange.')
-		} else {
-			// WorkOS auth → daemon token exchange
-			const session = await resolveWorkOSToken(envName, envConfig)
-
-			// Get host_id (reads/creates ~/.humanlayer/riptide/host_id)
-			const hostId = await getHostId()
-
-			// Exchange WorkOS token for daemon token
-			console.log('Exchanging token for daemon credentials...')
-			const apiClient = createApiORPCClient(envConfig.apiOrigin, session.access_token)
-			const { token } = await apiClient.auth.daemon.token.create({ hostId })
-			daemonToken = token
-			credentialSource = 'stored-session'
-			console.log('Daemon token obtained.')
-		}
+		const { token: daemonToken, source: credentialSource } = await resolveDaemonCredential(
+			envName,
+			envConfig,
+			options,
+		)
 
 		// Import and start the daemon in-process
 		// When launched via CLI, always log to stdout so operators can see daemon output.

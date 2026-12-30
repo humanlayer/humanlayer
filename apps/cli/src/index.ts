@@ -54,8 +54,9 @@ daemon
 	.description('Launch the daemon in the foreground')
 	.option('--token <token>', 'Daemon auth token (skip auth flow)')
 	.option('--launch-token <token>', 'Launch token for non-interactive environments')
+	.option('--pat <value>', 'HumanLayer personal access token, for hosts without a login (also HUMANLAYER_PAT)')
 	.option('--no-self-update', 'Refuse in-app updates (also HUMANLAYER_DISABLE_SELF_UPDATE=1)')
-	.action((options: { token?: string; launchToken?: string; selfUpdate?: boolean }) => {
+	.action((options: { token?: string; launchToken?: string; pat?: string; selfUpdate?: boolean }) => {
 		const envName = getEnv()
 		const envConfig = resolveEnvironmentConfig(envName)
 		return daemonLaunchCommand(envName, envConfig, options)

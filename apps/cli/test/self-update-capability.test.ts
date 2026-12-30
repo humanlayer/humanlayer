@@ -40,7 +40,7 @@ describe('resolveSelfUpdateCapability', () => {
 		expect(resolveSelfUpdateCapability(input({ env: { INVOCATION_ID: 'abc' } }))?.supervisor).toBe('systemd')
 	})
 
-	it.each(['stored-session', 'explicit-token'] as const)(
+	it.each(['stored-session', 'explicit-token', 'personal-access-token'] as const)(
 		'allows a systemd restart with a %s credential',
 		(credentialSource) => {
 			expect(

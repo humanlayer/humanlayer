@@ -1,6 +1,6 @@
 import { CLI_PACKAGE_NAME } from '../lib/macros'
 
-export type DaemonCredentialSource = 'stored-session' | 'explicit-token' | 'launch-token'
+export type DaemonCredentialSource = 'stored-session' | 'explicit-token' | 'launch-token' | 'personal-access-token'
 
 export interface SelfUpdateCapability {
 	packageSpecifier: string

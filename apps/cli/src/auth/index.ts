@@ -49,9 +49,14 @@ export async function resolveWorkOSTokenWithDeps(
 			}
 			await deps.save(envName, session)
 			return session
-		} catch {
+		} catch (error) {
 			stored = await deps.load(envName)
 			if (stored && !isSessionExpired(stored)) return stored
+			const reason = error instanceof Error ? error.message : String(error)
+			throw new Error(
+				`The stored login has expired and could not be refreshed (${reason}). Run \`humanlayer login\` first, or pass --token.`,
+				{ cause: error },
+			)
 		}
 	}
 
