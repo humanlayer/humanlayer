@@ -4,8 +4,6 @@ linker = "isolated"
 linkWorkspacePackages = true
 minimumReleaseAge = 604800 # 7 days in seconds
 minimumReleaseAgeExcludes = [
-  # GHSA-3924-r96c-gp9w: 11.0.10 clears the 7-day gate Dec 7 at 19:39 UTC.
-  "minimatch",
   "@anthropic-ai/claude-agent-sdk",
   "@anthropic-ai/claude-agent-sdk-darwin-arm64",
   "@anthropic-ai/claude-agent-sdk-darwin-x64",
