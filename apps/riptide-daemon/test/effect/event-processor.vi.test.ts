@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { ChangeEvent } from '@durable-streams/state'
 import * as BunServices from '@effect/platform-bun/BunServices'
@@ -5,10 +9,11 @@ import type { Session } from '@humanlayer/db/tables/sessions'
 import type { RiptideDaemonApiContract } from '@humanlayer/riptide-api-contract/contract-router'
 import type { StreamEvent } from '@humanlayer/streams/events'
 import type { ContractRouterClient } from '@orpc/contract'
-import { Effect, Layer, Ref, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, Layer, Ref, Stream } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { createTestSession } from '../helpers/session-fixtures'
+import { makeMockDaemonApiLayer } from '../mocks/daemon-api.mock'
 
 // Record API calls made by the Effect-native event workflow.
 const _mock = vi.fn
@@ -39,6 +44,7 @@ import { ClaudeSdkError } from '../../src/effects/services/claude-sessions/sdk/c
 import type { ClaudeSdkSession } from '../../src/effects/services/claude-sessions/sdk/claude-sdk-session.service'
 import { processClaudeEvents } from '../../src/effects/services/claude-sessions/workflows/process-events'
 import { DaemonApiLive } from '../../src/effects/services/daemon-api/daemon-api.layer'
+import type { DaemonApi } from '../../src/effects/services/daemon-api/daemon-api.service'
 import {
 	DurableStreamWriter,
 	StreamProducerLive,
@@ -150,6 +156,90 @@ describe('processClaudeEvents', () => {
 		)
 
 		await expect(Effect.runPromise(program)).rejects.toThrow('interrupted SDK output')
+	})
+
+	test("reports agent commands under the session's recorded working directory", async () => {
+		const homeDirectory = await mkdtemp(join(tmpdir(), 'session-agent-commands-'))
+		try {
+			const workspace = join(homeDirectory, 'repo')
+			const skillDirectory = join(workspace, '.claude', 'skills', 'repo-skill')
+			await mkdir(skillDirectory, { recursive: true })
+			await writeFile(join(skillDirectory, 'SKILL.md'), '---\ndescription: Repo rules\n---\n')
+
+			// The composer looks commands up by `working_directory`, while the SDK reports an absolute cwd.
+			const session = createTestSession({ working_directory: '~/repo' })
+			const interruptState = await createInterruptState()
+			type ReportInput = Parameters<(typeof DaemonApi)['Service']['reportAgentCommands']>[0]
+
+			const report = await Effect.runPromise(
+				Effect.gen(function* () {
+					const reported = yield* Deferred.make<ReportInput>()
+					const [init] = createMockEventIterator([
+						{ type: 'system', subtype: 'init', session_id: 'sdk-1', model: 'haiku', cwd: workspace },
+					])
+					const sdkSession: ClaudeSdkSession = {
+						// Stays open until the report lands, because ending the stream interrupts it.
+						output: Stream.concat(
+							Stream.fromIterable([init!]),
+							Stream.fromEffect(Deferred.await(reported)).pipe(Stream.drain),
+						),
+						input: { sendMessage: () => Effect.void, close: Effect.void },
+						controls: {
+							interrupt: Effect.void,
+							setModel: () => Effect.void,
+							setPermissionMode: () => Effect.void,
+							supportedCommands: Effect.succeed([
+								{ name: 'plugin:command', description: 'From a plugin', argumentHint: '' },
+							]),
+							readUsage: Effect.succeed(undefined),
+						},
+						markCompleted: Effect.void,
+					}
+					yield* processClaudeEvents({ session, sdkSession, interruptState }).pipe(
+						Effect.provide(
+							makeMockDaemonApiLayer({
+								updateSession: () => Effect.succeed({ success: true, transactionId: 'update-1' }),
+								reportAgentCommands: (input) =>
+									Deferred.succeed(reported, input).pipe(Effect.as({ updated: true })),
+							}),
+						),
+					)
+					return yield* Deferred.await(reported)
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						StreamProducerLive.pipe(
+							Layer.provide(
+								Layer.succeed(DurableStreamWriter, {
+									sessionId: session.id,
+									append: () => Effect.void,
+									flush: () => Effect.void,
+								}),
+							),
+						),
+					),
+					Effect.provide(HostUsageLimitsLive),
+					Effect.provide(BunServices.layer),
+					Effect.provide(
+						Layer.succeed(
+							ConfigProvider.ConfigProvider,
+							ConfigProvider.fromUnknown({
+								HOME: homeDirectory,
+								CLAUDE_CONFIG_DIR: join(homeDirectory, '.claude'),
+							}),
+						),
+					),
+				),
+			)
+
+			expect(report).toMatchObject({
+				workspacePath: '~/repo',
+				commands: [{ name: 'plugin:command' }],
+				skills: [{ name: 'repo-skill', description: 'Repo rules', scope: 'project' }],
+			})
+		} finally {
+			await rm(homeDirectory, { recursive: true, force: true })
+		}
 	})
 
 	describe('closeInputStream callback', () => {

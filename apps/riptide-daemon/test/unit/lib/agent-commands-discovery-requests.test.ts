@@ -24,7 +24,12 @@ const writeSkill = Effect.fn(function* (claudeRoot: string, name: string) {
 	)
 })
 
-const reportRequested = (input: { configDirectory: string; workspacePath: string; reports: ReportInput[] }) =>
+const reportRequested = (input: {
+	configDirectory: string
+	homeDirectory?: string
+	workspacePath: string
+	reports: ReportInput[]
+}) =>
 	reportDiscoveredWorkspaceCommands({ hostId: 'host-1', workspacePath: input.workspacePath }).pipe(
 		Effect.provide(
 			Layer.mergeAll(
@@ -40,7 +45,10 @@ const reportRequested = (input: { configDirectory: string; workspacePath: string
 				),
 				Layer.succeed(
 					ConfigProvider.ConfigProvider,
-					ConfigProvider.fromUnknown({ CLAUDE_CONFIG_DIR: input.configDirectory }),
+					ConfigProvider.fromUnknown({
+						CLAUDE_CONFIG_DIR: input.configDirectory,
+						HOME: input.homeDirectory ?? '/home/unused',
+					}),
 				),
 			),
 		),
@@ -74,6 +82,24 @@ describe('reportDiscoveredWorkspaceCommands', () => {
 						],
 						keepExistingCommands: true,
 					},
+				])
+			}),
+		),
+	)
+
+	it.effect('reports a home-relative directory under the path that was requested', () =>
+		withPlatform(
+			Effect.gen(function* () {
+				const path = yield* Path.Path
+				const configDirectory = yield* makeTempDirectory
+				const homeDirectory = yield* makeTempDirectory
+				yield* writeSkill(path.join(homeDirectory, 'repo', '.claude'), 'repo-skill')
+				const reports: ReportInput[] = []
+
+				yield* reportRequested({ configDirectory, homeDirectory, workspacePath: '~/repo', reports })
+
+				expect(reports).toMatchObject([
+					{ workspacePath: '~/repo', skills: [{ name: 'repo-skill', scope: 'project' }] },
 				])
 			}),
 		),

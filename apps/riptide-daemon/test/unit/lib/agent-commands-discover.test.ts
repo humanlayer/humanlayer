@@ -25,12 +25,16 @@ const writeCommand = Effect.fn(function* (root: string, relativePath: string, co
 	yield* fs.writeFileString(fullPath, contents)
 })
 
-const discoverWithConfigDirectory = (configDirectory: string, input: DiscoverAgentCommandsInput = {}) =>
+const discoverWithConfigDirectory = (
+	configDirectory: string,
+	input: DiscoverAgentCommandsInput = {},
+	homeDirectory = '/home/unused',
+) =>
 	discoverAgentCommands(input).pipe(
 		Effect.provide(
 			Layer.succeed(
 				ConfigProvider.ConfigProvider,
-				ConfigProvider.fromUnknown({ CLAUDE_CONFIG_DIR: configDirectory }),
+				ConfigProvider.fromUnknown({ CLAUDE_CONFIG_DIR: configDirectory, HOME: homeDirectory }),
 			),
 		),
 	)
@@ -162,6 +166,25 @@ describe('discoverAgentCommands', () => {
 				)
 
 				const { skills } = yield* discoverWithConfigDirectory(configDir, { workspacePath: workspace })
+
+				expect(skills).toEqual([{ name: 'project-only', description: 'From project', scope: 'project' }])
+			}),
+		),
+	)
+
+	it.effect('finds project skills in a workspace given relative to the home directory', () =>
+		withPlatform(
+			Effect.gen(function* () {
+				const path = yield* Path.Path
+				const configDir = yield* makeTempDirectory
+				const home = yield* makeTempDirectory
+				yield* writeSkill(
+					path.join(home, 'repo', '.claude'),
+					'project-only',
+					'---\ndescription: From project\n---\n',
+				)
+
+				const { skills } = yield* discoverWithConfigDirectory(configDir, { workspacePath: '~/repo' }, home)
 
 				expect(skills).toEqual([{ name: 'project-only', description: 'From project', scope: 'project' }])
 			}),

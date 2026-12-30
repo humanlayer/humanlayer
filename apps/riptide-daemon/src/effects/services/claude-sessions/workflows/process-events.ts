@@ -504,26 +504,28 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 			)
 			const publicationWorker = yield* makeDurablePublicationWorker(sessionId, streamProducer)
 
+			// The composer finds this row by the session's exact `working_directory`, which can be
+			// home-relative, so report under that rather than the absolute cwd the SDK gives.
+			const workspacePath = input.session.working_directory
 			// The SDK reports skills as bare names; their descriptions and scope only exist on disk.
-			const reportWorkspaceAgentCommands = (report: { readonly cwd: string }) =>
-				Effect.gen(function* () {
-					const supported = yield* input.sdkSession.controls.supportedCommands
-					const { skills } = yield* discoverAgentCommands({ workspacePath: report.cwd })
-					yield* api.reportAgentCommands({
-						hostId: input.session.host_id,
-						agent: 'claude',
-						workspacePath: report.cwd,
-						commands: toAgentCommands(supported),
-						skills,
-					})
-				}).pipe(
-					captureAgentCommandsReportFailureAndContinue({
-						hostId: input.session.host_id,
-						workspacePath: report.cwd,
-						sessionId,
-					}),
-					Effect.withSpan('agent_commands.report_workspace'),
-				)
+			const reportWorkspaceAgentCommands = Effect.gen(function* () {
+				const supported = yield* input.sdkSession.controls.supportedCommands
+				const { skills } = yield* discoverAgentCommands({ workspacePath })
+				yield* api.reportAgentCommands({
+					hostId: input.session.host_id,
+					agent: 'claude',
+					workspacePath,
+					commands: toAgentCommands(supported),
+					skills,
+				})
+			}).pipe(
+				captureAgentCommandsReportFailureAndContinue({
+					hostId: input.session.host_id,
+					workspacePath,
+					sessionId,
+				}),
+				Effect.withSpan('agent_commands.report_workspace'),
+			)
 
 			yield* Stream.runForEach(
 				pairCompactBoundariesWithSummaries(input.sdkSession.output),
@@ -541,7 +543,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 										resolvedModel: event.model,
 										isCompacting: false,
 									})
-									yield* reportWorkspaceAgentCommands({ cwd: event.cwd }).pipe(Effect.forkScoped)
+									yield* reportWorkspaceAgentCommands.pipe(Effect.forkScoped)
 									yield* recordUsageSnapshot.pipe(Effect.forkScoped)
 									break
 								}
