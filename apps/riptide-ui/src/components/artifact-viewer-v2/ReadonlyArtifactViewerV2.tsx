@@ -14,6 +14,8 @@ import type { Editor } from '@tiptap/react'
 import { Search } from 'lucide-react'
 import { useCallback, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 
+import { TaskDocumentFileLinks, useTaskDocumentImageRenderer } from './TaskDocumentFiles'
+
 export interface ReadonlyArtifactViewerV2Props {
 	content: string
 	fileName: string
@@ -28,6 +30,8 @@ export interface ReadonlyArtifactViewerV2Props {
 	hideHeader?: boolean
 	actionsMenu?: ReactNode
 	customLanguageRenderers?: CustomLanguageRenderers
+	/** The artifact ID of a task's document, so its images and links to other files of the task work. */
+	documentId?: string
 	structuredSearchRef?: RefObject<JsonArtifactSearchHandle | null>
 	children?: ReactNode
 }
@@ -50,10 +54,12 @@ function ReadonlyArtifactViewerV2Composition({
 	hideHeader = false,
 	actionsMenu,
 	customLanguageRenderers,
+	documentId,
 	structuredSearchRef,
 	children,
 }: ReadonlyArtifactViewerV2Props) {
-	const editor = useMarkdownViewerV2Editor({ content, customLanguageRenderers })
+	const imageRenderer = useTaskDocumentImageRenderer(documentId)
+	const editor = useMarkdownViewerV2Editor({ content, customLanguageRenderers, imageRenderer })
 	const syncExternalEditor = useCallback(
 		(node: HTMLSpanElement | null) => {
 			if (externalEditorRef) externalEditorRef.current = node ? editor : null
@@ -96,7 +102,11 @@ function ReadonlyArtifactViewerV2Composition({
 						content={content}
 						fileName={fileName}
 						viewMode={viewMode === 'rendered' ? 'rendered' : 'raw'}
-						renderedMarkdown={<MarkdownViewerV2 editor={editor} />}
+						renderedMarkdown={
+							<TaskDocumentFileLinks documentId={documentId}>
+								<MarkdownViewerV2 editor={editor} />
+							</TaskDocumentFileLinks>
+						}
 						searchQuery={searchQuery}
 						searchCurrentMatch={searchCurrentMatch}
 						structuredSearchRef={structuredSearchRef}

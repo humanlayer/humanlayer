@@ -5,6 +5,7 @@ import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
+import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
 import { taskOrganizationAcl } from '@humanlayer/db/tables/task-organization-acl'
 import { taskUserAcl } from '@humanlayer/db/tables/task-user-acl'
 import { taskUserSettings } from '@humanlayer/db/tables/task-user-settings'
@@ -19,14 +20,16 @@ import type { AppConfig } from '../app-config'
 import { ElectricProxy } from '../lib/effect/electric-proxy.service'
 import type { ElectricRequestContext } from '../lib/electric-error-handler'
 import { isSharedArtifactAccessible, isSharedArtifactCommentAccessible } from '../lib/queries'
-import { isUuid } from '../lib/validation'
+import { isFolderPath, isUuid } from '../lib/validation'
 import {
 	applyWhereToUrl,
 	buildWhereFragment,
 	buildWhereFragmentForSharedArtifact,
 	buildWhereFragmentForSharedArtifactComments,
+	buildWhereFragmentForSharedFolders,
 	buildWhereFragmentForTasks,
 	buildWhereFragmentWithAcl,
+	isInFolder,
 } from '../lib/where-builder'
 import { createAuthMiddleware } from '../middleware'
 import { buildElectricOriginUrl, createElectricOriginMiddleware } from './electric-origin'
@@ -211,13 +214,36 @@ export function createV1App(config: AppConfig) {
 			return c.json({ error: 'Invalid taskId format' }, StatusCodes.BAD_REQUEST)
 		}
 
+		// Only the artifacts in this folder. An empty path is an error, so it can't mean every artifact.
+		const folder = c.req.query('path')
+		if (folder !== undefined && !isFolderPath(folder)) {
+			return c.json({ error: 'Invalid path' }, StatusCodes.BAD_REQUEST)
+		}
+
 		const { organizationId, userId } = c.var.authContext
 		c.var.electricOriginUrl.searchParams.set('table', getTableName(artifacts))
+		const inTask = { column: artifacts.task_id, value: taskId }
 		const { fragment, params } = buildWhereFragmentWithAcl(
 			artifacts,
 			{ organizationId, userId },
-			{ additionalConditions: [{ column: artifacts.task_id, value: taskId }] },
+			{
+				additionalConditions:
+					folder === undefined ? [inTask] : [inTask, isInFolder(artifacts.file_name, folder)],
+			},
 		)
+		applyWhereToUrl(c.var.electricOriginUrl, fragment, params)
+		return proxyElectricResponseWithRuntime(config, c.var.electricOriginUrl, undefined, c.req)
+	})
+
+	// The folders that other tasks share with this one. A reader gets their files by asking for the
+	// source task's artifacts, which checks access to that task.
+	app.all('/tasks/:taskId/shared-folders', async (c) => {
+		const taskId = c.req.param('taskId')
+		if (!isUuid(taskId)) {
+			return c.json({ error: 'Invalid taskId format' }, StatusCodes.BAD_REQUEST)
+		}
+		c.var.electricOriginUrl.searchParams.set('table', getTableName(sharedFolders))
+		const { fragment, params } = buildWhereFragmentForSharedFolders(c.var.authContext, taskId)
 		applyWhereToUrl(c.var.electricOriginUrl, fragment, params)
 		return proxyElectricResponseWithRuntime(config, c.var.electricOriginUrl, undefined, c.req)
 	})

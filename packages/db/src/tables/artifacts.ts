@@ -30,6 +30,8 @@ export const artifacts = pgTable(
 			.notNull(),
 
 		file_name: text('file_name').notNull(),
+		// The paths it was moved away from, newest last, so old links and out-of-date hosts still find it
+		former_names: text('former_names').array(),
 
 		content: text('content').notNull(),
 
@@ -73,26 +75,29 @@ export const artifacts = pgTable(
 	],
 )
 
-export const artifactSelectSchema = createSelectSchema(artifacts, {
+const selectOverrides = {
 	frontmatter: jsonbParser(z.record(z.string(), z.unknown())),
-})
+	// A server from before this column leaves it out
+	former_names: z.array(z.string()).nullable().default(null),
+}
+
+export const artifactSelectSchema = createSelectSchema(artifacts, selectOverrides)
 export const artifactInsertSchema = createInsertSchema(artifacts)
 export const artifactUpdateSchema = createUpdateSchema(artifacts)
 
 // Metadata-only schema for sync (excludes content column)
-export const artifactMetadataSelectSchema = createSelectSchema(artifacts, {
-	frontmatter: jsonbParser(z.record(z.string(), z.unknown())),
-}).omit({ content: true })
+export const artifactMetadataSelectSchema = createSelectSchema(artifacts, selectOverrides).omit({ content: true })
 
 /**
  * Columns a public share link never syncs: tenant, task and owner ids, the share
- * capability itself, and storage internals. Every other column is public.
+ * capability itself, earlier names, deletion, and storage internals. Every other column is public.
  */
 export const artifactColumnsHiddenFromPublic = {
 	task_id: true,
 	task_slug: true,
 	resource_owner_user_id: true,
 	organization_id: true,
+	former_names: true,
 	content_hash: true,
 	frontmatter: true,
 	created_by: true,

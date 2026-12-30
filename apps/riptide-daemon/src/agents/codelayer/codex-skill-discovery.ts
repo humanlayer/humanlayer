@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import type { Skill } from '@humanlayer/agentlayer-core'
 import { parse as parseToml } from '@iarna/toml'
-import matter from 'gray-matter'
 
+import { parseMatter } from '@/lib/parse-matter'
 import logger from '@/logger'
 
 const DEFAULT_PROJECT_ROOT_MARKERS = ['.git']
@@ -1045,9 +1045,9 @@ async function loadSkill(
 	}
 	info(counts, 'file', 'found', { ...metadata, ...canonicalPathMetadata(root, canonicalFile) })
 
-	let parsed: ReturnType<typeof matter>
+	let parsed: ReturnType<typeof parseMatter>
 	try {
-		parsed = matter(contents)
+		parsed = parseMatter(contents)
 	} catch {
 		reportError(counts, diagnostics, 'frontmatter_parse_failed', { stage: 'file', ...metadata })
 		return undefined

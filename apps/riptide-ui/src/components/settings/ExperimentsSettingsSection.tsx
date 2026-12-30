@@ -68,6 +68,7 @@ export function ExperimentsSettingsSection() {
 	const claudeInAppSignInEnabled = useSettingsStore((s) => s.claudeInAppSignInEnabled)
 	const codexInAppSignInEnabled = useSettingsStore((s) => s.codexInAppSignInEnabled)
 	const hostStatsEnabled = useSettingsStore((s) => s.hostStatsEnabled)
+	const artifactFoldersEnabled = useSettingsStore((s) => s.artifactFoldersEnabled)
 	const projectsV2Enabled = useSettingsStore((s) => s.projectsV2Enabled)
 	const setProjectsV2Enabled = useSettingsStore((s) => s.setProjectsV2Enabled)
 	const orgSettings = useSettingsStore((s) => s.orgSettings)
@@ -298,6 +299,17 @@ export function ExperimentsSettingsSection() {
 					id="host-stats-enabled"
 					checked={hostStatsEnabled}
 					onCheckedChange={handleExperimentToggle('hostStatsEnabled')}
+				/>
+			</SettingRow>
+			<SettingRow
+				htmlFor="artifact-folders-enabled"
+				label="Artifact folders"
+				description="Show a task's artifacts in folders, share a folder with another task, and let the agent move and delete artifacts. Turn off to see one flat list. Your artifacts don't change."
+			>
+				<Switch
+					id="artifact-folders-enabled"
+					checked={artifactFoldersEnabled}
+					onCheckedChange={handleExperimentToggle('artifactFoldersEnabled')}
 				/>
 			</SettingRow>
 			<SettingRow label="Rounded Corners" description="Use a small border radius throughout the app.">

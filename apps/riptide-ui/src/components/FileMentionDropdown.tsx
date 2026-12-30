@@ -7,6 +7,7 @@ import { type Ref, useCallback, useImperativeHandle, useRef, useState } from 're
 
 import { type TaskArtifact, useTaskArtifacts } from '@/hooks/live-queries/useTaskArtifacts'
 import { type FileMatch, fuzzySearchFiles, isPathLikeQuery, searchPathQuery } from '@/integrations/desktop/filesystem'
+import { isSuggestedArtifactPath } from '@/lib/task-artifact-path'
 
 // A fuzzy search ranks by score, so the best matches come first and a short
 // list is enough. A listing has no such order: it is directories first, then
@@ -54,8 +55,10 @@ export const FileMentionDropdown = ({
 	const [navState, setNavState] = useState<{ query: string; index: number }>({ query, index: 0 })
 	const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
 
-	// Fetch artifacts for the task
-	const artifacts = useTaskArtifacts(taskId ?? '')
+	// Fetch artifacts for the task. Files in its `tmp/` folder are left out unless the query is a path inside it.
+	const artifacts = useTaskArtifacts(taskId ?? '').filter((artifact) =>
+		isSuggestedArtifactPath(artifact.file_name, query),
+	)
 
 	// Fuzzy filter artifacts by query
 	const filteredArtifacts =

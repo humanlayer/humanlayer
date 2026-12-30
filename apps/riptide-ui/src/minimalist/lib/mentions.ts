@@ -3,7 +3,7 @@ import { useDebounce } from '@uidotdev/usehooks'
 
 import { useIsColocated } from '@/hooks/use-colocated'
 import { fuzzySearchFiles } from '@/integrations/desktop/filesystem'
-import { artifactName, isAttachment, isPromptArtifact } from '@/minimalist/lib/artifacts'
+import { artifactName, isAttachment, isPromptArtifact, matchesArtifactQuery } from '@/minimalist/lib/artifacts'
 import { useTaskArtifacts } from '@/minimalist/lib/data'
 
 /** Where `@` looks: the task's documents, and the working directory when this machine runs the host. */
@@ -45,7 +45,7 @@ export function useMentions(query: string | null, scope: MentionScope | undefine
 	const needle = query.toLowerCase()
 	const docs: Mention[] = artifacts
 		.filter((artifact) => artifact.task_slug && !isPromptArtifact(artifact) && !isAttachment(artifact))
-		.filter((artifact) => artifactName(artifact.file_name).toLowerCase().includes(needle))
+		.filter((artifact) => matchesArtifactQuery(artifact, needle))
 		.slice(0, 6)
 		.map((artifact) => ({
 			key: artifact.id,

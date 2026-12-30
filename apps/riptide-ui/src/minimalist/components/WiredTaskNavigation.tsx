@@ -3,9 +3,7 @@ import { Link } from '@tanstack/react-router'
 import {
 	Copy,
 	FileDiff,
-	FileText,
 	GitPullRequest,
-	Image,
 	PanelLeftClose,
 	Pencil,
 	Plus,
@@ -17,15 +15,13 @@ import { use, useRef, useState } from 'react'
 
 import { TaskDiffContext } from '@/components/diffs/task-diff-context'
 import { groupChecks } from '@/components/github/check-groups'
-import type { TaskArtifact } from '@/hooks/live-queries/useTaskArtifacts'
 import { usePrStatusStream } from '@/hooks/session-detail/usePrStatusStream'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
 import { openInEditor } from '@/integrations/desktop/editor'
 import { isPtyAvailable } from '@/integrations/desktop/pty'
-import { artifactName, isImageArtifact, isListedArtifact, isPromptArtifact } from '@/minimalist/lib/artifacts'
 import { useTaskAutoAdvance } from '@/minimalist/lib/auto-advance'
-import { canReview, useSession, useTask, useTaskArtifacts } from '@/minimalist/lib/data'
+import { canReview, useSession, useTask } from '@/minimalist/lib/data'
 import { phaseOf } from '@/minimalist/lib/phases'
 import { pullRequestBadge, useTaskPullRequest } from '@/minimalist/lib/pull-requests'
 import { sessionName } from '@/minimalist/lib/session-name'
@@ -37,14 +33,14 @@ import { useUi } from '@/minimalist/lib/ui-state'
 import { useCopy } from '@/minimalist/lib/use-copy'
 import { useRiptideApi } from '@/orpc/client'
 
+import { ArtifactTree } from './ArtifactTree'
 import { ResizeHandle } from './ResizeHandle'
 import { useDiffTotals } from './ReviewPanel'
 import { WiredTaskDetails } from './TaskDetails'
-import { ArtifactRowMenu, type SessionDialog, SessionRowDialog, SessionRowMenu } from './TaskNavMenus'
+import { type SessionDialog, SessionRowDialog, SessionRowMenu } from './TaskNavMenus'
 
 export function WiredTaskNavigation({ taskId, sessionId }: { taskId: string; sessionId?: string }) {
 	const { task, sessions } = useTask(taskId)
-	const artifacts = useTaskArtifacts(taskId)
 	const navigation = useTaskNavigation(taskId, sessionId)
 	const { taskSidebarOpen, toggleTaskSidebar, closeTaskSidebarOnNarrow } = useUi()
 	// Newest first: the session you are most likely to want sits under the title.
@@ -52,11 +48,6 @@ export function WiredTaskNavigation({ taskId, sessionId }: { taskId: string; ses
 	const active = newestFirst.filter((session) => !session.archived && session.status !== 'draft')
 	const archived = newestFirst.filter((session) => session.archived && session.status !== 'draft')
 	const [showArchived, setShowArchived] = useState(false)
-	const documents = artifacts.filter(isListedArtifact)
-	const ordered = [
-		...documents.filter((artifact) => !isPromptArtifact(artifact)),
-		...documents.filter(isPromptArtifact),
-	]
 	if (!task) return null
 	return (
 		<aside className={`task-nav${taskSidebarOpen ? ' open' : ''}`} aria-label="Task navigation">
@@ -127,18 +118,15 @@ export function WiredTaskNavigation({ taskId, sessionId }: { taskId: string; ses
 				<section className="task-nav-group" aria-label="Artifacts">
 					<div className="section">Artifacts</div>
 					<div className="task-nav-entries">
-						{ordered.map((artifact) => (
-							<ArtifactRow
-								key={artifact.id}
-								artifact={artifact}
-								selected={navigation.search.artifactId === artifact.id}
-								onOpen={() => {
-									navigation.open(`artifact:${artifact.id}`)
-									closeTaskSidebarOnNarrow()
-								}}
-							/>
-						))}
-						{ordered.length === 0 ? <div className="empty">No artifacts yet</div> : null}
+						<ArtifactTree
+							key={taskId}
+							taskId={taskId}
+							selectedId={navigation.search.artifactId}
+							onOpen={(artifact) => {
+								navigation.open(`artifact:${artifact.id}`)
+								closeTaskSidebarOnNarrow()
+							}}
+						/>
 					</div>
 				</section>
 				{canReview(task) ? (
@@ -383,44 +371,6 @@ function WiredPullRequestBadge({
 			<span className="sr-only">, </span>
 			{badge.label}
 		</span>
-	)
-}
-
-/** An artifact in the outline: click opens it beside the thread, right-click opens its menu. */
-function ArtifactRow({
-	artifact,
-	selected,
-	onOpen,
-}: {
-	artifact: TaskArtifact
-	selected: boolean
-	onOpen: () => void
-}) {
-	const anchor = useRef<HTMLButtonElement>(null)
-	const [menu, setMenu] = useState(false)
-	return (
-		<>
-			<button
-				ref={anchor}
-				type="button"
-				className={`row${selected ? ' sel' : ''}`}
-				aria-current={selected ? 'page' : undefined}
-				title={artifact.file_name}
-				onClick={onOpen}
-				onContextMenu={(event) => {
-					event.preventDefault()
-					setMenu(true)
-				}}
-			>
-				{isImageArtifact(artifact) ? (
-					<Image className="i" strokeWidth={1.6} />
-				) : (
-					<FileText className="i" strokeWidth={1.6} />
-				)}
-				<span className="t">{artifactName(artifact.file_name)}</span>
-			</button>
-			{menu ? <ArtifactRowMenu anchor={anchor} artifact={artifact} onClose={() => setMenu(false)} /> : null}
-		</>
 	)
 }
 

@@ -9,5 +9,5 @@ import { CollectionHealthTracker, REFETCH_INTERVALS } from '@humanlayer/sync'
  * stalled Electric shape to query mode and hangs in `loading` forever.
  */
 export const tracker = new CollectionHealthTracker({
-	collections: [...Object.keys(REFETCH_INTERVALS), 'agentSlashCommands'],
+	collections: [...Object.keys(REFETCH_INTERVALS), 'agentSlashCommands', 'sharedFolders'],
 })

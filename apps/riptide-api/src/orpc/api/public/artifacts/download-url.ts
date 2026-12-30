@@ -24,8 +24,10 @@ export const sharedArtifactDownloadUrlProcedure = apiBasePublic.public.artifacts
 			.select({
 				storage_type: artifacts.storage_type,
 				s3_key: artifacts.s3_key,
+				content_type: artifacts.content_type,
 				share_enabled: artifacts.share_enabled,
 				public_permission: artifacts.public_permission,
+				is_deleted: artifacts.is_deleted,
 				public_links_allowed: organizationSettings.enable_creating_publicly_shareable_links,
 			})
 			.from(artifacts)
@@ -45,7 +47,7 @@ export const sharedArtifactDownloadUrlProcedure = apiBasePublic.public.artifacts
 		}
 
 		try {
-			const downloadUrl = await s3.getPresignedDownloadUrl(row.s3_key)
+			const downloadUrl = await s3.getPresignedDownloadUrl(row.s3_key, undefined, row.content_type ?? undefined)
 			return { downloadUrl }
 		} catch (error) {
 			logger.error({ err: error, artifactId: input.artifactId }, 'Failed to create shared artifact download URL')

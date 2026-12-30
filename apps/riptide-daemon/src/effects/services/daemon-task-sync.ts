@@ -11,6 +11,7 @@ export class DaemonTaskSyncError extends Data.TaggedError('DaemonTaskSyncError')
 export class DaemonTaskSync extends Context.Service<
 	DaemonTaskSync,
 	{
+		/** For a session that is starting: if the task's setup failed before, this tries it again. */
 		readonly ensureTaskSync: (input: {
 			readonly taskId: string
 			readonly workingDirectory: string
@@ -22,7 +23,7 @@ export const DaemonTaskSyncLive = (syncService: ISyncService) =>
 	Layer.succeed(DaemonTaskSync, {
 		ensureTaskSync: ({ taskId, workingDirectory }) =>
 			Effect.tryPromise({
-				try: () => syncService.ensureTaskSync(taskId, workingDirectory),
+				try: () => syncService.ensureTaskSync(taskId, workingDirectory, { isNewSession: true }),
 				catch: (cause) => new DaemonTaskSyncError({ taskId, cause }),
 			}).pipe(
 				Effect.tapError(Effect.logError),

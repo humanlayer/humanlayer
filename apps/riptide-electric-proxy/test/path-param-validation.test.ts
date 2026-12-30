@@ -101,6 +101,17 @@ describe('path parameter validation', () => {
 			})
 			expect(response.status).not.toBe(400)
 		})
+
+		test.each(['', '/', 'shots/', '/shots', 'shots//a', 'shots%00'])(
+			'rejects ?path=%s, so it never means the whole task',
+			async (path) => {
+				const app = createTestApp()
+				const response = await app.request(
+					`/v1/tasks/550e8400-e29b-41d4-a716-446655440000/artifacts?path=${path}`,
+				)
+				expect(response.status).toBe(400)
+			},
+		)
 	})
 
 	describe('/v1/shared/artifacts/:artifactId', () => {

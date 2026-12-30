@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react'
-import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useUnreadStore } from '@/hooks/stores/unreadStore'
@@ -18,9 +17,6 @@ const { useSessionThread, useSlashCommands, useTask, useHost, WorkspaceSetup, Co
 		scrollIntoView: vi.fn(),
 	}))
 
-vi.mock('@/components/diffs/TaskDiffScope', () => ({
-	TaskDiffScope: ({ children }: { children: ReactNode }) => children,
-}))
 vi.mock('@/minimalist/components/WorkspaceSetup', () => ({ WorkspaceSetup }))
 vi.mock('@/minimalist/components/Composer', () => ({ Composer }))
 vi.mock('@/minimalist/components/Transcript', () => ({ Transcript }))
@@ -41,7 +37,6 @@ vi.mock('@/hooks/use-browser-auth', () => ({ useBrowserAuth: () => ({ user: null
 vi.mock('@/minimalist/components/QueuedMessage', () => ({ QueuedMessage: () => null, QueueHeader: () => null }))
 vi.mock('@/minimalist/components/ReviewPanel', () => ({ DiffStat: () => null }))
 vi.mock('@/minimalist/components/SessionNotice', () => ({ SessionNotice: () => null, ReadOnlyNotice: () => null }))
-vi.mock('@/minimalist/components/SidePanel', () => ({ SidePanel: () => null }))
 vi.mock('@/minimalist/components/ThreadActions', () => ({ ThreadActions: () => null }))
 vi.mock('@/minimalist/lib/access', () => ({
 	useSessionAccess: () => ({ canSendPrompt: true, canResolveApproval: true }),
@@ -52,20 +47,17 @@ vi.mock('@/minimalist/lib/data', () => ({
 	useSessionThread,
 	useHost,
 	useTask,
-	useTaskArtifacts: () => [],
 	useSlashCommands,
 }))
 vi.mock('@/minimalist/lib/drafts', () => ({ useDraft: () => ['', vi.fn()] }))
 vi.mock('@/minimalist/lib/models', () => ({ sessionSettings: () => ({}) }))
 vi.mock('@/minimalist/lib/send', () => ({ useAskAgent: () => ({}), contextUsage: () => null }))
 vi.mock('@/minimalist/lib/session-settings', () => ({ useSessionSettings: () => ({ catalog: { models: [] } }) }))
-vi.mock('@/minimalist/lib/shortcuts', () => ({ shortcutHint: () => 'shortcut' }))
 vi.mock('@/minimalist/lib/status', () => ({
 	isBusy: (status: string) => ['running', 'waiting_for_workspace'].includes(status),
 	statusAnnouncement: (status: string) => status,
 }))
 vi.mock('@/minimalist/lib/task-navigation', () => ({ useTaskNavigation: () => ({ search: {}, open: vi.fn() }) }))
-vi.mock('@/minimalist/lib/thread-panel', () => ({ useThreadPanel: () => ({ show: false }) }))
 vi.mock('@/minimalist/lib/thread-requests', () => ({ useThreadRequests: () => undefined }))
 vi.mock('@/minimalist/lib/transcript', () => ({ buildTurns: () => [] }))
 vi.mock('@/minimalist/lib/ui-state', () => ({ useUi: () => ({ showToast: vi.fn() }) }))

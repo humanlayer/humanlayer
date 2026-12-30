@@ -105,6 +105,9 @@ export function createMockORPCClient(overrides?: DeepPartial<ORPCClient>): ORPCC
 			upsert: notImplemented('artifacts.upsert'),
 			downloadUrl: notImplemented('artifacts.downloadUrl'),
 			createUpload: notImplemented('artifacts.createUpload'),
+			requestUpload: notImplemented('artifacts.requestUpload'),
+			saveUpload: notImplemented('artifacts.saveUpload'),
+			applyChanges: notImplemented('artifacts.applyChanges'),
 		},
 		settings: {
 			get: notImplemented('settings.get'),

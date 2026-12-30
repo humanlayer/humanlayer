@@ -897,6 +897,7 @@
       },
       "devDependencies": {
         "@types/node": "^24.0.0",
+        "vitest": "catalog:",
       },
     },
     "packages/session-sdk-auth": {

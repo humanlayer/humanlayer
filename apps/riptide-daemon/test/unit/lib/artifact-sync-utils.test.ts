@@ -1,9 +1,12 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { describe, expect, test } from 'vitest'
 
+import { getArtifactStoragePath } from '../../../src/lib/artifact-paths'
 import {
+	doesPatchTouchTaskFiles,
+	folderNotes,
+	getMovesFromApplyPatch,
 	getOperationType,
 	getTaskArtifactPathsFromApplyPatch,
 	isApplyPatchTool,
@@ -11,9 +14,43 @@ import {
 	isReadTool,
 	isTextFile,
 	isWriteTool,
-	scanTaskArtifactDirectory,
 } from '../../../src/lib/artifact-sync-utils'
-import { createUniqueTempDir } from '../../helpers/concurrency'
+
+describe('doesPatchTouchTaskFiles', () => {
+	const inTask = '.humanlayer/tasks/core-1025-task'
+	test.each([
+		['deletes a task file', `*** Delete File: ${inTask}/plan.md`, true],
+		['moves a file into the task', `*** Update File: docs/plan.md\n*** Move to: ${inTask}/plan.md`, true],
+		['changes other files', '*** Update File: src/index.ts\n*** Move to: src/main.ts', false],
+	])('a patch that %s', (_, patch, touches) => {
+		const input = { patch_text: `*** Begin Patch\n${patch}\n*** End Patch` }
+		expect(doesPatchTouchTaskFiles(input, '/repo', 'task', 'core-1025-task')).toBe(touches)
+	})
+})
+
+test('getMovesFromApplyPatch pairs each new path with its old one', () => {
+	const patch = [
+		'*** Update File: a.md',
+		'*** Move to: docs/a.md',
+		'@@',
+		'*** Update File: b.md',
+		'@@',
+		'*** Update File: c.md',
+		'*** Move to: /elsewhere/c.md',
+	]
+	expect(getMovesFromApplyPatch({ patchText: patch.join('\n') }, '/repo')).toEqual([
+		{ from: '/repo/a.md', to: '/repo/docs/a.md' },
+		{ from: '/repo/c.md', to: '/elsewhere/c.md' },
+	])
+})
+
+test('folderNotes names what moved and what was deleted, up to a limit', () => {
+	const moved = [{ artifactId: 'a', from: 'plan.md', to: 'docs/plan.md', isNewVersion: false }]
+	const deleted = Array.from({ length: 25 }, (_, index) => `shot-${index}.png`)
+	const [movedNote, deletedNote] = folderNotes({ changes: { moved, deleted }, failed: [], sharedNotes: [] })
+	expect(movedNote).toContain('- plan.md is now docs/plan.md')
+	expect(deletedNote).toContain('- shot-19.png\n- and 5 more')
+})
 
 describe('artifact file classification', () => {
 	test.each([
@@ -82,7 +119,7 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, 'task', taskSlug)).toEqual([
 			'/repo/.humanlayer/tasks/core-1025-task/research.md',
 		])
 	})
@@ -105,10 +142,10 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(addToolInput, cwd, 'comments-test')).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(addToolInput, cwd, 'task', 'comments-test')).toEqual([
 			'/repo/.humanlayer/tasks/comments-test/poem.md',
 		])
-		expect(getTaskArtifactPathsFromApplyPatch(updateToolInput, cwd, 'comments-test')).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(updateToolInput, cwd, 'task', 'comments-test')).toEqual([
 			'/repo/.humanlayer/tasks/comments-test/poem.md',
 		])
 	})
@@ -126,9 +163,17 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([
+		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, 'task', taskSlug)).toEqual([
 			'/repo/.humanlayer/tasks/core-1025-task/new-plan.md',
 		])
+	})
+
+	test('knows the folder by its real path too, where the link in the repository leads', () => {
+		const path = join(getArtifactStoragePath('task'), 'plan.md')
+		const deletion = { patch_text: `*** Begin Patch\n*** Delete File: ${path}\n*** End Patch` }
+		expect(getTaskArtifactPathsFromApplyPatch(deletion, '/repo', 'task', 'slug')).toEqual([path])
+		expect(doesPatchTouchTaskFiles(deletion, '/repo', 'task', 'slug')).toBe(true)
+		expect(doesPatchTouchTaskFiles(deletion, '/repo', 'other-task', 'slug')).toBe(false)
 	})
 
 	test('excludes files in the task trash root', () => {
@@ -143,29 +188,6 @@ describe('getTaskArtifactPathsFromApplyPatch', () => {
 *** End Patch`,
 		}
 
-		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, taskSlug)).toEqual([])
-	})
-})
-
-describe('scanTaskArtifactDirectory', () => {
-	test('skips the task trash root but keeps nested user-owned trash directories', async () => {
-		const cwd = await createUniqueTempDir('artifact-scan-trash-test')
-		const taskSlug = 'scan-task'
-		const taskDir = join(cwd, '.humanlayer', 'tasks', taskSlug)
-		try {
-			await mkdir(join(taskDir, '.trash'), { recursive: true })
-			await mkdir(join(taskDir, 'research', '.trash'), { recursive: true })
-			await writeFile(join(taskDir, 'plan.md'), '# Plan')
-			await writeFile(join(taskDir, '.trash', 'deleted.md'), '# Deleted')
-			await writeFile(join(taskDir, 'research', '.trash', 'notes.md'), '# Notes')
-
-			const paths = await scanTaskArtifactDirectory(cwd, taskSlug)
-
-			expect(paths.sort()).toEqual(
-				[join(taskDir, 'plan.md'), join(taskDir, 'research', '.trash', 'notes.md')].sort(),
-			)
-		} finally {
-			await rm(cwd, { recursive: true, force: true })
-		}
+		expect(getTaskArtifactPathsFromApplyPatch(toolInput, cwd, 'task', taskSlug)).toEqual([])
 	})
 })

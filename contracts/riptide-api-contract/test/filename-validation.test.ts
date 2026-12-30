@@ -1,6 +1,19 @@
 import { describe, expect, test } from 'vitest'
 
-import { safeFileNameSchema, safeSubpathSchema } from '../src/lib/filename-validation'
+import {
+	artifactPathSchema,
+	isInSharedFolder,
+	safeFileNameSchema,
+	safeSubpathSchema,
+	sharedFolderNameSchema,
+	writableSubpathSchema,
+} from '../src/lib/filename-validation'
+
+test('an artifact path is a file or a folder with a trailing slash, and never the whole task', () => {
+	for (const path of ['notes.md', 'screenshots/', 'a/b/']) expect(artifactPathSchema.parse(path)).toBe(path)
+	for (const path of ['', '/', 'a//', '/a/', '../', 'a\\b/'])
+		expect(artifactPathSchema.safeParse(path).success).toBe(false)
+})
 
 describe('safeFileNameSchema', () => {
 	describe('rejects path traversal attempts', () => {
@@ -134,4 +147,25 @@ describe('safeSubpathSchema', () => {
 			expect(safeSubpathSchema.parse(maxPath)).toBe(maxPath)
 		})
 	})
+})
+
+test('content cannot be saved or moved to a path that hosts keep for themselves, in any case', () => {
+	for (const path of ['.trash/a.md', '.Trash/a.png', '.HumanLayer-Shared-Folders.json', '../a.md'])
+		expect(writableSubpathSchema.safeParse(path).success).toBe(false)
+	for (const path of ['docs/.trash/a.md', '.trashed/a.md', 'a.md'])
+		expect(writableSubpathSchema.parse(path)).toBe(path)
+})
+
+test('a shared folder name is one plain name that hosts do not keep for themselves', () => {
+	for (const name of ['design', 'Design tokens', 'Café'])
+		expect(sharedFolderNameSchema.safeParse(name).success).toBe(true)
+	for (const name of ['', 'a/b', '..', '.trash', 'Uploads', ' design', 'design.'])
+		expect(sharedFolderNameSchema.safeParse(name).success).toBe(false)
+})
+
+test('a path is in a shared folder by its whole first name, in any case or Unicode form', () => {
+	for (const path of ['design', 'DESIGN/a.css', 'design/a/b.css']) expect(isInSharedFolder(path, 'design')).toBe(true)
+	for (const path of ['design2/a.css', 'old/design/a.css', 'design.css'])
+		expect(isInSharedFolder(path, 'design')).toBe(false)
+	expect(isInSharedFolder('Cafe\u0301/menu.md', 'caf\u00e9')).toBe(true)
 })

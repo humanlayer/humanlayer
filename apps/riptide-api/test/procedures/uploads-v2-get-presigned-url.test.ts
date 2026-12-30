@@ -49,6 +49,7 @@ describe('uploads.v2.getPresignedUrl', () => {
 			presignDownload: () => Effect.die('unused'),
 			presignUpload: () => Effect.die('unused'),
 			uploadArtifactBytes: () => Effect.die('unused'),
+			copyObject: () => Effect.die('unused'),
 		})
 		runtime = createRuntimeWithTestPostgresLayer(db, { s3: s3Layer })
 

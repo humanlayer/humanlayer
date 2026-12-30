@@ -113,10 +113,11 @@ export function useFileUpload({ taskId, taskSlug, editorRef, onUploaded }: UseFi
 					const contentHash = await computeSha256(uploadedFile)
 
 					// Step 1: Get presigned URL (no DB write)
-					const { uploadUrl } = await client.uploads.getPresignedUrl({
+					const { uploadUrl, headers, storedBy } = await client.uploads.getPresignedUrl({
 						taskId,
 						fileName: uploadedFile.name,
 						contentType: uploadedFile.type || 'application/octet-stream',
+						contentHash,
 					})
 
 					// Step 2: Upload directly to S3
@@ -125,6 +126,7 @@ export function useFileUpload({ taskId, taskSlug, editorRef, onUploaded }: UseFi
 						body: uploadedFile,
 						headers: {
 							'Content-Type': uploadedFile.type || 'application/octet-stream',
+							...headers,
 						},
 					})
 
@@ -139,6 +141,7 @@ export function useFileUpload({ taskId, taskSlug, editorRef, onUploaded }: UseFi
 						contentType: uploadedFile.type || 'application/octet-stream',
 						contentHash,
 						fileSizeBytes: uploadedFile.size,
+						storedBy,
 					})
 				}
 

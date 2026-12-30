@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { DaemonServices } from '../../../../src/agents/claudecode/types'
 import { createInterruptState } from '../../../../src/agents/shared/interrupt-state.service'
 import { createMockDaemonServices } from '../../../helpers/create-mock-daemon-services'
+import { createEmptyTaskSync, createRecordingSyncManager } from '../../../helpers/recording-sync-manager'
 import { createTestSession } from '../../../helpers/session-fixtures'
 
 const { mockCaptureException } = vi.hoisted(() => ({ mockCaptureException: vi.fn(() => {}) }))
@@ -153,7 +154,7 @@ function createServices(): DaemonServices {
 			tasks: {
 				toArray: [],
 			} as unknown as DaemonServices['collections']['tasks'],
-			workspaceSetup: {} as DaemonServices['collections']['workspaceSetup'],
+			workspaceSetup: { toArray: [] } as unknown as DaemonServices['collections']['workspaceSetup'],
 			providerLoginRequests: {} as DaemonServices['collections']['providerLoginRequests'],
 		},
 		shutdown: {
@@ -446,6 +447,20 @@ describe('executeCodelayer interrupt handling', () => {
 
 		expect(mockCodelayerStateSnapshotGet).not.toHaveBeenCalled()
 		expect(mockCodelayerStateGet).toHaveBeenCalledWith({ sessionId: 'session-1' })
+	})
+
+	test.each([undefined, null])('says that no command runs once the session is over', async (interruption) => {
+		const manager = createRecordingSyncManager()
+		const services = createServices()
+		services.syncService.ensureTaskSync = async () => createEmptyTaskSync(manager)
+		const session = createTestSession({ id: 'session-1', task_id: 'task-1' })
+
+		await executeCodelayer({ session, services, interruptState: await createTestInterruptState(interruption) })
+
+		expect(mockCreateCodelayerAgent).toHaveBeenCalledWith(
+			expect.objectContaining({ hooks: expect.objectContaining({ preToolUse: [expect.any(Function)] }) }),
+		)
+		expect(manager.heard).toEqual(['all ended'])
 	})
 
 	test('interrupt-only does not write resume user event or rerun', async () => {

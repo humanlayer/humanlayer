@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { Folder, FolderOpen, GitBranch, MoreHorizontal, Plus, SquarePen } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Menu, MenuItem } from '@/minimalist/components/Menu'
 import { TaskItem } from '@/minimalist/components/TaskItem'
@@ -10,6 +10,7 @@ import { formatAge, toMs } from '@/minimalist/lib/format'
 import { sessionName } from '@/minimalist/lib/session-name'
 import { useUi } from '@/minimalist/lib/ui-state'
 import { useAction } from '@/minimalist/lib/use-action'
+import { useRemembered } from '@/minimalist/lib/use-remembered'
 import { useRiptideApi } from '@/orpc/client'
 
 const TASKS_PER_PROJECT = 5
@@ -85,14 +86,14 @@ function ProjectSection({
 }) {
 	const { closeSidebarOnNarrow } = useUi()
 	const containsSelected = group.tasks.some((row) => row.task.id === selectedTaskId)
-	const [collapsed, toggleCollapsed, reveal] = useCollapsed(group.key)
+	const [collapsed, setCollapsed] = useRemembered('hl-min-collapsed-projects', group.key)
 	const [showAll, setShowAll] = useState(false)
 	useEffect(() => {
 		if (containsSelected) {
-			reveal()
+			setCollapsed(false)
 			setShowAll(true)
 		}
-	}, [selectedTaskId, containsSelected, reveal])
+	}, [selectedTaskId, containsSelected, setCollapsed])
 	const visible = showAll ? group.tasks : group.tasks.slice(0, TASKS_PER_PROJECT)
 	return (
 		<div>
@@ -106,7 +107,7 @@ function ProjectSection({
 							? `${group.detail ?? group.name}\nShared with you`
 							: (group.detail ?? group.name)
 					}
-					onClick={toggleCollapsed}
+					onClick={() => setCollapsed(!collapsed)}
 				>
 					<ProjectIcon project={isProject(group)} shared={isShared(group)} open={!collapsed} />
 					<span className="t">{group.name}</span>
@@ -164,40 +165,6 @@ function ProjectIcon({ project, shared, open }: { project: boolean; shared: bool
 			{project ? <GitBranch className="proj-badge" strokeWidth={2.4} /> : null}
 		</span>
 	)
-}
-
-const COLLAPSED_KEY = 'hl-min-collapsed-projects'
-
-function readCollapsed(): string[] {
-	try {
-		const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
-		return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string') : []
-	} catch {
-		return []
-	}
-}
-
-/** Collapsed projects stay collapsed across reloads on this device. */
-function useCollapsed(key: string): [boolean, () => void, () => void] {
-	const [collapsed, setCollapsed] = useState(() => readCollapsed().includes(key))
-	const toggle = () => {
-		const others = readCollapsed().filter((entry) => entry !== key)
-		try {
-			localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed ? others : [...others, key]))
-		} catch {
-			// Storage is blocked; the project still toggles until reload.
-		}
-		setCollapsed(!collapsed)
-	}
-	const reveal = useCallback(() => {
-		setCollapsed(false)
-		try {
-			localStorage.setItem(COLLAPSED_KEY, JSON.stringify(readCollapsed().filter((entry) => entry !== key)))
-		} catch {
-			// The group still reveals this visit.
-		}
-	}, [key])
-	return [collapsed, toggle, reveal]
 }
 
 /** Home, preset to this project, or to the directory its latest task ran in. */

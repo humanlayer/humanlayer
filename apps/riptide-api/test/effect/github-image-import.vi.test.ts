@@ -75,6 +75,7 @@ describe('GitHub issue image import', () => {
 			presignDownload: () => Effect.die('unused'),
 			presignUpload: () => Effect.die('unused'),
 			uploadArtifactBytes: (input) => Effect.sync(() => uploads.push(input)),
+			copyObject: () => Effect.die('unused'),
 		})
 
 		return Effect.gen(function* () {
@@ -114,6 +115,7 @@ describe('GitHub issue image import', () => {
 			presignDownload: () => Effect.die('unused'),
 			presignUpload: () => Effect.die('unused'),
 			uploadArtifactBytes: () => Effect.sync(() => uploadCount++),
+			copyObject: () => Effect.die('unused'),
 		})
 
 		return Effect.gen(function* () {

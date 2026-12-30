@@ -6,6 +6,7 @@ import { hostAliases } from '@humanlayer/db/tables/host-aliases'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { organizations } from '@humanlayer/db/tables/organizations'
 import { sessions } from '@humanlayer/db/tables/sessions'
+import { userSettings } from '@humanlayer/db/tables/user-settings'
 import { call } from '@orpc/server'
 import { and, eq } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
@@ -117,7 +118,7 @@ describe('daemon/hosts/heartbeat', async () => {
 					{ hostId, hostName: 'host', ephemeral: reported },
 					createDaemonContext({ hostId }),
 				)
-				expect(result).toEqual({ updateRequest: null })
+				expect(result).toMatchObject({ updateRequest: null })
 				expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 					ephemeral: reported,
 					status: 'online',
@@ -132,7 +133,7 @@ describe('daemon/hosts/heartbeat', async () => {
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({ ephemeral: true })
 
 		const result = await call(heartbeatProcedure, { hostId, hostName: 'host' }, createDaemonContext({ hostId }))
-		expect(result).toEqual({ updateRequest: null })
+		expect(result).toMatchObject({ updateRequest: null })
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({ ephemeral: false })
 	})
 
@@ -166,7 +167,7 @@ describe('daemon/hosts/heartbeat', async () => {
 			{ hostId, hostName: 'returning-host', ephemeral: true },
 			createDaemonContext({ hostId }),
 		)
-		expect(result).toEqual({ updateRequest: null })
+		expect(result).toMatchObject({ updateRequest: null })
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 			ephemeral: true,
 			status: 'online',
@@ -293,7 +294,24 @@ describe('daemon/hosts/heartbeat', async () => {
 			createDaemonContext({ hostId }),
 		)
 
-		expect(result).toEqual({ updateRequest: { version: '0.31.4' } })
+		expect(result).toMatchObject({ updateRequest: { version: '0.31.4' } })
+	})
+
+	test('lets a host move artifacts and follow shared folders only while its owner has artifact folders on', async () => {
+		const hostId = randomUUID()
+		const owner = `user_${randomUUID()}`
+		const capabilities = async () => {
+			const host = createDaemonContext({ hostId, userId: owner })
+			return (await call(heartbeatProcedure, { hostId, hostName: 'cli-host' }, host)).serverCapabilities
+		}
+		expect(await capabilities()).toEqual(['saveAfterUpload'])
+
+		await db.insert(userSettings).values({
+			user_id: owner,
+			organization_id: organizationId,
+			experiment_flags: { artifactFoldersEnabled: true },
+		})
+		expect(await capabilities()).toEqual(['saveAfterUpload', 'moveArtifacts', 'sharedFolders'])
 	})
 
 	test('stops returning the request once the daemon reports it is installing', async () => {
@@ -322,7 +340,7 @@ describe('daemon/hosts/heartbeat', async () => {
 			createDaemonContext({ hostId }),
 		)
 
-		expect(result).toEqual({ updateRequest: null })
+		expect(result).toMatchObject({ updateRequest: null })
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 			update_requested_version: '0.31.4',
 			update_state: 'installing',
@@ -412,7 +430,7 @@ describe('daemon/hosts/heartbeat', async () => {
 			createDaemonContext({ hostId }),
 		)
 
-		expect(result).toEqual({ updateRequest: null })
+		expect(result).toMatchObject({ updateRequest: null })
 		expect(await selectHost(hostId, organizationId, userId)).toMatchObject({
 			update_requested_version: null,
 			update_state: null,

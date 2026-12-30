@@ -175,14 +175,14 @@ sequenceDiagram
 Use HTML artifacts when a concept is too complex for Mermaid or plain text, especially when you need to combine code shape, data flow, UI structure, colors, annotations, or side-by-side comparisons.
 
 **Creating HTML artifacts:**
-- Write HTML files to `.humanlayer/tasks/{task-slug}/diagram-{description}.html`
+- Write HTML files to `.humanlayer/tasks/{task-slug}/diagrams/{description}.html`
 - Read `{SKILLBASE}/references/artifact_template.html` and follow it - copy its `<style>` block and build your content with its prose elements and utility classes so the artifact matches this application's visual language, not the codebase the TDD is about
 - Keep each artifact focused on the decision at hand
 - Use realistic labels, not lorem ipsum
 
 **Displaying HTML artifacts inline:**
 ```task-artifact
-.humanlayer/tasks/{task-slug}/diagram-{description}.html
+.humanlayer/tasks/{task-slug}/diagrams/{description}.html
 ```
 </guidance>
 

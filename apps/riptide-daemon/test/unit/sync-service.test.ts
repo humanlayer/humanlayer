@@ -1,13 +1,13 @@
-import { access, mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { afterAll, describe, expect, test, vi } from 'vitest'
 
 import type { ORPCClient } from '@/orpc/client'
 
-import { getArtifactSymlinkPath } from '../../src/lib/artifact-paths'
 import { SyncService } from '../../src/lib/sync-service'
 import { allocateTempDir, releaseTempDir } from '../helpers/concurrency'
+import { isolatedTaskFolders } from '../helpers/isolated-task-folders'
 
 // Task sync writes artifacts under homedir(); point it at a private folder so these tests never
 // leave files in ~/.humanlayer/riptide/artifacts for other tests (or real tasks) to find.
@@ -52,16 +52,15 @@ async function withSyncServiceTest<T>(
 		mockTasksCollection: {
 			toArray: Array<{ id: string; name: string; slug: string | null }>
 		}
-		mockUpsertArtifact: ReturnType<typeof vi.fn>
+		mockOrpc: ORPCClient
 		mockCleanup: ReturnType<typeof vi.fn>
 	}) => Promise<T>,
 ): Promise<T> {
 	const testDir = allocateTempDir('sync-service-test')
 	await mkdir(join(testDir, '.humanlayer', 'tasks'), { recursive: true })
 
-	const mockUpsertArtifact = vi.fn(() => Promise.resolve({ artifactId: 'mock-artifact-id' }))
+	const mockOrpc = createMockOrpc()
 	const mockCleanup = vi.fn(async () => {})
-	const mockCreateActions = vi.fn(() => ({ upsertArtifact: mockUpsertArtifact }))
 	const mockCollection = {
 		onFirstReady: vi.fn((cb: () => void) => cb()),
 		toArray: [] as unknown[],
@@ -86,17 +85,12 @@ async function withSyncServiceTest<T>(
 		toArray: [] as Array<{ id: string; name: string; slug: string | null }>,
 	} as any
 
-	const service = new SyncService(createMockOrpc(), 'http://localhost:3000', 'test-token', mockTasksCollection, {
+	const service = new SyncService(mockOrpc, 'http://localhost:3000', 'test-token', mockTasksCollection, {
+		...isolatedTaskFolders(testDir),
 		createArtifactsCollection: () => ({
 			collection: mockCollection as any,
-			createActions: mockCreateActions,
 			cleanup: mockCleanup,
 		}),
-		setupArtifactPaths: async (cwd, _taskId, taskSlug) => {
-			const symlinkPath = getArtifactSymlinkPath(cwd, taskSlug)
-			await mkdir(symlinkPath, { recursive: true })
-			return { storagePath: symlinkPath, symlinkPath }
-		},
 	})
 
 	try {
@@ -105,7 +99,7 @@ async function withSyncServiceTest<T>(
 			service,
 			mockCollection: mockCollection as any,
 			mockTasksCollection,
-			mockUpsertArtifact,
+			mockOrpc,
 			mockCleanup,
 		})
 	} finally {
@@ -290,6 +284,7 @@ describe('SyncService', () => {
 			'test-token',
 			{ toArray: [] } as any,
 			{
+				...isolatedTaskFolders(testDir),
 				readyTimeoutMs: 10,
 				createArtifactsCollection: () => ({
 					collection: {
@@ -303,15 +298,7 @@ describe('SyncService', () => {
 						update: vi.fn(() => {}),
 						utils: { awaitTxId: vi.fn(async () => {}) },
 					} as any,
-					createActions: vi.fn(() => ({
-						upsertArtifact: vi.fn(async () => ({ artifactId: 'mock-artifact-id' })),
-					})),
 				}),
-				setupArtifactPaths: async (cwd, _taskId, taskSlug) => {
-					const symlinkPath = getArtifactSymlinkPath(cwd, taskSlug)
-					await mkdir(symlinkPath, { recursive: true })
-					return { storagePath: symlinkPath, symlinkPath }
-				},
 			},
 		)
 		try {
@@ -383,27 +370,56 @@ describe('SyncService', () => {
 		})
 	})
 
-	test('delegates to actions.upsertArtifact when actions are available', async () => {
-		await withSyncServiceTest(async ({ testDir, service, mockUpsertArtifact }) => {
+	test('saves through the daemon API, as the session that wrote the file', async () => {
+		await withSyncServiceTest(async ({ testDir, service, mockOrpc }) => {
+			const path = join(testDir, 'test.md')
+			const content = '---\ntype: plan\ntags:\n  nested: { deep: true }\n---\n# Test'
+			await writeFile(path, content)
 			const taskSync = await service.ensureTaskSync('task-1', testDir)
 			const manager = taskSync.createSessionManager('session-1')
-			await manager.upsertArtifact({
-				fileName: 'test.md',
-				content: '# Test',
-				operationType: 'Write',
-				operationContents: { file_path: '/test/.humanlayer/tasks/test.md', content: '# Test' },
-			})
-			expect(mockUpsertArtifact).toHaveBeenCalledWith({
-				fileName: 'test.md',
-				content: '# Test',
-				operationType: 'Write',
-				operationContents: { file_path: '/test/.humanlayer/tasks/test.md', content: '# Test' },
-				sessionId: 'session-1',
-			})
+
+			const result = await manager.send(
+				{ name: 'test.md', path },
+				{ type: 'Write', contents: { file_path: path, content } },
+			)
+
+			expect(result).toMatchObject({ status: 'saved', artifactId: 'mock-artifact-id' })
+			expect(mockOrpc.artifacts.upsert).toHaveBeenCalledWith(
+				{
+					taskId: 'task-1',
+					fileName: 'test.md',
+					content,
+					frontmatter: { type: 'plan', tags: { nested: { deep: true } } },
+					operationType: 'Write',
+					operationContents: { file_path: path },
+					sessionId: 'session-1',
+				},
+				expect.anything(),
+			)
 		})
 	})
 
-	test('falls back to direct oRPC when actions are not available', async () => {
+	test.each([
+		[402, 'BILLING_REQUIRED', 'Over the plan limit'],
+		[403, 'FORBIDDEN', 'Edit permission required'],
+	])('a refusal with HTTP %i is about one file, and the next one saves', async (status, code, message) => {
+		await withSyncServiceTest(async ({ testDir, service, mockOrpc }) => {
+			const files = ['one.md', 'two.md'].map((name) => ({ name, path: join(testDir, name) }))
+			for (const file of files) await writeFile(file.path, file.name)
+			const refusal = Object.assign(new Error(code), { status, code, data: { message } })
+			vi.mocked(mockOrpc.artifacts.upsert).mockRejectedValueOnce(refusal)
+			const manager = (await service.ensureTaskSync('task-1', testDir)).createSessionManager('session-1')
+
+			const results = []
+			for (const file of [...files, files[0]!]) results.push(await manager.send(file))
+
+			const refused = { status: 'refused', reason: message }
+			expect(results).toMatchObject([refused, { status: 'saved' }, refused])
+			expect(mockOrpc.artifacts.upsert).toHaveBeenCalledTimes(2)
+		})
+	})
+
+	test('still saves when the artifacts collection could not be created', async () => {
 		const testDir = allocateTempDir('sync-service-degraded')
 		await mkdir(join(testDir, '.humanlayer', 'tasks'), { recursive: true })
 		const service = new SyncService(
@@ -412,6 +428,7 @@ describe('SyncService', () => {
 			'test-token',
 			{ toArray: [] } as any,
 			{
+				...isolatedTaskFolders(testDir),
 				createArtifactsCollection: () => {
 					throw new Error('Network error')
 				},
@@ -419,13 +436,9 @@ describe('SyncService', () => {
 		)
 		try {
 			const taskSync = await service.ensureTaskSync('task-1', testDir)
-			const manager = taskSync.createSessionManager('session-1')
-			await manager.upsertArtifact({
-				fileName: 'test.md',
-				content: '# Test',
-				operationType: 'Write',
-				operationContents: {},
-			})
+			const path = join(testDir, 'test.md')
+			await writeFile(path, '# Test')
+			await taskSync.createSessionManager('session-1').send({ name: 'test.md', path })
 			expect((service as any).orpc.artifacts.upsert).toHaveBeenCalled()
 		} finally {
 			await service.shutdown()
@@ -443,6 +456,7 @@ describe('SyncService', () => {
 			'test-token',
 			{ toArray: [] } as any,
 			{
+				...isolatedTaskFolders(testDir),
 				createArtifactsCollection: () => {
 					throw new Error('Network error')
 				},
@@ -758,9 +772,8 @@ describe('SyncService', () => {
 
 			await new Promise((resolve) => setTimeout(resolve, 200))
 
-			const trashDir = join(taskDir, '.trash')
-			expect((await stat(trashDir)).isDirectory()).toBe(true)
-			await expect(access(join(trashDir, 'ghost.md'))).rejects.toThrow()
+			await expect(access(join(taskDir, 'ghost.md'))).rejects.toThrow()
+			await expect(access(join(taskDir, '.trash', 'ghost.md'))).rejects.toThrow()
 		})
 	})
 

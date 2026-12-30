@@ -147,14 +147,14 @@ If the ticket says one thing but the PRD resolved it differently, follow the PRD
 Mockups are how you communicate visually. Use them liberally when discussing UI.
 
 **Creating mockups:**
-- Write HTML files to `.humanlayer/tasks/{task-slug}/mockup-{description}.html`
+- Write HTML files to `.humanlayer/tasks/{task-slug}/mocks/{description}.html`
 - Check research for design system details (colors, fonts, components) - follow those patterns
 - Keep mockups focused on the decision at hand
 - Use realistic labels, not lorem ipsum
 
 **Displaying mockups inline:**
 ```task-artifact
-.humanlayer/tasks/{task-slug}/mockup-{description}.html
+.humanlayer/tasks/{task-slug}/mocks/{description}.html
 ```
 
 **Iterating:** Update mockups as decisions evolve. The final PRD should embed the "winning" versions.

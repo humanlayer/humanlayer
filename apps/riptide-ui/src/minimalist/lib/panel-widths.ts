@@ -7,7 +7,6 @@ export const PANES = {
 	sidebar: { variable: '--sidebar-w', label: 'sidebar', min: 200, max: 480 },
 	'task-nav': { variable: '--task-nav-w', label: 'task outline', min: 180, max: 480 },
 	'task-right': { variable: '--task-right-w', label: 'right panel', min: 280, max: 760 },
-	panel: { variable: '--panel-w', label: 'side panel', min: 320, max: 1000 },
 	'changed-files': { variable: '--changed-files-w', label: 'file tree', min: 160, max: 600 },
 	'task-sessions': { variable: '--task-sessions-h', label: 'sessions list', min: 60, max: 1600 },
 } as const

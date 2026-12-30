@@ -22,6 +22,7 @@ import { diffComments, type NewDiffComment } from '@humanlayer/db/tables/diff-co
 import { type NewOnlineHost, onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { type NewOrganization, organizations } from '@humanlayer/db/tables/organizations'
 import { type NewSession, sessions } from '@humanlayer/db/tables/sessions'
+import { sharedFolders } from '@humanlayer/db/tables/shared-folders'
 import { type NewTaskOrganizationAcl, taskOrganizationAcl } from '@humanlayer/db/tables/task-organization-acl'
 import { type NewTaskUserAcl, taskUserAcl } from '@humanlayer/db/tables/task-user-acl'
 import { type NewTaskUserSettings, taskUserSettings } from '@humanlayer/db/tables/task-user-settings'
@@ -61,6 +62,7 @@ import {
 	createSessionsV2Collection,
 	createSharedArtifactCollection,
 	createSharedArtifactCommentsCollection,
+	createSharedFoldersCollection,
 	createTaskArtifactsCollection,
 	createTaskArtifactsV2Collection,
 	createTaskOrgAclCollection,
@@ -351,6 +353,7 @@ export async function createElectricTestContext(opts: ElectricTestContextOptions
 			artifacts,
 			onlineHosts,
 			sessions,
+			sharedFolders,
 			tasks,
 			taskOrganizationAcl,
 			taskUserAcl,
@@ -718,13 +721,34 @@ export async function createElectricTestContext(opts: ElectricTestContextOptions
 		createTaskArtifactsCollection: async ({
 			server,
 			taskId,
+			path,
+			syncMode,
 			onError,
 		}: {
 			server: ProxyServer
 			taskId: string
+			path?: string
+			syncMode?: 'on-demand' | 'eager'
 			onError?: (err: unknown) => void
 		}): Promise<LiveQueryWrapped> => {
-			const electricCollection = createTaskArtifactsCollection({ server, taskId, onError })
+			const electricCollection = createTaskArtifactsCollection({ server, taskId, path, syncMode, onError })
+			const liveQueryCollection = wrapWithLiveQuery(electricCollection)
+			await setupLiveQuery(electricCollection, liveQueryCollection)
+			sourceCollections.push(electricCollection)
+			liveQueryCollections.push(liveQueryCollection)
+			return liveQueryCollection
+		},
+
+		createSharedFoldersCollection: async ({
+			server,
+			taskId,
+			onError,
+		}: {
+			server: ProxyServer
+			taskId?: string
+			onError?: (err: unknown) => void
+		}): Promise<LiveQueryWrapped> => {
+			const electricCollection = createSharedFoldersCollection({ server, taskId, onError })
 			const liveQueryCollection = wrapWithLiveQuery(electricCollection)
 			await setupLiveQuery(electricCollection, liveQueryCollection)
 			sourceCollections.push(electricCollection)

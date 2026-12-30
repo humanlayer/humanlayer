@@ -8,6 +8,9 @@ import {
 	toCanonicalOperation,
 } from '@humanlayer/ui/lib/tool-names'
 
+import { artifactFinder } from '@/lib/find-artifact'
+import { parseTaskArtifactPath } from '@/lib/task-artifact-path'
+
 import {
 	type ArtifactCategory,
 	type ArtifactOperation,
@@ -156,6 +159,8 @@ export function extractTodosFromEvents(events: ConversationEvent[]): Todo[] {
 
 export interface SessionArtifact {
 	path: string
+	/** The paths inside the task folder that it was moved away from, newest last */
+	formerNames?: readonly string[] | null
 	categories: ArtifactCategory[]
 	id?: string // artifact ID from database, if available
 	resourceOwnerUserId?: string | null
@@ -168,15 +173,6 @@ export interface SessionArtifact {
 
 // Re-export types for convenience
 export type { ArtifactCategory, ArtifactOperation } from './artifact-categorization'
-
-/**
- * Normalize unicode whitespace characters (e.g. narrow no-break space U+202F
- * that macOS uses in timestamp-formatted filenames) to regular ASCII spaces
- * so that filename lookups match regardless of which space variant is used.
- */
-function normalizeSpaces(s: string): string {
-	return s.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
-}
 
 function parseToolInput(toolInputJson: string | undefined): unknown {
 	const raw = toolInputJson || '{}'
@@ -330,12 +326,15 @@ function collectArtifactOperationsByKey(
 
 /**
  * Extract operations by filename from conversation events.
- * Returns a Map of filename -> operations for classification purposes.
+ * Returns a Map of filename -> operations for classification purposes. The filename is the path
+ * inside the task folder, like an artifact's `file_name`.
  * This is used to classify database artifacts based on session events.
  */
 export function extractOperationsByFilename(events: ConversationEvent[]): Map<string, ArtifactOperation[]> {
-	return collectArtifactOperationsByKey(events, (artifactPath) =>
-		normalizeSpaces(artifactPath.split('/').pop() || artifactPath),
+	return collectArtifactOperationsByKey(
+		events,
+		(artifactPath) =>
+			parseTaskArtifactPath(artifactPath)?.fileName ?? (artifactPath.split('/').pop() || artifactPath),
 	)
 }
 
@@ -364,6 +363,8 @@ export function extractArtifactsFromEvents(events: ConversationEvent[]): Session
 export interface DbArtifact {
 	id: string
 	file_name: string
+	former_names?: readonly string[] | null
+	created_at?: bigint | null
 	task_slug: string | null
 	resource_owner_user_id?: string | null
 	share_key?: string | null
@@ -376,15 +377,21 @@ export interface DbArtifact {
  * Classify database artifacts using conversation events.
  * Uses dbArtifacts as the source of truth for which artifacts exist,
  * and conversation events to determine classification (source/edited/new).
+ * What happened to a file before it was moved counts too.
  */
 export function classifyDbArtifacts(
 	dbArtifacts: DbArtifact[],
 	operationsByFilename: Map<string, string[]>,
 ): SessionArtifact[] {
-	return dbArtifacts.map((artifact) => {
-		const operations = operationsByFilename.get(normalizeSpaces(artifact.file_name)) || []
+	const find = artifactFinder(dbArtifacts)
+	const operationsById = new Map<string, string[]>()
+	for (const [fileName, operations] of operationsByFilename) {
+		const id = find(fileName)[0]?.id
+		if (id) operationsById.set(id, (operationsById.get(id) ?? []).concat(operations))
+	}
 
-		let categories = categorizeArtifact(operations)
+	return dbArtifacts.map((artifact) => {
+		let categories = categorizeArtifact(operationsById.get(artifact.id) ?? [])
 
 		// Artifacts with no conversation events (not Read/Written/Edited in this session)
 		// are categorized as 'unreferenced' so they still appear in the sidebar.
@@ -400,6 +407,7 @@ export function classifyDbArtifacts(
 		return {
 			id: artifact.id,
 			path,
+			formerNames: artifact.former_names,
 			categories,
 			resourceOwnerUserId: artifact.resource_owner_user_id,
 			shareKey: artifact.share_key,

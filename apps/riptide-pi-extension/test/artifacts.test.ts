@@ -392,7 +392,7 @@ test("the hint is in every prompt the model gets, beside another extension's sec
 	forced = undefined
 	await s.session.prompt('fourth')
 
-	const hint = `<${HINT_SECTION}>\nYour task artifacts directory is: ${folderOf(s)}\n`
+	const hint = `<${HINT_SECTION}>\nYour task's artifacts are in ${folderOf(s)}.\n`
 	for (const i of [0, 1, 3]) {
 		const { sections } = promptOf(seen[i] ?? [])
 		assert.ok(sections[HINT_SECTION]?.startsWith(hint), `prompt ${i + 1}: ${sections[HINT_SECTION]}`)

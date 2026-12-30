@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/node'
 import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import { presignBlobDownload } from '../../../effects/artifacts/blob-storage'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
 import { requireTaskReadPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
@@ -17,7 +18,7 @@ export const getArtifactVersionProcedure = effectOrpcBaseOrganizationRequired.ar
 	const postgres = yield* PostgresDb
 	const { userId, organizationId } = context.auth
 
-	return yield* postgres
+	const { s3Key, contentType, ...version } = yield* postgres
 		.transaction((tx) =>
 			Effect.gen(function* () {
 				const [artifact] = yield* tx.query(
@@ -49,6 +50,8 @@ export const getArtifactVersionProcedure = effectOrpcBaseOrganizationRequired.ar
 							contentHash: artifactVersions.content_hash,
 							createdAt: artifactVersions.created_at,
 							createdBy: artifactVersions.created_by,
+							s3Key: artifactVersions.s3_key,
+							contentType: artifactVersions.content_type,
 						})
 						.from(artifactVersions)
 						.where(
@@ -74,6 +77,9 @@ export const getArtifactVersionProcedure = effectOrpcBaseOrganizationRequired.ar
 					contentHash: version.contentHash,
 					createdAt: Number(version.createdAt),
 					createdBy: version.createdBy,
+					storageType: version.s3Key ? ('s3' as const) : ('postgres' as const),
+					s3Key: version.s3Key,
+					contentType: version.contentType,
 				}
 			}),
 		)
@@ -108,4 +114,10 @@ export const getArtifactVersionProcedure = effectOrpcBaseOrganizationRequired.ar
 					),
 			}),
 		)
+
+	if (!s3Key) return version
+	const downloadUrl = yield* presignBlobDownload(s3Key, contentType).pipe(
+		Effect.mapError(() => errors.SERVICE_UNAVAILABLE({ data: { message: 'Failed to create download URL' } })),
+	)
+	return { ...version, downloadUrl }
 })

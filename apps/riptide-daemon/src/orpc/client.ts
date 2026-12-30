@@ -9,7 +9,7 @@ import { Sentry } from '@/instrument'
 import { setShutdownExitCode } from '@/lib/shutdown-exit-code'
 import logger from '@/logger'
 
-import { getHttpStatus, shouldRetryORPCRequest } from './retry-policy'
+import { getHttpStatus, isAuthFailure, shouldRetryORPCRequest } from './retry-policy'
 
 const MAX_RETRIES = 5
 
@@ -32,43 +32,32 @@ export function createDaemonORPCClient(apiOrigin: string, token: string): ORPCCl
 			'x-daemon-authorization': token,
 		}),
 		interceptors: [
-			onError((error) => {
-				if (isDefinedError(error)) {
-					// Check for auth failure (401 or 403)
-					if (
-						error != null &&
-						typeof error === 'object' &&
-						'defined' in error &&
-						(error as { defined: boolean }).defined === true &&
-						'status' in error
-					) {
-						const status = (error as { status: number }).status
-						if (status === 401 || status === 403) {
-							if (authFailureTriggered) {
-								// Already handling auth failure - gracefulShutdown's sendShutdown()
-								// will also hit this path, so we just bail out silently
-								return
-							}
-							authFailureTriggered = true
+			onError((error, { path }) => {
+				if (isAuthFailure(error, path)) {
+					// Already handling auth failure - gracefulShutdown's sendShutdown()
+					// will also hit this path, so we just bail out silently
+					if (authFailureTriggered) return
+					authFailureTriggered = true
 
-							const code = 'code' in error ? (error as { code: string }).code : 'UNKNOWN'
-							logger.fatal(
-								{ err: error, status, code },
-								'Daemon auth failed on oRPC call. Triggering graceful shutdown.',
-							)
-							console.error(
-								encodeDaemonProcessEvent({
-									type: 'auth_failure',
-									message: `Authentication failed (${status}). Please sign in again.`,
-								}),
-							)
-							// Set non-zero exit code before triggering graceful shutdown
-							setShutdownExitCode(1)
-							// Trigger graceful shutdown via SIGTERM so daemon.ts's gracefulShutdown()
-							// handles session cleanup, API notification, and Sentry flush
-							process.kill(process.pid, 'SIGTERM')
-						}
-					}
+					const status = getHttpStatus(error)
+					const { code = 'UNKNOWN' } = error as { code?: string }
+					logger.fatal(
+						{ err: error, status, code },
+						'Daemon auth failed on oRPC call. Triggering graceful shutdown.',
+					)
+					console.error(
+						encodeDaemonProcessEvent({
+							type: 'auth_failure',
+							message: `Authentication failed (${status}). Please sign in again.`,
+						}),
+					)
+					// Set non-zero exit code before triggering graceful shutdown
+					setShutdownExitCode(1)
+					// Trigger graceful shutdown via SIGTERM so daemon.ts's gracefulShutdown()
+					// handles session cleanup, API notification, and Sentry flush
+					process.kill(process.pid, 'SIGTERM')
+				}
+				if (isDefinedError(error)) {
 					logger.error(error)
 				} else {
 					logger.error(error, 'Unknown oRPC error')
@@ -78,15 +67,11 @@ export function createDaemonORPCClient(apiOrigin: string, token: string): ORPCCl
 		plugins: [
 			new ClientRetryPlugin({
 				default: {
-					retry: () => MAX_RETRIES,
-					shouldRetry: ({ error }) => {
-						const status = getHttpStatus(error)
-						if (status === 401 || status === 403) {
-							const code =
-								error != null && typeof error === 'object' && 'code' in error
-									? (error as { code: string }).code
-									: 'UNKNOWN'
-							logger.fatal({ err: error, status, code }, 'oRPC auth failure detected - will not retry')
+					// Artifact transfers have their own retries, each with a new signed URL.
+					retry: ({ path }) => (path[0] === 'artifacts' ? 0 : MAX_RETRIES),
+					shouldRetry: ({ error, path }) => {
+						if (isAuthFailure(error, path)) {
+							logger.fatal({ err: error }, 'oRPC auth failure detected - will not retry')
 						}
 						return shouldRetryORPCRequest(error)
 					},

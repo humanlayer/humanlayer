@@ -8,7 +8,7 @@ import type {
 	HostMachineStats,
 	HostMachineStatsSnapshot,
 } from '../../../src/effects/services/host-machine-stats/host-machine-stats.service'
-import { HEARTBEAT_TIMEOUT, HeartbeatError, startHeartbeat } from '../../../src/lib/heartbeat'
+import { HEARTBEAT_TIMEOUT, HeartbeatError, serverCapabilities, startHeartbeat } from '../../../src/lib/heartbeat'
 import { type HostUsageLimits, HostUsageLimitsLive } from '../../../src/lib/usage-limits/host-usage-limits'
 import type { ORPCClient } from '../../../src/orpc/client'
 import { EMPTY_HOST_MACHINE_STATS, makeHostMachineStatsTestLayer } from '../../helpers/host-machine-stats'
@@ -116,6 +116,26 @@ describe('startHeartbeat', () => {
 		expect(Effect.runSync(Queue.takeAll(updateRequests))).toEqual(['0.33.0', '0.33.0'])
 	})
 
+	test('passes on what the server can do after every beat, also when an older one answers', async () => {
+		const heartbeat = heartbeatMock()
+			.mockResolvedValueOnce({ updateRequest: null, serverCapabilities: ['saveAfterUpload'] })
+			.mockResolvedValueOnce({ updateRequest: null })
+		const replies: Array<readonly string[] | undefined> = []
+		const running = await startHeartbeat(
+			runtime,
+			'host-1',
+			makeOrpc(heartbeat),
+			capabilities,
+			undefined,
+			undefined,
+			(names) => replies.push(names),
+		)
+		await vi.advanceTimersByTimeAsync(15_000)
+		running.stop()
+
+		expect(replies).toEqual([['saveAfterUpload'], undefined])
+	})
+
 	test('aborts a beat that never settles and still sends the next one', async () => {
 		const signals: AbortSignal[] = []
 		const heartbeat = heartbeatMock()
@@ -200,4 +220,24 @@ describe('heartbeat registration lifetime payload', () => {
 			}).pipe(Effect.scoped),
 		)
 	}
+})
+
+describe('serverCapabilities', () => {
+	test('are not known before the first reply, so nobody takes silence for a no', () => {
+		const server = serverCapabilities()
+		expect(server.can('moveArtifacts')).toBeUndefined()
+		server.update(['moveArtifacts'])
+		expect([server.can('moveArtifacts'), server.can('sharedFolders')]).toEqual([true, false])
+	})
+
+	test('stay as they were when a server from before the list answers, and are none if it answers first', () => {
+		const server = serverCapabilities()
+		server.update(['moveArtifacts'])
+		server.update(undefined)
+		expect(server.can('moveArtifacts')).toBe(true)
+
+		const first = serverCapabilities()
+		first.update(undefined)
+		expect(first.can('moveArtifacts')).toBe(false)
+	})
 })

@@ -1,4 +1,4 @@
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { HookInput, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import { describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Layer, Queue, Stream } from 'effect'
@@ -9,7 +9,10 @@ import type { DaemonServices } from '@/agents/claudecode/types'
 import { ClaudeProcessEnvironment } from '@/effects/services/claude-sessions/claude-process-environment'
 import { makeClaudeSessionsLive } from '@/effects/services/claude-sessions/claude-sessions.live'
 import { ClaudeSessions } from '@/effects/services/claude-sessions/claude-sessions.service'
-import { ClaudeSdk } from '@/effects/services/claude-sessions/sdk/claude-sdk-session.service'
+import {
+	ClaudeSdk,
+	type OpenClaudeSdkSessionInput,
+} from '@/effects/services/claude-sessions/sdk/claude-sdk-session.service'
 import { DaemonApi } from '@/effects/services/daemon-api/daemon-api.service'
 import { DaemonCollections } from '@/effects/services/daemon-collections/daemon-collections.service'
 import { DaemonTaskSync } from '@/effects/services/daemon-task-sync'
@@ -19,6 +22,7 @@ import { TaskDiffServiceRegistry } from '@/effects/services/task-diff/task-diff-
 import { HostUsageLimitsLive } from '@/lib/usage-limits/host-usage-limits'
 
 import { makeBasicEffectSession, makeSessionContext } from '../fixtures/effect-claude-runtime'
+import { createEmptyTaskSync, createRecordingSyncManager } from '../helpers/recording-sync-manager'
 import { makeMockTaskWorkspaceContextLayer } from '../mocks/task-workspace-context.mock'
 
 interface LifecycleControls {
@@ -34,6 +38,8 @@ function makeClaudeSessionsTestLayer(
 	controls: LifecycleControls,
 	closeSession: (sessionId: string) => Effect.Effect<void> = () =>
 		Queue.offer(controls.closes, undefined).pipe(Effect.asVoid),
+	syncManager = createRecordingSyncManager(),
+	onOpen: (input: OpenClaudeSdkSessionInput) => Promise<void> = async () => {},
 ) {
 	const collections = {
 		sessions: { subscribeChanges: () => ({ unsubscribe: () => {} }) },
@@ -109,7 +115,9 @@ function makeClaudeSessionsTestLayer(
 			streamSessionChanges: () => Stream.never,
 			streamApprovalChanges: () => Stream.never,
 		}),
-		Layer.succeed(DaemonTaskSync, { ensureTaskSync: () => Effect.die('unused') }),
+		Layer.succeed(DaemonTaskSync, {
+			ensureTaskSync: () => Effect.succeed(createEmptyTaskSync(syncManager)),
+		}),
 		Layer.succeed(TaskDiffServiceRegistry, {
 			requestCapture: () => Effect.die('unused'),
 			registerWorkspace: () => Effect.die('unused'),
@@ -122,21 +130,24 @@ function makeClaudeSessionsTestLayer(
 	).pipe(Layer.provideMerge(BunServices.layer))
 	const sdk = Layer.succeed(ClaudeSdk, {
 		open: (input) =>
-			Effect.succeed({
-				output: Stream.never,
-				input: {
-					sendMessage: (prompt: string) => Queue.offer(controls.sentPrompts, prompt).pipe(Effect.asVoid),
-					close: closeSession(input.sessionId),
+			Effect.as(
+				Effect.promise(() => onOpen(input)),
+				{
+					output: Stream.never,
+					input: {
+						sendMessage: (prompt: string) => Queue.offer(controls.sentPrompts, prompt).pipe(Effect.asVoid),
+						close: closeSession(input.sessionId),
+					},
+					controls: {
+						interrupt: Effect.void,
+						setModel: () => Effect.void,
+						setPermissionMode: () => Effect.void,
+						supportedCommands: Effect.succeed([]),
+						readUsage: Effect.succeed(undefined),
+					},
+					markCompleted: Effect.void,
 				},
-				controls: {
-					interrupt: Effect.void,
-					setModel: () => Effect.void,
-					setPermissionMode: () => Effect.void,
-					supportedCommands: Effect.succeed([]),
-					readUsage: Effect.succeed(undefined),
-				},
-				markCompleted: Effect.void,
-			}),
+			),
 	})
 	const processOpenSession: Parameters<typeof makeClaudeSessionsLive>[0] = (input) => {
 		const completeResult = (input.onResult ?? Effect.void).pipe(
@@ -237,6 +248,38 @@ describe('ClaudeSessionsLive lifecycle', () => {
 				expect(yield* sessions.stopClaudeSession({ sessionId: second.id })).toBe('stopped')
 				yield* Queue.take(controls.closes)
 			}).pipe(Effect.provide(makeClaudeSessionsTestLayer(controls)), Effect.scoped)
+		}),
+	)
+
+	it.effect('tells the task folder when commands start, and that none runs after the session stopped', ({ expect }) =>
+		Effect.gen(function* () {
+			const controls = yield* makeControls
+			const session = makeBasicEffectSession({ task_id: 'task-1' })
+			const syncManager = createRecordingSyncManager()
+			const startCommand = async ({ options }: OpenClaudeSdkSessionInput) => {
+				const { PreToolUse = [], PostToolUse = [], PostToolUseFailure = [], Stop = [] } = options.hooks ?? {}
+				const [bash] = PreToolUse
+				expect(bash?.matcher).toBe('Bash')
+				expect(PostToolUse).toContain(bash)
+				expect(PostToolUseFailure).toEqual([bash])
+				expect(Stop[0]?.hooks).toEqual(bash?.hooks)
+				const input = { hook_event_name: 'PreToolUse', tool_use_id: 'toolu_1' } as HookInput
+				await bash?.hooks[0]?.(input, 'toolu_1', { signal: new AbortController().signal })
+			}
+			yield* Effect.gen(function* () {
+				const sessions = yield* ClaudeSessions
+				yield* sessions.executeClaudeSession({
+					context: makeSessionContext(session),
+					setupArtifactPaths: () => Promise.reject('unused'),
+				})
+				yield* Queue.take(controls.readyForInput)
+				expect(syncManager.heard).toEqual(['toolu_1 started'])
+				expect(yield* sessions.stopClaudeSession({ sessionId: session.id })).toBe('stopped')
+				expect(syncManager.heard).toEqual(['toolu_1 started', 'all ended'])
+			}).pipe(
+				Effect.provide(makeClaudeSessionsTestLayer(controls, undefined, syncManager, startCommand)),
+				Effect.scoped,
+			)
 		}),
 	)
 

@@ -3,23 +3,16 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useRiptideApi } from '@/api/client'
 import { artifactDownloadUrlQueryOptions } from '@/hooks/artifact-download-url-query'
+import { findArtifact } from '@/lib/find-artifact'
 import { useSync } from '@/providers/SyncProvider'
-
-function normalizeWhitespace(str: string): string {
-	// macOS screenshot filenames use U+202F (narrow no-break space) instead of regular space.
-	// Regex matches: U+2000-U+200A (various width spaces), U+202F, U+205F, U+3000 (ideographic space).
-	return str.replace(/[  -   　]/g, ' ')
-}
 
 /**
  * Gets the S3 presigned URL for a task artifact by filename.
- * Handles Unicode whitespace normalization for macOS screenshot filenames.
+ * A file that was moved is also found by the path it had before.
  */
 export function useTaskArtifactUrl(taskId: string | undefined, fileName: string) {
 	const { artifactsMetadataCollection } = useSync()
 	const { queryClient: api } = useRiptideApi()
-
-	const normalizedFileName = normalizeWhitespace(fileName)
 
 	const { data: artifactData } = useLiveQuery(
 		(q) =>
@@ -30,6 +23,8 @@ export function useTaskArtifactUrl(taskId: string | undefined, fileName: string)
 						.select(({ artifacts }) => ({
 							id: artifacts.id,
 							file_name: artifacts.file_name,
+							former_names: artifacts.former_names,
+							created_at: artifacts.created_at,
 							storage_type: artifacts.storage_type,
 							last_updated_at: artifacts.last_updated_at,
 						}))
@@ -37,7 +32,7 @@ export function useTaskArtifactUrl(taskId: string | undefined, fileName: string)
 		[artifactsMetadataCollection, taskId, fileName],
 	)
 
-	const artifact = artifactData?.find((a) => normalizeWhitespace(a.file_name) === normalizedFileName)
+	const artifact = findArtifact(artifactData ?? [], fileName)
 
 	const {
 		data: downloadUrl,

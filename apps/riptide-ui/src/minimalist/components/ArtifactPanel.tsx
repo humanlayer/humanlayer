@@ -5,7 +5,7 @@ import { draftSessionStorageKeys } from '@humanlayer/ui/lib/draft-session-storag
 import { eq, useLiveQuery } from '@tanstack/react-db'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, ChevronUp, Copy, History, ListTree, MessageSquarePlus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, Download, File, History, ListTree, MessageSquarePlus } from 'lucide-react'
 import { Fragment, type MouseEvent, type ReactNode, type TouchEvent, useMemo, useRef, useState } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
@@ -25,14 +25,13 @@ import {
 import { Menu, MenuItem } from '@/minimalist/components/Menu'
 import { Prose } from '@/minimalist/components/Prose'
 import { commentsMessage, documentThreads, isClosedComment, threadOf } from '@/minimalist/lib/artifact-comments'
+import { viewerFor } from '@/minimalist/lib/artifact-tree'
 import {
 	artifactName,
 	body,
 	docKind,
 	type Heading,
 	headingsOf,
-	isHtmlArtifact,
-	isImageArtifact,
 	plainText,
 	splitBlocks,
 } from '@/minimalist/lib/artifacts'
@@ -48,6 +47,7 @@ import { useAskAgent } from '@/minimalist/lib/send'
 import { sessionName } from '@/minimalist/lib/session-name'
 import type { PanelFocus } from '@/minimalist/lib/thread-panel'
 import { useUi } from '@/minimalist/lib/ui-state'
+import { useAction } from '@/minimalist/lib/use-action'
 import { useCopy } from '@/minimalist/lib/use-copy'
 import { useCommentAuthor, useDocComments } from '@/minimalist/lib/use-doc-comments'
 import { useRiptideApi } from '@/orpc/client'
@@ -95,7 +95,10 @@ type Draft = { block: number; anchor: AnchorV2; quote: string | null }
 /** Text you selected, and where its Comment button floats in the document. */
 type Picked = { selection: DocSelection; x: number; y: number }
 
-/** One artifact: an image or web page the agent saved, or a document you can comment on. Children end its header row. */
+/**
+ * One artifact: an image, a web page, a document you can comment on, or a file to download when
+ * there is nothing to show. Children end its header row.
+ */
 export function ArtifactView(props: {
 	task: Task
 	artifact: TaskArtifact
@@ -103,9 +106,58 @@ export function ArtifactView(props: {
 	focus?: PanelFocus
 	children?: ReactNode
 }) {
-	if (isImageArtifact(props.artifact)) return <ImageView artifact={props.artifact}>{props.children}</ImageView>
-	if (isHtmlArtifact(props.artifact)) return <HtmlView artifact={props.artifact}>{props.children}</HtmlView>
+	const viewer = viewerFor(props.artifact)
+	if (viewer === 'image') return <ImageView artifact={props.artifact}>{props.children}</ImageView>
+	if (viewer === 'web page') return <HtmlView artifact={props.artifact}>{props.children}</HtmlView>
+	if (viewer === 'download') return <DownloadView artifact={props.artifact}>{props.children}</DownloadView>
 	return <DocumentView {...props} />
+}
+
+/** A file with no preview here, such as a PDF or an archive. */
+function DownloadView({ artifact, children }: { artifact: TaskArtifact; children?: ReactNode }) {
+	const { client: api } = useRiptideApi()
+	const download = useAction()
+	const name = artifactName(artifact.file_name)
+	const save = async () => {
+		// Silent, because the toast below says what failed, and the server's own message would come first.
+		const { downloadUrl } = await api.uploads.downloadUrl(
+			{ artifactId: artifact.id },
+			{ context: { silent: true } },
+		)
+		const response = await fetch(downloadUrl)
+		if (!response.ok) throw new Error(`HTTP ${response.status}`)
+		// The signed link is on another origin, where browsers ignore `download` and open the file instead.
+		const url = URL.createObjectURL(await response.blob())
+		const link = document.createElement('a')
+		link.href = url
+		link.download = name
+		link.click()
+		setTimeout(() => URL.revokeObjectURL(url), 0)
+	}
+	return (
+		<>
+			<div className="phead">
+				<span className="title ell">{name}</span>
+				<span className="sp" />
+				{children}
+			</div>
+			<div className="doc download-artifact">
+				<File className="i" strokeWidth={1.4} />
+				<span className="muted">No preview for this file type</span>
+				<button
+					type="button"
+					className="btn"
+					disabled={download.pending}
+					onClick={() =>
+						void download.run(save, `Could not download ${name}. Check your connection and try again.`)
+					}
+				>
+					<Download className="i sm" strokeWidth={1.6} />
+					{download.pending ? 'Downloading…' : 'Download'}
+				</button>
+			</div>
+		</>
+	)
 }
 
 /** An image artifact, fetched through the same signed download link the standard viewer uses. */
@@ -116,25 +168,32 @@ function ImageView({ artifact, children }: { artifact: TaskArtifact; children?: 
 		staleTime: 4 * 60 * 60 * 1000,
 		retry: false,
 	})
+	const history = useDocHistory(artifact)
+	const viewingOld = history.readingId !== null
+	const url = viewingOld ? history.old?.downloadUrl : data?.downloadUrl
 	const name = artifactName(artifact.file_name)
 	return (
 		<>
 			<div className="phead">
 				<span className="title ell">{name}</span>
 				<span className="sp" />
-				{data?.downloadUrl ? (
-					<a className="btn ghost sm" href={data.downloadUrl} target="_blank" rel="noreferrer">
+				{url ? (
+					<a className="btn ghost sm" href={url} target="_blank" rel="noreferrer">
 						Open original
 					</a>
 				) : null}
+				<Versions history={history} />
 				{children}
 			</div>
 			<div className="doc image-artifact">
-				{isLoading ? <div className="boot-mark" /> : null}
-				{isError ? (
+				<OldVersion history={history} />
+				{(viewingOld ? history.oldLoading : isLoading) ? <div className="boot-mark" /> : null}
+				{isError && !viewingOld ? (
 					<div className="empty pad">Could not load this image. Reload the page to try again.</div>
 				) : null}
-				{data?.downloadUrl ? <img src={data.downloadUrl} alt={name} /> : null}
+				{url ? <img src={url} alt={name} /> : null}
+				{/* The name can have held text before it held an image. */}
+				{viewingOld && history.old && !url ? <pre>{history.old.content}</pre> : null}
 			</div>
 		</>
 	)
@@ -155,15 +214,18 @@ function HtmlView({ artifact, children }: { artifact: TaskArtifact; children?: R
 		staleTime: 4 * 60 * 60 * 1000,
 		retry: false,
 	})
-	const url = download.data?.downloadUrl
+	const history = useDocHistory(artifact)
+	const viewingOld = history.readingId !== null
+	const url = viewingOld ? history.old?.downloadUrl : download.data?.downloadUrl
+	const page = viewingOld ? history.readingId : artifact.last_updated_at?.toString()
 	const rewritten = useHtmlArtifactDocument({
 		artifactId: artifact.id,
 		fileName: artifact.file_name,
 		imageUrl: url,
-		storageType: stored?.storage_type,
-		iframeRenderKey: artifact.last_updated_at?.toString(),
+		storageType: viewingOld ? history.old?.storageType : stored?.storage_type,
+		iframeRenderKey: page ?? undefined,
 	})
-	const text = !inS3 && stored?.content ? stored.content : undefined
+	const text = (viewingOld ? history.old?.content : !inS3 && stored?.content) || undefined
 	const name = artifactName(artifact.file_name)
 	return (
 		<>
@@ -175,17 +237,21 @@ function HtmlView({ artifact, children }: { artifact: TaskArtifact; children?: R
 						Open original
 					</a>
 				) : null}
+				<Versions history={history} />
 				{children}
 			</div>
 			<div className="html-artifact">
-				{loadingStored || download.isLoading ? <div className="boot-mark" /> : null}
-				{download.isError ? (
+				<OldVersion history={history} />
+				{(viewingOld ? history.oldLoading : loadingStored || download.isLoading) ? (
+					<div className="boot-mark" />
+				) : null}
+				{download.isError && !viewingOld ? (
 					<div className="empty pad">Could not load this page. Reload the page to try again.</div>
 				) : null}
 				{rewritten || text || url ? (
 					// A srcDoc, when there is one, wins over the src.
 					<iframe
-						key={artifact.last_updated_at?.toString()}
+						key={page}
 						src={url}
 						srcDoc={rewritten ?? text}
 						title={name}
@@ -232,7 +298,7 @@ function DocumentView({
 		setDraft(next)
 		setOpened(true)
 	}
-	const history = useDocHistory(active.id)
+	const history = useDocHistory(active)
 	const { picked, pick, clearPick } = usePicked(history.readingId !== null)
 	// An older version reads like the latest one, without the comment controls.
 	const viewingOld = history.readingId !== null
@@ -327,9 +393,7 @@ function DocumentView({
 						Send {plural(open.length, 'comment')} to the agent
 					</button>
 				) : null}
-				{history.versions && history.versions.archived.length > 0 ? (
-					<Versions versions={history.versions} selected={history.readingId} onSelect={history.read} />
-				) : null}
+				<Versions history={history} />
 				<ArtifactShare artifactId={active.id} taskId={taskId} />
 				<button
 					type="button"
@@ -374,12 +438,13 @@ function DocumentView({
 				{closed && !viewingOld ? (
 					<div className="doc-note">The linked comment is resolved or deleted.</div>
 				) : null}
-				{history.oldFailed ? (
+				{history.oldFailed ? <OldVersion history={history} /> : null}
+				{viewingOld && history.old?.downloadUrl ? (
 					<div className="doc-note">
-						Could not load this version.{' '}
-						<button type="button" className="linkbtn" onClick={() => history.read(null)}>
-							Back to latest
-						</button>
+						This version is a file without a preview.{' '}
+						<a className="linkbtn" href={history.old.downloadUrl} target="_blank" rel="noreferrer">
+							Open original
+						</a>
 					</div>
 				) : null}
 				{isLoading || history.oldLoading ? <div className="boot-mark" /> : null}
@@ -398,7 +463,7 @@ function DocumentView({
 								.filter(Boolean)
 								.join(' ')}
 						>
-							<Prose text={block} />
+							<Prose text={block} documentId={active.id} />
 							{texts[index] && !viewingOld ? (
 								<button
 									type="button"
@@ -559,16 +624,8 @@ function DocMeta({
 	history: DocHistory
 	changes: DocChanges | null
 }) {
-	const { versions, old, base } = history
-	if (history.readingId !== null && old)
-		return (
-			<div className="doc-meta">
-				{old.label} · {formatAgo(old.createdAt)} ·{' '}
-				<button type="button" className="linkbtn" onClick={() => history.read(null)}>
-					Back to latest
-				</button>
-			</div>
-		)
+	const { versions, base } = history
+	if (history.readingId !== null && history.old) return <OldVersion history={history} />
 	if (history.comparing && base)
 		return (
 			<div className="doc-meta">
@@ -595,6 +652,22 @@ function DocMeta({
 					</button>
 				</>
 			) : null}
+		</div>
+	)
+}
+
+/** Which older version is on screen, or that it could not load, and the way back. */
+function OldVersion({ history: { readingId, old, oldFailed, read } }: { history: DocHistory }) {
+	if (readingId === null || (!old && !oldFailed)) return null
+	const back = (
+		<button type="button" className="linkbtn" onClick={() => read(null)}>
+			Back to latest
+		</button>
+	)
+	if (!old) return <div className="doc-note">Could not load this version. {back}</div>
+	return (
+		<div className="doc-meta">
+			{old.label} · {formatAgo(old.createdAt)} · {back}
 		</div>
 	)
 }
@@ -689,20 +762,14 @@ function jumpTo(scope: string, index: number) {
 	document.getElementById(`${scope}-${index}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
 
-function Versions({
-	versions,
-	selected,
-	onSelect,
-}: {
-	versions: { latest: { createdAt: number }; archived: Array<{ id: string; label: string; createdAt: number }> }
-	selected: string | null
-	onSelect: (id: string | null) => void
-}) {
+/** Every saved version, newest first. Not there until something has been saved over. */
+function Versions({ history: { versions, readingId: selected, read } }: { history: DocHistory }) {
 	const anchor = useRef<HTMLButtonElement>(null)
 	const [open, setOpen] = useState(false)
+	if (!versions || versions.archived.length === 0) return null
 	const pick = (id: string | null) => {
 		setOpen(false)
-		onSelect(id)
+		read(id)
 	}
 	return (
 		<>

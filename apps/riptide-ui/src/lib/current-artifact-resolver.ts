@@ -7,9 +7,13 @@ import {
 } from '@humanlayer/ui/components/conversation-stream'
 import { normalizeToolName } from '@humanlayer/ui/lib/tool-names'
 
+import { artifactFinder } from './find-artifact'
+
 export interface CurrentArtifactReference {
 	id: string
 	path: string
+	/** The paths inside the task folder that it was moved away from, newest last. */
+	formerNames?: readonly string[] | null
 	frontmatterType?: string | null
 	isDeleted?: boolean
 }
@@ -49,7 +53,8 @@ function taskArtifactRoot(path: string): string | null {
 }
 
 /**
- * Build an exact-path resolver over the current task's synchronized artifacts.
+ * Build an exact-path resolver over the current task's synchronized artifacts. A path an artifact was moved
+ * away from still resolves to it, unless another artifact has that path now.
  * The returned function performs no queries, so virtualized rows can share it.
  */
 export function createCurrentArtifactResolver({
@@ -62,19 +67,20 @@ export function createCurrentArtifactResolver({
 	const normalizedWorkingDirectory = workingDirectory ? normalizeAbsolutePath(workingDirectory) : null
 	if (!normalizedWorkingDirectory) return () => null
 
-	const indexedArtifacts = artifacts.flatMap((artifact) => {
-		if (artifact.isDeleted) return []
-		const absolutePath = resolvePath(normalizedWorkingDirectory, artifact.path)
-		const root = absolutePath ? taskArtifactRoot(absolutePath) : null
-		return absolutePath && root ? [{ artifact, absolutePath, root }] : []
-	})
+	const find = artifactFinder(
+		artifacts.flatMap((artifact) => {
+			if (artifact.isDeleted) return []
+			const absolutePath = resolvePath(normalizedWorkingDirectory, artifact.path)
+			const root = absolutePath ? taskArtifactRoot(absolutePath) : null
+			if (!absolutePath || !root) return []
+			const formerPaths = artifact.formerNames?.map((name) => `${root}/${name}`)
+			return [{ artifact, file_name: absolutePath, former_names: formerPaths }]
+		}),
+	)
 
 	return (filePath) => {
 		const candidate = resolvePath(normalizedWorkingDirectory, filePath)
-		if (!candidate) return null
-		const matches = indexedArtifacts.filter(
-			({ absolutePath, root }) => candidate === absolutePath && candidate.startsWith(`${root}/`),
-		)
+		const matches = candidate ? find(candidate) : []
 		return matches.length === 1 ? (matches[0]?.artifact ?? null) : null
 	}
 }

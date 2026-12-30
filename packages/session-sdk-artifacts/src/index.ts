@@ -1,3 +1,7 @@
 export * from './frontmatter.ts'
+export * from './hash.ts'
+export * from './instructions.ts'
 export * from './rules.ts'
+export * from './storage-error.ts'
 export * from './sync.ts'
+export * from './uploader.ts'

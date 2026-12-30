@@ -1,6 +1,7 @@
 import type { AgentCommand, AgentCommandScope, AgentSkill } from '@humanlayer/db/tables/agent-slash-commands'
 import { Config, Effect, FileSystem, Option, Path, Predicate } from 'effect'
-import matter from 'gray-matter'
+
+import { parseMatter } from '../parse-matter'
 
 type Frontmatter = Record<string, unknown> | undefined
 
@@ -8,7 +9,7 @@ type Frontmatter = Record<string, unknown> | undefined
 // frontmatter parses to an empty record.
 function parseFrontmatter(contents: string): Frontmatter {
 	try {
-		return matter(contents).data
+		return parseMatter(contents).data
 	} catch {
 		return undefined
 	}

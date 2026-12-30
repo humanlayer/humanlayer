@@ -18,6 +18,7 @@ import type { Task } from '@humanlayer/db/tables/tasks'
 import type { WorkspaceView } from '@humanlayer/db/utils/workspace-view'
 import type { TaskWorkflowType, WorktreeTiming } from '@humanlayer/schemas/effect/taskconfiguration'
 import { findHostModelCatalogEntry } from '@humanlayer/schemas/zod/model-catalog'
+import { artifactInstructions, HINT_SECTION, type SharedFolderInstructions } from '@humanlayer/session-sdk-artifacts'
 import { modelMessageSchema, type LanguageModel } from 'ai'
 import dedent from 'dedent'
 import { Effect, Option } from 'effect'
@@ -60,6 +61,7 @@ import {
 	createCodelayerApprovalHook,
 	createCodelayerArtifactReadSyncHook,
 	createCodelayerArtifactSyncHook,
+	createCodelayerCommandStartHook,
 	createCodelayerWorkflowRoutingHook,
 } from './hooks'
 import { createCodelayerCommitAttributionHook } from './hooks/commit-attribution-hook'
@@ -204,8 +206,14 @@ export async function executeCodelayer(
 	let worktreeTiming: WorktreeTiming | null = null
 	let workspaceView: WorkspaceView | null = null
 	let workspaceSetupProgress: string | null = null
+	let missingFiles: string[] = []
+	let movesFollowFiles = false
+	let sharedFolders: SharedFolderInstructions[] = []
 	if (session.task_id) {
-		const taskSync = await services.syncService.ensureTaskSync(session.task_id, cwd)
+		const taskSync = await services.syncService.ensureTaskSync(session.task_id, cwd, { isNewSession: true })
+		missingFiles = await taskSync.findMissingFiles()
+		movesFollowFiles = taskSync.canMoveArtifacts()
+		sharedFolders = taskSync.getSharedFolders()
 		artifactSync = { manager: taskSync.createSessionManager(session.id), taskId: session.task_id }
 
 		// Resolve task metadata from the tasks collection
@@ -263,29 +271,9 @@ export async function executeCodelayer(
 	// Add artifact path info if task exists
 	if (taskSlug) {
 		const artifactPath = getArtifactSymlinkPath(cwd, taskSlug)
-		systemPromptAdditions.push(dedent`
-			<artifacts_directory_information>
-				Your task artifacts directory is: ${artifactPath}
-
-				If the user requests an rpi: skill and doesn't mention a file, check here first.
-				If the user asks you to continue work on a task / design discussion / plan or other task and doesn't mention a file, check here first.
-
-				**Important**: this directory, ${artifactPath}, is a **symlink**. You can only list files in it using the 'ls -La' command, not with List or Glob or Grep.
-				You **must not** use 'ls -la' as that will show you the symlink target, which is irrelevant.
-				You should read and write files in this directory as though they were normal files.
-				You **may not** attempt to write/edit directly using the symlink's target. You **must** write them across the symlink.
-				**IMPORTANT**: you MUST NOT ever edit artifacts with the Bash tool using python, node, sed, or other CLI utilities. Artifacts may only be edited using the apply patch tool. Otherwise the user will not be able to see the changes.
-
-
-				When conversing with the user or writing markdown artifacts, you can inline artifact previews (HTML, images, etc.; not Markdown) using:
-				\`\`\`task-artifact
-				${artifactPath}/filename.html
-				\`\`\`
-				Note: The artifact file must be written to the task directory first. This syntax works both in conversation messages and in markdown documents you write to the task directory.
-				Note: Do not use task-artifact fenced blocks for Markdown artifacts. To reference a Markdown artifact, tell the user the artifact file name and that it is available in the Artifacts tab of the sidebar.
-				Note: To show an image, save it here (Bash is fine) and embed it with ![alt](${artifactPath}/image.png). Images elsewhere, like /tmp, won't display.
-			</artifacts_directory_information>
-		`)
+		systemPromptAdditions.push(
+			`<${HINT_SECTION}>\n${artifactInstructions(artifactPath, missingFiles, movesFollowFiles, sharedFolders)}\n</${HINT_SECTION}>`,
+		)
 	}
 
 	if (contextShardsBlock) {
@@ -553,6 +541,7 @@ export async function executeCodelayer(
 		additionalTools: humanlayerTools,
 		hooks: {
 			approval: [createCodelayerApprovalHook(services, session, cwd)],
+			preToolUse: artifactSync ? [createCodelayerCommandStartHook(artifactSync.manager)] : [],
 			postToolUse: postToolUseHooks,
 		},
 	}
@@ -846,6 +835,8 @@ export async function executeCodelayer(
 		}
 	} finally {
 		unsubscribeInterrupt?.()
+		// The hooks don't hear of a command that was interrupted or that crashed.
+		artifactSync?.manager.allCommandsEnded()
 	}
 
 	// Handle interrupt outcomes (resume with new prompt, or mark as interrupted)

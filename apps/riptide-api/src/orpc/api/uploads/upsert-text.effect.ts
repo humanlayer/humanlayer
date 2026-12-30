@@ -1,11 +1,8 @@
-import { artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, eq } from 'drizzle-orm'
-import { Clock, Effect } from 'effect'
-import { hash } from 'ohash'
+import { Effect } from 'effect'
 
-import { getTxId } from '../../../db/get-tx-id'
+import { saveArtifact } from '../../../effects/artifacts/save-artifact'
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
-import { requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
+import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
 import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
 import { Sentry } from '../../../instrument'
 import { MAX_TEXT_CONTENT_BYTES } from '../../../lib/constants'
@@ -36,69 +33,20 @@ export const upsertTextArtifactProcedure = effectOrpcBaseOrganizationRequired.up
 		)
 	}
 
-	const contentHash = yield* Effect.sync(() => hash(content))
-
 	const txResult = yield* postgres
 		.transaction((tx) =>
 			Effect.gen(function* () {
 				const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
-
-				const taskSlug = task.slug
-				const resourceOwnerUserId = task.resource_owner_user_id ?? userId
-
-				const [existingArtifactToUpdate] = yield* tx.query(
-					tx.client
-						.select()
-						.from(artifacts)
-						.where(and(eq(artifacts.task_id, taskId), eq(artifacts.file_name, fileName)))
-						.limit(1),
-				)
-
-				// update existing artifact
-				if (existingArtifactToUpdate) {
-					yield* tx.query(
-						tx.client
-							.update(artifacts)
-							.set({
-								storage_type: 'postgres',
-								s3_key: null,
-								content,
-								content_hash: contentHash,
-								content_type: 'text/plain',
-								file_size_bytes: BigInt(Buffer.byteLength(content, 'utf8')),
-								task_slug: taskSlug,
-								last_updated_at: BigInt(yield* Clock.currentTimeMillis),
-							})
-							.where(eq(artifacts.id, existingArtifactToUpdate.id)),
-					)
-					const transactionId = yield* tx.run(() => getTxId(tx.client))
-					return { artifactId: existingArtifactToUpdate.id, txid: transactionId, created: false }
-				} else {
-					const [newArtifact] = yield* tx.query(
-						tx.client
-							.insert(artifacts)
-							.values({
-								task_id: taskId,
-								task_slug: taskSlug,
-								file_name: fileName,
-								content,
-								content_hash: contentHash,
-								content_type: 'text/plain',
-								file_size_bytes: BigInt(Buffer.byteLength(content, 'utf8')),
-								storage_type: 'postgres',
-								s3_key: null,
-								resource_owner_user_id: resourceOwnerUserId,
-								organization_id: organizationId,
-								created_by: userId,
-							})
-							.returning(),
-					)
-
-					if (!newArtifact) {
-						yield* Effect.logError('Failed to get new artifact back from insertion.')
-					}
-					const transactionId = yield* tx.run(() => getTxId(tx.client))
-					return { artifactId: newArtifact?.id ?? '', txid: transactionId, created: true }
+				const saved = yield* saveArtifact(tx, {
+					task,
+					path: fileName,
+					author: userId,
+					content: { text: content, type: 'text/plain' },
+				})
+				return {
+					artifactId: saved.artifactId,
+					txid: yield* getTransactionId(tx),
+					created: saved.outcome === 'created',
 				}
 			}),
 		)
@@ -106,6 +54,7 @@ export const upsertTextArtifactProcedure = effectOrpcBaseOrganizationRequired.up
 			Effect.tapError((e) => Effect.logError(e)),
 			Effect.tapError((e) => Effect.sync(() => Sentry.captureException(e))),
 			Effect.catchTags({
+				InSharedFolderError: ({ message }) => Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
 				TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
 				TaskPermissionDeniedError: () =>
 					Effect.fail(

@@ -77,18 +77,6 @@ export function askSummary(
 	return toolName ? { text: 'Wants to use', code: toolName } : { text: 'Needs approval', code: null }
 }
 
-// Redirects into a file, in-place edits, and commands that move files around. A guess, but a
-// cheap one: it only decides whether the review panel opens by itself.
-const SHELL_WRITE =
-	/(^|[^0-9&<>])>>?\s*[^&\s]|\bsed\s+(-[a-zA-Z]*i|--in-place)|\btee\b|\bgit\s+(apply|mv|rm|restore|checkout\s+--)|(^|[;&|]\s*)(mv|cp|rm|touch|mkdir)\s/
-
-/** Whether a tool call probably changed files in the working copy. */
-export function changesFiles(name: string, input: Record<string, unknown>): boolean {
-	if (isEditTool(name)) return true
-	const command = normalizeToolName(name) === 'bash' ? str(input.command) : null
-	return command !== null && SHELL_WRITE.test(command.replace(/2>&1|>\s*\/dev\/null/g, ''))
-}
-
 export function summarizeStep(step: ToolStep): StepSummary {
 	const input = step.input
 	const done = step.endedAt !== null

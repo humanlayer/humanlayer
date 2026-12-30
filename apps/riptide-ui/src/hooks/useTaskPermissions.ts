@@ -5,20 +5,7 @@ import type { TaskOrganizationAclsCollection } from '@/collections/electric/task
 import type { TaskUserAclsCollection } from '@/collections/electric/task-user-acls'
 import type { QueryTaskOrganizationAclsCollection } from '@/collections/query/task-organization-acls'
 import type { QueryTaskUserAclsCollection } from '@/collections/query/task-user-acls'
-
-type AclPermissionLevel = 'read' | 'edit' | 'comment'
-
-const PERMISSION_RANK: Record<AclPermissionLevel, number> = {
-	read: 1,
-	comment: 2,
-	edit: 3,
-}
-
-function maxPermission(a: AclPermissionLevel | null, b: AclPermissionLevel | null): AclPermissionLevel | null {
-	if (!a) return b
-	if (!b) return a
-	return PERMISSION_RANK[a] >= PERMISSION_RANK[b] ? a : b
-}
+import { taskPermission } from '@/lib/task-permission'
 
 interface TaskLike {
 	id: string
@@ -56,16 +43,11 @@ export function useTaskPermissions(
 				canEditTask: true,
 				canCreateSession: true,
 				canRead: true,
-				effectivePermission: 'edit' as AclPermissionLevel,
+				effectivePermission: 'edit' as const,
 			}
 		}
 
-		// Compute effective permission from ACLs
-		const userAclPerm =
-			(userAcls?.find((a) => a.subject_user_id === userId)?.permission_level as AclPermissionLevel | undefined) ??
-			null
-		const orgAclPerm = (orgAcls?.[0]?.permission_level as AclPermissionLevel | undefined) ?? null
-		const effectivePermission = maxPermission(userAclPerm, orgAclPerm)
+		const effectivePermission = taskPermission(task, userId, orgAcls ?? [], userAcls ?? [])
 
 		return {
 			isOwner: false,

@@ -172,6 +172,7 @@ const s3TestLayer = Layer.succeed(S3, {
 	presignDownload: ({ key }) => Effect.succeed(`https://example.test/download/${encodeURIComponent(key)}`),
 	presignUpload: ({ key }) => Effect.succeed(`https://example.test/upload/${encodeURIComponent(key)}`),
 	uploadArtifactBytes: () => Effect.void,
+	copyObject: () => Effect.void,
 })
 
 export const fakeSlackLayer = Layer.succeed(SlackService, {

@@ -190,6 +190,8 @@ export function useSessionArtifactPanel({
 						.select(({ artifacts }) => ({
 							id: artifacts.id,
 							file_name: artifacts.file_name,
+							former_names: artifacts.former_names,
+							created_at: artifacts.created_at,
 							task_slug: artifacts.task_slug,
 							resource_owner_user_id: artifacts.resource_owner_user_id,
 							share_key: artifacts.share_key,

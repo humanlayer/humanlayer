@@ -58,6 +58,8 @@ export function useArtifactVersions({
 		enabled,
 		staleTime: VERSION_LIST_STALE_TIME_MS,
 	})
+	// This compares text, and a version in S3 is an image or another file.
+	const archived = listQuery.data?.archived.filter((version) => version.storageType !== 's3') ?? []
 	const options: ArtifactVersionOption[] = listQuery.data
 		? [
 				{
@@ -66,7 +68,7 @@ export function useArtifactVersions({
 					addedLines: 18,
 					removedLines: 3,
 				},
-				...listQuery.data.archived.map((version) => ({
+				...archived.map((version) => ({
 					...version,
 					createdBy: memberFor(version.createdBy)?.displayName ?? version.createdBy,
 					addedLines: 6 + ((version.versionNumber * 7) % 31),
@@ -79,7 +81,7 @@ export function useArtifactVersions({
 		requestedSelection !== undefined &&
 		validIds.has(requestedSelection.sourceId) &&
 		validIds.has(requestedSelection.destinationId)
-	const sourceId = hasValidRequestedPair ? requestedSelection.sourceId : (listQuery.data?.archived[0]?.id ?? null)
+	const sourceId = hasValidRequestedPair ? requestedSelection.sourceId : (archived[0]?.id ?? null)
 	const destinationId = hasValidRequestedPair ? requestedSelection.destinationId : 'latest'
 
 	const sourceQueryOptions = queryClient.artifacts.versions.get.queryOptions({

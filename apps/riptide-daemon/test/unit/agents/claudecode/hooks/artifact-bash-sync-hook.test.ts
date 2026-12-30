@@ -1,59 +1,39 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { HookInput } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, HookInput } from '@anthropic-ai/claude-agent-sdk'
 import { hash } from 'ohash'
-import { describe, expect, test } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 
-import type { ArtifactCollectionLike, ArtifactData } from '@/collections/types'
-import { createArtifactSyncLedger, recordSyncedFile } from '@/lib/artifact-sync-ledger'
 import type { ISyncManager } from '@/lib/sync-service'
 
-import { createArtifactBashSyncHook } from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
+import {
+	createArtifactBashSyncHook,
+	pauseWhileAsking,
+} from '../../../../../src/agents/claudecode/hooks/artifact-bash-sync-hook'
 import { createUniqueTempDir } from '../../../../helpers/concurrency'
+import { createFolderSyncManager, flushFolderSyncManagers } from '../../../../helpers/folder-sync-manager'
+import { createRecordingSyncManager } from '../../../../helpers/recording-sync-manager'
+
+// Shell scans also look in the task's storage folder, which is under homedir(). Keep them out of the real one.
+const testHome = vi.hoisted(async () => {
+	const { mkdtemp } = await import('node:fs/promises')
+	const { tmpdir } = await vi.importActual<typeof import('node:os')>('node:os')
+	const { join } = await import('node:path')
+	return mkdtemp(join(tmpdir(), 'artifact-hooks-home-'))
+})
+vi.mock('node:os', async (importOriginal) => {
+	const os = await importOriginal<typeof import('node:os')>()
+	const home = await testHome
+	return { ...os, default: { ...os, homedir: () => home }, homedir: () => home }
+})
+afterAll(async () => rm(await testHome, { recursive: true, force: true }))
 
 const MOCK_CLOUD_ORIGIN = 'https://test.codelayer.cloud'
 const sessionId = 'test-session-id'
 const taskId = 'task-uuid'
 const taskSlug = 'test-task'
 const signal = new AbortController().signal
-
-type UpsertCall = Parameters<ISyncManager['upsertArtifact']>[0]
-type UploadCall = Omit<Parameters<ISyncManager['uploadS3Artifact']>[0], 'bytes'>
-
-function createMockSyncManager(
-	existing: Array<Partial<ArtifactData> & { file_name: string; content_hash: string }> = [],
-) {
-	const upserts: UpsertCall[] = []
-	const uploads: UploadCall[] = []
-	const rows = existing.map(
-		(row, index) =>
-			({
-				id: `existing-${index}`,
-				content: '',
-				task_slug: taskSlug,
-				storage_type: 'postgres',
-				...row,
-			}) as ArtifactData,
-	)
-	const collection: ArtifactCollectionLike = {
-		toArray: rows,
-		toArrayWhenReady: async () => rows,
-		subscribeChanges: () => ({ unsubscribe: () => {} }),
-	}
-	const manager: ISyncManager = {
-		upsertArtifact: async (input) => {
-			upserts.push(input)
-			return { artifactId: `text-${upserts.length}` }
-		},
-		uploadS3Artifact: async ({ bytes: _bytes, ...rest }) => {
-			uploads.push(rest)
-			return { artifactId: `binary-${uploads.length}` }
-		},
-		getCollection: () => collection,
-	}
-	return { manager, upserts, uploads }
-}
 
 const bashInput = {
 	hook_event_name: 'PostToolUse',
@@ -70,44 +50,87 @@ async function withTaskDir<T>(fn: (ctx: { taskDir: string; cwd: string }) => Pro
 	try {
 		return await fn({ taskDir, cwd })
 	} finally {
+		await flushFolderSyncManagers()
 		await rm(cwd, { recursive: true, force: true })
 	}
 }
 
-function createHook(manager: ISyncManager, cwd: string, ledger = createArtifactSyncLedger()) {
+function createHook(manager: ISyncManager, cwd: string) {
 	return createArtifactBashSyncHook(manager, sessionId, cwd, taskId, taskSlug, {
 		getArtifactCloudUrl: (artifactId) => `${MOCK_CLOUD_ORIGIN}/artifacts/${artifactId}`,
-		ledger,
 	})
 }
 
 describe('createArtifactBashSyncHook', () => {
-	test('ignores events other than PostToolUse', async () => {
-		await withTaskDir(async ({ taskDir, cwd }) => {
-			await writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3]))
-			const { manager, uploads } = createMockSyncManager()
-			const hook = createHook(manager, cwd)
+	const event = (hook_event_name: HookInput['hook_event_name']) =>
+		({ ...bashInput, hook_event_name, tool_use_id: 'toolu_1' }) as HookInput
 
-			const result = await hook({ ...bashInput, hook_event_name: 'PreToolUse' } as HookInput, undefined, {
-				signal,
+	test.each(['PostToolUse', 'PostToolUseFailure'] as const)(
+		'says when a command starts, and scans once it ended with %s',
+		async (ending) => {
+			await withTaskDir(async ({ taskDir, cwd }) => {
+				await writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3]))
+				const manager = createRecordingSyncManager()
+				const hook = createHook(manager, cwd)
+
+				expect(await hook(event('PreToolUse'), 'toolu_1', { signal })).toEqual({ continue: true })
+				expect(manager.heard).toEqual(['toolu_1 started'])
+
+				expect(await hook(event(ending), 'toolu_1', { signal })).toMatchObject({
+					hookSpecificOutput: {
+						hookEventName: ending,
+						additionalContext: expect.stringContaining('shot.png'),
+					},
+				})
+				expect(manager.heard).toEqual(['toolu_1 started', 'toolu_1 ended', 'scan'])
 			})
+		},
+	)
 
-			expect(result).toEqual({ continue: true })
-			expect(uploads).toHaveLength(0)
+	test('a command that another hook refused is no longer running after its batch', async () => {
+		await withTaskDir(async ({ cwd }) => {
+			const manager = createRecordingSyncManager()
+			const batch = { ...bashInput, hook_event_name: 'PostToolBatch', tool_calls: [{ tool_use_id: 'toolu_1' }] }
+			await createHook(manager, cwd)(batch as unknown as HookInput, undefined, { signal })
+			expect(manager.heard).toEqual(['toolu_1 ended', 'scan'])
 		})
+	})
+
+	test.each([
+		['allow', ['toolu_1 ended', 'asked', 'toolu_1 started']],
+		['deny', ['toolu_1 ended', 'asked']],
+	] as const)('a command does not run while the user decides whether to %s it', async (behavior, heard) => {
+		const manager = createRecordingSyncManager()
+		const ask = pauseWhileAsking(manager, async () => {
+			manager.heard.push('asked')
+			return behavior === 'allow' ? { behavior } : { behavior, message: 'no' }
+		})
+		const options = { signal, toolUseID: 'toolu_1' } as Parameters<CanUseTool>[2]
+		expect(await ask('Bash', { command: 'ls' }, options)).toMatchObject({ behavior })
+		expect(manager.heard).toEqual(heard)
+
+		manager.heard.length = 0
+		await ask('WebFetch', {}, options)
+		expect(manager.heard).toEqual(['asked'])
 	})
 
 	test('uploads files that appeared in the task directory and reports their cloud URLs', async () => {
 		await withTaskDir(async ({ taskDir, cwd }) => {
 			await writeFile(join(taskDir, 'shot.png'), Buffer.from([1, 2, 3]))
 			await writeFile(join(taskDir, 'notes.md'), '# notes')
-			const { manager, uploads, upserts } = createMockSyncManager()
+			const { manager, uploads, upserts } = createFolderSyncManager({ folder: taskDir })
 			const hook = createHook(manager, cwd)
 
 			const result = await hook(bashInput, undefined, { signal })
 
 			expect(uploads).toEqual([
-				{ fileName: 'shot.png', contentType: 'image/png', contentHash: expect.any(String), fileSizeBytes: 3 },
+				{
+					taskId,
+					fileName: 'shot.png',
+					contentType: 'image/png',
+					contentHash: expect.any(String),
+					fileSizeBytes: 3,
+				},
 			])
 			expect(upserts).toHaveLength(1)
 			expect(upserts[0]).toMatchObject({ fileName: 'notes.md', content: '# notes', operationType: 'Write' })
@@ -129,10 +152,13 @@ describe('createArtifactBashSyncHook', () => {
 				.join('')
 			await writeFile(join(taskDir, 'same.png'), sameBytes)
 			await writeFile(join(taskDir, 'plan.md'), 'new body')
-			const { manager, uploads, upserts } = createMockSyncManager([
-				{ file_name: 'same.png', content_hash: sameHash, storage_type: 's3' },
-				{ file_name: 'plan.md', content_hash: hash('old body') },
-			])
+			const { manager, uploads, upserts } = createFolderSyncManager({
+				folder: taskDir,
+				rows: [
+					{ file_name: 'same.png', content_hash: sameHash, storage_type: 's3' },
+					{ file_name: 'plan.md', content_hash: hash('old body') },
+				],
+			})
 			const hook = createHook(manager, cwd)
 
 			await hook(bashInput, undefined, { signal })
@@ -143,10 +169,10 @@ describe('createArtifactBashSyncHook', () => {
 		})
 	})
 
-	test('only rescans files whose fingerprint changed since the previous Bash call', async () => {
+	test('uploads a file again only after it changes', async () => {
 		await withTaskDir(async ({ taskDir, cwd }) => {
 			await writeFile(join(taskDir, 'shot.png'), Buffer.from([1]))
-			const { manager, uploads } = createMockSyncManager()
+			const { manager, uploads } = createFolderSyncManager({ folder: taskDir })
 			const hook = createHook(manager, cwd)
 
 			await hook(bashInput, undefined, { signal })
@@ -161,14 +187,26 @@ describe('createArtifactBashSyncHook', () => {
 		})
 	})
 
-	test('trusts files another hook already recorded in the shared ledger', async () => {
+	test('skips a file that another hook of the session uploaded', async () => {
 		await withTaskDir(async ({ taskDir, cwd }) => {
-			const shotPath = join(taskDir, 'shot.png')
-			await writeFile(shotPath, Buffer.from([1, 2, 3]))
-			const ledger = createArtifactSyncLedger()
-			await recordSyncedFile(ledger, 'shot.png', shotPath)
-			const { manager, uploads } = createMockSyncManager()
-			const hook = createHook(manager, cwd, ledger)
+			const path = join(taskDir, 'notes.md')
+			await writeFile(path, '# notes')
+			const { manager, upserts } = createFolderSyncManager({ folder: taskDir })
+			await manager.send({ name: 'notes.md', path }, { type: 'Write', contents: {} })
+
+			const result = await createHook(manager, cwd)(bashInput, undefined, { signal })
+
+			expect(result).toEqual({ continue: true })
+			expect(upserts).toHaveLength(1)
+		})
+	})
+
+	test('ignores the trash directory and returns quietly when the task directory is empty', async () => {
+		await withTaskDir(async ({ taskDir, cwd }) => {
+			await mkdir(join(taskDir, '.trash'), { recursive: true })
+			await writeFile(join(taskDir, '.trash', 'old.png'), Buffer.from([1]))
+			const { manager, uploads } = createFolderSyncManager({ folder: taskDir })
+			const hook = createHook(manager, cwd)
 
 			const result = await hook(bashInput, undefined, { signal })
 
@@ -177,17 +215,15 @@ describe('createArtifactBashSyncHook', () => {
 		})
 	})
 
-	test('ignores the trash directory and returns quietly when the task directory is empty', async () => {
+	test('sends files from nested folders, also from one named like the trash', async () => {
 		await withTaskDir(async ({ taskDir, cwd }) => {
-			await mkdir(join(taskDir, '.trash'), { recursive: true })
-			await writeFile(join(taskDir, '.trash', 'old.png'), Buffer.from([1]))
-			const { manager, uploads } = createMockSyncManager()
-			const hook = createHook(manager, cwd)
+			await mkdir(join(taskDir, 'research', '.trash'), { recursive: true })
+			await writeFile(join(taskDir, 'research', '.trash', 'notes.md'), '# notes')
+			const { manager, upserts } = createFolderSyncManager({ folder: taskDir })
 
-			const result = await hook(bashInput, undefined, { signal })
+			await createHook(manager, cwd)(bashInput, undefined, { signal })
 
-			expect(result).toEqual({ continue: true })
-			expect(uploads).toHaveLength(0)
+			expect(upserts).toMatchObject([{ fileName: 'research/.trash/notes.md' }])
 		})
 	})
 })

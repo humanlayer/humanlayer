@@ -116,6 +116,7 @@ async function selectSharedArtifact(db: DbClient, artifactId: string, shareKey: 
 		.select({
 			share_enabled: artifacts.share_enabled,
 			public_permission: artifacts.public_permission,
+			is_deleted: artifacts.is_deleted,
 			public_links_allowed: organizationSettings.enable_creating_publicly_shareable_links,
 		})
 		.from(artifacts)

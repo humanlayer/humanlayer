@@ -1,4 +1,5 @@
 import { artifacts } from '@humanlayer/db/tables/artifacts'
+import { isAtArtifactPath } from '@humanlayer/riptide-api-contract/lib/filename-validation'
 import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
@@ -14,7 +15,7 @@ export const listArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifac
 }) {
 	const postgres = yield* PostgresDb
 	const { userId, organizationId } = context.auth
-	const { taskId } = input
+	const { taskId, path, includeDeleted } = input
 
 	return yield* postgres
 		.transaction((tx) =>
@@ -24,28 +25,36 @@ export const listArtifactsProcedure = effectOrpcBaseOrganizationRequired.artifac
 				const artifactRows = yield* tx.query(
 					tx.client
 						.select({
+							id: artifacts.id,
 							fileName: artifacts.file_name,
 							contentHash: artifacts.content_hash,
 							storageType: artifacts.storage_type,
 							fileSizeBytes: artifacts.file_size_bytes,
+							isDeleted: artifacts.is_deleted,
+							updatedAt: artifacts.last_updated_at,
 						})
 						.from(artifacts)
 						.where(
 							and(
 								eq(artifacts.task_id, taskId),
 								eq(artifacts.organization_id, organizationId),
-								eq(artifacts.is_deleted, false),
+								includeDeleted ? undefined : eq(artifacts.is_deleted, false),
 							),
 						),
 				)
 
 				return {
-					artifacts: artifactRows.map((row) => ({
-						fileName: row.fileName,
-						contentHash: row.contentHash,
-						storageType: (row.storageType === 's3' ? 's3' : 'postgres') as 's3' | 'postgres',
-						fileSizeBytes: row.fileSizeBytes == null ? null : Number(row.fileSizeBytes),
-					})),
+					artifacts: artifactRows
+						.filter((row) => path === undefined || isAtArtifactPath(row.fileName, path))
+						.map((row) => ({
+							id: row.id,
+							fileName: row.fileName,
+							contentHash: row.contentHash,
+							storageType: (row.storageType === 's3' ? 's3' : 'postgres') as 's3' | 'postgres',
+							fileSizeBytes: row.fileSizeBytes == null ? null : Number(row.fileSizeBytes),
+							isDeleted: row.isDeleted,
+							updatedAt: Number(row.updatedAt),
+						})),
 				}
 			}),
 		)

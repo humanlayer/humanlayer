@@ -6,13 +6,13 @@ import { StatusCodes } from 'http-status-codes'
 import z from 'zod/v4'
 
 import { contractBuilder } from '../../contract-builder'
-import { safeSubpathSchema } from '../../lib/filename-validation'
+import { writableSubpathSchema } from '../../lib/filename-validation'
 import { TicketProviderSchema } from '../../lib/ticket-provider'
 import { CodingAgentSchema, PermissionsModeSchema } from '../sessions/launch'
 import { CreatedWithExperimentFlagsSchema } from './experiment-flags'
 
 export const LaunchTaskDraftAttachmentInputSchema = z.object({
-	fileName: safeSubpathSchema,
+	fileName: writableSubpathSchema,
 	contentType: z.string().trim().min(1).max(255),
 	fileSizeBytes: z
 		.number()

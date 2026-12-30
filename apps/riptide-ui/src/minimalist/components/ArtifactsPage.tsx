@@ -5,7 +5,8 @@ import { useState } from 'react'
 
 import { useSync } from '@/components/providers/SyncProvider'
 import { ArtifactView } from '@/minimalist/components/ArtifactPanel'
-import { artifactName, isImageArtifact, isListedArtifact, isPromptArtifact } from '@/minimalist/lib/artifacts'
+import { viewerFor } from '@/minimalist/lib/artifact-tree'
+import { artifactName, isListedArtifact, isPromptArtifact } from '@/minimalist/lib/artifacts'
 import { type RecentArtifact, type TaskRow, useRecentArtifacts, useTaskTree } from '@/minimalist/lib/data'
 import { formatAge, plural, toMs } from '@/minimalist/lib/format'
 
@@ -60,7 +61,7 @@ export function ArtifactsPage() {
 							aria-current={entry === selected ? 'true' : undefined}
 							onClick={() => setSelectedId(entry.artifact.id)}
 						>
-							{isImageArtifact(entry.artifact) ? (
+							{viewerFor(entry.artifact) === 'image' ? (
 								<Image className="i sm pr-ico muted" strokeWidth={1.6} />
 							) : (
 								<FileText className="i sm pr-ico muted" strokeWidth={1.6} />

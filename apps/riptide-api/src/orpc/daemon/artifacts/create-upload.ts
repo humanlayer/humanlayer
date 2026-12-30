@@ -1,10 +1,10 @@
-import { artifacts } from '@humanlayer/db/tables/artifacts'
-import { and, eq } from 'drizzle-orm'
+import { Effect } from 'effect'
 
-import { getTxId } from '../../../db/get-tx-id'
-import { getTaskWithEffectivePermissions } from '../../../db/task-auth'
+import { saveArtifact } from '../../../effects/artifacts/save-artifact'
+import { getTransactionId, requireTaskEditPermission } from '../../../effects/services/postgres/helpers'
+import { PostgresDb } from '../../../effects/services/postgres/postgres-db.service'
+import { hostUploadRefusal } from '../../../lib/constants'
 import { normalizeSubpath } from '../../../lib/normalize-subpath'
-import { buildS3Key } from '../../../lib/s3-key-builder'
 import logger from '../../../logger'
 import { daemonBase, requiresDaemonBillingMiddleware } from '../../base'
 
@@ -14,77 +14,45 @@ export const daemonCreateUploadProcedure = daemonBase.artifacts.createUpload
 		const { taskId, fileName: rawFileName, contentType, contentHash, fileSizeBytes } = input
 		const fileName = normalizeSubpath(rawFileName)
 		const { organizationId, userId } = context.auth
-		const { db, s3 } = context.services
+		const { effectRuntime, s3 } = context.services
 
-		const txResult = await db.transaction(async (tx) => {
-			const task = await getTaskWithEffectivePermissions(tx, taskId, userId, organizationId, {
-				lockForUpdate: true,
-			})
-			if (!task) throw errors.NOT_FOUND()
-			if (task.effectivePermission !== 'edit') {
-				throw errors.FORBIDDEN({ message: 'Edit permission required' })
-			}
+		const refusal = hostUploadRefusal(fileSizeBytes)
+		if (refusal) throw errors.BAD_REQUEST({ data: { message: refusal } })
 
-			const taskSlug = task.slug
-			const resourceOwnerUserId = task.resource_owner_user_id ?? userId
-			const s3Key = buildS3Key(organizationId, taskId, fileName)
+		const { uploadKey, ...saved } = await effectRuntime.runPromise(
+			Effect.gen(function* () {
+				const postgres = yield* PostgresDb
+				return yield* postgres.transaction((tx) =>
+					Effect.gen(function* () {
+						const task = yield* requireTaskEditPermission(tx, { taskId, userId, organizationId })
+						const saved = yield* saveArtifact(tx, {
+							task,
+							path: fileName,
+							author: userId,
+							content: { blob: { hash: contentHash, type: contentType, size: fileSizeBytes } },
+							isFromTaskFolder: true,
+							knownMovedAway: input.knownMovedAway,
+						})
+						const { artifactId, uploadKey } = saved
+						if (!uploadKey) return yield* Effect.die(new Error('A save without bytes has no upload key'))
+						const isStaleCopy = saved.outcome === 'stale copy'
+						return { artifactId, uploadKey, isStaleCopy, transactionId: yield* getTransactionId(tx) }
+					}),
+				)
+			}).pipe(
+				Effect.catchTags({
+					InSharedFolderError: ({ message }) =>
+						Effect.fail(errors.BAD_REQUEST({ message, data: { message } })),
+					TaskNotFoundError: () => Effect.fail(errors.NOT_FOUND()),
+					TaskPermissionDeniedError: () =>
+						Effect.fail(errors.FORBIDDEN({ message: 'Edit permission required' })),
+				}),
+			),
+		)
 
-			const [existing] = await tx
-				.select()
-				.from(artifacts)
-				.where(and(eq(artifacts.task_id, taskId), eq(artifacts.file_name, fileName)))
-				.limit(1)
+		const uploadUrl = await s3.getPresignedUploadUrl(uploadKey, contentType)
 
-			let artifactId: string
+		logger.info({ taskId, fileName, artifactId: saved.artifactId, contentType }, 'Daemon upload created')
 
-			if (existing) {
-				await tx
-					.update(artifacts)
-					.set({
-						storage_type: 's3',
-						s3_key: s3Key,
-						content: '',
-						content_hash: contentHash,
-						content_type: contentType,
-						file_size_bytes: BigInt(fileSizeBytes),
-						task_slug: taskSlug,
-						last_updated_at: BigInt(Date.now()),
-					})
-					.where(eq(artifacts.id, existing.id))
-				artifactId = existing.id
-			} else {
-				const [newArtifact] = await tx
-					.insert(artifacts)
-					.values({
-						task_id: taskId,
-						task_slug: taskSlug,
-						file_name: fileName,
-						content: '',
-						content_hash: contentHash,
-						content_type: contentType,
-						file_size_bytes: BigInt(fileSizeBytes),
-						storage_type: 's3',
-						s3_key: s3Key,
-						resource_owner_user_id: resourceOwnerUserId,
-						organization_id: organizationId,
-						created_by: userId,
-					})
-					.returning()
-				if (!newArtifact) throw new Error('insert returned no row')
-				artifactId = newArtifact.id
-			}
-
-			const txid = await getTxId(tx)
-			return { artifactId, txid, s3Key }
-		})
-
-		const uploadUrl = await s3.getPresignedUploadUrl(txResult.s3Key, contentType)
-
-		logger.info({ taskId, fileName, artifactId: txResult.artifactId, contentType }, 'Daemon upload created')
-
-		return {
-			artifactId: txResult.artifactId,
-			uploadUrl,
-			transactionId: txResult.txid,
-		}
+		return { ...saved, uploadUrl }
 	})

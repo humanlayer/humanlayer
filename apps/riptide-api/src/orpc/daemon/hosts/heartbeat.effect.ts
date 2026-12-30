@@ -1,6 +1,8 @@
 import { onlineHosts, onlineHostUpdateState } from '@humanlayer/db/tables/online-hosts'
 import { organizations } from '@humanlayer/db/tables/organizations'
-import { eq, type SQL, sql } from 'drizzle-orm'
+import { userSettings } from '@humanlayer/db/tables/user-settings'
+import { ARTIFACT_FOLDER_CAPABILITIES, SERVER_CAPABILITIES } from '@humanlayer/riptide-api-contract/daemon/heartbeat'
+import { and, eq, type SQL, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import { mapPostgresErrorToResponse } from '../../../effects/services/postgres/error-mapping'
@@ -48,11 +50,15 @@ export const heartbeatEffectProcedure = effectOrpcDaemonBase.hosts.heartbeat.eff
 	const result = yield* postgres
 		.transaction((tx) =>
 			Effect.gen(function* () {
-				// Verify the organization exists
+				// Verify the organization exists, and read the owner's experiments in the same trip
 				const [org] = yield* tx.query(
 					tx.client
-						.select({ id: organizations.id })
+						.select({ id: organizations.id, experiments: userSettings.experiment_flags })
 						.from(organizations)
+						.leftJoin(
+							userSettings,
+							and(eq(userSettings.organization_id, organizations.id), eq(userSettings.user_id, userId)),
+						)
 						.where(eq(organizations.id, organizationId)),
 				)
 
@@ -126,6 +132,10 @@ export const heartbeatEffectProcedure = effectOrpcDaemonBase.hosts.heartbeat.eff
 						host !== undefined && host.updateState === 'requested' && host.updateRequestedVersion !== null
 							? { version: host.updateRequestedVersion }
 							: null,
+					serverCapabilities: SERVER_CAPABILITIES.filter(
+						(name) =>
+							org.experiments?.artifactFoldersEnabled || !ARTIFACT_FOLDER_CAPABILITIES.includes(name),
+					),
 				}
 			}),
 		)
