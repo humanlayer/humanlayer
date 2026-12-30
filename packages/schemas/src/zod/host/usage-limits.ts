@@ -27,22 +27,24 @@ export const ClaudeUsageOverageSchema = z.object({
 	resets_at: EpochMsSchema.nullable().optional(),
 })
 
-export const ClaudeUsageLimitsSchema = z.object({
+export const AgentUsageLimitsSchema = z.object({
 	checked_at: EpochMsSchema,
 	/** False for API key, Bedrock and Vertex sessions: the subscription windows never apply. */
 	available: z.boolean(),
 	subscription_type: z.string().nullable(),
 	/** Keyed by window id; model-scoped weekly windows use `model:<display name>`. */
 	windows: z.record(z.string(), UsageLimitWindowSchema),
-	overage: ClaudeUsageOverageSchema.optional(),
 })
+export type AgentUsageLimits = z.infer<typeof AgentUsageLimitsSchema>
+export const ClaudeUsageLimitsSchema = AgentUsageLimitsSchema.extend({ overage: ClaudeUsageOverageSchema.optional() })
 export type ClaudeUsageLimits = z.infer<typeof ClaudeUsageLimitsSchema>
 
 export const CodingAgentUsageLimitsSchema = z.object({
 	claude: ClaudeUsageLimitsSchema.optional(),
+	codex: AgentUsageLimitsSchema.optional(),
 })
 export type CodingAgentUsageLimits = z.infer<typeof CodingAgentUsageLimitsSchema>
-type UsageLimitsAgent = keyof CodingAgentUsageLimits
+type UsageLimitsAgent = Extract<CodingAgent, keyof CodingAgentUsageLimits>
 
 const reportsUsageLimits = (agent: CodingAgent): agent is UsageLimitsAgent =>
 	agent in CodingAgentUsageLimitsSchema.shape

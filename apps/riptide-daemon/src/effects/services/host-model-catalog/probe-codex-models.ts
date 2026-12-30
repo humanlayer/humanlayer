@@ -3,13 +3,12 @@ import {
 	CODEX_DEFAULT_CLIENT_VERSION,
 	CodexAuthStore,
 	codexAuthenticatedClient,
-	layerCodexAuth,
-	layerCodexAuthStore,
 } from '@humanlayer/fold-codex'
 import type { HostModelCatalogEntry } from '@humanlayer/schemas/zod/model-catalog'
-import { Config, Duration, Effect, Layer, Option, Schema } from 'effect'
+import { Duration, Effect, Option, Schema } from 'effect'
 import { HttpClient } from 'effect/http'
 
+import { codexAuthLayer, customCodexBackendConfigured } from '../codex-auth'
 import { CodexModelProbeError } from './host-model-catalog.errors'
 
 const PROBE_TIMEOUT = Duration.seconds(10)
@@ -76,15 +75,6 @@ export function codexBackendModelsToCatalog(models: ReadonlyArray<CodexBackendMo
 	return sorted.map((model) => codexBackendModelToCatalogEntry(model, model.slug === defaultSlug))
 }
 
-const customCodexBackendConfigured = Config.option(Config.String('CODELAYER_CODEX_BASE_URL')).pipe(
-	Config.map((url) => Option.isSome(Option.filter(url, (value) => value.trim().length > 0))),
-)
-
-/** Where fold keeps the Codex login; defaults to `~/.fold/auth.json` inside fold-codex. */
-const codexAuthStorePath = Config.option(Config.String('FOLD_AUTH_PATH')).pipe(
-	Config.map((path) => Option.filter(path, (value) => value.trim().length > 0)),
-)
-
 const modelsUrl = `${CODEX_API_URL}/models?client_version=${CODEX_DEFAULT_CLIENT_VERSION}`
 
 const fetchCodexModels = Effect.gen(function* () {
@@ -125,8 +115,5 @@ export const probeCodexModels = Effect.fn('host_model_catalog.probe_codex')(func
 	if (yield* customCodexBackendConfigured) {
 		return yield* new CodexModelProbeError({ reason: 'custom_backend' })
 	}
-	const authStore = layerCodexAuthStore(
-		Option.match(yield* codexAuthStorePath, { onNone: () => ({}), onSome: (path) => ({ path }) }),
-	)
-	return yield* fetchCodexModels.pipe(Effect.provide(layerCodexAuth().pipe(Layer.provideMerge(authStore))))
+	return yield* fetchCodexModels.pipe(Effect.provide(codexAuthLayer))
 })

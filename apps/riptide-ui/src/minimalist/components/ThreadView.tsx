@@ -340,9 +340,7 @@ export function ThreadView({
 							}}
 							attachments={task?.slug && !denying ? attachments : undefined}
 							usage={
-								host
-									? { hostName: host.name, limits: host.host.coding_agent_usage_limits?.claude }
-									: undefined
+								host ? { hostName: host.name, limits: host.host.coding_agent_usage_limits } : undefined
 							}
 						/>
 					) : (

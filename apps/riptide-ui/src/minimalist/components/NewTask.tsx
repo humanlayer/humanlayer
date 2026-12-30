@@ -440,9 +440,7 @@ export function NewTask({
 					settings={settings}
 					onSettingsChange={setSettings}
 					catalog={catalog}
-					usage={
-						host ? { hostName: host.name, limits: host.host.coding_agent_usage_limits?.claude } : undefined
-					}
+					usage={host ? { hostName: host.name, limits: host.host.coding_agent_usage_limits } : undefined}
 					autoFocus
 					commands={commands}
 					onAddIssue={existingTaskId ? undefined : setIssueDialog}

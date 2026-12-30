@@ -10,7 +10,7 @@ import type { DaemonServices } from '@/agents/claudecode/types'
 import { ConfiguredRepoContextRuntimeLive } from '@/lib/configured-repos/runtime'
 import { GithubRuntimeLive } from '@/lib/github/runtime'
 import type { ISyncService } from '@/lib/sync-service-types'
-import { HostUsageLimitsLive } from '@/lib/usage-limits/host-usage-limits'
+import { HostUsageWithCodexLive } from '@/lib/usage-limits/codex-usage'
 import type { ORPCClient } from '@/orpc/client'
 
 import { DaemonEffectLoggerLive } from './daemon-effect-logger'
@@ -133,7 +133,7 @@ export function createDaemonRuntime(options: CreateDaemonRuntimeOptions) {
 		HostModelCatalogSourceLive.pipe(Layer.provide(FetchHttpClient.layer)),
 		DaemonTaskSyncLive(options.syncService),
 		ConfiguredRepoContextRuntimeLive,
-		HostUsageLimitsLive,
+		HostUsageWithCodexLive.pipe(Layer.provide(FetchHttpClient.layer)),
 		// The only GitHub access instance: the identity probe, the refresh loop, and the post-run PR
 		// scan share its auth latches, and the scan resolves project-workspace siblings through the
 		// task context above.

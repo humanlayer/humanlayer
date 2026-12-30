@@ -1,4 +1,4 @@
-import type { ClaudeUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
+import type { CodingAgentUsageLimits } from '@humanlayer/schemas/zod/host/usage-limits'
 import { ArrowUp, Square, X } from 'lucide-react'
 import { type ReactNode, type RefObject, useRef, useState } from 'react'
 
@@ -80,8 +80,8 @@ export function Composer({
 	commands?: SlashCommand[]
 	attachments?: ComposerAttachments
 	inputRef?: RefObject<HTMLTextAreaElement | null>
-	/** The chosen host's Claude usage; the model pill shows it once it matters. */
-	usage?: { hostName: string; limits: ClaudeUsageLimits | null | undefined }
+	/** The chosen host's usage; the model pill shows it once it matters. */
+	usage?: { hostName: string; limits: CodingAgentUsageLimits | null | undefined }
 	/** `@` offers the task's documents, plus files when this machine runs the host. */
 	mentionScope?: MentionScope
 	/** Offers Linear, GitHub and Jira issues in the + menu; the new-task page attaches the one you pick. */
