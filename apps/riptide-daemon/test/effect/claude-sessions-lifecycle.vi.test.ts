@@ -1,7 +1,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import { describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Layer, Queue, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Logger, Option, Queue, Stream } from 'effect'
 import * as ConfigProvider from 'effect/ConfigProvider'
 import { TestClock } from 'effect/testing'
 
@@ -9,6 +9,7 @@ import type { DaemonServices } from '@/agents/claudecode/types'
 import { ClaudeProcessEnvironment } from '@/effects/services/claude-sessions/claude-process-environment'
 import { makeClaudeSessionsLive } from '@/effects/services/claude-sessions/claude-sessions.live'
 import { ClaudeSessions } from '@/effects/services/claude-sessions/claude-sessions.service'
+import { makeClaudeSdkLive } from '@/effects/services/claude-sessions/sdk/claude-sdk-session.layer'
 import { ClaudeSdk } from '@/effects/services/claude-sessions/sdk/claude-sdk-session.service'
 import { DaemonApi } from '@/effects/services/daemon-api/daemon-api.service'
 import { DaemonCollections } from '@/effects/services/daemon-collections/daemon-collections.service'
@@ -19,6 +20,7 @@ import { TaskDiffServiceRegistry } from '@/effects/services/task-diff/task-diff-
 import { HostUsageLimitsLive } from '@/lib/usage-limits/host-usage-limits'
 
 import { makeBasicEffectSession, makeSessionContext } from '../fixtures/effect-claude-runtime'
+import { makeSdkShapedQuery } from '../mocks/claude-sdk-query.mock'
 import { makeMockTaskWorkspaceContextLayer } from '../mocks/task-workspace-context.mock'
 
 interface LifecycleControls {
@@ -30,10 +32,15 @@ interface LifecycleControls {
 
 const resultEvent = { type: 'result', subtype: 'success' } as SDKMessage
 
-function makeClaudeSessionsTestLayer(
+function makeLifecycleDependencies(
 	controls: LifecycleControls,
-	closeSession: (sessionId: string) => Effect.Effect<void> = () =>
-		Queue.offer(controls.closes, undefined).pipe(Effect.asVoid),
+	overrides?: {
+		readonly createConversationEvent?: () => Effect.Effect<{
+			readonly eventId: string
+			readonly transactionId: string
+		}>
+		readonly durableStreamFetch?: typeof fetch
+	},
 ) {
 	const collections = {
 		sessions: { subscribeChanges: () => ({ unsubscribe: () => {} }) },
@@ -41,7 +48,7 @@ function makeClaudeSessionsTestLayer(
 		tasks: { toArray: [] },
 		workspaceSetup: { toArray: [] },
 	} as unknown as DaemonServices['collections']
-	const dependencies = Layer.mergeAll(
+	return Layer.mergeAll(
 		GitRunnerConfigurationLive,
 		HostUsageLimitsLive,
 		Layer.succeed(
@@ -77,7 +84,7 @@ function makeClaudeSessionsTestLayer(
 					? Queue.offer(controls.readyForInput, undefined)
 					: Effect.void
 				).pipe(Effect.as({ success: true, transactionId: 'update-1' })),
-			createConversationEvent: () => Effect.die('unused'),
+			createConversationEvent: overrides?.createConversationEvent ?? (() => Effect.die('unused')),
 			recordUsage: () => Effect.succeed({ recorded: 0 }),
 			ensureConversationStream: (input) =>
 				Effect.succeed({ sessionId: input.sessionId, status: 'exists' as const }),
@@ -118,8 +125,15 @@ function makeClaudeSessionsTestLayer(
 			drain: Effect.void,
 		}),
 		Layer.succeed(ClaudeProcessEnvironment, process.env),
-		Layer.succeed(DurableStreamFetch, { fetch }),
+		Layer.succeed(DurableStreamFetch, { fetch: overrides?.durableStreamFetch ?? fetch }),
 	).pipe(Layer.provideMerge(BunServices.layer))
+}
+
+function makeClaudeSessionsTestLayer(
+	controls: LifecycleControls,
+	closeSession: (sessionId: string) => Effect.Effect<void> = () =>
+		Queue.offer(controls.closes, undefined).pipe(Effect.asVoid),
+) {
 	const sdk = Layer.succeed(ClaudeSdk, {
 		open: (input) =>
 			Effect.succeed({
@@ -146,7 +160,10 @@ function makeClaudeSessionsTestLayer(
 			Effect.andThen(Stream.fromQueue(controls.events).pipe(Stream.runForEach(() => completeResult))),
 		)
 	}
-	return makeClaudeSessionsLive(processOpenSession).pipe(Layer.provideMerge(sdk), Layer.provideMerge(dependencies))
+	return makeClaudeSessionsLive(processOpenSession).pipe(
+		Layer.provideMerge(sdk),
+		Layer.provideMerge(makeLifecycleDependencies(controls)),
+	)
 }
 
 const makeControls = Effect.gen(function* () {
@@ -274,4 +291,199 @@ describe('ClaudeSessionsLive lifecycle', () => {
 			}).pipe(Effect.provide(makeClaudeSessionsTestLayer(controls, closeSession)), Effect.scoped)
 		}),
 	)
+
+	it.effect('stops an idle session read from the SDK layer before the run termination timeout', ({ expect }) =>
+		Effect.gen(function* () {
+			const controls = yield* makeControls
+			const harness = makeSdkShapedQuery()
+			const cleanups = yield* Queue.unbounded<Readonly<Record<string, unknown>>>()
+			const logger = Logger.layer([
+				Logger.map(Logger.formatStructured, (output) => {
+					if (output.message === 'Claude SDK session generation cleanup finished') {
+						Queue.offerUnsafe(cleanups, output.annotations)
+					}
+				}),
+			])
+			const readSdkOutput: Parameters<typeof makeClaudeSessionsLive>[0] = (input) =>
+				input.sdkSession.output.pipe(
+					Stream.runForEach((message) =>
+						message.type === 'result'
+							? (input.onResult ?? Effect.void).pipe(
+									Effect.andThen(Queue.offer(controls.readyForInput, undefined)),
+								)
+							: Effect.void,
+					),
+				)
+			const session = makeBasicEffectSession()
+
+			yield* Effect.gen(function* () {
+				const sessions = yield* ClaudeSessions
+				yield* sessions.executeClaudeSession({
+					context: makeSessionContext(session),
+					setupArtifactPaths: () => Promise.reject('unused'),
+				})
+				harness.emit(resultEvent)
+				yield* Queue.take(controls.readyForInput)
+				yield* Effect.promise(harness.whenWaiting)
+
+				yield* TestClock.adjust('10 minutes')
+				const cleanup = yield* Queue.take(cleanups).pipe(Effect.timeoutOption('1 second'), TestClock.withLive)
+
+				expect(Option.map(cleanup, (annotations) => annotations.outcome)).toEqual(Option.some('stopped'))
+				expect(harness.isChildAlive()).toBe(false)
+				expect(harness.interrupt).toHaveBeenCalledTimes(1)
+				expect(harness.close).toHaveBeenCalledTimes(1)
+				expect(yield* sessions.activeSessionIds).toEqual([])
+			}).pipe(
+				Effect.ensuring(Effect.sync(harness.exitChild)),
+				Effect.provide(
+					makeClaudeSessionsLive(readSdkOutput).pipe(
+						Layer.provideMerge(makeClaudeSdkLive(harness.factory)),
+						Layer.provideMerge(makeLifecycleDependencies(controls)),
+					),
+				),
+				Effect.provide(logger),
+				Effect.scoped,
+			)
+		}),
+	)
+
+	for (const honorsAbort of [true, false] as const) {
+		it.effect(
+			`stops a mid-message session within the run deadline when interrupt and stream cleanup both stall (honors abort: ${honorsAbort})`,
+			({ expect }) =>
+				Effect.gen(function* () {
+					const controls = yield* makeControls
+					const harness = makeSdkShapedQuery({ interrupt: () => new Promise<void>(() => {}) })
+					const handlingMessage = yield* Deferred.make<void>()
+					const streamRequests = yield* Queue.unbounded<RequestInit>()
+					const streamAborted = yield* Queue.unbounded<void>()
+					const streamResponse = Promise.withResolvers<Response>()
+					const loggedMessages: unknown[] = []
+					const logger = Logger.layer([
+						Logger.map(Logger.formatStructured, (output) => {
+							loggedMessages.push(output.message)
+						}),
+					])
+					const durableStreamFetch = Object.assign(
+						async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+							const request = init ?? {}
+							Queue.offerUnsafe(streamRequests, request)
+							request.signal?.addEventListener(
+								'abort',
+								() => {
+									Queue.offerUnsafe(streamAborted, undefined)
+									if (honorsAbort) streamResponse.reject(new Error('aborted'))
+								},
+								{ once: true },
+							)
+							return streamResponse.promise
+						},
+						{ preconnect: () => {} },
+					) satisfies typeof fetch
+					const session = makeBasicEffectSession()
+
+					yield* Effect.gen(function* () {
+						const sessions = yield* ClaudeSessions
+						yield* sessions.executeClaudeSession({
+							context: makeSessionContext(session),
+							setupArtifactPaths: () => Promise.reject('unused'),
+						})
+
+						harness.emit({
+							type: 'system',
+							subtype: 'init',
+							session_id: 'claude-session-1',
+							model: 'claude-sonnet-4-6',
+							cwd: '/tmp',
+						} as unknown as SDKMessage)
+						harness.emit({
+							type: 'stream_event',
+							event: { type: 'message_start' },
+						} as unknown as SDKMessage)
+						harness.emit({
+							type: 'stream_event',
+							event: {
+								type: 'content_block_start',
+								index: 0,
+								content_block: { type: 'text', text: '' },
+							},
+						} as unknown as SDKMessage)
+						// Exceed the SDK batch threshold so the POST starts immediately without waiting on lingerMs.
+						harness.emit({
+							type: 'stream_event',
+							event: {
+								type: 'content_block_delta',
+								index: 0,
+								delta: { type: 'text_delta', text: 'x'.repeat(1024 * 1024) },
+							},
+						} as unknown as SDKMessage)
+						const streamRequest = yield* Queue.take(streamRequests)
+						harness.emit({
+							type: 'assistant',
+							uuid: 'assistant-1',
+							parent_tool_use_id: null,
+							message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] },
+						} as unknown as SDKMessage)
+						yield* Deferred.await(handlingMessage)
+
+						const stopFiber = yield* sessions
+							.stopClaudeSession({ sessionId: session.id, reason: 'archive' })
+							.pipe(Effect.forkChild)
+						yield* Effect.yieldNow
+						expect(harness.interrupt).toHaveBeenCalledTimes(1)
+						expect(harness.close).not.toHaveBeenCalled()
+
+						// 1s: graceful SDK interrupt times out and forces the query closed before flush starts.
+						yield* TestClock.adjust('1 second')
+						expect(harness.close).toHaveBeenCalledTimes(1)
+						expect(harness.isChildAlive()).toBe(false)
+						expect(streamRequest.signal?.aborted).toBe(false)
+
+						// +1s (2s total): budgeted producer flush times out and aborts the hung POST.
+						yield* TestClock.adjust('1 second')
+						yield* Queue.take(streamAborted)
+						expect(streamRequest.signal?.aborted).toBe(true)
+
+						// +500ms (2.5s total, strictly under the 3s run deadline): bounded detach finishes even if abort is ignored.
+						if (!honorsAbort) {
+							yield* TestClock.adjust('500 millis')
+						}
+
+						const outcome = yield* Fiber.join(stopFiber)
+						yield* Effect.promise(harness.whenInputClosed)
+
+						expect(outcome).toBe('stopped')
+						expect(yield* sessions.activeSessionIds).toEqual([])
+						expect(harness.lifecycleEvents).toEqual(['sdk-interrupt', 'sdk-close', 'stdin-eof'])
+						expect(loggedMessages).not.toContain(
+							'Claude session fiber did not terminate after forced SDK close',
+						)
+					}).pipe(
+						Effect.ensuring(
+							Effect.sync(() => {
+								harness.exitChild()
+								if (!honorsAbort) streamResponse.resolve(new Response(null, { status: 200 }))
+							}),
+						),
+						Effect.provide(
+							makeClaudeSessionsLive().pipe(
+								Layer.provideMerge(makeClaudeSdkLive(harness.factory)),
+								Layer.provideMerge(
+									makeLifecycleDependencies(controls, {
+										createConversationEvent: () =>
+											Deferred.succeed(handlingMessage, undefined).pipe(
+												Effect.andThen(Effect.never),
+											),
+										durableStreamFetch,
+									}),
+								),
+							),
+						),
+						Effect.provide(logger),
+						Effect.scoped,
+					)
+				}),
+		)
+	}
 })
