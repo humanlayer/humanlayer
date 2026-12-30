@@ -48,6 +48,8 @@ describe('resolveEffectiveContextWindow', () => {
 		expect(resolveEffectiveContextWindow({ model: 'claude-opus-4-8[1m]' })).toBe(968_000)
 		expect(resolveEffectiveContextWindow({ model: 'claude-opus-5-5' })).toBe(968_000)
 		expect(resolveEffectiveContextWindow({ model: 'claude-sonnet-5-5' })).toBe(968_000)
+		expect(resolveEffectiveContextWindow({ model: 'claude-opus-5-6' })).toBe(968_000)
+		expect(resolveEffectiveContextWindow({ model: 'claude-sonnet-5-6' })).toBe(968_000)
 		expect(resolveEffectiveContextWindow({ model: 'haiku' })).toBe(168_000)
 		expect(resolveEffectiveContextWindow({ provider: 'anthropic', model: 'claude-unknown-9' })).toBe(968_000)
 		expect(resolveEffectiveContextWindow({})).toBe(968_000)

@@ -27,6 +27,7 @@ export function supportsAutoMode(
 	if (catalogEntry) return catalogEntry.supportsAutoMode
 	return (
 		model === 'opus' ||
+		model === 'claude-opus-5-6' ||
 		model === 'claude-opus-5-5' ||
 		model === 'claude-opus-5' ||
 		model === 'claude-opus-4-8' ||

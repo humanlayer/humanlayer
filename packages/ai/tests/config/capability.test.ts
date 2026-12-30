@@ -77,6 +77,23 @@ describe('getEffortCapability', () => {
 			expect(getFastModeCapability(agent, 'anthropic', 'claude-sonnet-5-5')).toEqual({ supported: false })
 		}
 	})
+	test('opus 5.6 and sonnet 5.6 support all five levels without folding into 5.5', () => {
+		for (const agent of ['claude', 'codelayer'] as const) {
+			for (const model of [
+				'claude-opus-5-6',
+				'anthropic.claude-opus-5-6',
+				'anthropic_claude_opus_5_6',
+				'claude-sonnet-5-6',
+				'anthropic.claude-sonnet-5-6',
+				'anthropic_claude_sonnet_5_6',
+			]) {
+				const cap = getEffortCapability(agent, 'anthropic', model)
+				expect(cap).toEqual({ supported: true, levels: ['low', 'medium', 'high', 'xhigh', 'max'] })
+			}
+			expect(getFastModeCapability(agent, 'anthropic', 'claude-opus-5-6')).toEqual({ supported: false })
+			expect(getFastModeCapability(agent, 'anthropic', 'claude-sonnet-5-6')).toEqual({ supported: false })
+		}
+	})
 	test('sonnet 4.6 keeps four levels when explicitly selected', () => {
 		const cap = getEffortCapability('claude', 'anthropic', 'claude-sonnet-4-6')
 		expect(cap).toEqual({ supported: true, levels: ['low', 'medium', 'high', 'max'] })

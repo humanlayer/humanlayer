@@ -62,10 +62,12 @@ export function resolveEffectiveContextWindow(input: ModelContextLookup): number
 		(model.includes('[1m]') ||
 			model === 'opus' ||
 			model === 'sonnet' ||
+			model === 'claude-opus-5-6' ||
 			model === 'claude-opus-5-5' ||
 			model === 'claude-opus-5' ||
 			model === 'claude-opus-4-8' ||
 			model === 'claude-opus-4-7' ||
+			model === 'claude-sonnet-5-6' ||
 			model === 'claude-sonnet-5-5' ||
 			model === 'claude-sonnet-5' ||
 			model.endsWith('-1m') ||

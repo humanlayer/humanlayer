@@ -241,6 +241,7 @@ function resolveModelSlug(
 	if (VALID_MODEL_VALUES.has(modelTag)) return modelTag
 	if (provider === 'codex' && modelTag.startsWith('gpt-')) return 'gpt-5.5'
 	// Legacy Anthropic model pattern matching
+	if (modelTag.includes('sonnet-5-6') || modelTag.includes('sonnet_5_6')) return 'claude-sonnet-5-6'
 	if (modelTag.includes('sonnet-5-5') || modelTag.includes('sonnet_5_5')) return 'claude-sonnet-5-5'
 	if (modelTag.includes('sonnet-5') || modelTag.includes('sonnet_5')) return 'claude-sonnet-5'
 	if (modelTag.includes('sonnet') && (modelTag.includes('4-') || modelTag.includes('4_'))) {
@@ -250,6 +251,7 @@ function resolveModelSlug(
 	if (modelTag.includes('haiku')) return 'claude-haiku-4-5-20251001'
 	// Check specific versions BEFORE generic opus. Opus 5.5, Opus 5, and base 4.8/4.7 are 1M models,
 	// so any [1m]/-1m suffix folds to the base entry.
+	if (modelTag.includes('opus-5-6') || modelTag.includes('opus_5_6')) return 'claude-opus-5-6'
 	if (modelTag.includes('opus-5-5') || modelTag.includes('opus_5_5')) return 'claude-opus-5-5'
 	if (modelTag.includes('opus-5') || modelTag.includes('opus_5')) return 'claude-opus-5'
 	if (modelTag.includes('4-8') || modelTag.includes('4_8')) return 'claude-opus-4-8'

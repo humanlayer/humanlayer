@@ -20,6 +20,7 @@ export const MODEL_OPTIONS = [
 	// Anthropic models - shorthand aliases (always latest)
 	{ value: 'opus' as const, label: 'OPUS', provider: 'anthropic' as ProviderOption },
 	// Anthropic models - specific versions
+	{ value: 'claude-opus-5-6' as const, label: 'Opus 5.6', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-opus-5-5' as const, label: 'Opus 5.5', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-opus-5' as const, label: 'OPUS 5', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-opus-4-8' as const, label: 'OPUS 4.8', provider: 'anthropic' as ProviderOption },
@@ -28,6 +29,7 @@ export const MODEL_OPTIONS = [
 	{ value: 'claude-opus-4-6-1m' as const, label: 'OPUS 4.6 1M', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-opus-4-5' as const, label: 'OPUS 4.5', provider: 'anthropic' as ProviderOption },
 	{ value: 'sonnet' as const, label: 'SONNET', provider: 'anthropic' as ProviderOption },
+	{ value: 'claude-sonnet-5-6' as const, label: 'Sonnet 5.6', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-sonnet-5-5' as const, label: 'Sonnet 5.5', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-sonnet-5' as const, label: 'SONNET 5', provider: 'anthropic' as ProviderOption },
 	{ value: 'claude-sonnet-4-6' as const, label: 'SONNET 4.6', provider: 'anthropic' as ProviderOption },
@@ -103,6 +105,7 @@ export function findXaiModelOption(model: string): XaiModelOption | undefined {
 export const CODELAYER_ANTHROPIC_MODEL_OPTIONS = [
 	'claude-fable-5',
 	'opus',
+	'claude-opus-5-6',
 	'claude-opus-5-5',
 	'claude-opus-5',
 	'claude-opus-4-8',
@@ -110,6 +113,7 @@ export const CODELAYER_ANTHROPIC_MODEL_OPTIONS = [
 	'claude-opus-4-6',
 	'claude-opus-4-5',
 	'sonnet',
+	'claude-sonnet-5-6',
 	'claude-sonnet-5-5',
 	'claude-sonnet-5',
 	'claude-sonnet-4-6',
