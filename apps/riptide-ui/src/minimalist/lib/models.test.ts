@@ -75,6 +75,12 @@ describe('modelCatalog', () => {
 		})
 	})
 
+	it.each([true, false])('uses the host Fast Mode setting for GPT-6.3 Astra: %s', (supportsFastMode) => {
+		const astra = { ...sol, value: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', supportsFastMode }
+		const { models } = modelCatalog({ supported_models: catalog({ status: 'ok', models: [astra] }) })
+		expect(models.find((model) => model.value === astra.value)?.fastMode).toBe(supportsFastMode)
+	})
+
 	it.each(['not_logged_in', 'unauthorized'])('keeps bundled Codex with sign-in help for %s', (reason) => {
 		const result = modelCatalog({
 			supported_models: catalog({ status: 'unavailable', reason, models: [] }),

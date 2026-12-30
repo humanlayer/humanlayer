@@ -1,0 +1,29 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3209,6 +3209,7 @@
+   tool_choice: Schema11.optional(OpenAIResponsesToolChoice),
+   store: Schema11.optional(Schema11.Boolean),
+   prompt_cache_key: Schema11.optional(Schema11.String),
++  service_tier: Schema11.optional(Schema11.String),
+   include: optionalArray(OpenAIResponseIncludable),
+   reasoning: Schema11.optional(Schema11.Struct({
+     effort: Schema11.optional(ReasoningEffort),
+@@ -3427,6 +3428,7 @@
+     ...instructions2 ? { instructions: instructions2 } : {},
+     ...store2 !== undefined ? { store: store2 } : {},
+     ...promptCacheKey2 ? { prompt_cache_key: promptCacheKey2 } : {},
++    ...options2(request)?.serviceTier === "priority" ? { service_tier: "priority" } : {},
+     ...include2 ? { include: include2 } : {},
+     ...effort || summary ? { reasoning: { effort, summary } } : {},
+     ...verbosity ? { text: { verbosity } } : {}
+@@ -4055,7 +4057,8 @@
+   } else if (config.serviceTier !== undefined) {
+     serviceTier = normalizeCodexServiceTier(config.serviceTier) ?? undefined;
+   } else {
+-    const fastMode = providerOptions?.fastMode ?? config.fastMode;
++    // CodeLayer defaults config.fastMode to true. Only opt in on an explicit request.
++    const fastMode = providerOptions?.fastMode;
+     if (fastMode) {
+       serviceTier = CODEX_FAST_SERVICE_TIER;
+     }
